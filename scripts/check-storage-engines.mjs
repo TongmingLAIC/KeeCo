@@ -3,13 +3,16 @@
 //
 // scripts/storage-engines.json records the stores that are still written for
 // one database product: every class or function outside packages/storage whose
-// name begins with Pg, Postgres or Sqlite (after create/open). A new one fails;
-// so does a recorded one that is gone, until the record is lowered.
+// name begins with pg, postgres or sqlite (in any case, after create/open). A
+// new one fails; so does a recorded one that is gone, until the record is
+// lowered.
 //
 // A table is declared once with defineTable. The record also lists the tables
-// a SQLite opener (a file that calls sqliteEngine) creates without a
-// declaration, under the same rule. A declared table must be created by a file
-// in migrations/, which is where the Web host's schema comes from.
+// a SQLite opener (a file that calls sqliteEngine or applies SQLite schema)
+// creates without a declaration, under the same rule. A declared table must be
+// created by a file in migrations/, which is where the Web host's schema comes
+// from. The SQLite hosts' schema lives in packages/local-schema; the record
+// lists the files elsewhere that still apply SQLite schema, under the same rule.
 //
 //   node scripts/check-storage-engines.mjs            check
 //   node scripts/check-storage-engines.mjs --update   rewrite the record after
@@ -23,28 +26,40 @@ import { isSourceFileName, parseSource, relPath, walkFiles } from './lib/ast-imp
 const RECORD = 'scripts/storage-engines.json';
 const HOST_ROOTS = ['apps/api/src', 'apps/cli/src', 'apps/desktop/src', 'apps/mobile/host'];
 const ENGINE_PACKAGE = 'storage';
+const HOST_SCHEMA = 'packages/local-schema/';
 const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$|\.d\.[cm]?ts$/;
-const DIALECT_NAME = /^(?:create|open)?(?:Pg|Postgres|Sqlite)[A-Z]/;
+const DIALECT_NAME =
+  /^(?:(?:create|open)(?:Pg|Postgres|Sqlite)|(?:pg|postgres|sqlite|Pg|Postgres|Sqlite))[A-Z]/;
+const SCHEMA_CALL = /\bapplyDomainMigrations\(|\.migrate\(\s*['"`]/;
 const DECLARED_TABLE = /defineTable\(\{\s*name: '(\w+)'/g;
 const TABLE_DDL =
   /CREATE TABLE (?:IF NOT EXISTS )?(\w+)|DROP TABLE (?:IF EXISTS )?(\w+)|ALTER TABLE (\w+) RENAME TO (\w+)/g;
 
 export function dialectDeclarations(path, text) {
-  if (!/Pg|Postgres|Sqlite/.test(text)) return [];
+  if (!/pg|postgres|sqlite/i.test(text)) return [];
   const names = [];
-  for (const statement of parseSource(path, text).statements)
-    if (
-      (ts.isClassDeclaration(statement) || ts.isFunctionDeclaration(statement)) &&
-      statement.name &&
-      DIALECT_NAME.test(statement.name.text)
-    )
-      names.push(statement.name.text);
-  return names.sort();
+  for (const statement of parseSource(path, text).statements) {
+    if (ts.isClassDeclaration(statement) || ts.isFunctionDeclaration(statement)) {
+      if (statement.name) names.push(statement.name.text);
+    } else if (ts.isVariableStatement(statement))
+      for (const declaration of statement.declarationList.declarations)
+        if (
+          ts.isIdentifier(declaration.name) &&
+          declaration.initializer &&
+          (ts.isArrowFunction(declaration.initializer) ||
+            ts.isFunctionExpression(declaration.initializer) ||
+            ts.isClassExpression(declaration.initializer))
+        )
+          names.push(declaration.name.text);
+  }
+  return names.filter((name) => DIALECT_NAME.test(name)).sort();
 }
+
+export const appliesSchema = (text) => SCHEMA_CALL.test(text);
 
 /** The tables a SQLite opener leaves behind, after its own renames and drops. */
 export function openerTables(text) {
-  if (!text.includes('sqliteEngine(')) return [];
+  if (!text.includes('sqliteEngine(') && !appliesSchema(text)) return [];
   const tables = new Set();
   for (const [, created, dropped, renamed, renamedTo] of text.matchAll(TABLE_DDL)) {
     if (created) tables.add(created);
@@ -81,6 +96,7 @@ export async function collectStorage(rootDir) {
   const files = {};
   const opened = {};
   const declared = {};
+  const schemas = [];
   for (const root of await sourceRoots(rootDir)) {
     for (const file of await walkFiles(join(rootDir, root)).catch(() => [])) {
       if (!isSourceFileName(file) || TEST_FILE.test(file)) continue;
@@ -90,6 +106,7 @@ export async function collectStorage(rootDir) {
       if (names.length > 0) files[path] = names;
       const tables = openerTables(text);
       if (tables.length > 0) opened[path] = tables;
+      if (!path.startsWith(HOST_SCHEMA) && appliesSchema(text)) schemas.push(path);
       for (const [, table] of text.matchAll(DECLARED_TABLE)) declared[table] = path;
     }
   }
@@ -103,12 +120,30 @@ export async function collectStorage(rootDir) {
     .filter(([table]) => !migrated.has(table))
     .map(([table, path]) => `${path} declares ${table}, which no file in migrations/ creates`)
     .sort();
-  return { files: sorted(files), undeclared: sorted(undeclared), unmigrated };
+  return {
+    files: sorted(files),
+    undeclared: sorted(undeclared),
+    schemas: schemas.sort(),
+    unmigrated
+  };
 }
 
-export async function runStorageEngineCheck(rootDir, recorded, recordedUndeclared = {}) {
-  const { files: found, undeclared, unmigrated } = await collectStorage(rootDir);
+export async function runStorageEngineCheck(
+  rootDir,
+  recorded,
+  recordedUndeclared = {},
+  recordedSchemas = []
+) {
+  const { files: found, undeclared, schemas, unmigrated } = await collectStorage(rootDir);
   const failures = [...unmigrated];
+  for (const file of schemas)
+    if (!recordedSchemas.includes(file))
+      failures.push(
+        `${file} applies SQLite schema; move the steps to packages/local-schema and let the host apply them`
+      );
+  for (const file of recordedSchemas)
+    if (!schemas.includes(file))
+      failures.push(`${file} no longer applies SQLite schema; lower the record with --update`);
   for (const [file, tables] of Object.entries(undeclared))
     for (const table of tables)
       if (!recordedUndeclared[file]?.includes(table))
@@ -131,18 +166,19 @@ export async function runStorageEngineCheck(rootDir, recorded, recordedUndeclare
     for (const name of names)
       if (!found[file]?.includes(name))
         failures.push(`${file} no longer declares ${name}; lower the record with --update`);
-  return { found, undeclared, failures };
+  return { found, undeclared, schemas, failures };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const rootDir = dirname(dirname(fileURLToPath(import.meta.url)));
   const recordPath = join(rootDir, RECORD);
   if (process.argv.includes('--update')) {
-    const { files, undeclared } = await collectStorage(rootDir);
+    const { files, undeclared, schemas } = await collectStorage(rootDir);
     const body = {
       note: 'Generated by scripts/check-storage-engines.mjs --update',
       files,
-      undeclared
+      undeclared,
+      schemas
     };
     const { format, resolveConfig } = await import('prettier');
     await writeFile(
@@ -155,10 +191,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.log(`storage engines: record written (${Object.keys(files).length} files)`);
   } else {
     const record = JSON.parse(await readFile(recordPath, 'utf8'));
-    const { found, undeclared, failures } = await runStorageEngineCheck(
+    const { found, undeclared, schemas, failures } = await runStorageEngineCheck(
       rootDir,
       record.files,
-      record.undeclared
+      record.undeclared,
+      record.schemas
     );
     if (failures.length > 0) {
       console.error('storage engines: the record and the sources disagree:');
@@ -166,7 +203,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       process.exitCode = 1;
     } else
       console.log(
-        `storage engines: ok; ${Object.values(found).flat().length} single-database stores remain in ${Object.keys(found).length} recorded files; ${Object.values(undeclared).flat().length} opener tables are undeclared`
+        `storage engines: ok; ${Object.values(found).flat().length} single-database stores remain in ${Object.keys(found).length} recorded files; ${Object.values(undeclared).flat().length} opener tables are undeclared; ${schemas.length} files apply SQLite schema outside packages/local-schema`
       );
   }
 }

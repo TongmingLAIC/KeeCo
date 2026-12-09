@@ -82,7 +82,7 @@ import {
   artifactsTable,
   openSqliteArtifactMetaStore
 } from '@keeco/artifacts';
-import { credentialRecordsTable, openSqliteCredentialStore } from '@keeco/credentials';
+import { credentialRecordsTable } from '@keeco/credentials';
 import { asrSettingsTable, asrUserPreferencesTable, openSqliteAsrStore } from '@keeco/asr';
 import {
   openSqliteSkillStore,
@@ -101,7 +101,6 @@ import {
   memoryVersionsTable,
   openSqliteCoreMemory
 } from '@keeco/plugins/memory';
-import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   openSqliteExternalAppDataStorage,
   pluginResourceDataRecordsTable
@@ -160,8 +159,7 @@ import {
 import { openSqliteModelCatalogStore } from '../packages/model-gateway/src/catalog/sqlite.js';
 import {
   notificationSystemDeliveryTable,
-  notificationsTable,
-  openSqliteNotificationStore
+  notificationsTable
 } from '../packages/notifications/src/sql-store.js';
 import {
   credentialReferencesTable,
@@ -179,7 +177,6 @@ import {
   meetingAgendaProjectsTable,
   meetingAgendaSourcesTable
 } from '../packages/plugins/src/modules/meeting-agenda/sql-store.js';
-import { openSqliteAgendaStore } from '../packages/plugins/src/modules/meeting-agenda/sqlite.js';
 import {
   compositionArtifactPinsTable,
   compositionHeadsTable,
@@ -209,10 +206,7 @@ import {
 import { openSqliteSkillHubStore } from '../packages/plugins/src/modules/skills/service/src/hub-store-sqlite.js';
 import { openSqliteSkillPublicationStore } from '../packages/plugins/src/modules/skills/service/src/publication-sqlite.js';
 import { skillPublicationRevisionsTable } from '../packages/plugins/src/modules/skills/service/src/publication.js';
-import {
-  openSqliteWhiteboardStore,
-  whiteboardsTable
-} from '../packages/plugins/src/modules/whiteboard/store.js';
+import { whiteboardsTable } from '../packages/plugins/src/modules/whiteboard/store.js';
 import {
   mcpInputDecisionsTable,
   openSqliteMcpInputDecisionStore
@@ -389,6 +383,12 @@ import {
   modelVideoJobsTable,
   openSqliteVideoJobStore
 } from '../packages/model-gateway/src/video/store.js';
+import {
+  applyCredentialsSchema,
+  applyMeetingAgendaSchema,
+  applyNotificationsSchema,
+  applyWhiteboardSchema
+} from '@keeco/local-schema';
 
 const VIDEO_OWNERS = async () => [];
 
@@ -565,7 +565,7 @@ export const declaredStores: readonly {
   { tables: [connectionEgressAuditTable], open: openSqliteEgressAuditStore },
   {
     tables: [credentialRecordsTable],
-    open: (db) => openSqliteCredentialStore(db, new SecretsBox({ masterKey: generateMasterKey() }))
+    open: applyCredentialsSchema
   },
   { tables: [credentialReferencesTable], open: openSqliteAppStoreCredentialReferences },
   {
@@ -671,7 +671,7 @@ export const declaredStores: readonly {
   },
   {
     tables: [meetingAgendaSourcesTable, meetingAgendaEventsTable, meetingAgendaProjectsTable],
-    open: openSqliteAgendaStore
+    open: applyMeetingAgendaSchema
   },
   { tables: [modelPublicationRevisionsTable], open: openSqliteModelPublicationRevisionStore },
   {
@@ -712,7 +712,7 @@ export const declaredStores: readonly {
   },
   {
     tables: [notificationsTable, notificationSystemDeliveryTable],
-    open: openSqliteNotificationStore
+    open: applyNotificationsSchema
   },
   { tables: [opsAuditTrailTable], open: openSqliteOpsStore },
   { tables: [globalTagsTable, tagsAuditLogTable], open: openSqliteTags },
@@ -750,7 +750,7 @@ export const declaredStores: readonly {
       return openSqliteStandardSkillOwnerStore(db);
     }
   },
-  { tables: [whiteboardsTable], open: openSqliteWhiteboardStore },
+  { tables: [whiteboardsTable], open: applyWhiteboardSchema },
   { tables: [workflowExecutionsTable], open: openSqliteWorkflowExecutionStore },
   {
     tables: [

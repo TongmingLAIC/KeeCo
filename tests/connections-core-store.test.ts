@@ -10,7 +10,6 @@ import {
 } from './helpers/connection-auth-commit-contract.js';
 import { assertRefreshContract } from './helpers/connection-refresh-contract.js';
 import { assertExternalAccountBinding } from './helpers/connection-external-account-contract.js';
-import { openSqliteCredentialStore } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import type { ProviderAppInput } from '@keeco/contracts';
 import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
@@ -21,6 +20,7 @@ import {
   type ConnectionIndexRecord,
   type ProviderAppOwner
 } from '@keeco/connections';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 /**
  * 连接核心存储（SQLite 端）的行为契约（§4.4）：应用幂等登记、外部账号

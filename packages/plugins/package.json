@@ -313,9 +313,9 @@
       "types": "./dist/modules/meeting-agenda/personal.d.ts",
       "default": "./dist/modules/meeting-agenda/personal.js"
     },
-    "./agenda/sqlite": {
-      "types": "./dist/modules/meeting-agenda/sqlite.d.ts",
-      "default": "./dist/modules/meeting-agenda/sqlite.js"
+    "./agenda/store": {
+      "types": "./dist/modules/meeting-agenda/sql-store.d.ts",
+      "default": "./dist/modules/meeting-agenda/sql-store.js"
     },
     "./todos/remote": {
       "types": "./dist/modules/personal-todos/remote.d.ts",
@@ -1788,10 +1788,6 @@
     "./builtin/meeting-agenda/personal": {
       "types": "./dist/modules/meeting-agenda/personal.d.ts",
       "default": "./dist/modules/meeting-agenda/personal.js"
-    },
-    "./builtin/meeting-agenda/sqlite": {
-      "types": "./dist/modules/meeting-agenda/sqlite.d.ts",
-      "default": "./dist/modules/meeting-agenda/sqlite.js"
     },
     "./builtin/personal-todos/remote": {
       "types": "./dist/modules/personal-todos/remote.d.ts",

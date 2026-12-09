@@ -9,15 +9,10 @@ import { newEntityId } from '@keeco/ids';
 import { afterEach, expect, it } from 'vitest';
 import Fastify from 'fastify';
 import { createWhiteboardPlugin } from '@keeco/plugins/whiteboard';
-import {
-  openSqliteWhiteboardStore,
-  objectBody,
-  boardSvg,
-  objectSvg,
-  type BoardActor
-} from '@keeco/plugins/whiteboard';
+import { objectBody, boardSvg, objectSvg, type BoardActor } from '@keeco/plugins/whiteboard';
 import { drawingHistory } from '../packages/plugins/src/modules/whiteboard/client/history.js';
 import { mountWhiteboards } from '../apps/api/src/whiteboards.js';
+import { openSqliteWhiteboardStore } from './helpers/local-stores.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

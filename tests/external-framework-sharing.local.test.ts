@@ -25,7 +25,7 @@ import {
   parseFrameworkMcpConfig
 } from '../apps/api/src/local-mcp-discovery.js';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { NotificationService, openSqliteNotificationStore } from '@keeco/plugins/notifications';
+import { NotificationService } from '@keeco/plugins/notifications';
 import { configSchema } from '@keeco/config';
 import { discoverCodexExecutable } from '@keeco/plugins/external-agents';
 import { customMcpSupply } from '../apps/api/src/custom-mcp-connector.js';
@@ -34,6 +34,7 @@ import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { AgentRpc } from '../packages/plugins/src/modules/external-agents/rpc.js';
+import { openSqliteNotificationStore } from './helpers/local-stores.js';
 
 const codex = await discoverCodexExecutable(process.env.PATH);
 async function fixture(localMcpListeners: () => Promise<string[]> = async () => []) {

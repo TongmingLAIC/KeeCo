@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { credentialKey } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import type { Decision, HostFacts, Principal } from '@keeco/contracts';
 import {
@@ -18,6 +18,7 @@ import {
 import { feishuProviderDefinition } from '../packages/plugins/src/modules/feishu/provider/provider.js';
 import { createFeishuNativeCalendarConnector } from '../packages/plugins/src/modules/feishu/provider/calendar.js';
 import { assertFeishuLegacyMigrationContract } from './helpers/feishu-legacy-migration-contract.js';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 it.each(['web', 'worker', 'desktop', 'mobile'] as const)(

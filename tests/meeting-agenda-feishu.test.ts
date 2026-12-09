@@ -8,18 +8,10 @@ import Fastify from 'fastify';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
-import {
-  openSqliteCredentialStore,
-  credentialKey,
-  createCredentialsPlugin
-} from '@keeco/credentials';
+import { credentialKey, createCredentialsPlugin } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { ConnectionsService, createConnectionsPlugin } from '@keeco/connections';
-import {
-  createAgendaService,
-  openSqliteAgendaStore,
-  type AgendaMeetingPort
-} from '@keeco/plugins/agenda';
+import { createAgendaService, type AgendaMeetingPort } from '@keeco/plugins/agenda';
 import { createMeetingAgendaPlugin } from '@keeco/plugins/agenda';
 import {
   createFeishuConnectionPlugin,
@@ -29,6 +21,7 @@ import {
   FEISHU_CALLBACK_PATH
 } from '@keeco/plugins/feishu';
 import { mountFeishuConnection } from '../apps/api/src/feishu-connection.js';
+import { openSqliteAgendaStore, openSqliteCredentialStore } from './helpers/local-stores.js';
 
 const clean: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

@@ -55,9 +55,11 @@ import {
   createNativeAgentCatalogPlugin,
   projectExternalActivity
 } from '@keeco/plugins/external-agents';
-import { NotificationService, openSqliteNotificationStore } from '@keeco/plugins/notifications';
+import { applyNotificationsSchema } from '@keeco/local-schema';
+import { NotificationService, SqlNotificationStore } from '@keeco/plugins/notifications';
 import { createLocalProjectFoldersPlugin } from '@keeco/plugins/projects';
 import { openSqliteProjects } from '@keeco/plugins/sessions';
+import { sqliteEngine } from '@keeco/storage/driver';
 import { createSpeechPlugin } from '@keeco/plugins/speech';
 import type { FastifyRequest } from 'fastify';
 import { homedir as terminalHomeDirectory, userInfo } from 'node:os';
@@ -547,8 +549,9 @@ export async function composeHostServices(d: IdentityScope) {
       return businessPermissions.withApplicationPolicy(actor.userId, capability, action);
     }
   });
+  await applyNotificationsSchema(d.database);
   const { service: notifications, producer: notificationProducer } = NotificationService.managed(
-    await openSqliteNotificationStore(d.database),
+    new SqlNotificationStore(sqliteEngine(d.database)),
     notificationAuthority.admission,
     async () => {
       await d.database.query('SELECT id FROM app_notifications LIMIT 0');

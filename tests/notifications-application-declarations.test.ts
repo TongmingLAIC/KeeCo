@@ -1,4 +1,4 @@
-import { NotificationService, openSqliteNotificationStore } from '@keeco/plugins/notifications';
+import { NotificationService } from '@keeco/plugins/notifications';
 import { notificationTools } from '@keeco/plugins/notifications';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -25,6 +25,7 @@ import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { hostPluginBinding, hostPluginScope, setHostPluginEnabled } from './helpers/host-plugin.js';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
+import { openSqliteNotificationStore } from './helpers/local-stores.js';
 
 it.each([false, true])(
   'validates genuine notifications tool consumers and native declarations with Session binding=%s',

@@ -7,7 +7,7 @@ import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
-import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { credentialKey } from '@keeco/credentials';
 import {
   openSqliteAppStoreCatalog,
   openSqliteAppStoreInstallations
@@ -16,6 +16,7 @@ import type { AppStoreOperation, AppStorePreparationScope } from '@keeco/contrac
 import { ExternalAppData } from '../apps/api/src/external-app-data.js';
 import { openSqliteExternalAppDataStorage } from '../apps/api/src/external-app-data-storage.js';
 import { testHost, testScope } from './helpers/app-store-preparation.js';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 async function fixture(leaseMs = 10_000) {
   const root = await mkdtemp(join(tmpdir(), 'keeco-preparation-consumption-'));

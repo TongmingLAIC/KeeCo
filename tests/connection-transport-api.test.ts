@@ -5,7 +5,7 @@ import {
   createConnectorPlugin,
   createInMemoryTestConnector
 } from '@keeco/connections';
-import { openSqliteCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
+import { createCredentialsPlugin } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { createDeviceConnectorPlugin } from '../packages/plugins/src/modules/connections/devices/index.js';
 import { registerConnectorRoutes } from '../apps/api/src/connectors.js';
@@ -23,6 +23,7 @@ import Fastify, { type FastifyRequest } from 'fastify';
 import { registerConnectionTransportRoutes } from '../apps/api/src/connection-transport.js';
 import { readSessionToken } from '../apps/api/src/session-auth.js';
 import type { FastifyInstance } from 'fastify';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 /**
  * B-batch connection transport routes (interfaces.md §9.3) — WRITTEN, NOT

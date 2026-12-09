@@ -3,9 +3,10 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
-import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { credentialKey } from '@keeco/credentials';
 import { SecretsAccess, SecretsBox, generateMasterKey, type MasterKeyState } from '@keeco/secrets';
 import { newEntityId } from '@keeco/ids';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 async function fixture() {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-credential-keyring-'));

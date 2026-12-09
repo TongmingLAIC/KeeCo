@@ -11,10 +11,11 @@ import { resolvePersonalDataRoot } from '@keeco/storage/dataroot';
 import { SqliteDatabase } from '@keeco/storage/local';
 import { operationScopes } from '@keeco/contracts';
 import { SqlConnectionCoreStore } from '@keeco/connections';
-import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { credentialKey } from '@keeco/credentials';
 import { openSqliteAppStoreCredentialReferences } from '@keeco/plugin-platform/resources';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { hostPluginBinding, setHostPluginEnabled } from './helpers/host-plugin.js';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 // Real local composition/HTTP/SQLite/sealing; seeded authorization metadata is
 // a protocol fixture, not evidence of a successful Feishu platform authorization.

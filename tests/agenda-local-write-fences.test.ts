@@ -9,11 +9,11 @@ import { openSqliteProjects, openSqliteSessionStore } from '@keeco/plugins/sessi
 import {
   createAgendaService,
   createAgendaMeetingPort,
-  openSqliteAgendaStore,
   type AgendaService,
   type AgendaStore
 } from '@keeco/plugins/agenda';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
+import { openSqliteAgendaStore } from './helpers/local-stores.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

@@ -71,7 +71,8 @@ import {
   createSecretInputAuthMethod,
   personalHostFacts
 } from '@keeco/plugins/connections';
-import { openSqliteCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
+import { SqlCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
+import { applyCredentialsSchema } from '@keeco/local-schema';
 import { createEnterpriseLinkPlugin } from '@keeco/plugins/enterprise-link';
 import {
   openSqliteAccountClaimStore,
@@ -564,8 +565,9 @@ export async function composeRuntime(d: BootScope) {
     credentialOwnerChecks
       .getStore()
       ?.set(JSON.stringify([sql, params]), { sql, params, expectRows: 1 });
+  if (secrets) await applyCredentialsSchema(database);
   const credentialStore = secrets
-    ? await openSqliteCredentialStore(database, () => secrets.box(), {
+    ? new SqlCredentialStore(sqliteEngine(database), () => secrets.box(), {
         collect: (work) => credentialOwnerChecks.run(new Map(), work),
         collected: () => [...(credentialOwnerChecks.getStore()?.values() ?? [])]
       })

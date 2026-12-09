@@ -6,12 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
-import {
-  credentialKey,
-  SqlCredentialStore,
-  openSqliteCredentialStore,
-  type CredentialStore
-} from '@keeco/credentials';
+import { credentialKey, SqlCredentialStore, type CredentialStore } from '@keeco/credentials';
 import {
   AppStoreCredentialReferenceService,
   type AppStoreCredentialReferenceInput,
@@ -23,6 +18,7 @@ import {
   AppStoreCredentialReferences
 } from '../packages/plugin-platform/src/resources/credential-reference-store.js';
 import { isolatedAppStorePg } from './helpers/app-store-pg.js';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 // Original-domain callbacks are deterministic protocol checks, not production root wiring.
 for (const engine of ['sqlite', 'postgres'] as const)

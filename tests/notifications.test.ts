@@ -11,10 +11,10 @@ import {
   InMemoryNotificationStore,
   NotificationService,
   SqlNotificationStore,
-  openSqliteNotificationStore,
   type CreateNotification,
   type NotificationStore
 } from '@keeco/plugins/notifications';
+import { openSqliteNotificationStore } from './helpers/local-stores.js';
 
 /**
  * P15 batch 1 contract: user notifications (legacy notifications module —

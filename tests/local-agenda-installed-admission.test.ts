@@ -8,9 +8,10 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { openSqliteAgendaStore, type AgendaInvocation } from '@keeco/plugins/agenda';
+import { type AgendaInvocation } from '@keeco/plugins/agenda';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { localAgendaAuthority } from '../apps/api/src/local-agenda-authority.js';
+import { openSqliteAgendaStore } from './helpers/local-stores.js';
 
 it('admits only an explicitly bound installed sync and retains policy, invocation and final source guards', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-agenda-installed-admission-'));

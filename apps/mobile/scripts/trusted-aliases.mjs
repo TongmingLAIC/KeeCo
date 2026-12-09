@@ -32,10 +32,11 @@ export function trustedAliases(repoRoot) {
       repoRoot,
       'packages/plugins/src/modules/meeting-agenda/personal.ts'
     ),
-    '@keeco/plugins/agenda/sqlite': resolve(
+    '@keeco/plugins/agenda/store': resolve(
       repoRoot,
-      'packages/plugins/src/modules/meeting-agenda/sqlite.ts'
+      'packages/plugins/src/modules/meeting-agenda/sql-store.ts'
     ),
+    '@keeco/local-schema': resolve(repoRoot, 'packages/local-schema/src/index.ts'),
 
     '@keeco/contracts/interaction-provider': resolve(
       repoRoot,

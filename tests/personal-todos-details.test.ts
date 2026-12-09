@@ -6,8 +6,9 @@ import { SqliteDatabase } from '@keeco/storage';
 import { emptyTodoDetails, nextTodoOccurrence, todoWallToInstant } from '@keeco/contracts';
 import { newEntityId, isEntityId } from '@keeco/ids';
 import { PersonalTodos, deliverTodoReminders } from '@keeco/plugins/todos';
-import { NotificationService, openSqliteNotificationStore } from '@keeco/plugins/notifications';
+import { NotificationService } from '@keeco/plugins/notifications';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
+import { openSqliteNotificationStore } from './helpers/local-stores.js';
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const fn of cleanup.reverse()) await fn();
