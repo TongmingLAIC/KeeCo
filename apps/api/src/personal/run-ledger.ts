@@ -51,7 +51,7 @@ import { officeHistoryInputGuard } from '../local-office-history-input.js';
 import { createLocalOfficeMaintenanceAuthorizer } from '../local-office-maintenance-evidence.js';
 import { createLocalOfficeWorkingResourceContributor } from '../local-office-working-context.js';
 import { createLocalRunCompaction } from '../local-session-compaction.js';
-import { createSqliteOfficeUseAuthorizer } from '@keeco/plugins/documents';
+import { officeUseAuthorizer } from '@keeco/plugins/documents';
 import { openLocalWorkflowExecution } from '../local-workflow-execution.js';
 import { runBindingReader, type HostRuns, type RunOrchestration } from '../run-orchestration.js';
 import type { SessionPluginsScope } from './session-plugins.js';
@@ -338,7 +338,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
             ? {
                 port: new SqlRunToolApprovalPort(sqliteEngine(d.database)),
                 runs: runs.store,
-                officeUse: createSqliteOfficeUseAuthorizer(d.database),
+                officeUse: officeUseAuthorizer(sqliteEngine(d.database)),
                 sessionOwnedTools: () => [
                   ...(d.localAuthoring?.sessionOwnedTools() ?? []),
                   ...ownerItemSessionOwnedTools
@@ -695,7 +695,7 @@ export async function composeRunRouting(
           runs: runsLedger.store,
           reader: lineage.reader,
           documents: d.sessionDocuments,
-          sourceScopes: createSqliteOfficeUseAuthorizer(d.database),
+          sourceScopes: officeUseAuthorizer(sqliteEngine(d.database)),
           documentAccess,
           attachmentMetadata: d.sessionAttachments.metadata,
           owner: () => d.owners.current(),
@@ -749,7 +749,7 @@ export async function composeRunRouting(
               ? officeEvidenceAuthorizer(
                   null,
                   d.sessionDocuments,
-                  createSqliteOfficeUseAuthorizer(d.database),
+                  officeUseAuthorizer(sqliteEngine(d.database)),
                   documentAccess,
                   runsLedger.store,
                   d.sessionAttachments.metadata,

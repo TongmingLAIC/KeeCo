@@ -5,8 +5,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
-import { meetingPartsSqliteMigration } from '../packages/plugins/src/modules/meeting/parts.js';
-import { createSqliteMeetingStore } from '@keeco/plugins/meeting';
+import { meetingPartsSqliteMigration } from '@keeco/local-schema';
 import { authorizeMeetingResearch } from '../packages/agent-runtime/src/store/meeting-research-authorization.js';
 import {
   emptyMeetingDraft,
@@ -15,6 +14,7 @@ import {
   mergeMeetingSnapshot,
   type SessionMeeting
 } from '@keeco/contracts';
+import { createSqliteMeetingStore } from './helpers/local-stores.js';
 
 it.each([false, true])(
   'migrates complete legacy parts atomically (invalid=%s)',

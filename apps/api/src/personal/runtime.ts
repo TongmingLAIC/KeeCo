@@ -94,7 +94,7 @@ import { LocalConnectedModels } from '../local-connected-models.js';
 import { configureLocalModelTransport } from '../local-data-models.js';
 import { createLocalGraphPort } from '../local-graph.js';
 import { LocalMaintenanceSweep, pinLegacyOwnerDatabase } from '../local-maintenance.js';
-import { createSqliteOfficeUseAuthorizer } from '@keeco/plugins/documents';
+import { officeUseAuthorizer } from '@keeco/plugins/documents';
 import { createLocalPlatformRuntime } from '../runtime.js';
 import { SessionCommandPlugins } from '../session-command-plugins.js';
 import { createLocalActorResolver, localCapabilities } from '../local-entry.js';
@@ -156,7 +156,7 @@ export async function composeRuntime(d: BootScope) {
                 return 'authorization-required';
               return createSessionToolApprovalPolicy({
                 runs: runs.store,
-                officeUse: createSqliteOfficeUseAuthorizer(database),
+                officeUse: officeUseAuthorizer(sqliteEngine(database)),
                 sessionOwnedTools: () => [
                   ...(d.localAuthoring?.sessionOwnedTools() ?? []),
                   ...ownerItemSessionOwnedTools

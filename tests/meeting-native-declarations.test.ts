@@ -20,7 +20,6 @@ import {
 } from '@keeco/execution-plane';
 import { SessionService } from '@keeco/plugins/sessions';
 import {
-  createSqliteMeetingStore,
   createMeetingService,
   createMeetingTaskPort,
   createSessionMeetingTaskTools,
@@ -31,6 +30,7 @@ import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
 import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src/harness/approval-core.js';
 import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
+import { createSqliteMeetingStore } from './helpers/local-stores.js';
 
 it.each(['organizer', 'research'])(
   'checks original %s producer, Session admission, declaration, native dispatch and meeting policy',

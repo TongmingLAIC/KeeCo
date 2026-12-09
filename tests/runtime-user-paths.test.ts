@@ -6,7 +6,7 @@ import { afterEach, expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { openSqliteCoreMemory, memoryOrganizationPlugin } from '@keeco/plugins/memory';
+import { memoryOrganizationPlugin } from '@keeco/plugins/memory';
 import { modelSelectionPlugin, sealModelDispatchInput } from '@keeco/harness';
 import { createModelRoutingPlugin, type ModelSelectionRequest } from '@keeco/execution-plane';
 import { openSqliteAutomationStore, createAutomationPlugin } from '@keeco/automation';
@@ -22,6 +22,7 @@ import { InMemoryPluginPlatformStore, StandardPluginService } from '@keeco/plugi
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import type { ModelView } from '@keeco/model-gateway';
 import { mountModelRouting, modelRoutingStore } from '../apps/api/src/model-routing.js';
+import { openSqliteCoreMemory } from './helpers/local-stores.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

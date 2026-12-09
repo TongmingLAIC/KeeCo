@@ -3,7 +3,6 @@
   "files": {
     "apps/api/src/agent-store-authority.ts": ["pgAgentStoreAuthority"],
     "apps/api/src/automations.ts": ["pgAutomationRunProjection", "pgAutomationStore"],
-    "apps/api/src/document-collaboration.ts": ["openSqliteDocumentCollaboration"],
     "apps/api/src/external-app-data-storage.ts": ["openSqliteExternalAppDataStorage"],
     "apps/api/src/feedback-store.ts": ["openSqliteReplyFeedbackStore"],
     "apps/api/src/model-store-authority.ts": ["pgModelStoreAuthority"],
@@ -135,17 +134,6 @@
     ],
     "packages/plugins/src/modules/agents/platform/src/sqlite.ts": ["openSqliteAgentPlatformStore"],
     "packages/plugins/src/modules/data/repository-sqlite.ts": ["openSqliteDataRepository"],
-    "packages/plugins/src/modules/meeting/sqlite.ts": ["createSqliteMeetingStore"],
-    "packages/plugins/src/modules/memory/engine/src/core-memory-sqlite-owner.ts": [
-      "openSqliteCoreMemory"
-    ],
-    "packages/plugins/src/modules/memory/engine/src/core-memory-sqlite.ts": [
-      "openSqliteCoreMemory"
-    ],
-    "packages/plugins/src/modules/office/session-tool-sqlite.ts": [
-      "createSqliteOfficeUseAuthorizer",
-      "createSqliteOfficeUseTool"
-    ],
     "packages/plugins/src/modules/office/template-catalog.ts": [
       "pgOfficeTemplateCatalog",
       "pgSql",
@@ -340,6 +328,7 @@
       "interaction_owner_migration",
       "interaction_state"
     ],
+    "packages/local-schema/src/core-memory.ts": ["memory_owner_legacy_commands"],
     "packages/model-gateway/src/catalog/sqlite.ts": [
       "model_catalog_account_preferences",
       "model_catalog_legacy_records",
@@ -409,9 +398,6 @@
       "knowledge_subscription_speech_voice_options",
       "knowledge_subscription_speech_voices"
     ],
-    "packages/plugins/src/modules/memory/engine/src/core-memory-sqlite-owner.ts": [
-      "memory_owner_legacy_commands"
-    ],
     "packages/plugins/src/modules/memory/host/local-client.ts": [
       "linkeemem_client_target",
       "linkeemem_local_server"
@@ -462,7 +448,6 @@
     ]
   },
   "schemas": [
-    "apps/api/src/document-collaboration.ts",
     "apps/api/src/external-app-data-storage.ts",
     "apps/api/src/feedback-store.ts",
     "apps/api/src/framework-mcp-registry.ts",
@@ -554,8 +539,6 @@
     "packages/plugins/src/modules/klein/host/workflow.ts",
     "packages/plugins/src/modules/knowledge-subscription/host/plans.ts",
     "packages/plugins/src/modules/knowledge/open.ts",
-    "packages/plugins/src/modules/meeting/sqlite.ts",
-    "packages/plugins/src/modules/memory/engine/src/core-memory-sqlite-owner.ts",
     "packages/plugins/src/modules/memory/host/local-client.ts",
     "packages/plugins/src/modules/office/template-catalog.ts",
     "packages/plugins/src/modules/personal-todos/service.ts",

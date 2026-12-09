@@ -66,6 +66,6 @@ export {
   openOfficeUseWrites
 } from './writing.js';
 export * from './session-tool.js';
-export * from './session-tool-sqlite.js';
+export * from './session-tool-local.js';
 export { documentReviewScope, verifySessionDocumentReferences } from './document-reference.js';
 export { OFFICE_USE_CAPABILITY } from '@keeco/office/task-policy';

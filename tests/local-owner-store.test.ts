@@ -1,4 +1,3 @@
-import { openSqliteCoreMemory } from '@keeco/memory';
 import { openSqliteInteractionStore } from '@keeco/interaction-runtime';
 import { sha256Hex } from '@keeco/contracts/sha256';
 import { saveScopedMemorySchema } from '@keeco/contracts';
@@ -21,6 +20,7 @@ import {
   migrateLocalOwnerTables,
   type OutboundCredentialSealer
 } from '@keeco/identity';
+import { openSqliteCoreMemory } from './helpers/local-stores.js';
 
 describe('local owner authority (isolated SQLite)', () => {
   let directory: string;

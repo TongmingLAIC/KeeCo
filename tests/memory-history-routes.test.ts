@@ -6,9 +6,9 @@ import Fastify from 'fastify';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { openSqliteCoreMemory } from '@keeco/memory';
 import type { ScopedMemoryActor } from '@keeco/execution-plane';
 import { registerCoreMemoryRoutes } from '../apps/api/src/core-memory.js';
+import { openSqliteCoreMemory } from './helpers/local-stores.js';
 
 it('serves a bounded revision index and one authorized version without weakening erasure or authentication', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-memory-history-routes-'));

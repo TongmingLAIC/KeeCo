@@ -24,7 +24,7 @@ import {
   SqlSessionMessageEvidenceSource,
   nativeSessionHistoryContext
 } from '@keeco/execution-plane';
-import { createSqliteOfficeUseAuthorizer } from '@keeco/plugins/documents';
+import { officeUseAuthorizer } from '@keeco/plugins/documents';
 import { createRunToolApprovalPolicyCore } from '../../packages/execution-plane/src/harness/approval-core.js';
 import { verifySessionDocumentReferences } from '@keeco/plugins/documents';
 import { startPersonalLocal } from './warm-personal-local.js';
@@ -829,7 +829,7 @@ export function officeSelectedNativeTests(group: OfficePermissionGroup) {
           ]
         );
         const execution = await openRun(references);
-        const authorize = createSqliteOfficeUseAuthorizer(db);
+        const authorize = officeUseAuthorizer(sqliteEngine(db));
         expect(
           await authorize({
             runId: execution.run.id,

@@ -5,10 +5,10 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { openSqliteCoreMemory } from '@keeco/plugins/memory';
 import { openSqliteHandoffStore } from '@keeco/session';
 import type { ScopedMemoryActor } from '@keeco/execution-plane';
 import { LocalMemoryHandoff } from '../apps/api/src/local-memory-handoff.js';
+import { openSqliteCoreMemory } from './helpers/local-stores.js';
 
 it('moves complete memory versions under the original ID into an independently authorized empty scope', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-memory-handoff-'));
