@@ -68,10 +68,12 @@ if (
 if (config.dev?.ui || browserRequested) {
   await assertDevelopmentPortAvailable(config.dev?.ui?.upstream ?? 'http://127.0.0.1:5173');
 }
-// Temporarily reverted to the stock Electron binary: renaming the exe flips
-// app.isPackaged (36 dependent branches in main.ts), which broke dev boot with
-// desktop_template_missing. The taskbar identity anchor moves to an
-// AUMI-carrying Start Menu shortcut (feat/dev-taskbar-identity rework).
+// The stock Electron binary is spawned unchanged. Windows taskbar identity for
+// development is anchored by the `KeeCo (Dev)` Start Menu shortcut's
+// System.AppUserModel.ID, registered once by `npm run setup:dev-shell`; the
+// dev host then declares the matching AppUserModelId in apps/desktop/src/main.ts.
+// Renaming or resource-editing electron.exe is not an option: it flips
+// Electron's app.isPackaged detection and every packaged-mode branch with it.
 const electronBinary = desktopLocal
   ? await prepareDevDesktopRuntime(createRequire(import.meta.url)('electron') as string)
   : null;

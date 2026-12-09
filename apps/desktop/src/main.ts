@@ -351,11 +351,10 @@ class DesktopHost {
 
   async start(): Promise<void> {
     // Match electron-builder.yml so installed Windows shortcuts and native toasts share an identity.
-    // Development hosts skip the AUMI on purpose: a registered dev entry would
-    // appear in Start Menu search, and launching it just starts a bare Electron
-    // shell with no app — the dev taskbar identity rides on the rcedit'ed exe
-    // metadata instead.
-    if (process.platform === 'win32' && app.isPackaged) app.setAppUserModelId('com.keeco.desktop');
+    // Development hosts declare the same AUMI as the `KeeCo (Dev)` Start Menu
+    // shortcut registered by `npm run setup:dev-shell`; the taskbar then groups
+    // the dev host under that shortcut instead of a bare Electron entry.
+    if (process.platform === 'win32') app.setAppUserModelId('com.keeco.desktop');
     await app.whenReady();
     this.settingsPath = join(app.getPath('userData'), 'desktop-settings.json');
     const settings = await readDesktopSettings(this.settingsPath);
