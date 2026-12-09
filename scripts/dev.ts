@@ -146,6 +146,9 @@ function startApi() {
         electronBinary!,
         [
           resolve('apps/desktop'),
+          // Dev-only CDP port: lets tooling attach to the Electron renderer for
+          // live layout/pointer diagnostics (e.g. the palette flyout).
+          '--remote-debugging-port=9333',
           ...(linuxKeychainSwitch ? ['--password-store=gnome-libsecret'] : []),
           ...(localBrowser ? [browserOpened ? '--dev-browser=resume' : '--dev-browser=open'] : []),
           ...(mode === 'both' ? ['--with-desktop-window'] : []),
