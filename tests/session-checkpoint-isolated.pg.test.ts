@@ -3,7 +3,7 @@ import { beforeAll, afterAll, it, expect } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { SqlSessionPersistence } from '@keeco/plugin-platform';
 import {
   Session,
@@ -11,6 +11,7 @@ import {
   SessionLogOffset,
   SessionOwnershipLostError
 } from '@keeco/harness/runtime/session';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 let pool: ReturnType<typeof createPool>, peer: ReturnType<typeof createPool>, schema: string;
 const contexts: Context[] = [];
 beforeAll(async () => {
@@ -19,14 +20,14 @@ beforeAll(async () => {
   schema = 'resource_checkpoint_' + newEntityId().replaceAll('-', '');
   pool = createPool({ ...config.database, schema, maxConnections: 2 }, () => {});
   peer = createPool({ ...config.database, schema, maxConnections: 2 }, () => {});
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
 });
 afterAll(async () => {
   for (const ctx of contexts) await ctx.fiber.dispose();
   await peer?.end();
   if (pool) {
     try {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }

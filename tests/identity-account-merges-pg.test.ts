@@ -1,4 +1,4 @@
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -7,7 +7,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type { ConnectionsService } from '@keeco/connections';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   SqlAccountIdentityStore,
   AccountMergeStore,
@@ -96,7 +96,7 @@ async function worldSchema(): Promise<{ pool: Pool }> {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   return { pool };
 }
 

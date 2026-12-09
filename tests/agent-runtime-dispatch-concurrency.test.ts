@@ -1,10 +1,10 @@
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import {
   AgentRunService,
   EchoModelAdapter,
@@ -655,7 +655,7 @@ if (existsSync(databaseConfig)) {
       }
     };
     cleanups.push(close);
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     return { store: new PgRunStore(pool), close };
   });
 }

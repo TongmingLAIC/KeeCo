@@ -1,15 +1,14 @@
 import { cordisOfficeMount } from './helpers/cordis-office-mount.js';
 import { orgSyncTestSource } from './helpers/org-sync-source.js';
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
 import { Context } from '@keeco/cordis';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig, type AppConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   IdentityService,
   SqlIdentityStore,
@@ -40,7 +39,7 @@ describePg('seven defects: durable business behavior', () => {
     if (!base.database) throw new Error('Database required');
     config = { ...base, database: { ...base.database, schema } };
     pool = createPool(config.database!, () => {});
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
   });
   afterAll(async () => {
     try {

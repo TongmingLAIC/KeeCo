@@ -1,10 +1,10 @@
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   ACCOUNT_CLAIM_MATERIAL_TTL_MS,
   AccountClaimMaterialError,
@@ -51,7 +51,7 @@ async function world(): Promise<{ pool: Pool; schema: string }> {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   return { pool, schema };
 }
 

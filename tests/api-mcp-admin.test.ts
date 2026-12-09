@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { configSchema, loadConfig, type DatabaseConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
+import { createPool, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import {
   IdentityService,
   SqlIdentityStore,
@@ -31,6 +31,7 @@ import {
   trustedPluginExecutors,
   unregisterTrustedPluginExecutorInstance
 } from '../apps/api/src/plugin-execution.js';
+import { migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /**
  * P25d round-25 HTTP management surface: approval/revocation of installed MCP
@@ -84,7 +85,7 @@ async function pgDatabaseOnce(): Promise<DatabaseConfig> {
   isolatedDatabase.connectionString = connection.toString();
   const setup = createPool(isolatedDatabase, () => {});
   try {
-    await migrate(setup, resolve('migrations'), isolatedDatabase.schema);
+    await migrateTestSchema(setup, isolatedDatabase.schema);
   } finally {
     await setup.end();
   }

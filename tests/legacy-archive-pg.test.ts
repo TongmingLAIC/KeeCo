@@ -4,13 +4,14 @@ import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig, type DatabaseConfig } from '@keeco/config';
-import { createPool, InMemoryObjectStore, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, InMemoryObjectStore, postgresEngine } from '@keeco/storage';
 import {
   LegacyTraceArchiveError,
   TraceStore,
   archiveLegacyTraces,
   decodeTraceArchive
 } from '@keeco/traces';
+import { migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /**
  * Legacy trace cold-archive rehearsal — WRITTEN by the coding session,
@@ -166,7 +167,7 @@ describePg('legacy trace cold-archive (PostgreSQL)', () => {
     admin = createPool({ ...fileConfig.database, maxConnections: 2 }, () => {});
     await admin.query(`CREATE SCHEMA ${sourceSchema}`);
     cleanup.push(sourceSchema, schemaName);
-    await migrate(setup, resolve('migrations'), schemaName);
+    await migrateTestSchema(setup, schemaName);
     pool = createPool(scoped, () => {});
 
     await pool.query(

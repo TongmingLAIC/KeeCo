@@ -1,4 +1,4 @@
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { createModelProviderFetch } from '@keeco/model-gateway';
 import { buildApp } from '../apps/api/src/app.js';
 
@@ -86,7 +86,7 @@ run('personal provider in isolated full API assembly', () => {
     });
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       await new Promise<void>((done) => upstream.listen(0, '127.0.0.1', done));
       const addr = upstream.address();
       if (!addr || typeof addr === 'string') throw Error('Socket required');

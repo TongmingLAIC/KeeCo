@@ -1,12 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { PgRunStore } from '@keeco/agent-runtime';
-import { migrate } from '@keeco/storage';
 import { pgSessionStore } from '@keeco/session';
-import { openMigratedTestPool } from './helpers/bounded-test-database.js';
+import { openMigratedTestPool, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const databaseConfig = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
 const cleanups: (() => Promise<unknown>)[] = [];
@@ -148,7 +146,7 @@ describe.skipIf(!existsSync(databaseConfig))(
 
       const schema = (await pool.query<{ schema: string }>('SELECT current_schema() AS schema'))
         .rows[0]!.schema;
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const goals = await pool.query(
         `SELECT id,objective,status,next_wake,"authorization" FROM session_goals
          WHERE id IN ($1,$2)`,

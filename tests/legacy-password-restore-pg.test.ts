@@ -4,8 +4,9 @@ import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig, type DatabaseConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { restoreLegacyPasswordHashes } from '@keeco/identity';
+import { migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /**
  * Legacy password-hash restore rehearsal — WRITTEN by the coding session,
@@ -50,7 +51,7 @@ describePg('legacy password restore rehearsal (PostgreSQL)', () => {
     setup = createPool({ ...scoped, maxConnections: 2 }, () => {});
     admin = createPool({ ...fileConfig.database, maxConnections: 2 }, () => {});
     await admin.query(`CREATE SCHEMA ${sourceSchema}`);
-    await migrate(setup, resolve('migrations'), schemaName);
+    await migrateTestSchema(setup, schemaName);
     pool = createPool(scoped, () => {});
 
     // Identity world: five forced-reset mapped rows covering every outcome —

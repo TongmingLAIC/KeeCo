@@ -1,5 +1,5 @@
 import { createModelProviderFetch } from '@keeco/model-gateway';
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import { cordisOfficeMount } from './helpers/cordis-office-mount.js';
 import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
 import {
@@ -22,7 +22,7 @@ import { Pool } from 'pg';
 import { Context, type Fiber } from '@keeco/cordis';
 import type { ExecutionWorkerOptions } from '@keeco/execution-plane';
 import { configSchema, loadConfig, type AppConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   AgentAuthoringService,
   AgentLifecycleService,
@@ -90,7 +90,7 @@ describePg('published automation through API and independent worker', () => {
     heldModel = undefined;
     releaseModel = undefined;
     pool = createPool(database, () => {}, configSchema.parse({}).runtime.authority);
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     requests = [];
     provider = createServer(async (req, res) => {
       let body = '';

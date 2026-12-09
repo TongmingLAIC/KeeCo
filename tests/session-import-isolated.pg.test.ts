@@ -1,12 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { pgSessionStore } from '@keeco/session';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
   'imports independent history through the migrated PG Session owner without execution or identity replacement',
@@ -16,7 +15,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const schema = 'peer_session_import_' + randomBytes(8).toString('hex');
     const pool = createPool(boundedTestDatabase(config.database, schema), () => {});
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const store = pgSessionStore(pool);
       const input = {
         sessionId: newEntityId(),

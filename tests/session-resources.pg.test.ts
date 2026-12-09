@@ -1,4 +1,4 @@
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import { SqlGenuiStore } from '@keeco/genui';
 import { GenuiSurfaces } from '@keeco/genui';
 /**
@@ -31,7 +31,7 @@ import { registerSessionSurfaceRoutes } from '../apps/api/src/session-surfaces.j
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import type { Pool } from 'pg';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   PgSessionAdmission,
   SqlSessionResourceStore,
@@ -64,7 +64,7 @@ async function freshSchema(prefix: string): Promise<Pool> {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   return pool;
 }
 

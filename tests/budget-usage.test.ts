@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { it, expect } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -11,9 +11,9 @@ import {
   openSqliteBudgetReservations,
   type BudgetReservationStore
 } from '@keeco/quota';
-import { SqliteDatabase, createPool, migrate, postgresEngine } from '@keeco/storage';
+import { SqliteDatabase, createPool, postgresEngine } from '@keeco/storage';
 import { loadConfig } from '@keeco/config';
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 async function verify(store: BudgetReservationStore) {
   const tenantId = newEntityId(),
@@ -147,7 +147,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const schema = `goal_usage_${randomBytes(8).toString('hex')}`;
     const pool = createPool({ ...config.database, schema }, () => {});
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       await verify(new SqlBudgetReservations(postgresEngine(pool, { detached: true })));
     } finally {
       try {

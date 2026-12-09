@@ -1,12 +1,12 @@
 import { orgSyncTestSource } from './helpers/org-sync-source.js';
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId, isEntityId } from '@keeco/ids';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { SqlIdentityStore, hashPassword, OrgSyncService } from '@keeco/identity';
@@ -40,7 +40,7 @@ async function world(mode: 'managed' | 'local-default' = 'managed') {
       rmSync(directory, { recursive: true, force: true });
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   const masterKey = generateMasterKey();
   const cookieName = `test_${schema}`;
   const config = configSchema.parse({

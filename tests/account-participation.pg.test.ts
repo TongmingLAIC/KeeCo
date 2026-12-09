@@ -1,4 +1,8 @@
-import { boundedTestDatabase } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { cp, mkdtemp, readdir, rm } from 'node:fs/promises';
@@ -33,7 +37,7 @@ describePg('account participation with real authentication and PostgreSQL', () =
     const pool = createPool(database, () => {});
     let app: FastifyInstance | undefined;
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const enterpriseId = newEntityId();
       const adminId = newEntityId();
       const identities = new SqlIdentityStore(postgresEngine(pool, { detached: true }));
@@ -354,7 +358,7 @@ describePg('account participation with real authentication and PostgreSQL', () =
         await app?.close();
       } finally {
         try {
-          await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+          await dropTestSchema(pool, schema);
         } finally {
           await pool.end();
         }
@@ -414,7 +418,7 @@ describePg('account participation with real authentication and PostgreSQL', () =
       await expect(service.resolve('old-one', 'old-two')).rejects.toMatchObject({
         code: 'context_unavailable'
       });
-      expect(await migrate(pool, resolve('migrations'), schema)).toEqual([]);
+      expect(await migrateTestSchema(pool, schema)).toEqual([]);
       // Historical billing binds this subject to its original account. An import
       // cannot delete and reuse its ID while that attribution exists.
       await expect(
@@ -426,7 +430,7 @@ describePg('account participation with real authentication and PostgreSQL', () =
       expect((await service.list('old-two')).accountId).toBe(second.accountId);
     } finally {
       try {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
         await rm(directory, { recursive: true, force: true });

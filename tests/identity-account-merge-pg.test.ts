@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   AccountMergeError,
   SqlAccountIdentityStore,
@@ -12,6 +12,7 @@ import {
   hashSessionToken,
   type AccountMergeTokenResolver
 } from '@keeco/identity';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 type Pool = ReturnType<typeof createPool>;
 
@@ -46,12 +47,12 @@ async function world(): Promise<{ pool: Pool; schema: string }> {
   const pool = createPool({ ...config.database, schema }, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   return { pool, schema };
 }
 

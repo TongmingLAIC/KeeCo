@@ -1,13 +1,16 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresIsolatedEngine, postgresEngine } from '@keeco/storage';
+import { createPool, postgresIsolatedEngine, postgresEngine } from '@keeco/storage';
 import { SqlCreatorStore, captureCreatorCreation } from '@keeco/creator-runtime';
 import { SqlAgentPlatformStore } from '@keeco/agent-platform';
 import { creatorAgentOriginContract } from './helpers/creator-agent-origin.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import {
   creatorEvidenceJob,
   creatorEvidenceContext,
@@ -24,7 +27,7 @@ test('PG commits Creator origin with its job, preserves it across pools and refu
   const pool = createPool(database, () => {}),
     reader = createPool(database, () => {});
   try {
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const first = new SqlCreatorStore(postgresIsolatedEngine(pool)),
       second = new SqlCreatorStore(postgresIsolatedEngine(reader));
     const linked = await creatorAgentOriginContract(

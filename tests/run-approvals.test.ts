@@ -1,8 +1,7 @@
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import { SqlRunToolApprovalPort } from '@keeco/plugin-platform';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
 import { Context } from '@keeco/cordis';
@@ -10,7 +9,7 @@ import type { Pool } from 'pg';
 import type { SideEffect, ToolApprovalMode } from '@keeco/contracts';
 import { toolReviewApprovalPrefix } from '@keeco/contracts';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { MonitorService } from '@keeco/monitor';
 import {
   AgentRunService,
@@ -54,7 +53,7 @@ for (const backend of ['memory', 'pg'] as const) {
         if (!config.database) throw new Error('PostgreSQL configuration required');
         schema = `approvals_${randomBytes(8).toString('hex')}`;
         pool = createPool({ ...config.database, schema }, () => {});
-        await migrate(pool, resolve('migrations'), schema);
+        await migrateTestSchema(pool, schema);
         store = new PgRunStore(pool);
       } else store = new InMemoryRunStore();
     });

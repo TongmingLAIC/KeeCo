@@ -3,15 +3,14 @@ import {
   SqlCostGovernanceStore,
   webCostGovernanceHost
 } from '../apps/api/src/storage/cost-governance-store.js';
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import Fastify from 'fastify';
 import type { Pool } from 'pg';
 import { describe, it, expect } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { MonthlyBudgetService, billingPeriod } from '@keeco/usage';
 import { registerMonthlyQuotaAdmin } from '../apps/api/src/monthly-quota-admin.js';
@@ -39,7 +38,7 @@ run('monthly quota administration on an isolated real ledger', () => {
     const pool = createPool({ ...config.database, schema }, () => {});
     const app = Fastify();
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const tenant = newEntityId(),
         user = newEntityId(),
         stranger = newEntityId(),

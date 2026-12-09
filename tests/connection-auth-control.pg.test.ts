@@ -1,10 +1,9 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { createPool, migrate, postgresIsolatedEngine } from '@keeco/storage';
+import { createPool, postgresIsolatedEngine } from '@keeco/storage';
 import {
   SqlConnectionCoreStore,
   type AuthAttemptRecord,
@@ -13,7 +12,11 @@ import {
 import { SqlCredentialStore, credentialKey } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { openRuntimePluginControls } from '../apps/api/src/runtime-plugin-management.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 const path = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
 const test = existsSync(path) ? it : it.skip;
@@ -25,7 +28,7 @@ test('fences delayed admission and publication against shared PostgreSQL control
   const pool = createPool(database, () => {});
   const other = createPool(database, () => {});
   try {
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const core = new SqlConnectionCoreStore(postgresIsolatedEngine(pool));
     const controls = await openRuntimePluginControls({ pool }, 'isolated-control');
     const methodControl = (await controls.authorizationSnapshot('keeco.auth.device-code'))!;

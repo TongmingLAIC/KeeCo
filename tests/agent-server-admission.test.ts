@@ -1,11 +1,14 @@
-import { boundedTestDatabase } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
 import { buildApp } from '../apps/api/src/app.js';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   AgentAdmissionService,
   AgentAuthoringService,
@@ -228,12 +231,12 @@ async function database() {
   const pool = createPool(config, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   return { pool, config };
 }
 pg('server admission (PostgreSQL)', () => {

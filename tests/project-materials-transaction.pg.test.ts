@@ -6,10 +6,10 @@ import { newEntityId } from '@keeco/ids';
 import { SqlDocumentStore, createDocumentContentStore, documentDigest } from '@keeco/document';
 import { afterEach, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, pgTransaction, postgresEngine } from '@keeco/storage';
+import { createPool, pgTransaction, postgresEngine } from '@keeco/storage';
 import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
 import { pgProjects, pgProjectMaterials } from '@keeco/session';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -39,7 +39,7 @@ async function world(maxConnections: number) {
   });
   const directory = await mkdtemp(resolve(tmpdir(), 'keeco-materials-transaction-'));
   cleanup.push(() => rm(directory, { recursive: true, force: true }));
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   const registered = await accounts.register({
     email: 'projects-transaction@example.test',
     password: 'Projects-Transaction-Isolated-2026',

@@ -1,11 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { newEntityId, isEntityId } from '@keeco/ids';
 import { importProductionModelCatalog } from '../packages/model-gateway/src/catalog/production-import.js';
+import { migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const run = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 run('production model mapping in isolated schemas', () => {
@@ -17,7 +17,7 @@ run('production model mapping in isolated schemas', () => {
       source = `model_source_${suffix}`;
     const pool = createPool({ ...config.database, schema }, () => {});
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const tenantId = newEntityId();
       await pool.query(
         "INSERT INTO identity_tenants(id,name,kind) VALUES ($1,'Imported','organization')",

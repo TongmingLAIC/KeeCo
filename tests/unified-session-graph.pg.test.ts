@@ -26,7 +26,7 @@ import { randomBytes } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import type { Pool } from 'pg';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import type {
   ControlEdge,
   NodeSpec,
@@ -53,6 +53,7 @@ import {
   type SessionExecutionPort,
   PgSessionDelegationStore
 } from '@keeco/session';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 // ---- Compile-lane fixtures (same frozen producer as tests/graph-plan.test.ts) ----------
 
@@ -278,12 +279,12 @@ async function freshSchema(prefix: string): Promise<Pool> {
   const pool = createPool(database, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   return pool;
 }
 

@@ -1,10 +1,8 @@
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { it, expect } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { loadConfig } from '@keeco/config';
-import { migrate } from '@keeco/storage';
-import { openMigratedTestPool } from './helpers/bounded-test-database.js';
+import { migrateTestSchema, openMigratedTestPool } from './helpers/bounded-test-database.js';
 
 const pgConfig = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
 
@@ -63,7 +61,7 @@ it.skipIf(!existsSync(pgConfig))(
           saved.set(mark, { withdrawn: index === 0 && bodies[1] === 'replacement', body });
         }
       }
-      await migrate(db, resolve('migrations'), schema);
+      await migrateTestSchema(db, schema);
       for (const [id, { withdrawn, body }] of saved) {
         const { rows } = await db.query(
           'SELECT redacted,excerpt,note,detail,h.revision FROM highlights h JOIN highlight_ops o ON o.highlight_id=h.id WHERE h.id=$1',

@@ -3,13 +3,7 @@ import { existsSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig, type DatabaseConfig } from '@keeco/config';
-import {
-  acquireRuntimeAdmission,
-  createPool,
-  databaseStatus,
-  migrate,
-  postgresEngine
-} from '@keeco/storage';
+import { acquireRuntimeAdmission, createPool, databaseStatus, postgresEngine } from '@keeco/storage';
 import {
   AgentRunService,
   EchoModelAdapter,
@@ -27,6 +21,7 @@ import {
   SqlOutboundStore,
   type OutboundCipher
 } from '@keeco/channels';
+import { migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const suite = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 suite('independent APIs sharing business data', () => {
@@ -42,7 +37,7 @@ suite('independent APIs sharing business data', () => {
     const loaded = await loadConfig('.local/test-database.yaml');
     config = { ...loaded.database!, schema: `execution_${randomBytes(6).toString('hex')}` };
     admin = createPool(config, () => {});
-    await migrate(admin, 'migrations', config.schema);
+    await migrateTestSchema(admin, config.schema);
     a = createPool(config, () => {}, 'api-a');
     b = createPool(config, () => {}, 'api-b');
   }, 60000);

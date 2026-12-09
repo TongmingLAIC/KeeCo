@@ -5,7 +5,7 @@ import { Context } from '@keeco/cordis';
 import { composeExecutionWorker } from '@keeco/execution-plane';
 import { newEntityId } from '@keeco/ids';
 import { standardMcpPluginKey } from '@keeco/protocol-mcp';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,7 +13,11 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../apps/api/src/app.js';
 import { loopbackPeer } from './fixtures/mcp-installed/helpers.js';
-import { boundedTestDatabase } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { cordisOfficeMount } from './helpers/cordis-office-mount.js';
 
 const databaseConfig = resolve(
@@ -41,7 +45,7 @@ describePg('independent worker standard MCP ownership (PostgreSQL)', () => {
     const closeFixtures = async () => {
       const stopped = await Promise.allSettled([worker?.close(), app?.app.close(), peer.close()]);
       try {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         try {
           await pool.end();
@@ -57,7 +61,7 @@ describePg('independent worker standard MCP ownership (PostgreSQL)', () => {
         );
     };
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const config = configSchema.parse({
         database,
         identity: { cookieName: `mcp_${randomBytes(6).toString('hex')}` },

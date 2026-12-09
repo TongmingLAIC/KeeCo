@@ -16,7 +16,11 @@ import {
   SqlModelCatalogStore
 } from '@keeco/model-gateway';
 import { registerModelCatalogRoutes } from '../apps/api/src/model-catalog.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 const databaseConfig = process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-database.yaml';
 it.skipIf(!existsSync(databaseConfig))(
@@ -70,7 +74,7 @@ it.skipIf(!existsSync(databaseConfig))(
         'INSERT INTO protocol_route_graphs(tenant_id,graph) VALUES ($1,$2),($3,$4),($5,$6)',
         [tenant, graph(first), otherTenant, graph(first), newEntityId(), { nodes: [], edges: [] }]
       );
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const store = new SqlModelCatalogStore(postgresEngine(pool, { detached: true }), {
         preferences: { owner: 'account' }
       });

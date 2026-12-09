@@ -1,10 +1,10 @@
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
+import { createPool, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
   SqlSkillHubStore,
@@ -40,7 +40,7 @@ async function fixture() {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   const skills = new SkillService(new SqlSkillStore(postgresEngine(pool, { detached: true })));
   const store = new SqlSkillHubStore(postgresIsolatedEngine(pool));
   const versions = new Map(

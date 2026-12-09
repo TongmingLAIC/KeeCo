@@ -1,4 +1,8 @@
-import { boundedTestDatabase } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -6,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { buildApp } from '../apps/api/src/app.js';
 import { canUseSessionAuthoring } from '../packages/execution-plane/src/session-authoring-access.js';
 
@@ -20,7 +24,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const pool = createPool(database, () => {});
     let app: Awaited<ReturnType<typeof buildApp>>['app'] | undefined;
     try {
-      await migrate(pool, 'migrations', schema);
+      await migrateTestSchema(pool, schema);
       app = (
         await buildApp(
           configSchema.parse({
@@ -116,7 +120,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       expect(await canUseSessionAuthoring(pool, owner)).toBe(false);
     } finally {
       await app?.close();
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
       await rm(directory, { recursive: true, force: true });
     }

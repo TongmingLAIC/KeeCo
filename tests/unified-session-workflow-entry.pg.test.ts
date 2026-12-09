@@ -21,7 +21,7 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Pool, QueryResultRow } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   ModelCatalogService,
@@ -49,6 +49,7 @@ import { PgSessionAdmission, pgSessionStore, type SqlSessionStore } from '@keeco
 import { newEntityId } from '@keeco/ids';
 import { modelCallGraph as graphSpec } from './helpers/graph-driver-fixtures.js';
 import { graphPrincipal } from './helpers/graph-bound-fixture.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -69,12 +70,12 @@ async function freshSchema(): Promise<Pool> {
   const pool = createPool(database, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   return pool;
 }
 

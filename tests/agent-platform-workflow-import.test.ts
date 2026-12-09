@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   AgentPlatformError,
   InMemoryAgentPlatformStore,
@@ -12,6 +12,7 @@ import {
   externalWorkflowNativeNodeId,
   SqlAgentPlatformStore
 } from '@keeco/agent-platform';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /**
  * P12c batch 5b workflow import contract: the coze/bisheng adapters convert
@@ -379,12 +380,12 @@ describePg('workflow import (PostgreSQL)', () => {
     const pool = createPool({ ...fileConfig.database, schema }, () => {});
     cleanup.push(async () => {
       try {
-        await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
       }
     });
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     return {
       authoring: new WorkflowAuthoringService(
         new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {

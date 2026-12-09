@@ -17,6 +17,7 @@ import {
 } from '@keeco/model-gateway';
 import { buildApp } from '../apps/api/src/app.js';
 import { MatterService, PgMatterStore } from './helpers/retired-matter/index.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const suite = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 
@@ -197,7 +198,7 @@ suite('account model defaults and historical retirement (isolated TEST)', () => 
       const before = (
         await pool.query('SELECT to_jsonb(m) AS row FROM matters m WHERE id=$1', [record.id])
       ).rows[0].row;
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       app = (await buildApp(config)).app;
       const migrated = await request('GET', '/api/self/v1/models/default');
       expect(migrated).toMatchObject({
@@ -300,7 +301,7 @@ suite('account model defaults and historical retirement (isolated TEST)', () => 
     } finally {
       await app?.close();
       try {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
         rmSync(directory, { recursive: true, force: true });

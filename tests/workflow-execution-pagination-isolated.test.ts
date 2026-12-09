@@ -1,12 +1,12 @@
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import Fastify from 'fastify';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { SqliteDatabase, createPool, migrate, postgresEngine } from '@keeco/storage';
+import { SqliteDatabase, createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
   type AgentPlatformStore,
@@ -20,7 +20,11 @@ import {
   type CreateWorkflowExecution
 } from '@keeco/execution-plane';
 import { registerWorkflowExecutionRoutes } from '../apps/api/src/workflow-executions.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 // Actual queue records and HTTP reads in isolated storage. No runtime/model/tool substitute.
 for (const driver of ['sqlite', 'postgres'] as const) {
@@ -44,7 +48,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
         if (!config.database) throw new Error('Isolated TEST database required');
         schema = `workflow_pages_${randomBytes(6).toString('hex')}`;
         pool = createPool(boundedTestDatabase(config.database, schema), () => {});
-        await migrate(pool, resolve('migrations'), schema);
+        await migrateTestSchema(pool, schema);
         store = new SqlWorkflowExecutionStore(postgresEngine(pool, { detached: true }));
         platform = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
           personalDataOwner: 'accountId'

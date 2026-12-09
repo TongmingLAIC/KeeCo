@@ -1,12 +1,16 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { resolve } from 'node:path';
 import { beforeAll, afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   InMemorySkillStore,
   SqlSkillStore,
@@ -383,7 +387,7 @@ describe.runIf(existsSync(databaseConfig))('skills lifecycle (pg)', () => {
     const config = await loadConfig(databaseConfig);
     if (!config.database) throw new Error('Integration database is not configured');
     pool = createPool(boundedTestDatabase(config.database, schema), () => {});
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     await pool.query(
       "INSERT INTO identity_tenants(id,name,kind,status) VALUES($1,'Isolated Skills','personal','active')",
       [tenantId]

@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   CURRENT_HASH_SCHEME,
   GatewayKeyError,
@@ -15,6 +15,7 @@ import {
   legacySha256Hex,
   type GatewayApiKeyStore
 } from '@keeco/model-gateway';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /**
  * P09 batch 2: gateway API key lifecycle. The same contract suite runs over
@@ -165,7 +166,7 @@ if (existsSync(databaseConfig)) {
   afterEach(async () => {
     if (!pool) return;
     try {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
       pool = null;
@@ -176,7 +177,7 @@ if (existsSync(databaseConfig)) {
     if (!config.database) throw new Error('Integration database is not configured');
     schema = `gateway_access_${randomBytes(8).toString('hex')}`;
     pool = createPool({ ...config.database, schema }, () => {});
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
   };
   accessContract('PostgreSQL', async () => {
     await reset();

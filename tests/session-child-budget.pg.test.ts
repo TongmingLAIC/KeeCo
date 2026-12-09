@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import type { Pool } from 'pg';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import {
   InMemoryRunStore,
   PgRunStore,
@@ -14,6 +14,7 @@ import {
   type RunStore
 } from '@keeco/agent-runtime';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const close: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -27,12 +28,12 @@ async function pgFixture() {
   const pool = createPool({ ...config.database, schema }, () => {});
   close.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
   });
-  await migrate(pool, 'migrations', schema);
+  await migrateTestSchema(pool, schema);
   return { store: new PgRunStore(pool), pool };
 }
 async function seed(store: RunStore, id: string, limits = budget, now = new Date()) {

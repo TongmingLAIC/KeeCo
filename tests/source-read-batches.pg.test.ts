@@ -1,10 +1,11 @@
+import { migrateTestSchema } from './helpers/bounded-test-database.js';
 import { testDocumentContent } from './helpers/document-content.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { pgSessionStore } from '@keeco/session';
 import { SqlDocumentStore, documentDigest } from '@keeco/document';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
@@ -20,7 +21,7 @@ it.skipIf(!existsSync(configPath))(
     const schema = `source_batches_${randomBytes(8).toString('hex')}`;
     const pool = createPool({ ...config.database, schema }, () => {});
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const store = pgSessionStore(pool);
       for (const [sessionId, tenantId] of [
         ['session', 'tenant'],
@@ -186,7 +187,7 @@ it.skipIf(!existsSync(configPath))(
       documentQueries.mockRestore();
     } finally {
       vi.restoreAllMocks();
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   },

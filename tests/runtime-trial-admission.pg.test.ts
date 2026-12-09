@@ -9,6 +9,7 @@ import {
   createPool,
   migrate
 } from '@keeco/storage';
+import { migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const close: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -108,7 +109,7 @@ suite('trial deployment guard on PostgreSQL (bounded startup checks)', () => {
     await expect(assertTrialSchema(db)).rejects.toThrow('trial_migration_required');
     await migrate(pool, 'migrations', db.schema, { throughVersion: '0182' });
     await expect(assertTrialSchema(db)).rejects.toThrow('trial_migration_required');
-    await migrate(pool, 'migrations', db.schema);
+    await migrateTestSchema(pool, db.schema);
     await expect(assertTrialSchema(db)).resolves.toBeUndefined();
   });
 });

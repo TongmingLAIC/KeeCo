@@ -12,11 +12,12 @@ import { Context } from '@keeco/cordis';
 import { SqlCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
 import { createFeishuChannelAdapter } from '@keeco/plugins/feishu/channels';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
-import { createPool, migrate, postgresIsolatedEngine, postgresEngine } from '@keeco/storage';
+import { createPool, postgresIsolatedEngine, postgresEngine } from '@keeco/storage';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -43,7 +44,7 @@ describePg('structured channel messages with PostgreSQL credentials and receipts
       );
     });
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const credentials = new SqlCredentialStore(postgresIsolatedEngine(pool), box);
       await writeChannelGrant(credentials, 'tenant', 'feishu', {
         appId: 'app',
@@ -112,7 +113,7 @@ describePg('structured channel messages with PostgreSQL credentials and receipts
     } finally {
       vi.unstubAllGlobals();
       await ctx.fiber.dispose();
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   }, 30_000);

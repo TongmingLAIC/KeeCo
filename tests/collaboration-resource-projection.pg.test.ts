@@ -2,11 +2,10 @@
  * Native Office execution is covered by person-document-execution.pg.test.ts. */
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import Fastify from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   SqlSessionResourceStore,
   SessionResources,
@@ -23,6 +22,7 @@ import {
   SqlDocumentRevisionSource
 } from '../packages/execution-plane/src/session-resource-authority.js';
 import { registerCollaborationResourceRoutes } from './helpers/retired-api/collaboration-resources.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 
@@ -37,7 +37,7 @@ describePg('Session resource repair after collaboration projection retirement', 
     const owner: SessionActorRef = { type: 'human', id: 'owner', authorityCeiling: scope };
     const sessionId = 'resource-session';
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const store = pgSessionStore(pool);
       await store.createSession({
         ...scope,
@@ -176,7 +176,7 @@ describePg('Session resource repair after collaboration projection retirement', 
       ).toBeNull();
     } finally {
       await app.close();
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   });

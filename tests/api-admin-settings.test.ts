@@ -16,7 +16,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { MonthlyBudgetService } from '@keeco/usage';
 import { IdentityService, SqlIdentityStore } from '@keeco/identity';
@@ -24,7 +24,11 @@ import { SecretsBox } from '@keeco/secrets';
 import { registerAdminRoutes } from '../apps/api/src/admin-surfaces.js';
 import { registerLoginHostRoutes } from '../apps/api/src/login-hosts.js';
 import { registerEnterpriseAuthRoutes } from '../apps/api/src/enterprise-auth.js';
-import { openMigratedTestPool } from './helpers/bounded-test-database.js';
+import {
+  dropTestSchema,
+  migrateTestSchema,
+  openMigratedTestPool
+} from './helpers/bounded-test-database.js';
 
 function pgMonthlyQuotaAdmin(pool: Pool) {
   const budget = new MonthlyBudgetService(pool);
@@ -122,7 +126,7 @@ async function makeAuthSettingsApp(): Promise<FastifyInstance> {
   // Applying the long migration chain in two transactions bounds relation locks.
   const pool = await openMigratedTestPool(database, cleanup, '0253');
   const schema = (await pool.query('SELECT current_schema() AS name')).rows[0].name;
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   return makeApp(pool);
 }
 
@@ -134,12 +138,12 @@ describePg('admin + settings surfaces (PostgreSQL)', () => {
     const pool: Pool = createPool({ ...fileConfig.database, schema }, () => {});
     cleanup.push(async () => {
       try {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
       }
     });
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const app = await makeApp(pool);
     const runId = randomBytes(4).toString('hex');
     const email = `it-admin-${runId}@keeco.local`;
@@ -284,12 +288,12 @@ describePg('admin + settings surfaces (PostgreSQL)', () => {
     const pool: Pool = createPool({ ...fileConfig.database, schema }, () => {});
     cleanup.push(async () => {
       try {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
       }
     });
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const app = await makeApp(pool);
     const memberId = (
       await pool.query<{ id: string }>(

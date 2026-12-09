@@ -6,13 +6,17 @@ import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { pgProjects, SqlProjects, openSqliteProjects } from '@keeco/session';
 import type { ProjectSessionPage } from '@keeco/contracts';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { buildApp } from '../apps/api/src/app.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 for (const driver of ['sqlite', 'postgres'] as const) {
   const test = driver === 'postgres' && !existsSync('.local/test-database.yaml') ? it.skip : it;
@@ -78,7 +82,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
             await pool.end();
           }
         });
-        await migrate(pool, 'migrations', schema);
+        await migrateTestSchema(pool, schema);
         const host = await buildApp(
           configSchema.parse({
             database,

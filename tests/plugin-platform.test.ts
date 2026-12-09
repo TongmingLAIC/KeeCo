@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import {
   InMemoryPluginPlatformStore,
   lockDependencies,
@@ -17,6 +17,7 @@ import {
   type PluginPlatformStore,
   type RegisterPackageInput
 } from '@keeco/plugin-platform';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /**
  * P10 batch 1: plugin lifecycle contract. Same suite over in-memory and
@@ -1135,7 +1136,7 @@ if (existsSync(databaseConfig)) {
   const schema = `plugin_platform_${randomUUID().replaceAll('-', '')}`;
   afterAll(async () => {
     if (!pool) return;
-    await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+    await dropTestSchema(pool, schema);
     await pool.end();
   });
   const reset = async (): Promise<void> => {
@@ -1143,7 +1144,7 @@ if (existsSync(databaseConfig)) {
     if (!config.database) throw new Error('Integration database is not configured');
     if (!pool) {
       pool = createPool({ ...config.database, schema }, () => {});
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
     }
     await pool.query('TRUNCATE plugin_installations, plugin_packages CASCADE');
   };

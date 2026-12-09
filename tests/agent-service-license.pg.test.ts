@@ -1,14 +1,13 @@
 import { postgresEngine } from '@keeco/storage';
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { SqlAuthorizationAuditStore } from '@keeco/identity';
 import { SqlAgentPlatformStore } from '@keeco/agent-platform';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import { serviceLicenseContract, licenseFixture } from './helpers/agent-service-license.js';
 import { serviceLicenseDelegationContract } from './helpers/agent-service-license-delegation.js';
 describe.skipIf(!existsSync('.local/test-database.yaml'))(
@@ -21,7 +20,7 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
       const database = boundedTestDatabase(config.database, schema);
       const pool = createPool(database, () => {}),
         reader = createPool(database, () => {});
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       return {
         pool,
         store: new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {

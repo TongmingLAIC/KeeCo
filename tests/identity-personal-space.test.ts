@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { MonthlyBudgetService } from '@keeco/usage';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -24,7 +24,7 @@ import {
   type AuthorizationActor
 } from '@keeco/identity';
 import { registerAdminRoutes } from '../apps/api/src/admin-surfaces.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import { openIdentityDirectory } from './helpers/identity-directory.js';
 
 function pgMonthlyQuotaAdmin(pool: Pool) {
@@ -204,7 +204,7 @@ describePg('personal-space administration surfaces (PostgreSQL)', () => {
         await pool.end();
       }
     });
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     return pool;
   }
 

@@ -16,6 +16,7 @@ import {
   type AgentPlatformStore,
   SqlAgentPlatformStore
 } from '@keeco/agent-platform';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -81,7 +82,7 @@ async function database() {
   const pool = createPool({ ...config.database, schema }, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
@@ -301,7 +302,7 @@ const describePg = existsSync('.local/test-database.yaml') ? describe : describe
 describePg('admission commit (PostgreSQL)', () => {
   contract(async () => {
     const db = await database();
-    await migrate(db.pool, resolve('migrations'), db.schema);
+    await migrateTestSchema(db.pool, db.schema);
     return new SqlAgentPlatformStore(postgresEngine(db.pool, { detached: true }), {
       personalDataOwner: 'accountId'
     });
@@ -309,7 +310,7 @@ describePg('admission commit (PostgreSQL)', () => {
 
   it('rolls back a failure after the decision INSERT and succeeds on retry', async () => {
     const db = await database();
-    await migrate(db.pool, resolve('migrations'), db.schema);
+    await migrateTestSchema(db.pool, db.schema);
     const h = await seed(
       new SqlAgentPlatformStore(postgresEngine(db.pool, { detached: true }), {
         personalDataOwner: 'accountId'

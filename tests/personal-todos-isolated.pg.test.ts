@@ -1,12 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { RunningAgents } from '../apps/api/src/running-agents.js';
 import { PersonalTodos } from '../apps/api/src/personal-todos.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 it.skipIf(!existsSync('.local/test-database.yaml'))(
   'runs the real PostgreSQL migration and account task contract in a disposable schema',
   async () => {
@@ -15,7 +15,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const schema = 'home_todos_' + randomBytes(8).toString('hex');
     const pool = createPool({ ...config.database, schema }, () => {});
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const owner = newEntityId(),
         other = newEntityId();
       await pool.query('INSERT INTO identity_accounts(id) VALUES($1),($2)', [owner, other]);
@@ -42,7 +42,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         })
       ).toMatchObject({ completed: true, revision: 2 });
     } finally {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   },

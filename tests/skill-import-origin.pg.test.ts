@@ -1,10 +1,10 @@
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { SqlSkillStore, SkillImportService, SkillService } from '@keeco/skills';
 import type { Pool } from 'pg';
 
@@ -31,7 +31,7 @@ describePg('skill import origin (pg)', () => {
         await pool.end();
       }
     });
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
 
     const service = new SkillService(new SqlSkillStore(postgresEngine(pool, { detached: true })));
     const importer = new SkillImportService(service, async () => importedBody);

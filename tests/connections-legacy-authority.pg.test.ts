@@ -1,15 +1,9 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import {
-  createPool,
-  migrate,
-  postgresIsolatedEngine,
-  postgresTransactionEngine
-} from '@keeco/storage';
+import { createPool, postgresIsolatedEngine, postgresTransactionEngine } from '@keeco/storage';
 import { SqlCredentialStore } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
@@ -17,7 +11,11 @@ import {
   SqlConnectionCoreStore,
   createInMemoryTestConnector
 } from '@keeco/connections';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
 const test = existsSync(configPath) ? it : it.skip;
@@ -51,7 +49,7 @@ test('legacy native-authority checks complete for concurrent holders under a two
   const tenantId = newEntityId(),
     userId = newEntityId();
   try {
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const created = await Promise.allSettled(
       [0, 1].map(async () =>
         service.connect({

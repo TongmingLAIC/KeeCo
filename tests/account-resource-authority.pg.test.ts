@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { pgProjects, pgSessionStore } from '@keeco/session';
 import { readResourceIdentity } from '@keeco/identity';
@@ -15,7 +15,11 @@ import {
   SqlModelCatalogStore
 } from '@keeco/model-gateway';
 import { buildApp } from '../apps/api/src/app.js';
-import { boundedTestDatabase } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { managementCookie } from './helpers/account-world.js';
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
@@ -29,7 +33,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const pool = createPool(database, () => {});
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;
     try {
-      await migrate(pool, 'migrations', schema);
+      await migrateTestSchema(pool, schema);
       api = await buildApp(
         configSchema.parse({
           database,
@@ -374,7 +378,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       ).rejects.toBeDefined();
     } finally {
       await api?.app.close();
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
       rmSync(directory, { recursive: true, force: true });
     }

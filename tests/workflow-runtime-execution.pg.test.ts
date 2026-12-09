@@ -29,12 +29,11 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Pool, QueryResultRow } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   ModelCatalogService,
@@ -121,7 +120,7 @@ suite('workflow runtime execution (P14/F06)', () => {
         await pool.end();
       }
     });
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
 
     // Live openai.chat upstream fixture: echoes `answer:<upstream-model>`;
     // failUpstream flips it to a permanent 400 for the failure-propagation suite.

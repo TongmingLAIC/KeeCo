@@ -77,7 +77,7 @@ it.each(['artifact', 'deployment'] as const)(
     } finally {
       release();
       await Promise.allSettled([first, second]);
-      await owner.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(owner, schema);
       await other.query(`DROP SCHEMA IF EXISTS "${schema}_other" CASCADE`);
       await Promise.all([owner.end(), peer.end(), other.end()]);
     }

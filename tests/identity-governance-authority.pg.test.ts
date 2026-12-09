@@ -12,7 +12,11 @@ import {
   SqlIdentityTransactor,
   SqlIdentityAuditWriter
 } from '@keeco/identity';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 async function world(throughVersion?: string) {
   const config = await loadConfig('.local/test-database.yaml');
@@ -304,7 +308,7 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
             'SELECT user_id,role_id FROM identity_user_roles ORDER BY user_id,role_id'
           )
         ).rows;
-        await migrate(w.pool, resolve('migrations'), w.schema);
+        await migrateTestSchema(w.pool, w.schema);
         expect(
           (
             await w.pool.query(

@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { isEntityId } from '@keeco/ids';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   InMemoryDocumentStore,
   SqlDocumentStore,
@@ -23,6 +23,7 @@ import {
   type DocumentStore,
   type HostClaims
 } from '@keeco/document';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /**
  * P14 batch 1 contract: document authority (legacy CommitBatch / Transact /
@@ -589,12 +590,12 @@ describePg('document authority (PostgreSQL)', () => {
     cleanup.push(async () => {
       await pool.end();
       try {
-        await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await dropTestSchema(admin, schema);
       } finally {
         await admin.end();
       }
     });
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     return new SqlDocumentStore(postgresEngine(pool), testDocumentContent(pool));
   }
 

@@ -14,7 +14,7 @@ import {
   type StorageEngine
 } from '@keeco/storage';
 import { SecretsBox } from '@keeco/secrets';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import { ensureTestLocalOwner, seedLegacyLocalAccount } from './helpers/local-owner.js';
 import {
   ASR_DEFAULT_MODE,
@@ -325,7 +325,7 @@ describePg('asr store (PostgreSQL)', () => {
         await pool.end();
       }
     });
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const engine = postgresEngine(pool, { detached: true });
     return { store: sqlStore(engine), engine };
   }
