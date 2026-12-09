@@ -229,6 +229,12 @@ export function CreateProjectDialog({
       active = false;
     };
   }, [open, folderCapability]);
+  // Full preview path: the ladder root plus the (editable) folder name.
+  const workspaceFullPath = workspace
+    ? workspaceFolder.trim()
+      ? `${workspace.root.replace(/[\\/]+$/, '')}/${workspaceFolder.trim()}`
+      : workspace.root
+    : '';
   function edited() {
     setError('');
     commandKey.current = createClientIdempotencyKey('create-project');
@@ -364,9 +370,12 @@ export function CreateProjectDialog({
               <div className="sess-project-folder-panel-row">
                 <div className="sess-project-folder-panel-copy">
                   {workspace ? (
-                    <p className="sess-project-folder-path" title={workspace.root}>
-                      {workspaceReason(workspace)}
-                    </p>
+                    <>
+                      <p className="sess-project-folder-path" title={workspaceFullPath}>
+                        {workspaceFullPath}
+                      </p>
+                      <p className="sess-muted">{workspaceReason(workspace)}</p>
+                    </>
                   ) : (
                     <p className="sess-muted">{interfaceCopy('正在读取工作区根目录…')}</p>
                   )}
@@ -374,6 +383,15 @@ export function CreateProjectDialog({
                     {interfaceCopy('认可默认值时只需保留文件夹名称；清空则创建不带工作区的项目。')}
                   </p>
                 </div>
+                <ControlButton
+                  htmlType="button"
+                  variant="outlined"
+                  disabled={busy}
+                  loading={choosing}
+                  onClick={() => void chooseFolder()}
+                >
+                  {interfaceCopy('更改位置')}
+                </ControlButton>
               </div>
               <TextInput
                 id={workspaceFieldId}

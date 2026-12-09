@@ -754,6 +754,9 @@
 
 .project-management-files {
   flex: 1 1 auto;
+  /* Bound the panel to the viewport: an unbounded height let the file list
+     stretch the page instead of scrolling inside it (thumb shrank to nothing). */
+  height: clamp(380px, calc(100dvh - 370px), 920px);
   min-height: 380px;
   min-width: 0;
   border: 1px solid var(--keeco-color-split);

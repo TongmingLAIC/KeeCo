@@ -279,7 +279,14 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
           ? candidate
           : 500;
     app.log.error(
-      { requestId: request.id, statusCode, url: request.url.split('?')[0] },
+      {
+        requestId: request.id,
+        statusCode,
+        url: request.url.split('?')[0],
+        // A 500 with no stack is undebuggable from logs alone; pino serializers
+        // emit message + stack for Error instances.
+        err: error
+      },
       'Request failed'
     );
     reply.code(statusCode).send({

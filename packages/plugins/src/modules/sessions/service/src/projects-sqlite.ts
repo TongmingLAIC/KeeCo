@@ -320,7 +320,7 @@ export class SqliteProjects implements ProjectRepository {
             expectRows: 1
           },
           {
-            sql: `INSERT INTO projects(id,tenant_id,${ownership.column},owner_user_id,name,description,revision,created_at,updated_at,local_path,local_device,local_inode,repository_link,appearance,workspace_source) VALUES(?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?)`,
+            sql: `INSERT INTO projects(id,tenant_id,${ownership.column},owner_user_id,name,description,revision,created_at,updated_at,local_path,local_device,local_inode,repository_link,appearance,workspace_source) VALUES(?,?,?,?,?,?,1,?,?,?,?,?,?,?,?)`,
             params: [
               id,
               actor.tenantId,

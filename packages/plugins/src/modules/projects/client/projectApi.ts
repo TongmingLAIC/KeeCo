@@ -86,11 +86,14 @@ export const createFolderProject = (body: {
   appearance?: ProjectView['appearance'];
 }) => apiCommand<{ project: ProjectView }>('/api/v1/projects/local-folder/create', body);
 /** Default workspace preview (feat/project-default-workspace): ladder choice + slug. */
-export const resolveDefaultWorkspace = (name: string) =>
-  apiCommand<ProjectWorkspaceResolution & { folderName: string }>(
-    '/api/v1/projects/workspace/resolve',
-    { name }
-  );
+export const resolveDefaultWorkspace = async (name: string) => {
+  // The host wraps the preview as { workspace }; unwrap here so callers read
+  // root/source/freeBytes directly (previously they read undefined fields).
+  const { workspace } = await apiCommand<{
+    workspace: ProjectWorkspaceResolution & { folderName: string };
+  }>('/api/v1/projects/workspace/resolve', { name });
+  return workspace;
+};
 export const createWorkspaceProject = (body: {
   name: string;
   description: string;
