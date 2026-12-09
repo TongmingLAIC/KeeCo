@@ -133,12 +133,7 @@
       "sqliteAgentPlatformOptions"
     ],
     "packages/plugins/src/modules/agents/platform/src/sqlite.ts": ["openSqliteAgentPlatformStore"],
-    "packages/plugins/src/modules/office/template-catalog.ts": [
-      "pgOfficeTemplateCatalog",
-      "pgSql",
-      "sqliteOfficeTemplateCatalog",
-      "sqliteTemplateBlobs"
-    ],
+    "packages/plugins/src/modules/office/template-catalog.ts": ["pgOfficeTemplateCatalog", "pgSql"],
     "packages/plugins/src/modules/sessions/service/src/admission-pg.ts": ["PgSessionAdmission"],
     "packages/plugins/src/modules/sessions/service/src/authority-handoff.ts": [
       "openSqliteSessionHandoff"
@@ -340,6 +335,16 @@
       "data_publications",
       "data_settings"
     ],
+    "packages/local-schema/src/office-templates.ts": [
+      "office_brand_kits",
+      "office_template_blobs",
+      "office_template_pins",
+      "office_template_receipts",
+      "office_template_revisions",
+      "office_template_uses",
+      "office_templates",
+      "office_user_defaults"
+    ],
     "packages/model-gateway/src/catalog/sqlite.ts": [
       "model_catalog_account_preferences",
       "model_catalog_legacy_records",
@@ -400,16 +405,6 @@
     "packages/plugins/src/modules/memory/host/local-client.ts": [
       "linkeemem_client_target",
       "linkeemem_local_server"
-    ],
-    "packages/plugins/src/modules/office/template-catalog.ts": [
-      "office_brand_kits",
-      "office_template_blobs",
-      "office_template_pins",
-      "office_template_receipts",
-      "office_template_revisions",
-      "office_template_uses",
-      "office_templates",
-      "office_user_defaults"
     ],
     "packages/plugins/src/modules/project-files/local-environments.ts": [
       "local_project_environments"
@@ -532,7 +527,6 @@
     "packages/plugins/src/modules/knowledge-subscription/host/plans.ts",
     "packages/plugins/src/modules/knowledge/open.ts",
     "packages/plugins/src/modules/memory/host/local-client.ts",
-    "packages/plugins/src/modules/office/template-catalog.ts",
     "packages/plugins/src/modules/personal-todos/service.ts",
     "packages/plugins/src/modules/project-files/local-environments.ts",
     "packages/plugins/src/modules/project-files/local-execution.ts",

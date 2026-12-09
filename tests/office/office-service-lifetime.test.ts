@@ -7,10 +7,8 @@ import { SqliteDocumentStore } from '@keeco/document';
 import { ComputeHost, OfficeService, type OfficeServiceOptions } from '@keeco/office';
 import { firstPartyOfficeAuthorizer } from '@keeco/plugins/documents';
 import { ensureTestLocalOwner } from '../helpers/local-owner.js';
-import {
-  sqliteOfficeTemplateCatalog,
-  sqliteTemplateBlobs
-} from '../../packages/plugins/src/modules/office/template-catalog.js';
+import { localTemplateBlobs } from '../../packages/plugins/src/modules/office/template-catalog.js';
+import { sqliteOfficeTemplateCatalog } from '../helpers/local-stores.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -34,7 +32,7 @@ it.each([
     const actor = { tenantId: owner.tenantId, userId: owner.userId };
     const store = new SqliteDocumentStore(db);
     await store.initialize();
-    const templates = await sqliteOfficeTemplateCatalog(db, sqliteTemplateBlobs(db));
+    const templates = await sqliteOfficeTemplateCatalog(db, localTemplateBlobs(db));
     const authority = firstPartyOfficeAuthorizer({ installations: ['local'] });
     let defer = false,
       authorizations = 0;

@@ -24,7 +24,8 @@ import {
   applyCoreMemorySchema,
   applyMeetingSchema,
   applyDataSchema,
-  applyDataDeliverySchema
+  applyDataDeliverySchema,
+  applyOfficeTemplateSchema
 } from '@keeco/local-schema';
 import { SqlModelPublicationRevisionStore } from '@keeco/model-gateway';
 import { SqlOptimizationStore } from '@keeco/optimization-runtime';
@@ -52,6 +53,7 @@ import {
   type SessionAdmissionRunPort
 } from '@keeco/session';
 import { sqliteEngine, type SqliteDriverPort } from '@keeco/storage/driver';
+import { localOfficeTemplateCatalog } from '../../packages/plugins/src/modules/office/template-catalog.js';
 import { createMeetingStore, interruptLocalMeetings } from '@keeco/plugins/meeting';
 import { CallGate, localCoreMemory } from '@keeco/plugins/memory';
 
@@ -224,4 +226,11 @@ export async function openDataAnswerLedger(
 ): Promise<DataAnswerLedger> {
   await applyDataDeliverySchema(db);
   return new DataAnswerLedger(db);
+}
+
+export async function sqliteOfficeTemplateCatalog(
+  ...args: Parameters<typeof localOfficeTemplateCatalog>
+): Promise<ReturnType<typeof localOfficeTemplateCatalog>> {
+  await applyOfficeTemplateSchema(args[0]);
+  return localOfficeTemplateCatalog(...args);
 }
