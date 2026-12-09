@@ -42,7 +42,22 @@ test('sets the narrow margins, creating pageMargins when absent', () => {
   const saved = engine.apply(fixture(), [
     { type: 'setPageMargins', sheetId: 's1', preset: 'narrow' }
   ]);
-  expect(marginsOf(saved.document)).toEqual({ left: 0.25, right: 0.25, top: 0.75, bottom: 0.75 });
+  expect(marginsOf(saved.document)).toEqual({
+    left: 0.25,
+    right: 0.25,
+    top: 0.75,
+    bottom: 0.75,
+    header: 0.3,
+    footer: 0.3
+  });
+  // CT_PageMargins requires header/footer; a freshly created element must carry
+  // them or Excel treats the sheet as corrupt.
+  const part = parseZip(saved.document).entries.find(
+    (entry) => entry.name === 'xl/worksheets/sheet1.xml'
+  )!;
+  const sheet = new TextDecoder().decode(readPartBytes(part, createNodeHost()));
+  expect(sheet).toMatch(/<pageMargins[^>]*header="0\.3"/);
+  expect(sheet).toMatch(/<pageMargins[^>]*footer="0\.3"/);
 });
 
 test('updates existing margins and keeps header/footer margins', () => {
