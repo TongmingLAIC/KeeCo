@@ -5984,6 +5984,24 @@ describe('XLSX worksheet structure edits', () => {
     ).toThrow(/Spreadsheet row visibility/);
   });
 
+  test('hides a mixed range of present and missing rows without overlapping patches', () => {
+    const engine = new XlsxFormatEngine();
+    const source = fixture(
+      `<worksheet xmlns="${SHEET}"><dimension ref="A1:A3"/><sheetData><row r="1"><c r="A1"><v>1</v></c></row><row r="3"><c r="A3"><v>3</v></c></row></sheetData></worksheet>`
+    );
+    // Rows 1 and 3 exist; 2 and 4 are missing. Row 3 is rewritten and also the
+    // anchor row 2 inserts before, so the insert must fold into its replacement.
+    const hidden = engine.apply(source, [
+      { type: 'setRowHidden', sheetId: 's5', row: '1:4', hidden: true }
+    ]);
+    expect(
+      (hidden.metadata as { sheets: { hiddenRows?: number[] }[] }).sheets[0]!.hiddenRows
+    ).toEqual([1, 2, 3, 4]);
+    expect(hidden.metadata).toMatchObject({
+      sheets: [{ cells: expect.arrayContaining([expect.objectContaining({ cell: 'A3' })]) }]
+    });
+  });
+
   test('restyles an existing table without touching its range or columns', () => {
     const engine = new XlsxFormatEngine();
     const partText = (content: Uint8Array, part: string) =>
