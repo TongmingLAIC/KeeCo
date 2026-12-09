@@ -4795,7 +4795,30 @@ function patchPrintHeaderFooter(
         }
       ]);
     }
+    // CT_HeaderFooter sequence: oddHeader, oddFooter, evenHeader, evenFooter,
+    // firstHeader, firstFooter. A new oddHeader/oddFooter must land before any
+    // even/first sibling rather than at the container's close.
+    const order = [
+      'oddHeader',
+      'oddFooter',
+      'evenHeader',
+      'evenFooter',
+      'firstHeader',
+      'firstFooter'
+    ];
+    const insertOffset = (local: string): number => {
+      const position = order.indexOf(local);
+      for (const node of existing.children) {
+        if (node.kind !== 'element' || node.ns !== SHEET) continue;
+        const index = order.indexOf(node.localName);
+        if (index > position) return node.start;
+      }
+      return existing.closeStart;
+    };
     const patches: { start: number; end: number; bytes: Uint8Array }[] = [];
+    // Insertions at the same offset are concatenated in schema order so they
+    // never emit overlapping zero-width patches.
+    const insertions = new Map<number, string[]>();
     const replaceChild = (
       node: XmlElement | undefined,
       local: string,
@@ -4812,16 +4835,27 @@ function patchPrintHeaderFooter(
                 bytes: new TextEncoder().encode(element(root.prefix, local, value))
               }
         );
-      else if (value !== '')
-        patches.push({
-          start: existing.closeStart,
-          end: existing.closeStart,
-          bytes: new TextEncoder().encode(element(root.prefix, local, value))
-        });
+      else if (value !== '') {
+        const offset = insertOffset(local);
+        const values = insertions.get(offset) ?? [];
+        values.push(element(root.prefix, local, value));
+        insertions.set(offset, values);
+      }
     };
     replaceChild(headerNode, 'oddHeader', change.header);
     replaceChild(footerNode, 'oddFooter', change.footer);
-    return patches.length ? applyBytePatches(source, patches) : source;
+    for (const [offset, markup] of insertions)
+      patches.push({
+        start: offset,
+        end: offset,
+        bytes: new TextEncoder().encode(markup.join(''))
+      });
+    return patches.length
+      ? applyBytePatches(
+          source,
+          patches.sort((left, right) => left.start - right.start)
+        )
+      : source;
   }
   const inner =
     (change.header !== undefined ? element(root.prefix, 'oddHeader', change.header) : '') +

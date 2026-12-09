@@ -80,6 +80,20 @@ test('writing header text into a self-closing headerFooter keeps its flags', () 
   expect(flagOf(saved.document)).toBe(true);
 });
 
+test('inserts oddHeader/oddFooter before an existing even/first sibling', () => {
+  const engine = new XlsxFormatEngine();
+  const source = fixture(
+    '<headerFooter differentOddEven="1"><evenHeader>Even</evenHeader><evenFooter>E</evenFooter></headerFooter>'
+  );
+  const saved = engine.apply(source, [
+    { type: 'setPrintHeaderFooter', sheetId: 's1', header: 'Odd', footer: 'F' }
+  ]);
+  const xml = sheetXml(saved.document);
+  // CT_HeaderFooter orders oddHeader, oddFooter, evenHeader, evenFooter.
+  expect(xml.indexOf('<oddHeader>')).toBeLessThan(xml.indexOf('<oddFooter>'));
+  expect(xml.indexOf('<oddFooter>')).toBeLessThan(xml.indexOf('<evenHeader>'));
+});
+
 test('declares setHeaderFooterFirstPage in capabilities', () => {
   const engine = new XlsxFormatEngine();
   expect(engine.capabilities()['commands']).toContain('setHeaderFooterFirstPage');
