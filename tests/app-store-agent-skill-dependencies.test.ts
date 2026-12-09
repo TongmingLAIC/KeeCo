@@ -12,7 +12,6 @@ import {
   SkillPublicationService,
   openSqliteSkillStore,
   SqlSkillStore,
-  openSqliteSkillPublicationStore,
   SqlSkillPublicationStore
 } from '@keeco/skills';
 import {
@@ -42,6 +41,7 @@ import {
   migrateTestSchema
 } from './helpers/bounded-test-database.js';
 import { testHost } from './helpers/app-store-preparation.js';
+import { openSqliteSkillPublicationStore } from './helpers/local-stores.js';
 
 describe.each(['sqlite', 'pg'] as const)(
   'original Agent Skill dependency publication (%s)',

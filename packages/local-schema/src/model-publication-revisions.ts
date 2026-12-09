@@ -1,10 +1,8 @@
-import { sqliteEngine, type SqliteDriverPort } from '@keeco/storage/driver';
-import { SqlModelPublicationRevisionStore } from './revisions.js';
+import { type SqliteDriverPort } from '@keeco/storage/driver';
 
-/** A SQLite host creates the revision table when it opens; the Web host's comes from `migrations/`. */
-export async function openSqliteModelPublicationRevisionStore(
-  db: Pick<SqliteDriverPort, 'query' | 'transaction' | 'transact' | 'coordinate' | 'migrate'>
-): Promise<SqlModelPublicationRevisionStore> {
+export async function applyModelPublicationRevisionSchema(
+  db: Pick<SqliteDriverPort, 'query' | 'coordinate' | 'migrate'>
+): Promise<void> {
   await db.migrate('model-publication-revisions', 1, [
     {
       sql: `CREATE TABLE IF NOT EXISTS model_publication_revisions (
@@ -24,5 +22,4 @@ export async function openSqliteModelPublicationRevisionStore(
       sql: "UPDATE model_publication_revisions SET created_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')"
     }
   ]);
-  return new SqlModelPublicationRevisionStore(sqliteEngine(db));
 }

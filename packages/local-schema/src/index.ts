@@ -5,12 +5,21 @@
  * the store on `sqliteEngine`. An applied step is checksummed by domain and
  * version: never edit one, append the next version.
  */
+export { applyAkoSchema } from './ako.js';
+export { applyCreatorSchema } from './creator.js';
 export { applyCredentialsSchema } from './credentials.js';
+export { applyDataModelBudgetSchema } from './data-model-budget.js';
+export { applyGenuiSchema } from './genui.js';
 export { applyMeetingAgendaSchema } from './meeting-agenda.js';
+export { applyModelPublicationRevisionSchema } from './model-publication-revisions.js';
 export { applyNotificationsSchema } from './notifications.js';
+export { applyOptimizationSchema } from './optimization.js';
 export { applyRunLedgerSchema } from './run-ledger.js';
 export {
   DelegationStoreUnavailableError,
   applySessionDelegationSchema
 } from './session-delegations.js';
+export { applySkillHubContributionSchema } from './skill-hub-contributions.js';
+export { applySkillHubSchema } from './skill-hub.js';
+export { applySkillPublicationSchema } from './skill-publications.js';
 export { applyWhiteboardSchema } from './whiteboard.js';

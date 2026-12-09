@@ -5,18 +5,14 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
-import {
-  SkillService,
-  openSqliteSkillStore,
-  SkillPublicationService,
-  openSqliteSkillPublicationStore
-} from '@keeco/skills';
+import { SkillService, openSqliteSkillStore, SkillPublicationService } from '@keeco/skills';
 import {
   SkillPublicationSource,
   pluginResourceRegistration,
   openComposition,
   sqliteOwnerRegistration
 } from '@keeco/plugins/composition';
+import { openSqliteSkillPublicationStore } from './helpers/local-stores.js';
 it('dispatches only the known Skill producer and refuses captured source calls after provider replacement', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-skill-provider-'));
   const ctx = new Context();

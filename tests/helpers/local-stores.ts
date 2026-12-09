@@ -3,13 +3,30 @@ import {
   type CredentialCommitChecks,
   type CredentialSecretsSource
 } from '@keeco/credentials';
+import { SqlCreatorStore } from '@keeco/creator-runtime';
+import { SqlCreatorTestLedger } from '@keeco/execution-plane';
+import { SqlGenuiStore } from '@keeco/genui';
 import {
+  applyAkoSchema,
+  applyCreatorSchema,
   applyCredentialsSchema,
-  applySessionDelegationSchema,
+  applyDataModelBudgetSchema,
+  applyGenuiSchema,
   applyMeetingAgendaSchema,
+  applyModelPublicationRevisionSchema,
   applyNotificationsSchema,
+  applyOptimizationSchema,
+  applySessionDelegationSchema,
+  applySkillHubContributionSchema,
+  applySkillHubSchema,
+  applySkillPublicationSchema,
   applyWhiteboardSchema
 } from '@keeco/local-schema';
+import { SqlModelPublicationRevisionStore } from '@keeco/model-gateway';
+import { SqlOptimizationStore } from '@keeco/optimization-runtime';
+import { DataModelBudget } from '@keeco/plugins/data';
+import { SqlAkoStore } from '@keeco/plugins/skills';
+import { SqlHubContributionStore, SqlSkillHubStore, SqlSkillPublicationStore } from '@keeco/skills';
 import { createAgendaStore, type AgendaStore } from '@keeco/plugins/agenda';
 import { SqlNotificationStore } from '@keeco/plugins/notifications';
 import { createWhiteboardStore, type WhiteboardStore } from '@keeco/plugins/whiteboard';
@@ -72,4 +89,63 @@ export async function openLocalSessionDelegations(
 ): Promise<SqlSessionDelegationStore> {
   await applySessionDelegationSchema(db);
   return localSessionDelegations(db);
+}
+
+export async function openSqliteAkoStore(db: SqliteDriverPort): Promise<SqlAkoStore> {
+  await applyAkoSchema(db);
+  return new SqlAkoStore(sqliteEngine(db));
+}
+
+export async function openSqliteCreatorStore(
+  db: SqliteDriverPort
+): Promise<{ jobs: SqlCreatorStore; tests: SqlCreatorTestLedger }> {
+  await applyCreatorSchema(db);
+  const engine = sqliteEngine(db);
+  return { jobs: new SqlCreatorStore(engine), tests: new SqlCreatorTestLedger(engine) };
+}
+
+export async function openSqliteOptimizationStore(
+  db: SqliteDriverPort
+): Promise<SqlOptimizationStore> {
+  await applyOptimizationSchema(db);
+  return new SqlOptimizationStore(sqliteEngine(db));
+}
+
+export async function openSqliteModelPublicationRevisionStore(
+  db: SqliteDriverPort
+): Promise<SqlModelPublicationRevisionStore> {
+  await applyModelPublicationRevisionSchema(db);
+  return new SqlModelPublicationRevisionStore(sqliteEngine(db));
+}
+
+export async function openSqliteDataModelBudget(
+  db: SqliteDriverPort,
+  limits?: ConstructorParameters<typeof DataModelBudget>[1]
+): Promise<DataModelBudget> {
+  await applyDataModelBudgetSchema(db);
+  return new DataModelBudget(sqliteEngine(db), limits);
+}
+
+export async function openSqliteGenuiStore(db: SqliteDriverPort): Promise<SqlGenuiStore> {
+  await applyGenuiSchema(db);
+  return new SqlGenuiStore(sqliteEngine(db));
+}
+
+export async function openSqliteHubContributionStore(
+  db: SqliteDriverPort
+): Promise<SqlHubContributionStore> {
+  await applySkillHubContributionSchema(db);
+  return new SqlHubContributionStore(sqliteEngine(db));
+}
+
+export async function openSqliteSkillHubStore(db: SqliteDriverPort): Promise<SqlSkillHubStore> {
+  await applySkillHubSchema(db);
+  return new SqlSkillHubStore(sqliteEngine(db));
+}
+
+export async function openSqliteSkillPublicationStore(
+  db: SqliteDriverPort
+): Promise<SqlSkillPublicationStore> {
+  await applySkillPublicationSchema(db);
+  return new SqlSkillPublicationStore(sqliteEngine(db));
 }

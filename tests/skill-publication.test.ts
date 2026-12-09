@@ -7,13 +7,13 @@ import {
   InMemorySkillStore,
   SkillService,
   SkillPublicationService,
-  openSqliteSkillPublicationStore,
   sha256Digest,
   skillPublicationDigest,
   type SkillPublicationRevision,
   type SkillPublicationStore
 } from '@keeco/skills';
 import { skillPublicationResolver } from '@keeco/execution-plane';
+import { openSqliteSkillPublicationStore } from './helpers/local-stores.js';
 
 const schemaDigest = sha256Digest('fixture-schema');
 function setup() {

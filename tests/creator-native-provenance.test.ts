@@ -15,10 +15,10 @@ import {
 import type { ExecutionPrincipal } from '@keeco/agent-runtime';
 import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import { openTestLocalOwner } from './helpers/local-owner.js';
-import { openSqliteCreatorStore } from '../apps/api/src/local-creator-store.js';
 import { seedToolCreationDispatch } from './helpers/agent-creation-provenance.js';
 import { creatorNativeHost } from './helpers/creator-native-host.js';
 import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
+import { openSqliteCreatorStore } from './helpers/local-stores.js';
 
 const close: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

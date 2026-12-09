@@ -1,9 +1,8 @@
-import type { SqliteDatabase } from '@keeco/storage';
-import { applyDomainMigrations, sqliteEngine } from '@keeco/storage/driver';
-import { SqlAkoStore } from '@keeco/plugins/skills';
+import { applyDomainMigrations, type SqliteDriverPort } from '@keeco/storage/driver';
 
-/** A SQLite host creates the AKO schema when it opens; the Web host's comes from `migrations/`. */
-export async function openSqliteAkoStore(db: SqliteDatabase): Promise<SqlAkoStore> {
+export async function applyAkoSchema(
+  db: Pick<SqliteDriverPort, 'query' | 'coordinate' | 'migrate'>
+): Promise<void> {
   await applyDomainMigrations(db, 'ako', [
     {
       version: 1,
@@ -34,5 +33,4 @@ export async function openSqliteAkoStore(db: SqliteDatabase): Promise<SqlAkoStor
       ]
     }
   ]);
-  return new SqlAkoStore(sqliteEngine(db));
 }

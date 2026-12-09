@@ -12,7 +12,7 @@ import type { SqliteDatabase } from '@keeco/storage';
 import type { ArtifactService } from '@keeco/artifacts';
 import type { ModelCatalogStore } from '@keeco/model-gateway';
 import {
-  openSqliteModelPublicationRevisionStore,
+  SqlModelPublicationRevisionStore,
   PersonalLocalModelAccessPolicy,
   resolveAuthorizedModelById,
   resolveDefaultModelIdentifier
@@ -22,16 +22,17 @@ import {
   createCreatorRegistryPlugin,
   CreatorRegistry,
   CreatorError,
-  type CreatorPin
+  type CreatorPin,
+  SqlCreatorStore
 } from '@keeco/creator-runtime';
 import {
   createOptimizationRegistryPlugin,
   OptimizationRegistry,
-  OptimizationError
+  OptimizationError,
+  SqlOptimizationStore
 } from '@keeco/optimization-runtime';
 import { createAgentOptimizerPlugin, agentOptimizerContribution } from '@keeco/agent-optimizer';
 import { createSkillOptimizerPlugin, skillOptimizerContribution } from '@keeco/skill-optimizer';
-import { openSqliteOptimizationStore } from './local-optimization-store.js';
 import {
   createAgentCreatorPlugin,
   agentCreatorContribution,
@@ -53,16 +54,12 @@ import {
   createPersonalCreatorServices,
   createPersonalOptimizationServices,
   combineDevelopmentServices,
-  type createGovernedAdHocModelCall
+  type createGovernedAdHocModelCall,
+  SqlCreatorTestLedger
 } from '@keeco/execution-plane';
 import type { openLocalAgents } from './local-agents.js';
 import type { openLocalSkills } from './local-skills.js';
-import {
-  openSqliteSkillPublicationStore,
-  type AkoService,
-  type SqlAkoStore
-} from '@keeco/plugins/skills';
-import { openSqliteCreatorStore } from './local-creator-store.js';
+import { SqlSkillPublicationStore, type AkoService, type SqlAkoStore } from '@keeco/plugins/skills';
 import { workflowAuthoringTools } from '@keeco/plugins/workflows';
 import type {
   Composition,
@@ -91,6 +88,13 @@ import {
 import { workflowEditingCatalog } from '@keeco/plugins/agents';
 import { isConnectedModel, type LocalConnectedModels } from './local-connected-models.js';
 import type { ProductDomains } from './shared-domains.js';
+import {
+  applyCreatorSchema,
+  applyModelPublicationRevisionSchema,
+  applyOptimizationSchema,
+  applySkillPublicationSchema
+} from '@keeco/local-schema';
+import { sqliteEngine } from '@keeco/storage/driver';
 
 export async function openLocalAuthoring(options: {
   product: Pick<ProductDomains, 'sessionCreator' | 'sessionOptimization'>;
@@ -543,9 +547,15 @@ export async function openLocalAuthoring(options: {
   }, 2000);
   warmup.unref();
   app.addHook('onClose', () => clearInterval(warmup));
-  const { jobs, tests } = await openSqliteCreatorStore(db);
-  const models = await openSqliteModelPublicationRevisionStore(db);
-  const publications = await openSqliteSkillPublicationStore(db);
+  await applyCreatorSchema(db);
+  await applyModelPublicationRevisionSchema(db);
+  await applySkillPublicationSchema(db);
+  await applyOptimizationSchema(db);
+  const engine = sqliteEngine(db);
+  const jobs = new SqlCreatorStore(engine);
+  const tests = new SqlCreatorTestLedger(engine);
+  const models = new SqlModelPublicationRevisionStore(engine);
+  const publications = new SqlSkillPublicationStore(engine);
   const authorizeExecution: AuthoringExecutionPort['validate'] = async (actor) => {
     if (!(await canAuthor(actor))) throw new CreatorError('creator_unauthorized');
     const session = await options.sessions.getSession(actor, actor.sessionId);
@@ -720,7 +730,7 @@ export async function openLocalAuthoring(options: {
       agents: options.agents.store,
       models,
       skills: publications,
-      jobs: await openSqliteOptimizationStore(db),
+      jobs: new SqlOptimizationStore(engine),
       ako,
       canAuthor,
       selectedModel: async (tenantId, runId) => {

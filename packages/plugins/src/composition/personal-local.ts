@@ -21,7 +21,6 @@ import {
   SqlModelCatalogStore,
   openSqliteModelCatalogStore,
   SqlModelPublicationRevisionStore,
-  openSqliteModelPublicationRevisionStore,
   type CatalogOwnerResolver
 } from '@keeco/model-gateway';
 import {
@@ -40,7 +39,10 @@ import {
   type SessionExecutionPort,
   type SessionSqliteDatabase
 } from '@keeco/session';
-import { applySessionDelegationSchema } from '@keeco/local-schema';
+import {
+  applySessionDelegationSchema,
+  applyModelPublicationRevisionSchema
+} from '@keeco/local-schema';
 import { sqliteEngine } from '@keeco/storage/driver';
 import { createCompositionPlugin, createCompositionRevision } from './preset.js';
 import { personalLocalProfile, type CompositionEntry } from './profiles/index.js';
@@ -455,7 +457,8 @@ export function personalLocalRegistrations(
             ctx.sqliteDatabase,
             options.catalogAccounts
           );
-          const revisions = await openSqliteModelPublicationRevisionStore(ctx.sqliteDatabase);
+          await applyModelPublicationRevisionSchema(ctx.sqliteDatabase);
+          const revisions = new SqlModelPublicationRevisionStore(sqliteEngine(ctx.sqliteDatabase));
           ctx.provide('personalLocalModelCatalog', {
             catalog,
             revisions

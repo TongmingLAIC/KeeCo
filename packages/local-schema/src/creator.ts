@@ -1,12 +1,8 @@
-import type { SqliteDatabase } from '@keeco/storage';
-import { applyDomainMigrations, sqliteEngine } from '@keeco/storage/driver';
-import { SqlCreatorStore } from '@keeco/creator-runtime';
-import { SqlCreatorTestLedger } from '@keeco/execution-plane';
+import { applyDomainMigrations, type SqliteDriverPort } from '@keeco/storage/driver';
 
-/** A SQLite host creates the Creator schema when it opens; the Web host's comes from `migrations/`. */
-export async function openSqliteCreatorStore(
-  db: SqliteDatabase
-): Promise<{ jobs: SqlCreatorStore; tests: SqlCreatorTestLedger }> {
+export async function applyCreatorSchema(
+  db: Pick<SqliteDriverPort, 'query' | 'coordinate' | 'migrate'>
+): Promise<void> {
   await applyDomainMigrations(db, 'session-creations', [
     {
       version: 1,
@@ -34,6 +30,4 @@ export async function openSqliteCreatorStore(
       ]
     }
   ]);
-  const engine = sqliteEngine(db);
-  return { jobs: new SqlCreatorStore(engine), tests: new SqlCreatorTestLedger(engine) };
 }

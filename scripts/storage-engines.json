@@ -6,9 +6,6 @@
     "apps/api/src/document-collaboration.ts": ["openSqliteDocumentCollaboration"],
     "apps/api/src/external-app-data-storage.ts": ["openSqliteExternalAppDataStorage"],
     "apps/api/src/feedback-store.ts": ["openSqliteReplyFeedbackStore"],
-    "apps/api/src/local-ako-store.ts": ["openSqliteAkoStore"],
-    "apps/api/src/local-creator-store.ts": ["openSqliteCreatorStore"],
-    "apps/api/src/local-optimization-store.ts": ["openSqliteOptimizationStore"],
     "apps/api/src/model-store-authority.ts": ["pgModelStoreAuthority"],
     "apps/api/src/plugin-resource-external-containers.ts": ["SqliteExternalAppContainers"],
     "apps/api/src/resident-agent-store.ts": [
@@ -108,9 +105,6 @@
     ],
     "packages/interaction-runtime/src/store-sqlite.ts": ["openSqliteInteractionStore"],
     "packages/model-gateway/src/catalog/legacy-import-pg.ts": ["PgLegacyImportStore"],
-    "packages/model-gateway/src/catalog/revisions-sqlite.ts": [
-      "openSqliteModelPublicationRevisionStore"
-    ],
     "packages/model-gateway/src/catalog/sqlite.ts": ["openSqliteModelCatalogStore"],
     "packages/model-gateway/src/video/store.ts": ["openSqliteVideoJobStore"],
     "packages/plugin-platform/src/artifact-retainer.ts": [
@@ -140,9 +134,7 @@
       "sqliteAgentPlatformOptions"
     ],
     "packages/plugins/src/modules/agents/platform/src/sqlite.ts": ["openSqliteAgentPlatformStore"],
-    "packages/plugins/src/modules/data/budget.ts": ["openSqliteDataModelBudget"],
     "packages/plugins/src/modules/data/repository-sqlite.ts": ["openSqliteDataRepository"],
-    "packages/plugins/src/modules/interactions/genui/src/sqlite.ts": ["openSqliteGenuiStore"],
     "packages/plugins/src/modules/meeting/sqlite.ts": ["createSqliteMeetingStore"],
     "packages/plugins/src/modules/memory/engine/src/core-memory-sqlite-owner.ts": [
       "openSqliteCoreMemory"
@@ -226,15 +218,6 @@
       "pgTimeParam",
       "sqliteDatabaseClock",
       "sqliteTimeParam"
-    ],
-    "packages/plugins/src/modules/skills/service/src/hub-contribution.ts": [
-      "openSqliteHubContributionStore"
-    ],
-    "packages/plugins/src/modules/skills/service/src/hub-store-sqlite.ts": [
-      "openSqliteSkillHubStore"
-    ],
-    "packages/plugins/src/modules/skills/service/src/publication-sqlite.ts": [
-      "openSqliteSkillPublicationStore"
     ],
     "packages/plugins/src/modules/skills/service/src/sql-store.ts": ["openSqliteSkillStore"],
     "packages/protocol-mcp/src/input-decisions.ts": ["openSqliteMcpInputDecisionStore"],
@@ -485,16 +468,13 @@
     "apps/api/src/framework-mcp-registry.ts",
     "apps/api/src/framework-skills.ts",
     "apps/api/src/keeco-creation.ts",
-    "apps/api/src/local-ako-store.ts",
     "apps/api/src/local-authoring.ts",
     "apps/api/src/local-browser-pages.ts",
     "apps/api/src/local-builtin-tools.ts",
-    "apps/api/src/local-creator-store.ts",
     "apps/api/src/local-data-models.ts",
     "apps/api/src/local-managed-documents.ts",
     "apps/api/src/local-office-publication-review.ts",
     "apps/api/src/local-office-working-context.ts",
-    "apps/api/src/local-optimization-store.ts",
     "apps/api/src/local-resource-directory.ts",
     "apps/api/src/local-revision-tasks.ts",
     "apps/api/src/memory-library-experience-ids.ts",
@@ -548,7 +528,6 @@
     "packages/identity/src/peer-trust-store.ts",
     "packages/identity/src/sqlite-schema.ts",
     "packages/interaction-runtime/src/store-sqlite.ts",
-    "packages/model-gateway/src/catalog/revisions-sqlite.ts",
     "packages/model-gateway/src/catalog/sqlite.ts",
     "packages/model-gateway/src/video/store.ts",
     "packages/plugin-platform/src/human-decisions.ts",
@@ -560,7 +539,6 @@
     "packages/plugins/src/composition/publication-sqlite.ts",
     "packages/plugins/src/modules/agents/platform/src/sql-store.ts",
     "packages/plugins/src/modules/agents/platform/src/sqlite.ts",
-    "packages/plugins/src/modules/data/budget.ts",
     "packages/plugins/src/modules/data/collections.ts",
     "packages/plugins/src/modules/data/delivery.ts",
     "packages/plugins/src/modules/data/directory.ts",
@@ -573,7 +551,6 @@
     "packages/plugins/src/modules/external-agents/project-grants.ts",
     "packages/plugins/src/modules/external-agents/setup.ts",
     "packages/plugins/src/modules/external-agents/store.ts",
-    "packages/plugins/src/modules/interactions/genui/src/sqlite.ts",
     "packages/plugins/src/modules/klein/host/workflow.ts",
     "packages/plugins/src/modules/knowledge-subscription/host/plans.ts",
     "packages/plugins/src/modules/knowledge/open.ts",
@@ -604,9 +581,6 @@
     "packages/plugins/src/modules/sessions/service/src/sync/handoff-store.ts",
     "packages/plugins/src/modules/sessions/service/src/sync/replicas-store.ts",
     "packages/plugins/src/modules/sessions/service/src/sync/sync-state-store.ts",
-    "packages/plugins/src/modules/skills/service/src/hub-contribution.ts",
-    "packages/plugins/src/modules/skills/service/src/hub-store-sqlite.ts",
-    "packages/plugins/src/modules/skills/service/src/publication-sqlite.ts",
     "packages/plugins/src/modules/skills/service/src/sql-store.ts",
     "packages/protocol-mcp/src/input-decisions.ts",
     "packages/protocol-mcp/src/sql-store.ts",

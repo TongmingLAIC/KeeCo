@@ -1,13 +1,11 @@
-import { applyDomainMigrations, sqliteEngine, type SqliteDriverPort } from '@keeco/storage/driver';
-import { SqlSkillHubStore } from './hub-store-sql.js';
+import { applyDomainMigrations, type SqliteDriverPort } from '@keeco/storage/driver';
 
 const acquisition = (field: string) => `json_extract(a.value,'$.${field}')`;
 const useFact = (field: string) => `json_extract(f.value,'$.${field}')`;
 
-/** A SQLite host creates its hub schema when it opens; the Web host's comes from `migrations/`. */
-export async function openSqliteSkillHubStore(
-  db: Pick<SqliteDriverPort, 'query' | 'transaction' | 'transact' | 'coordinate' | 'migrate'>
-): Promise<SqlSkillHubStore> {
+export async function applySkillHubSchema(
+  db: Pick<SqliteDriverPort, 'query' | 'coordinate' | 'migrate'>
+): Promise<void> {
   await applyDomainMigrations(db, 'skill-hub', [
     {
       version: 1,
@@ -79,5 +77,4 @@ export async function openSqliteSkillHubStore(
       ]
     }
   ]);
-  return new SqlSkillHubStore(sqliteEngine(db));
 }
