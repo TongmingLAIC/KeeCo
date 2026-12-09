@@ -1,13 +1,12 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import type { Principal } from '@keeco/contracts';
 import { AgentAuthoringService, SqlAgentPlatformStore } from '@keeco/agent-platform';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
 const test = existsSync(configPath) ? it : it.skip;
@@ -19,7 +18,7 @@ test('PG atomically stores creation identity and rolls back agent, draft and edi
   const pool = createPool(database, () => {});
   const readerPool = createPool(database, () => {});
   try {
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const store = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
       personalDataOwner: 'accountId'
     });

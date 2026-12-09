@@ -18,8 +18,9 @@ import {
   type SubmissionResolver
 } from '@keeco/agent-runtime';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import type { Pool } from 'pg';
+import { migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /**
  * Execution publications (Cordis-native plugin revision, 2026-09-24 design):
@@ -378,7 +379,7 @@ describePg('execution publications store (PostgreSQL)', () => {
     const pool: Pool = createPool({ ...fileConfig.database, schema }, () => {});
     cleanup.push(() => pool.end());
     cleanup.push(() => pool.query('DROP SCHEMA "' + schema + '" CASCADE'));
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
 
     const store = new SqlExecutionPublicationStore(postgresEngine(pool, { detached: true }));
     const service = new ExecutionPublicationService({

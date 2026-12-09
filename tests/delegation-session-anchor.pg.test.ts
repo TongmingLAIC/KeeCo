@@ -1,4 +1,4 @@
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 /**
  * R39 (EC-06b cloud target anchor — real PostgreSQL facts).
  *
@@ -19,7 +19,7 @@ import { resolve } from 'node:path';
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import {
   resolveDelegationSessionAnchor,
   pgSessionStore,
@@ -58,7 +58,7 @@ describePg('resolveDelegationSessionAnchor (PostgreSQL)', () => {
     const config = await loadConfig(configPath);
     if (!config.database) throw new Error('Missing test database');
     pool = createPool({ ...config.database, schema }, () => {});
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     store = pgSessionStore(pool);
 
     await create({

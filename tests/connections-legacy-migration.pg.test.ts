@@ -1,14 +1,17 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresIsolatedEngine } from '@keeco/storage';
+import { createPool, postgresIsolatedEngine } from '@keeco/storage';
 import { SqlConnectionCoreStore } from '@keeco/connections';
 import { SqlCredentialStore } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { assertLegacyMigrationContract } from './helpers/connection-legacy-migration-contract.js';
 
 const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
@@ -23,7 +26,7 @@ const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-databa
       () => {}
     );
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       await assertLegacyMigrationContract({
         core: new SqlConnectionCoreStore(postgresIsolatedEngine(pool)),
         credentials: new SqlCredentialStore(

@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   EmbeddedKnowledgeEngine,
   FakeKnowledgeEngine,
@@ -12,6 +12,7 @@ import {
   lexicalTerms,
   splitContent
 } from '@keeco/knowledge';
+import { migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /**
  * P16 batch 4: engine adapters ported from the legacy Go
@@ -283,7 +284,7 @@ describePg('embedded engine (PostgreSQL)', () => {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
     const pool = createPool(fileConfig.database, () => {});
-    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
+    await migrateTestSchema(pool, fileConfig.database.schema);
     cleanup.push(() => pool.end());
     return new EmbeddedKnowledgeEngine(postgresEngine(pool, { detached: true }));
   }

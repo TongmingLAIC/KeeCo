@@ -1,10 +1,14 @@
-import { boundedTestDatabase } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { pgSessionStore } from '@keeco/session';
 import {
   PgRunStore,
@@ -27,7 +31,7 @@ it.skipIf(!existsSync(configPath))(
     const pool = createPool(database, () => {});
     let app: Awaited<ReturnType<typeof buildApp>>['app'] | undefined;
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       app = (await buildApp(configSchema.parse({ database, logging: { level: 'silent' } }))).app;
       const response = await app.inject({
         method: 'POST',
@@ -188,7 +192,7 @@ it.skipIf(!existsSync(configPath))(
       expect(await contributor.contribute(request)).toBeNull();
     } finally {
       await app?.close();
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   }

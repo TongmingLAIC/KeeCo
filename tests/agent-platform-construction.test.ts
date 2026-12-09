@@ -12,12 +12,16 @@ import {
   SqlAgentPlatformStore
 } from '@keeco/agent-platform';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 /**
  * P12c batch 6 b-1 construction (build plane) contract: the supported source
@@ -350,7 +354,7 @@ describePg('agent construction (PostgreSQL)', () => {
         await pool.end();
       }
     });
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     return makeHarness(
       new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
         personalDataOwner: 'accountId'

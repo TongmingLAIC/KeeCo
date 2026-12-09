@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { it, expect } from 'vitest';
 import Fastify from 'fastify';
@@ -9,7 +9,7 @@ import { registerWorkflowExecutionRoutes } from '../apps/api/src/workflow-execut
 import { registerRuntimeExecRoutes } from '../apps/api/src/runtime-executions.js';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { SqliteDatabase, createPool, migrate, postgresEngine } from '@keeco/storage';
+import { SqliteDatabase, createPool, postgresEngine } from '@keeco/storage';
 import {
   SqlIdentityStore,
   openSqliteIdentityStore,
@@ -58,7 +58,11 @@ import {
   type WorkflowInteractionStore
 } from '@keeco/execution-plane';
 import { workflowDigest } from '../packages/execution-plane/src/harness/workflow-interactions.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { baseNode, definition, edge, end, start } from './helpers/graph-driver-fixtures.js';
 
 // Full shared runtime and actual identity/catalog/session/run stores. This graph contains only
@@ -79,7 +83,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
         if (!config.database) throw new Error('TEST database required');
         schema = 'workflow_runtime_' + randomBytes(6).toString('hex');
         pool = createPool(boundedTestDatabase(config.database, schema), () => {});
-        await migrate(pool, resolve('migrations'), schema);
+        await migrateTestSchema(pool, schema);
       }
       let now = new Date();
       const tenantId = newEntityId(),

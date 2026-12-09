@@ -1,14 +1,17 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { PgRunStore, buildExecutionBinding, executionValueDigest } from '@keeco/agent-runtime';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
 import type { NativeToolDispatchReference } from '@keeco/contracts';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
 const test = existsSync(configPath) ? it : it.skip;
@@ -20,7 +23,7 @@ test('observes a native dispatch through a separate PostgreSQL pool and refuses 
   const pool = createPool(database, () => {}),
     reader = createPool(database, () => {});
   try {
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const store = new PgRunStore(pool),
       observed = new PgRunStore(reader);
     const principal = {

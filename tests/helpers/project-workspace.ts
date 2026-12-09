@@ -1,7 +1,7 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { readFile, rm } from 'node:fs/promises';
 import { cleanupProjectSandboxes } from '../../packages/execution-plane/src/project-sandbox.js';
-import { boundedTestDatabase } from './bounded-test-database.js';
+import { boundedTestDatabase, migrateTestSchema } from './bounded-test-database.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { randomBytes, createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import {
   ProjectWorkspaceManager,
   createProjectGitToolsAccess,
@@ -60,7 +60,7 @@ export function projectWorkspaceTests(group: ProjectWorkspaceGroup) {
         const pool = createPool(database, () => {});
         let api: Awaited<ReturnType<typeof buildApp>> | undefined;
         try {
-          await migrate(pool, resolve('migrations'), schema);
+          await migrateTestSchema(pool, schema);
           api = await buildApp(
             configSchema.parse({
               database,

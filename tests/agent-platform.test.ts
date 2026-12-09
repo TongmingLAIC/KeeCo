@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   AgentAuthoringService,
   AgentPlatformError,
@@ -17,6 +17,7 @@ import {
   type AgentSpec,
   SqlAgentPlatformStore
 } from '@keeco/agent-platform';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /**
  * P12a core: authoring semantics ported from the legacy Go domain — create
@@ -542,12 +543,12 @@ describePg('agent platform core (PostgreSQL)', () => {
     const pool = createPool({ ...fileConfig.database, schema }, () => {});
     cleanup.push(async () => {
       try {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
       }
     });
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const store = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
       personalDataOwner: 'accountId'
     });

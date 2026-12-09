@@ -1,11 +1,11 @@
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createHash, randomBytes } from 'node:crypto';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { SqliteDatabase, createPool, migrate, postgresEngine } from '@keeco/storage';
+import { SqliteDatabase, createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
   type ModelCatalogStore,
@@ -39,7 +39,7 @@ import {
   type WorkflowExecutionStore
 } from '@keeco/execution-plane';
 import { PgRunStore, SqliteRunStore, type RunStore } from '@keeco/agent-runtime';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import {
   definition,
   fixtures,
@@ -86,7 +86,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
           await dropTestSchema(pool, schema);
           await pool.end();
         });
-        await migrate(pool, resolve('migrations'), schema);
+        await migrateTestSchema(pool, schema);
         pg = pool;
         store = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
           personalDataOwner: 'accountId'

@@ -1,14 +1,13 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { dispatched, principal } from './helpers/run-connection-binding.js';
 import { SessionItemProjection, pgSessionStore } from '@keeco/session';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const test = existsSync('.local/test-database.yaml') ? it : it.skip;
 test('PostgreSQL attention filtering and cursor use isolated persisted records', async () => {
@@ -17,7 +16,7 @@ test('PostgreSQL attention filtering and cursor use isolated persisted records',
   const schema = `session_attention_${randomBytes(6).toString('hex')}`;
   const pool = createPool(boundedTestDatabase(config.database, schema), () => {});
   try {
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const store = pgSessionStore(pool);
     const tenantId = principal.tenantId,
       ownerId = principal.subject.id;

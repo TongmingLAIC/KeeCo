@@ -1,10 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { PgRunStore } from '@keeco/agent-runtime';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
   'reads one scoped successful tool call with exact IDs, unambiguous aliases and honest argument encoding',
@@ -14,7 +14,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const schema = `tool_evidence_${randomBytes(8).toString('hex')}`;
     const pool = createPool({ ...config.database, schema }, () => {});
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const store = new PgRunStore(pool);
       for (const kind of ['legacy', 'harness', 'other', 'future'])
         await pool.query(
@@ -147,7 +147,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       await pool.query("UPDATE agent_calls SET run_id='harness' WHERE id='exact'");
       expect(await store.readToolEvidence('harness', 'exact')).toBeNull();
     } finally {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   }

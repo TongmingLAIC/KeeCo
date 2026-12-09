@@ -1,13 +1,17 @@
-import { boundedTestDatabase } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { createDocumentContentStore } from '@keeco/document';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   HostTokenSigner,
   SqlDocumentStore,
@@ -33,14 +37,14 @@ async function world() {
   const pool = createPool(database, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
   });
   const directory = await mkdtemp(join(tmpdir(), 'keeco-document-membership-'));
   cleanup.push(() => rm(directory, { recursive: true, force: true }));
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   const { app } = await buildApp(
     configSchema.parse({
       database,

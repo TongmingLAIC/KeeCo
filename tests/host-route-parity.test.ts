@@ -6,10 +6,10 @@ import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { buildApp } from '../apps/api/src/app.js';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const pgConfig = resolve(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml');
 
@@ -96,7 +96,7 @@ describe('host route parity', () => {
       const pool = createPool(database, () => {});
       let app: FastifyInstance | undefined;
       try {
-        await migrate(pool, resolve('migrations'), schema);
+        await migrateTestSchema(pool, schema);
         const built = await buildApp(
           configSchema.parse({
             database,

@@ -1,10 +1,9 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import Fastify from 'fastify';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { PgWorkflowRuntime } from '@keeco/execution-plane';
@@ -17,7 +16,11 @@ import {
 } from '@keeco/agent-platform';
 import { registerWorkflowRoutes } from '../apps/api/src/workflows.js';
 import { pgWorkflowHost } from '../apps/api/src/workflow-host-pg.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { definition, start, end, edge, ref } from './helpers/graph-driver-fixtures.js';
 import { SqlModelCatalogStore } from '@keeco/model-gateway';
 
@@ -30,7 +33,7 @@ import { SqlModelCatalogStore } from '@keeco/model-gateway';
     const pool = createPool(boundedTestDatabase(config.database, schema), () => {});
     const app = Fastify();
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const actor = { tenantId: newEntityId(), userId: newEntityId(), admin: false };
       const store = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
         personalDataOwner: 'accountId'

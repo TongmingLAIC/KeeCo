@@ -5,7 +5,7 @@ import { afterAll, expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
+import { createPool, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import { ArtifactService, InMemoryBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
 import { AgentRunService, PgRunStore, RunCompositionAdmissionError } from '@keeco/agent-runtime';
 import {
@@ -21,6 +21,7 @@ import {
   type CompositionOwnerClaim,
   type PreparedCompositionOwner
 } from '@keeco/plugins';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml');
 let pool: Pool | null = null;
@@ -35,7 +36,7 @@ it.skipIf(!existsSync(configPath))(
     if (!config.database) throw new Error('Test database is not configured');
     const schema = `plugin_pub_${randomUUID().replaceAll('-', '')}`;
     pool = createPool({ ...config.database, schema }, () => {});
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const tenant = `test-${randomUUID()}`;
     const scope = executionCompositionScope(tenant, 'workspace');
     const foreignTenant = `foreign-${randomUUID()}`;
@@ -670,7 +671,7 @@ it.skipIf(!existsSync(configPath))(
       );
       await artifacts.remove(scope, artifact1.artifactId);
       await artifacts.remove(scope, artifact2.artifactId);
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     }
   }
 );

@@ -1,10 +1,11 @@
+import { migrateTestSchema } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { SqlIdentityStore } from '@keeco/identity';
 
 /**
@@ -29,7 +30,7 @@ async function makePool(): Promise<Pool> {
   if (!fileConfig.database) throw new Error('Integration database is not configured');
   const pool = createPool(fileConfig.database, () => {});
   cleanup.push(() => pool.end());
-  await migrate(pool, resolve('migrations'), fileConfig.database.schema);
+  await migrateTestSchema(pool, fileConfig.database.schema);
   return pool;
 }
 

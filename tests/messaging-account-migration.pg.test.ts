@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   OutboundService,
@@ -15,6 +15,7 @@ import {
   stableChannelId
 } from '@keeco/channels';
 import { canonicalTelegramAccount } from '../packages/plugins/src/modules/telegram/account.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 it.skipIf(!existsSync(configPath)).each(['', 'installation:3:host'])(
@@ -44,7 +45,7 @@ it.skipIf(!existsSync(configPath)).each(['', 'installation:3:host'])(
       ...(authorizationKey ? { authorizationKey } : {})
     };
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       await new SqlRunCompletionRouteStore(postgresEngine(pool, { detached: true })).register({
         runId: 'run',
         tenantId: 'tenant',
@@ -147,7 +148,7 @@ it.skipIf(!existsSync(configPath)).each(['', 'installation:3:host'])(
         })
       ).toBe(true);
     } finally {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   },

@@ -1,4 +1,4 @@
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import { SqlIdentityStore } from '@keeco/identity';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
@@ -7,7 +7,7 @@ import { newEntityId } from '@keeco/ids';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { pgSessionStore } from '@keeco/session';
 import { PgRunStore, createReferenceAssembly } from '@keeco/agent-runtime';
 import { sealModelDispatchInput } from '@keeco/harness';
@@ -26,7 +26,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
     const pool = createPool(database, () => {}, 'keeco-local');
     let app: Awaited<ReturnType<typeof buildApp>>['app'] | undefined;
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       app = (
         await buildApp(
           configSchema.parse({

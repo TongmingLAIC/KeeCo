@@ -2,7 +2,7 @@ import { deferred } from './helpers/resource-deferred.js';
 import { resolve } from 'node:path';
 import { beforeAll, afterAll, it, expect } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, InMemoryObjectStore, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, InMemoryObjectStore, postgresEngine } from '@keeco/storage';
 import {
   TraceStore,
   archiveDueTraceTenants,
@@ -11,6 +11,7 @@ import {
   encodeTraceArchive
 } from '@keeco/traces';
 import { newEntityId } from '@keeco/ids';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 let pool: ReturnType<typeof createPool>,
   admin: ReturnType<typeof createPool>,
@@ -26,14 +27,14 @@ beforeAll(async () => {
   await admin.query(`CREATE SCHEMA "${schema}"`);
   pool = createPool({ ...config.database, schema, maxConnections: 1 }, () => {});
   other = createPool({ ...config.database, schema, maxConnections: 1 }, () => {});
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
 });
 afterAll(async () => {
   await pool?.end();
   await other?.end();
   if (admin) {
     try {
-      await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(admin, schema);
     } finally {
       await admin.end();
     }

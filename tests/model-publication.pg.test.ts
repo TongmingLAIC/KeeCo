@@ -1,10 +1,13 @@
 import { managementCookie } from './helpers/account-world.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { cordisOfficeMount } from './helpers/cordis-office-mount.js';
 import { Context } from '@keeco/cordis';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { enterpriseModelAccessAllowed } from '@keeco/identity';
@@ -13,7 +16,7 @@ import { PgRunStore } from '@keeco/agent-runtime';
 import { SkillService, SqlSkillStore, SqlSkillPublicationStore } from '@keeco/skills';
 import { afterEach, describe, expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   AgentLifecycleService,
   parseAgentSpec,
@@ -55,7 +58,7 @@ async function world() {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   const config = configSchema.parse({
     database,
     logging: { level: 'silent' },

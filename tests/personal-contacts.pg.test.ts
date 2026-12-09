@@ -1,12 +1,15 @@
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
 import { PersonalContacts } from '@keeco/plugins/directory';
 import type { ApplicationInvocation } from '@keeco/contracts';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 it('stores contacts in the real account schema without creating identities and restores through a new pool', async () => {
   const config = await loadConfig('.local/test-database.yaml');
@@ -21,7 +24,7 @@ it('stores contacts in the real account schema without creating identities and r
     throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 60000 })
   });
   try {
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const registered = await accounts.register({
       email: 'contacts@example.test',
       password: 'Contacts-Isolated-2026',

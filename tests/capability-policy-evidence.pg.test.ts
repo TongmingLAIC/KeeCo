@@ -1,10 +1,9 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
   AccountIdentityService,
@@ -20,7 +19,11 @@ import {
   readEnterpriseCapabilityPolicyEvidence
 } from '@keeco/execution-plane';
 import { registerCapabilityPermissionRoutes } from '../apps/api/src/capability-permissions.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 async function world(capability = 'knowledge.search') {
   const config = await loadConfig('.local/test-database.yaml');
@@ -50,7 +53,7 @@ async function world(capability = 'knowledge.search') {
     await pool.end();
   };
   try {
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const { login } = await accounts.register({
       email: 'policy@example.test',
       password: 'Isolated-Policy-2026!',

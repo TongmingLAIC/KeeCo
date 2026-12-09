@@ -1,11 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { generateMasterKey } from '@keeco/secrets';
 import { buildApp } from '../../apps/api/src/app.js';
+import { dropTestSchema, migrateTestSchema } from './bounded-test-database.js';
 
 export async function cloudCredentialWorld(
   options: {
@@ -33,7 +34,7 @@ export async function cloudCredentialWorld(
   const cleanup = async () => {
     try {
       try {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } catch (error) {
         // Large migrated schemas may exceed the test server's lock table.
         // Release locks between tables; never broaden cleanup past this run.
@@ -46,7 +47,7 @@ export async function cloudCredentialWorld(
           await pool.query(
             `DROP TABLE IF EXISTS "${schema}"."${tablename.replaceAll('"', '""')}" CASCADE`
           );
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       }
     } finally {
       await pool.end();
@@ -54,7 +55,7 @@ export async function cloudCredentialWorld(
     }
   };
   try {
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const config = configSchema.parse({
       database,
       ...(options.pluginCommunity ? { pluginCommunity: options.pluginCommunity } : {}),

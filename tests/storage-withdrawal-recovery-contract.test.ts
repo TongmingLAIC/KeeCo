@@ -1,11 +1,11 @@
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { migrate, postgresEngine, SqliteDatabase } from '@keeco/storage';
+import { postgresEngine, SqliteDatabase } from '@keeco/storage';
 import { openSqliteCoreMemory } from '@keeco/plugins/memory';
 import { enableMemoryHighlightRetention, openSqliteHighlights } from '@keeco/highlights';
 import {
@@ -22,7 +22,7 @@ import {
 } from '@keeco/session';
 import { memoryWithdrawalRule } from '../packages/highlights/src/retention.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
-import { openMigratedTestPool } from './helpers/bounded-test-database.js';
+import { migrateTestSchema, openMigratedTestPool } from './helpers/bounded-test-database.js';
 
 const pgConfig = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
 
@@ -518,8 +518,8 @@ it.skipIf(!existsSync(pgConfig))(
           [newEntityId(), id, newEntityId()]
         );
       }
-      await migrate(pool, resolve('migrations'), schema);
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
+      await migrateTestSchema(pool, schema);
       for (const [id, redacted, revision] of [
         [old, true, 1],
         [orphan, true, 2],

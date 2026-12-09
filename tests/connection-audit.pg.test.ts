@@ -1,16 +1,15 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { AuthorizationPortService, SqlAuthorizationAuditStore } from '@keeco/identity';
 import { EgressService, SqlEgressAuditStore } from '@keeco/connections';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
 const test = existsSync(configPath) ? it : it.skip;
@@ -29,7 +28,7 @@ test('persists authorization and both HTTP attempts of a real isolated 401 excha
   });
   const ctx = new Context();
   try {
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     const address = server.address();

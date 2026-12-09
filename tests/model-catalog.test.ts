@@ -1,3 +1,4 @@
+import { migrateTestSchema } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -7,7 +8,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { SqliteDatabase, createPool, migrate, postgresEngine } from '@keeco/storage';
+import { SqliteDatabase, createPool, postgresEngine } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   applyModelServicePolicy,
@@ -1041,7 +1042,7 @@ if (existsSync(databaseConfig)) {
   afterAll(async () => {
     if (pool) {
       try {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
       }
@@ -1052,7 +1053,7 @@ if (existsSync(databaseConfig)) {
     async () => {
       const db = await isolatedPool();
       if (!migrated) {
-        await migrate(db, resolve('migrations'), schema);
+        await migrateTestSchema(db, schema);
         migrated = true;
         // Current preference storage belongs to a verified account. Seed explicit
         // memberships; member creation no longer provisions a person's account.

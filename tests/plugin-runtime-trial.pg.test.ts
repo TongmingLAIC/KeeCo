@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import Fastify from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { HarnessBootstrap, createInstallationLifecycleSurface } from '@keeco/execution-plane';
 import { PluginPlatformService, archiveFromEntries } from '@keeco/plugin-platform';
 import {
@@ -18,6 +18,7 @@ import {
 } from '../apps/api/src/first-party-text-package.js';
 import { createHarnessTextToolInvoker } from '../apps/api/src/harness-text-invoker.js';
 import { registerPluginRuntimeLifecycleRoutes } from '../apps/api/src/plugin-runtime-lifecycle.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const suite = existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml')
   ? describe
@@ -35,10 +36,10 @@ suite('native first-party plugin trial (real module bytes, PG gate and Host)', (
     const schema = `native_trial_${randomBytes(8).toString('hex')}`;
     const pool = createPool({ ...config.database, schema }, () => {});
     close.push(async () => {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     });
-    await migrate(pool, 'migrations', schema);
+    await migrateTestSchema(pool, schema);
     const root = await mkdtemp(join(tmpdir(), 'keeco-native-trial-'));
     close.push(() => rm(root, { recursive: true, force: true }));
     let bootstrap = new HarnessBootstrap({ role: 'api', ownerId: 'trial-owner' });

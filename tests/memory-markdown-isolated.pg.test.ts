@@ -1,9 +1,10 @@
+import { migrateTestSchema } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { CallGate, CoreMemory, type MemoryScopeAccess } from '@keeco/memory';
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
@@ -25,7 +26,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       new CallGate()
     );
     try {
-      await migrate(pool, 'migrations', schema);
+      await migrateTestSchema(pool, schema);
       for (const scope of scopes) {
         const write = (commandId: string, text: string, enabled = true) =>
           core.saveDocument(true, {
@@ -120,7 +121,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     } finally {
       core.close();
       await core.drain();
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   },

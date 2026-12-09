@@ -19,6 +19,7 @@ import {
 import { SqlDocumentStore, documentDigest, type DocumentActor } from '@keeco/document';
 import { ArtifactService, InMemoryBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
 import { registerCollaborationResourceRoutes } from './helpers/retired-api/collaboration-resources.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 describePg('historical resource catalog with Session authority', () => {
@@ -56,7 +57,7 @@ describePg('historical resource catalog with Session authority', () => {
         "INSERT INTO session_aliases(tenant_id,source_kind,source_id,session_id) VALUES($1,'collaboration',$2,$3)",
         [owner.tenantId, cid, session.id]
       );
-      await migrate(current, resolve('migrations'), schema);
+      await migrateTestSchema(current, schema);
       const sessions = pgSessionStore(current);
       await sessions.addMembership({
         tenantId: owner.tenantId,
@@ -231,7 +232,7 @@ describePg('historical resource catalog with Session authority', () => {
     } finally {
       await app.close();
       await historical.close();
-      await current.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(current, schema);
       await current.end();
     }
   });

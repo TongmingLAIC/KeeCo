@@ -1,11 +1,15 @@
-import { boundedTestDatabase, dropTestSchema } from '../helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from '../helpers/bounded-test-database.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { hashSessionToken } from '@keeco/identity';
 import { buildApp } from '../../apps/api/src/app.js';
@@ -46,7 +50,7 @@ describePg('blocking a login device revokes and refuses its paired node credenti
     const artifactsDirectory = mkdtempSync(resolve(tmpdir(), 'keeco-node-block-artifacts-'));
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       api = await buildApp(
         configSchema.parse({
           database,

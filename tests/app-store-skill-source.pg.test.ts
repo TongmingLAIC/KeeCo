@@ -1,13 +1,12 @@
 import { pgAppStoreInstallations } from './helpers/app-store-pg.js';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { beforeAll, afterAll } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { SqlSkillStore, SqlSkillPublicationStore } from '@keeco/skills';
 import { SqlAppStoreCatalog } from '@keeco/plugin-platform/resources';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import { skillStoreSourceContract } from './helpers/app-store-skill-source.js';
 const schema = `store_skill_${randomBytes(6).toString('hex')}`;
 let pool: Pool;
@@ -15,7 +14,7 @@ beforeAll(async () => {
   const config = await loadConfig('.local/test-database.yaml');
   if (!config.database) throw new Error('Real isolated PostgreSQL required');
   pool = createPool(boundedTestDatabase(config.database, schema), () => {});
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
 }, 60000);
 afterAll(async () => {
   if (pool) {

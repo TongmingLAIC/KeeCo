@@ -30,7 +30,7 @@ import { beforeAll, afterAll, beforeEach, afterEach, describe, expect, it, vi } 
 import type { Pool } from 'pg';
 import { Context } from '@keeco/cordis';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   AgentRunService,
   LocalTrustedTarget,
@@ -55,6 +55,7 @@ import {
   SessionPersistenceNotFoundError,
   SessionReadOnlyError
 } from '@keeco/harness/runtime/session';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const schema = `f01sess_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
@@ -156,13 +157,13 @@ describe.skipIf(!existsSync(configPath))('F01 session persistence (PostgreSQL)',
     const loaded = await loadConfig(configPath);
     if (!loaded.database) throw new Error('Integration database is not configured');
     pool = createPool({ ...loaded.database, schema, maxConnections: 3 }, () => undefined);
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     store = new PgRunStore(pool);
     ledger = new PgRunLedgerPort(pool, { leaseMs: 30_000 });
   });
 
   afterAll(async () => {
-    await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`).catch(() => undefined);
+    await dropTestSchema(pool, schema).catch(() => undefined);
     await pool.end().catch(() => undefined);
   });
 

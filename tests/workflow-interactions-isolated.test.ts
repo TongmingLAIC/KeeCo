@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { it, expect } from 'vitest';
 import { loadConfig } from '@keeco/config';
@@ -25,7 +25,11 @@ import {
   type WorkflowInteractionStore
 } from '@keeco/execution-plane';
 import { workflowDigest } from '../packages/execution-plane/src/harness/workflow-interactions.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import {
   baseNode,
   compile,
@@ -75,7 +79,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
           await dropTestSchema(pool, schema);
           await pool.end();
         });
-        await migrate(pool, resolve('migrations'), schema);
+        await migrateTestSchema(pool, schema);
         runs = new PgRunStore(pool);
         queue = new SqlWorkflowExecutionStore(postgresEngine(pool, { detached: true }));
         store = new SqlWorkflowInteractionStore(postgresEngine(pool, { detached: true }));

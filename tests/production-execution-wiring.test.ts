@@ -1,5 +1,9 @@
 import { cordisOfficeMount } from './helpers/cordis-office-mount.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { Context } from '@keeco/cordis';
 import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
 import { randomBytes } from 'node:crypto';
@@ -7,10 +11,10 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   SkillService,
   SqlSkillStore,
@@ -178,7 +182,7 @@ describePg('production API and worker execution composition', () => {
       let built: Awaited<ReturnType<typeof buildApp>> | undefined;
       let worker: Awaited<ReturnType<typeof composeExecutionWorker>> | undefined;
       try {
-        await migrate(pool, resolve('migrations'), schema);
+        await migrateTestSchema(pool, schema);
         const config = configSchema.parse({
           database,
           artifacts: { directory },

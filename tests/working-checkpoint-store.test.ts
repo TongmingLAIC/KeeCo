@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   InMemoryWorkingCheckpointStore,
   SqlWorkingCheckpointStore,
@@ -12,6 +12,7 @@ import {
   type WorkingCheckpointStore
 } from '@keeco/agent-runtime';
 import { workingCheckpointFixture } from './fixtures/working-checkpoint.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 let pool: Pool;
@@ -21,11 +22,11 @@ beforeAll(async () => {
   const config = await loadConfig(configPath);
   if (!config.database) throw new Error('Missing database');
   pool = createPool({ ...config.database, schema }, () => {});
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
 });
 afterAll(async () => {
   if (pool) {
-    await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+    await dropTestSchema(pool, schema);
     await pool.end();
   }
 });

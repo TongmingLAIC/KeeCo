@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import {
   DocumentError,
   HostTokenSigner,
@@ -22,6 +22,7 @@ import {
 } from '@keeco/document';
 import { registerDocumentHostRoutes } from '../apps/api/src/document-host.js';
 import { buildApp } from '../apps/api/src/app.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /**
  * P14 batch 2 contract: the /host/v1 callback surface (legacy
@@ -824,12 +825,12 @@ describePg('document host wiring (PostgreSQL)', () => {
     const setup = createPool(database, () => {});
     cleanup.push(async () => {
       try {
-        await setup.query(`DROP SCHEMA "${schema}" CASCADE`);
+        await dropTestSchema(setup, schema);
       } finally {
         await setup.end();
       }
     });
-    await migrate(setup, resolve('migrations'), schema);
+    await migrateTestSchema(setup, schema);
     const blobDir = mkdtempSync(join(tmpdir(), 'lkd-doc-host-'));
     cleanup.push(async () => rmSync(blobDir, { recursive: true, force: true }));
     const config = configSchema.parse({

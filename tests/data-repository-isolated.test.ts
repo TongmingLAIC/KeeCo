@@ -3,11 +3,11 @@ import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { SqliteDatabase, createPool, migrate, postgresEngine } from '@keeco/storage';
+import { SqliteDatabase, createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId, isEntityId } from '@keeco/ids';
 import {
   UnifiedDataStore,
@@ -20,7 +20,11 @@ import {
   type VersionRef,
   type Representation
 } from '@keeco/plugins/data';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 for (const driver of ['sqlite', 'postgres'] as const) {
   const test = driver === 'postgres' && !existsSync('.local/test-database.yaml') ? it.skip : it;
@@ -65,7 +69,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
             await pool.end();
           }
         });
-        await migrate(pool, resolve('migrations'), schema);
+        await migrateTestSchema(pool, schema);
         repository = new SqlDataRepository(postgresEngine(pool, { detached: true }));
         reopen = async () => {
           await pool.end();

@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import {
   AgentRunService,
   buildExecutionBinding,
@@ -25,6 +25,7 @@ import {
   type ServiceObservation,
   type ToolCapability
 } from '@keeco/agent-runtime';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 interface StoreHandle {
   store: RunStore;
@@ -1339,13 +1340,13 @@ if (existsSync(databaseConfig)) {
       if (!config.database) throw new Error('Integration database is not configured');
       schema = `runtime_service_${randomBytes(8).toString('hex')}`;
       pool = createPool({ ...config.database, schema }, () => {});
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       return { store: new PgRunStore(pool), pool };
     },
     async () => {
       if (!pool) return;
       try {
-        await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
         pool = null;

@@ -1,4 +1,8 @@
-import { boundedTestDatabase } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { webCompositionPatches } from '../apps/api/src/web-composition-patches.js';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -20,7 +24,7 @@ import {
   platformBundle,
   resolveProfile
 } from '@keeco/plugins';
-import { createPool, migrate, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
+import { createPool, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import { buildApp } from '../apps/api/src/app.js';
 import { stageFirstPartyApiPublication } from '../apps/api/src/stage-publication.js';
 
@@ -56,7 +60,7 @@ it.skipIf(!existsSync(resolve('.local/test-database.yaml')))(
     const pool = createPool(config.database!, () => undefined);
     let built: Awaited<ReturnType<typeof buildApp>> | null = null;
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const artifacts = new ArtifactService(
         new SqlArtifactMetaStore(postgresEngine(pool), postgresIsolatedEngine(pool)),
         new FsBlobStore(config.artifacts!.directory!)
@@ -242,7 +246,7 @@ it.skipIf(!existsSync(resolve('.local/test-database.yaml')))(
       }
     } finally {
       await built?.app.close();
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
       await rm(directory, { recursive: true, force: true });
     }

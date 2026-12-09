@@ -1,12 +1,12 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { SqlEvaluationStore } from '@keeco/evaluation';
 import { newEntityId } from '@keeco/ids';
 import { evaluationFixture } from './evaluation-fixture.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 it.skipIf(!existsSync('.local/test-database.yaml'))(
   'atomic benchmark admission, budget and exposure survive a new store instance',
   async () => {
@@ -14,7 +14,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const schema = `benchmark_${randomBytes(8).toString('hex')}`;
     const pool = createPool({ ...config.database!, schema }, () => {});
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const f = await evaluationFixture();
       const a = new SqlEvaluationStore(postgresEngine(pool, { detached: true })),
         b = new SqlEvaluationStore(postgresEngine(pool, { detached: true }));
@@ -48,7 +48,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         )
       ).rejects.toThrow('final_already_exposed');
     } finally {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   },

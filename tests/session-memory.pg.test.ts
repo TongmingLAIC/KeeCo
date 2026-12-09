@@ -6,6 +6,7 @@ import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { pgSessionStore } from '@keeco/session';
 import { registerSessionMemoryRoutes } from '../apps/api/src/session-memory.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 const TENANT = 'session-note-tenant',
   WORKSPACE = 'default',
   OWNER = 'note-owner';
@@ -21,7 +22,7 @@ suite('task-owned Session notes', () => {
     const schema = `session_notes_${randomBytes(8).toString('hex')}`;
     const pool = createPool({ ...config.database, schema }, () => {});
     cleanup.push(async () => {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     });
     await migrate(pool, 'migrations', schema);

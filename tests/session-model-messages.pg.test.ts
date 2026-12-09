@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   SessionItemProjection,
   SessionContextService,
@@ -13,6 +13,7 @@ import {
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
 import { SessionModelMessages, SqlSessionMessageEvidenceSource } from '@keeco/execution-plane';
 import { hydratePgSessionItems } from '../apps/api/src/session-item-hydration.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml');
 
@@ -24,7 +25,7 @@ it.skipIf(!existsSync(configPath))(
     const schema = `session_messages_${randomBytes(8).toString('hex')}`;
     const pool = createPool({ ...config.database, schema }, () => {});
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const store = pgSessionStore(pool);
       const scope = { tenantId: 'tenant' };
       await store.createSession({
@@ -315,7 +316,7 @@ it.skipIf(!existsSync(configPath))(
       for (const id of ['lookalike', 'old-finish', 'failed-finish'])
         expect(await recovered.getMessage('tenant', 'session', 'reply', id)).toBeNull();
     } finally {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   },

@@ -18,8 +18,9 @@ import {
   resolveProfile,
   workerCapabilityBundle
 } from '@keeco/plugins';
-import { createPool, migrate, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
+import { createPool, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import { trustedWorkerModules } from '../apps/cli/src/trusted-worker-modules.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /** B01 test seam: minimal config for the module table; no runtime reads. */
 function configOfWorkerTest() {
@@ -61,7 +62,7 @@ it.skipIf(!existsSync(configPath))(
       runtime: { ...loaded.runtime, workerId: `published-cli-${randomUUID()}`, leaseTtlMs: 1_000 }
     };
     const pool = createPool(config.database, () => undefined);
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const artifacts = new ArtifactService(
       new SqlArtifactMetaStore(postgresEngine(pool), postgresIsolatedEngine(pool)),
       new FsBlobStore(config.artifacts.directory)
@@ -387,7 +388,7 @@ it.skipIf(!existsSync(configPath))(
       }
       if (apiOwner && (await publications.beginRelease(apiOwner, new Date())))
         await publications.released(apiOwner, new Date());
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
       await rm(directory, { recursive: true, force: true });
     }

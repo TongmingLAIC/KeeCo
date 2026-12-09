@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { nativeToolEvidence } from '@keeco/agent-runtime';
 import type { SessionGoalCompletionReport } from '@keeco/contracts';
 import {
@@ -16,7 +16,7 @@ import type { RunFacts } from '@keeco/execution-plane';
 import { reconcileSessionGoalCompletion } from '../packages/execution-plane/src/session-goal-completion.js';
 import { createGoalCompletionPreflight } from '../packages/execution-plane/src/goal-completion-preflight.js';
 import { goalCompletionEvidence } from '../packages/plugins/src/modules/sessions/goal-completion-evidence.js';
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 
@@ -30,7 +30,7 @@ it.skipIf(!existsSync(configPath))(
     const schema = `goalpurpose_${newEntityId().replaceAll('-', '')}`;
     const pool = createPool({ ...config.database, schema }, () => {});
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const store = pgSessionStore(pool);
       const admission = new PgSessionAdmission(pool);
       const scope = { tenantId: newEntityId(), workspaceId: newEntityId() };

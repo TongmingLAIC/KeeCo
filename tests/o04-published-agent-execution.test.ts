@@ -25,6 +25,7 @@ import {
   SqlAgentPlatformStore
 } from '@keeco/agent-platform';
 import { publishedAgentResolverOf } from './helpers/collaboration-agents.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /**
  * O04 end-to-end evidence on the real database: two distinctly published
@@ -124,18 +125,18 @@ async function makeStack(): Promise<Stack> {
   const pool = createPool({ ...fileConfig.database, schema }, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   // Only the retired collaboration writer uses its historical schema.
   const legacySchema = schema + '_legacy';
   const legacyPool = createPool({ ...fileConfig.database, schema: legacySchema }, () => {});
   cleanup.push(async () => {
     try {
-      await legacyPool.query(`DROP SCHEMA IF EXISTS "${legacySchema}" CASCADE`);
+      await dropTestSchema(legacyPool, legacySchema);
     } finally {
       await legacyPool.end();
     }

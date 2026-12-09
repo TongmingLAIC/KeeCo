@@ -1,13 +1,13 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { dropTestSchema } from '../helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from '../helpers/bounded-test-database.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { newEntityId } from '@keeco/ids';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { SqlIdentityStore, enterpriseContextsOfAccount, hashPassword } from '@keeco/identity';
 import {
   LeaseManager,
@@ -72,7 +72,7 @@ describePg('enterprise resource revocation boundary (PG)', () => {
     const loaded = await loadConfig(databaseConfig);
     if (!loaded.database) throw new Error('Integration database is not configured');
     pool = createPool({ ...loaded.database, schema }, () => {});
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
 
     const identities = new SqlIdentityStore(postgresEngine(pool, { detached: true }));
     const passwordHash = await hashPassword('ent-revoke-password-123');

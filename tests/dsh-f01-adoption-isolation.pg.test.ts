@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { Context } from '@keeco/cordis';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   AgentRunService,
   LocalTrustedTarget,
@@ -38,7 +38,7 @@ import {
   scanBridgeRecoverableRuns,
   type BridgeRecoverableRun
 } from '@keeco/execution-plane';
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const TENANT = 'tenant-f01pg';
@@ -88,7 +88,7 @@ describe.skipIf(!existsSync(configPath))('F01.5 adoption round (PostgreSQL)', ()
     if (!loaded.database) throw new Error('Integration database is not configured');
     schema = `f01pg_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
     pool = createPool({ ...loaded.database, schema, maxConnections: 3 }, () => undefined);
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     store = new PgRunStore(pool);
     ledger = new PgRunLedgerPort(pool, { leaseMs: 30_000 });
     bootstrap = new HarnessBootstrap({

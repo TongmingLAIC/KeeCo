@@ -1,3 +1,4 @@
+import { migrateTestSchema } from './helpers/bounded-test-database.js';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readdir, symlink, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -33,7 +34,7 @@ it.skipIf(!existsSync(configPath))(
         'INSERT INTO skills(id,tenant_id,key,name,description,created_by) VALUES($1,$2,$3,$4::jsonb,$5::jsonb,$6)',
         [id, owner, 'read-files', JSON.stringify(oldName), JSON.stringify(oldDescription), actor]
       );
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const service = new SkillService(new SqlSkillStore(postgresEngine(pool, { detached: true })));
       const migrated = await service.getSkill(owner, { id });
       expect(migrated).toMatchObject({
@@ -97,7 +98,7 @@ it.skipIf(!existsSync(configPath))(
       expect(patched.label).toBe('files');
       expect(localizedAssetField(patched, 'label', 'ja')).toBe('File tag');
     } finally {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
       await rm(directory, { recursive: true, force: true });
     }

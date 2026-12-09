@@ -1,4 +1,8 @@
-import { boundedTestDatabase } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { withRetiredTables } from './helpers/retired-execution/historical-schema.js';
 import { Context } from '@keeco/cordis';
 import { randomBytes } from 'node:crypto';
@@ -26,7 +30,7 @@ import { pgPluginPlatformStore } from '@keeco/plugin-platform';
 import { SqlInstalledMcpStore } from '@keeco/protocol-mcp';
 import { StandardMcpPluginCatalog } from '../apps/api/src/standard-mcp-catalog.js';
 import { pgPluginOwner } from '@keeco/identity';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../apps/api/src/app.js';
 import { publishedAgentResolverOf } from './helpers/collaboration-agents.js';
@@ -115,7 +119,7 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;
     let worker: Awaited<ReturnType<typeof composeExecutionWorker>> | undefined;
     try {
-      await migrate(current, resolve('migrations'), schema);
+      await migrateTestSchema(current, schema);
       await new Promise<void>((done) => modelServer.listen(0, '127.0.0.1', done));
       const baseUrl = `http://127.0.0.1:${(modelServer.address() as AddressInfo).port}/v1`;
       const config = configSchema.parse({
@@ -657,7 +661,7 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
       modelServer.closeAllConnections();
       await new Promise<void>((done) => modelServer.close(() => done()));
       await historical.close();
-      await current.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(current, schema);
       await current.end();
       rmSync(artifactDir, { recursive: true, force: true });
     }

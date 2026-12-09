@@ -4,13 +4,14 @@ import { resolve } from 'node:path';
 import { afterAll, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   SqlPluginOwnerStore,
   pgPluginPlatformStore,
   PluginPlatformService,
   type PluginActivator
 } from '@keeco/plugin-platform';
+import { migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 let pool: Pool | null = null;
@@ -25,7 +26,7 @@ it.skipIf(!existsSync(configPath))(
     if (!config.database) throw new Error('Test database is not configured');
     const schema = `plugin_owner_${randomUUID().replaceAll('-', '')}`;
     pool = createPool({ ...config.database, schema }, () => {});
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const owners = new SqlPluginOwnerStore(postgresEngine(pool, { detached: true }));
     const installations = pgPluginPlatformStore(pool);
     let now = new Date();

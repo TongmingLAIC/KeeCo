@@ -1,6 +1,5 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
@@ -25,7 +24,11 @@ import {
   httpRequestProviderDefinition,
   httpRequestConnectorDefinition
 } from './helpers/http-request-connector.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
 (existsSync(configPath) ? it : it.skip)(
@@ -45,7 +48,7 @@ const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-databa
     });
     const context = new Context();
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const registered = await accounts.register({
         email: 'migration-owner@example.test',
         password: 'Isolated-Password-123!',

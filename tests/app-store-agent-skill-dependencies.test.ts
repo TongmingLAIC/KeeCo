@@ -1,12 +1,12 @@
 import { pgAppStoreInstallations } from './helpers/app-store-pg.js';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, SqliteDatabase, postgresEngine } from '@keeco/storage';
+import { createPool, SqliteDatabase, postgresEngine } from '@keeco/storage';
 import {
   SkillService,
   SkillPublicationService,
@@ -36,7 +36,11 @@ import {
   type AgentPublicationAuthority
 } from '@keeco/plugins/composition';
 import { seedAgentSource } from './helpers/agent-source-evidence.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { testHost } from './helpers/app-store-preparation.js';
 
 describe.each(['sqlite', 'pg'] as const)(
@@ -49,7 +53,7 @@ describe.each(['sqlite', 'pg'] as const)(
       const config = await loadConfig('.local/test-database.yaml');
       if (!config.database) throw new Error('Real isolated PostgreSQL required');
       pool = createPool(boundedTestDatabase(config.database, schema), () => {});
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
     }, 60000);
     afterAll(async () => {
       if (pool) {

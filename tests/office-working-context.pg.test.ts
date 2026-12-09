@@ -1,11 +1,10 @@
 import { testDocumentContent } from './helpers/document-content.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import pg from 'pg';
 import { expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   PgRunStore,
   buildExecutionBinding,
@@ -23,6 +22,7 @@ import {
   SessionEvidenceReader,
   officeEvidenceAuthorizer
 } from '@keeco/execution-plane';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
   'reconstructs bounded current Office resources from both real ledgers, with fresh domain and Session authority',
@@ -32,7 +32,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const schema = `office_working_${randomBytes(8).toString('hex')}`;
     const pool = createPool({ ...config.database, schema }, () => {});
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const sessions = pgSessionStore(pool),
         runs = new PgRunStore(pool),
         documents = new SqlDocumentStore(postgresEngine(pool), testDocumentContent(pool));
@@ -377,7 +377,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       }
     } finally {
       vi.restoreAllMocks();
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   },

@@ -5,7 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import {
   AgentRunService,
   EchoModelAdapter,
@@ -96,7 +100,7 @@ for (const backend of ['memory', 'pg'] as const) {
           () => {}
         );
         databases.push({ pool: runtimePool, schema: runtimeSchema });
-        await migrate(runtimePool, resolve('migrations'), runtimeSchema);
+        await migrateTestSchema(runtimePool, runtimeSchema);
         ledger = new PgRunStore(runtimePool);
         store = new PgCollaborationStore(pool);
       } else {

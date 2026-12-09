@@ -5,10 +5,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { newEntityId } from '@keeco/ids';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { scanBridgeRecoverableRuns } from '../packages/execution-plane/src/harness/recovery-scan.js';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const schema = `harness_state_${newEntityId().replaceAll('-', '')}`;
@@ -23,14 +24,14 @@ describe.skipIf(!existsSync(configPath))(
       const config = await loadConfig(configPath);
       if (!config.database) throw Error('Test database is not configured');
       pool = createPool({ ...config.database, schema, maxConnections: 3 }, () => undefined);
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       store = new PgRunStore(pool);
       ledger = new PgRunLedgerPort(pool);
     });
     afterAll(async () => {
       if (!pool) return;
       try {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
       }

@@ -6,7 +6,11 @@ import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import {
   AgentRunService,
   ExecutionBindingAuthority,
@@ -1143,7 +1147,7 @@ if (existsSync(databaseConfig)) {
       const runtimeSchema = `entry_runtime_${randomBytes(8).toString('hex')}`;
       const runtimePool = createPool(boundedTestDatabase(config.database, runtimeSchema), () => {});
       handles.push({ pool: runtimePool, schema: runtimeSchema });
-      await migrate(runtimePool, resolve('migrations'), runtimeSchema);
+      await migrateTestSchema(runtimePool, runtimeSchema);
       return {
         collab: new PgCollaborationStore(pool, { pollIntervalMs: 25 }),
         runs: new PgRunStore(runtimePool),

@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SqlDocumentStore, type DocumentStore, type DocumentActor } from '@keeco/document';
 import { OfficeService } from '../../packages/plugins/src/modules/office/service/src/service.js';
@@ -15,6 +15,7 @@ import type {
 } from '../../packages/plugins/src/modules/office/service/src/service.js';
 import type { ReviewScope } from '../../packages/plugins/src/modules/office/service/src/review-scope.js';
 import { ComputeHost } from '../../packages/plugins/src/modules/office/service/src/worker-host.js';
+import { dropTestSchema, migrateTestSchema } from '../helpers/bounded-test-database.js';
 
 /**
  * P14-5b — Office service over the PostgreSQL Document authority with the
@@ -53,7 +54,7 @@ describePg('office 16-tool service over PostgreSQL document authority', () => {
     admin = createPool({ ...config.database, maxConnections: 2 }, () => undefined);
     await admin.query(`CREATE SCHEMA "${schema}"`);
     pool = createPool({ ...config.database, schema, maxConnections: 8 }, () => undefined);
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     store = new SqlDocumentStore(postgresEngine(pool), testDocumentContent(pool));
     computeHost = new ComputeHost();
     const files = new Map<string, { name: string; content: Uint8Array }>();
@@ -84,7 +85,7 @@ describePg('office 16-tool service over PostgreSQL document authority', () => {
   afterAll(async () => {
     await service?.close();
     await pool?.end();
-    if (schema && admin) await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+    if (schema && admin) await dropTestSchema(admin, schema);
     await admin?.end();
   });
 

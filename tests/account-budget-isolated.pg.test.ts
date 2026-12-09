@@ -6,14 +6,13 @@ import {
 } from '../apps/api/src/storage/cost-governance-store.js';
 import { SqlUsageStatisticsStore } from '../apps/api/src/storage/usage-statistics-store.js';
 import { webUsageStatisticsHost } from '../apps/api/src/storage/usage-statistics-hosts.js';
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import type { Pool } from 'pg';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { MonthlyBudgetService, WebUsageLedger, UsageMeter } from '@keeco/usage';
 import Fastify from 'fastify';
@@ -109,7 +108,7 @@ suite('account funding and historical quota continuity (isolated TEST)', () => {
     if (!config.database) throw Error('Independent TEST database required');
     schema = `account_budget_${randomBytes(8).toString('hex')}`;
     pool = createPool({ ...config.database, schema }, () => {});
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     tenant = await source();
     account = newEntityId();
     await pool.query('INSERT INTO identity_accounts(id) VALUES($1)', [account]);

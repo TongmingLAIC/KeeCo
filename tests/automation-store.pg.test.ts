@@ -5,12 +5,11 @@ import {
 } from './helpers/automation-edit-catchup.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { Context } from '@keeco/cordis';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine, postgresTransactionEngine } from '@keeco/storage';
+import { createPool, postgresEngine, postgresTransactionEngine } from '@keeco/storage';
 import {
   AutomationDispatcher,
   AutomationAdmissionRefused,
@@ -22,6 +21,7 @@ import {
 import { purgePersonalBusinessData } from '../packages/identity/src/personal-space-purge.js';
 import { modelRoutingStore } from '../apps/api/src/model-routing.js';
 import { newEntityId } from '@keeco/ids';
+import { migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const describePg = existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml')
   ? describe
@@ -47,7 +47,7 @@ describePg('automation durable owner-scoped work', () => {
     if (!config.database) throw new Error('Test database required');
     schema = `automation_${randomBytes(8).toString('hex')}`;
     pool = createPool({ ...config.database, schema }, () => {});
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     now = new Date('2026-09-22T00:00:00Z');
     store = new SqlAutomationStore(postgresEngine(pool), { now: () => now });
   });

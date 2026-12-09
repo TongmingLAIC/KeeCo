@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import {
   AgentRunService,
   LocalTrustedTarget,
@@ -23,6 +23,7 @@ import { SessionSeq } from '@keeco/harness/runtime/session';
 import { createUserMessage } from '@keeco/harness/runtime/types';
 import { nativeToolRecoveryPlan } from '../../packages/execution-plane/src/harness/native-tool-recovery.js';
 import type { NativeProcessScenario } from '../fixtures/native-process-recovery.js';
+import { dropTestSchema, migrateTestSchema } from './bounded-test-database.js';
 
 const configPath = resolve(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml');
 type Message = {
@@ -62,7 +63,7 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
         const loaded = await loadConfig(configPath);
         if (!loaded.database) throw new Error('Integration database is not configured');
         pool = createPool({ ...loaded.database, schema, maxConnections: 3 }, () => undefined);
-        await migrate(pool, resolve('migrations'), schema);
+        await migrateTestSchema(pool, schema);
         await pool.query(
           `CREATE TABLE native_crash_effects(id bigserial PRIMARY KEY,run_id text NOT NULL,pid integer NOT NULL,kind text NOT NULL,body jsonb NOT NULL)`
         );
@@ -86,7 +87,7 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
         );
       });
       afterAll(async () => {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
         await pool.end();
       });
 
