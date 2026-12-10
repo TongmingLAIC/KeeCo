@@ -113,3 +113,53 @@ it('sends a single-bound equal rule without value2', async () => {
     ]
   });
 });
+
+it('sends a duplicate rule with no operator or value', async () => {
+  const run = vi.fn();
+  render(
+    <OfficeSheetConditionalFormatDialog
+      sheetId="s1"
+      range={range}
+      session={session(run)}
+      onClose={vi.fn()}
+    />
+  );
+  await selectOption(screen.getByRole('combobox', { name: '规则类型' }), '重复值');
+  // The value fields disappear for a preset rule, so confirm is enabled at once.
+  expect(screen.queryByRole('textbox', { name: '值' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '确定' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [
+      {
+        type: 'setConditionalFormat',
+        sheetId: 's1',
+        range: 'B2:B10',
+        rule: { preset: 'duplicate', fill: '#FFEB3B' }
+      }
+    ]
+  });
+});
+
+it('sends a unique rule', async () => {
+  const run = vi.fn();
+  render(
+    <OfficeSheetConditionalFormatDialog
+      sheetId="s1"
+      range={range}
+      session={session(run)}
+      onClose={vi.fn()}
+    />
+  );
+  await selectOption(screen.getByRole('combobox', { name: '规则类型' }), '唯一值');
+  fireEvent.click(screen.getByRole('button', { name: '确定' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [
+      {
+        type: 'setConditionalFormat',
+        sheetId: 's1',
+        range: 'B2:B10',
+        rule: { preset: 'unique', fill: '#FFEB3B' }
+      }
+    ]
+  });
+});
