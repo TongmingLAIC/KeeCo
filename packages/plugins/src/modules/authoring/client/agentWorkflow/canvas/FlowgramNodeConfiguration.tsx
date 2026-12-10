@@ -1410,7 +1410,7 @@ function ModelResourceControl({
   const normalizedValue = (resources.fixedModelCatalogIds?.[value] ?? value).trim().toLowerCase();
   const resolvedValue =
     normalizedValue && normalizedValue !== 'model-unresolved' ? normalizedValue : undefined;
-  // Authoring view omits protocol-graph fields; openai.chat pin is resolved on
+  // Authoring view omits protocol-graph fields; the pin is resolved on
   // model selection via revisions, not by filtering the picker list here.
   const options: {
     value: string;

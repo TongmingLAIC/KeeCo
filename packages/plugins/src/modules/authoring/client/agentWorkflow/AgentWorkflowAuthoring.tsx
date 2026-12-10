@@ -46,12 +46,14 @@ import {
   ApiError,
   maasGatewayApi,
   readAgentAttachmentBlob,
-  selfModelsApi,
   uploadAgentAttachment,
-  type AuthorizedModelAuthoringView,
   type GatewayModelView
 } from '@keeco/shared/api';
 import { workflowApi } from '@keeco/plugins/workflows/client/api/workflow';
+import {
+  captureUsableModelRevision,
+  resolveConversationalModelPin
+} from './model/agentStudioModelPin';
 import {
   type Agent,
   type EditorDocument,
@@ -621,29 +623,6 @@ function AuthoringSurface({
 }
 
 const STUDIO_PENDING_MODEL_REVISION_DIGEST = `sha256:${'a'.repeat(64)}`;
-
-async function resolveConversationalModelPin(
-  models: readonly AuthorizedModelAuthoringView[],
-  requestedCatalogId: string
-) {
-  const normalizedCatalogId = requestedCatalogId.trim().toLowerCase();
-  const model = models.find(
-    ({ modelCatalogId }) => modelCatalogId.trim().toLowerCase() === normalizedCatalogId
-  );
-  if (!model) throw new Error('所选模型已不在当前授权范围内');
-  const revision = await selfModelsApi.capturePublicationRevision(model.modelCatalogId);
-  if (revision.ingressProtocol !== 'openai.chat') {
-    throw new Error('该模型没有可用于对话调试的 OpenAI Chat 通道');
-  }
-  return {
-    model,
-    pin: {
-      modelCatalogId: model.modelCatalogId,
-      modelId: model.modelId,
-      revisionDigest: revision.revisionDigest
-    }
-  };
-}
 
 const CREATE_STUDIO_PLACEHOLDER_SPEC = createRunnableAgentSpec({
   key: buildAgentKey('新智能体'),
@@ -2417,12 +2396,7 @@ function AuthoringWorkbench({
       return next;
     });
     try {
-      const compatibleRevision = await selfModelsApi.capturePublicationRevision(
-        model.modelCatalogId
-      );
-      if (compatibleRevision.ingressProtocol !== 'openai.chat') {
-        throw new Error('该模型没有可用于工作流的 OpenAI Chat 通道');
-      }
+      const compatibleRevision = await captureUsableModelRevision(model.modelCatalogId);
       const currentSpec = currentWorkflowSpec();
       const next = bindWorkflowModelDependency(currentSpec, {
         nodeId,

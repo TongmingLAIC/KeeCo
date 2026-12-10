@@ -394,7 +394,7 @@ export function PluginConfigSection({
 }: PluginConfigSectionProps) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const { message, modal } = App.useApp();
+  const { message } = App.useApp();
 
   const [picker, setPicker] = useState<{ kind: PluginSource; source: PickerSource }>();
   /** Per-project operation-narrowing editor state inside the picker. */
@@ -1143,7 +1143,7 @@ export function PluginConfigSection({
                     />
                     {selected ? <X size={14} aria-hidden /> : null}
                   </ControlButton>
-                  {selected && picker.kind === 'plugin' && project.operations.length ? (
+                  {selected && picker?.kind === 'plugin' && project.operations.length ? (
                     <OperationsNarrower
                       project={project}
                       currentOperations={
@@ -1200,7 +1200,7 @@ function OperationsNarrower(props: {
   onToggle: (open: boolean) => void;
   onConfirm: (operations: string[]) => void;
 }) {
-  const { interfaceLanguage } = useInterfaceLanguage();
+  const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { message, modal } = App.useApp();
   const open = props.state?.open ?? false;
