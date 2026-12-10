@@ -4,6 +4,17 @@ import { selectOption } from '@keeco/shared/test/selectOption';
 import { OfficeSheetDataValidationDialog } from './OfficeSheetDataValidationDialog';
 import type { OfficeSession } from './useOfficeSession';
 
+vi.mock('@keeco/shared/interfaceCopy', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/interfaceCopy')>();
+  return {
+    ...actual,
+    interfaceCopy: (
+      message: string,
+      values: Record<string, string | number | null | undefined> = {}
+    ) => message.replace(/{{(\w+)}}/g, (match, key: string) => String(values[key] ?? match))
+  };
+});
+
 afterEach(cleanup);
 
 const range = { address: 'B2:B5' };
