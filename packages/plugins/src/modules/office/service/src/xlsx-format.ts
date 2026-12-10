@@ -410,7 +410,17 @@ type CellEdit =
     }
   | { type: 'reorderRangeRows'; sheetId: string; range: string; sourceRows: number[] }
   | { type: 'freezePanes'; sheetId: string; frozenRows: number; frozenColumns: number }
-  | { type: 'moveSheet'; sheetId: string; toIndex: number };
+  | { type: 'moveSheet'; sheetId: string; toIndex: number }
+  | {
+      type: 'setDefinedName';
+      /** Workbook-global name; a letter/underscore/backslash start, then letters,
+       *  digits, periods and underscores. Must not look like a cell reference. */
+      name: string;
+      /** What the name points at: a range (`Sheet1!$A$1:$B$2`) or a formula
+       *  (`SUM(...)`); a leading `=` is accepted and dropped. */
+      refersTo: string;
+    }
+  | { type: 'deleteDefinedName'; name: string };
 type CellValueEdit = Extract<CellEdit, { type: 'setTableCell' | 'setCellFormula' }>;
 
 function parseCellEdits(raw: unknown): CellEdit[] {
@@ -502,7 +512,9 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'moveSheet',
         'duplicateSheet',
         'setSheetVisibility',
-        'setSheetTabColor'
+        'setSheetTabColor',
+        'setDefinedName',
+        'deleteDefinedName'
       ].includes(String(command['type']))
     )
       throw new OfficeError('operationUnsupported', 'Spreadsheet command is not implemented yet.');
@@ -570,6 +582,25 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         (color !== undefined && !(typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color)))
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet tab color is invalid.');
+      return command as CellEdit;
+    }
+    // Defined names are workbook-global, so these two commands carry no sheetId.
+    if (command['type'] === 'setDefinedName') {
+      if (
+        Object.keys(command).some((key) => !['type', 'name', 'refersTo'].includes(key)) ||
+        !validDefinedName(command['name']) ||
+        typeof command['refersTo'] !== 'string' ||
+        !validDefinedNameFormula(command['refersTo'])
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet defined name is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'deleteDefinedName') {
+      if (
+        Object.keys(command).some((key) => !['type', 'name'].includes(key)) ||
+        !validDefinedName(command['name'])
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet defined name is invalid.');
       return command as CellEdit;
     }
     if (typeof command['sheetId'] !== 'string' || !/^s[1-9][0-9]*$/.test(command['sheetId']))
@@ -1403,6 +1434,30 @@ function validSheetName(value: unknown): value is string {
     !value.startsWith("'") &&
     !value.endsWith("'")
   );
+}
+
+/** A workbook defined name: starts with a letter, underscore or backslash, then
+ *  letters, digits, periods and underscores. It must not read as a cell
+ *  reference (Excel rejects `A1`, `R1C1`, …). Length is capped at Excel's 255. */
+function validDefinedName(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    [...value].length >= 1 &&
+    [...value].length <= 255 &&
+    // Excel accepts a letter (any script), underscore or backslash to start,
+    // then letters, digits, periods and underscores.
+    /^[\p{L}_\\][\p{L}\p{N}_.\\]*$/u.test(value) &&
+    cellPosition(value) === null &&
+    !/^R\d*C\d*$/i.test(value)
+  );
+}
+
+/** A defined name's target: a range/formula with no XML-breaking control
+ *  characters, bounded to Excel's 8192-character formula limit. A leading `=`
+ *  is allowed (and dropped when written). */
+function validDefinedNameFormula(value: string): boolean {
+  const body = value.startsWith('=') ? value.slice(1) : value;
+  return body.trim() !== '' && [...body].length <= 8_192 && validCellText(body);
 }
 
 function validTableName(value: string): boolean {
@@ -8305,6 +8360,114 @@ function patchPrintArea(
   );
 }
 
+/** The `<definedNames>` group and its `<definedName>` children, or the pieces
+ *  needed to create them, refusing any content this engine cannot preserve. */
+function definedNameGroup(root: XmlElement): {
+  group: XmlElement | undefined;
+  names: XmlElement[];
+} {
+  const groups = directChildren(root, SHEET, 'definedNames');
+  if (groups.length > 1)
+    throw new OfficeError('packageInvalid', 'Workbook has multiple defined-name groups.');
+  const group = groups[0];
+  if (
+    group &&
+    group.children.some((node) =>
+      node.kind === 'element'
+        ? node.ns !== SHEET || node.localName !== 'definedName'
+        : node.kind !== 'text' || node.text.trim() !== ''
+    )
+  )
+    throw new OfficeError(
+      'operationUnsupported',
+      'Workbook defined-name group has unsupported content.'
+    );
+  return { group, names: group ? directChildren(group, SHEET, 'definedName') : [] };
+}
+
+/** The localSheetId of a sheet-scoped name, or undefined for a global one.
+ *  Refuses a malformed index rather than guessing. */
+function definedNameScope(element: XmlElement): number | undefined {
+  const local = attr(element, 'localSheetId');
+  if (local === undefined) return undefined;
+  const index = Number(local);
+  if (!Number.isInteger(index) || index < 0)
+    throw new OfficeError('packageInvalid', 'Workbook name sheet index is invalid.');
+  return index;
+}
+
+/** Insert or replace a workbook-global defined name. A sheet-scoped name of the
+ *  same text (e.g. a `_xlnm` built-in) is left alone; this manages the user's
+ *  global names. The value is stored as the `<definedName>` text. */
+function patchDefinedName(source: Uint8Array, name: string, refersTo: string): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'workbook')
+    throw new OfficeError('packageInvalid', 'Workbook root is invalid.');
+  const { group, names } = definedNameGroup(root);
+  const value = refersTo.startsWith('=') ? refersTo.slice(1) : refersTo;
+  const matching = names.filter(
+    (element) => attr(element, 'name') === name && definedNameScope(element) === undefined
+  );
+  if (matching.length > 1)
+    throw new OfficeError('packageInvalid', 'Workbook has duplicate defined names.');
+  const existing = matching[0];
+  if (
+    existing &&
+    existing.children.some((node) => node.kind === 'element' || node.kind === 'other')
+  )
+    throw new OfficeError('operationUnsupported', 'Defined name has unsupported content.');
+  const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
+  const prefix = existing?.prefix ?? group?.prefix ?? root.prefix;
+  const element = prefix ? `${prefix}:definedName` : 'definedName';
+  const markup = `<${element} name="${xmlAttribute(name)}">${escapeXmlText(value)}</${element}>`;
+  if (existing)
+    return applyBytePatches(source, [
+      { start: existing.start, end: existing.end, bytes: encode(markup) }
+    ]);
+  if (group && group.end === group.openEnd)
+    return applyBytePatches(source, [
+      {
+        start: group.start,
+        end: group.end,
+        bytes: encode(`${openMarkup(group, {}).slice(0, -2)}>${markup}</${group.rawName}>`)
+      }
+    ]);
+  if (group)
+    return applyBytePatches(source, [
+      { start: group.closeStart, end: group.closeStart, bytes: encode(markup) }
+    ]);
+  const container = prefix ? `${prefix}:definedNames` : 'definedNames';
+  return insertWorkbookChild(
+    source,
+    root,
+    'definedNames',
+    `<${container}>${markup}</${container}>`
+  );
+}
+
+/** Remove a workbook-global defined name. A missing name is a no-op; the last
+ *  name in the group removes the empty `<definedNames>` wrapper too. */
+function patchDeleteDefinedName(source: Uint8Array, name: string): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'workbook')
+    throw new OfficeError('packageInvalid', 'Workbook root is invalid.');
+  const { group, names } = definedNameGroup(root);
+  const matching = names.filter(
+    (element) => attr(element, 'name') === name && definedNameScope(element) === undefined
+  );
+  if (matching.length === 0 || !group) return source;
+  if (matching.length > 1)
+    throw new OfficeError('packageInvalid', 'Workbook has duplicate defined names.');
+  if (names.length === 1)
+    return applyBytePatches(source, [
+      { start: group.start, end: group.end, bytes: new Uint8Array() }
+    ]);
+  const target = matching[0]!;
+  return applyBytePatches(source, [
+    { start: target.start, end: target.end, bytes: new Uint8Array() }
+  ]);
+}
+
 function requestWorkbookRecalculation(source: Uint8Array): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'workbook')
@@ -12047,6 +12210,29 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' }
     }
   },
+  setDefinedName: {
+    type: 'object',
+    required: ['type', 'name', 'refersTo'],
+    additionalProperties: false,
+    description:
+      'Insert or replace a workbook-global defined name (Excel “名称管理器”). name starts with a letter, underscore or backslash and uses letters, digits, periods and underscores; it must not read as a cell reference. refersTo is the name’s target, either a range (Sheet1!$A$1:$B$2) or a formula (SUM(...)); a leading = is accepted and dropped. Re-applying the same name replaces its target. Sheet-scoped built-in names (e.g. _xlnm.Print_Area) are managed by their own commands and are never touched here.',
+    properties: {
+      type: { const: 'setDefinedName' },
+      name: { type: 'string' },
+      refersTo: { type: 'string' }
+    }
+  },
+  deleteDefinedName: {
+    type: 'object',
+    required: ['type', 'name'],
+    additionalProperties: false,
+    description:
+      'Remove a workbook-global defined name by its exact text. A missing name is a no-op. Formulas that used the name are not rewritten; a workbook with a calculation chain is still editable here, and Excel recomputes on open.',
+    properties: {
+      type: { const: 'deleteDefinedName' },
+      name: { type: 'string' }
+    }
+  },
   insertChart: {
     type: 'object',
     required: ['type', 'sheetId', 'range'],
@@ -12213,7 +12399,9 @@ export class XlsxFormatEngine {
         'moveSheet',
         'duplicateSheet',
         'setSheetVisibility',
-        'setSheetTabColor'
+        'setSheetTabColor',
+        'setDefinedName',
+        'deleteDefinedName'
       ],
       commandSchemas: XLSX_COMMAND_SCHEMAS
     };
@@ -12758,6 +12946,18 @@ export class XlsxFormatEngine {
           entry.part,
           patchSheetTabColor(archive.part(entry.part), command.color)
         );
+        continue;
+      }
+      if (command.type === 'setDefinedName' || command.type === 'deleteDefinedName') {
+        // Defined names are workbook-global; a protected workbook blocks the edit
+        // the same way it blocks every other structural change.
+        if (workbookSafety(archive).protected)
+          throw new OfficeError('operationUnsupported', 'Workbook is protected and read-only.');
+        const workbook =
+          command.type === 'setDefinedName'
+            ? patchDefinedName(archive.part('xl/workbook.xml'), command.name, command.refersTo)
+            : patchDeleteDefinedName(archive.part('xl/workbook.xml'), command.name);
+        updated = archive.replace('xl/workbook.xml', workbook);
         continue;
       }
       if (
