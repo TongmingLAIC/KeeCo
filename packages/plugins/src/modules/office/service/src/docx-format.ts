@@ -4455,8 +4455,12 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
   const sizeXml = `<${name('pgSz')} w:w="${sizeValues.w}" w:h="${sizeValues.h}" w:orient="${sizeValues.orient}"/>`;
   const gutterXml =
     marginValues['gutter'] !== undefined ? ` w:gutter="${marginValues['gutter']}"` : '';
+  const headerXml =
+    marginValues['header'] !== undefined ? ` w:header="${marginValues['header']}"` : '';
+  const footerXml =
+    marginValues['footer'] !== undefined ? ` w:footer="${marginValues['footer']}"` : '';
   const mirrorAttr = layout.mirrorMargins ? ' w:mirrorMargins="1"' : '';
-  const marginXml = `<${name('pgMar')} w:top="${marginValues['top']}" w:bottom="${marginValues['bottom']}" w:left="${marginValues['left']}" w:right="${marginValues['right']}"${gutterXml}${mirrorAttr}/>`;
+  const marginXml = `<${name('pgMar')} w:top="${marginValues['top']}" w:bottom="${marginValues['bottom']}" w:left="${marginValues['left']}" w:right="${marginValues['right']}"${headerXml}${footerXml}${gutterXml}${mirrorAttr}/>`;
   const numTypeXml =
     layout.pageNumberFormat !== undefined || layout.pageNumberStart !== undefined
       ? `<${name('pgNumType')}${
@@ -4482,12 +4486,19 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
     layout.columns !== undefined || layout.columnSpacePt !== undefined
       ? `<${name('cols')}${layout.columns !== undefined ? ` w:num="${layout.columns}"` : ''}${layout.columnSpacePt !== undefined ? ` w:space="${Math.round(layout.columnSpacePt * 20)}"` : ''}/>`
       : '';
+  // docGrid follows cols in CT_SectPr. A freshly built section carries the line
+  // grid here; the guarded block below only edits an existing (non self-closing)
+  // section, so the build paths must include it or the grid is silently lost.
+  const docGridXml =
+    layout.lineGridPt !== undefined && layout.lineGridPt > 0
+      ? `<${name('docGrid')} w:type="lines" w:linePitch="${Math.round(layout.lineGridPt * 20)}"/>`
+      : '';
   if (!section)
     return insertAt(
       documentPart,
       body,
       undefined,
-      `<${name('sectPr')}>${layout.differentFirstPage ? `<${name('titlePg')}/>` : ''}${sizeXml}${marginXml}${numTypeXml}${lineXml}${borderXml}${colsXml}${vAlignXml}</${name('sectPr')}>`
+      `<${name('sectPr')}>${layout.differentFirstPage ? `<${name('titlePg')}/>` : ''}${sizeXml}${marginXml}${numTypeXml}${lineXml}${borderXml}${colsXml}${docGridXml}${vAlignXml}</${name('sectPr')}>`
     );
   const size = child(section, 'pgSz');
   const margin = child(section, 'pgMar');
@@ -4495,12 +4506,13 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
     ...(size ? pageAttributePatches(documentPart, size, sizeValues) : []),
     ...(margin ? pageAttributePatches(documentPart, margin, marginValues) : [])
   ];
+  const titlePgXml = layout.differentFirstPage ? `<${name('titlePg')}/>` : '';
   if (documentPart[section.openEnd - 2] === 47) {
     patches.push({
       start: section.openEnd - 2,
       end: section.openEnd,
       bytes: encode(
-        `>${sizeXml}${marginXml}${numTypeXml}${lineXml}${borderXml}${colsXml}${vAlignXml}</${section.rawName}>`
+        `>${titlePgXml}${sizeXml}${marginXml}${numTypeXml}${lineXml}${borderXml}${colsXml}${docGridXml}${vAlignXml}</${section.rawName}>`
       )
     });
   } else {
@@ -4513,7 +4525,7 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
       patches.push({ start: offset, end: offset, bytes: encode(marginXml) });
     }
   }
-  if (layout.differentFirstPage !== undefined) {
+  if (layout.differentFirstPage !== undefined && documentPart[section.openEnd - 2] !== 47) {
     const titlePg = child(section, 'titlePg');
     if (layout.differentFirstPage && !titlePg) {
       // titlePg precedes pgSz in CT_SectPr; insert it right before the page size.
