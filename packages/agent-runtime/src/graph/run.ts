@@ -2,9 +2,11 @@ import type { CallRecord, RunRecord } from '../domain/state.js';
 import {
   assertSteerParts,
   sameSteerParts,
+  type DriverState,
   type ModelContentPart,
   type SteerSupplementPart
 } from '../domain/driver.js';
+import { proposedPlan } from '../domain/plan-progress.js';
 import type { CreateCallInput, RunStore } from '../store/port.js';
 import {
   GraphDriver,
@@ -90,6 +92,66 @@ export function hasGraphDriverState(state: unknown): boolean {
     typeof state === 'object' &&
     Object.getOwnPropertyDescriptor(state, 'version')?.value === GRAPH_DRIVER_VERSION
   );
+}
+
+/** Bounded stop-context for budget failures, read from the same durable
+ * receipts plan-progress works on: the latest assistant text and the plan
+ * steps the receipts still show unfinished. Model declarations only — never
+ * proof of completion. */
+const BUDGET_SUMMARY_CHARS = 1000;
+const BUDGET_UNFINISHED_STEPS = 20;
+const BUDGET_STEP_TEXT_CHARS = 300;
+
+export function graphBudgetProgress(
+  calls: readonly CallRecord[],
+  generation: number
+): { assistantSummary?: string; unfinishedSteps?: DriverState['plan'] } {
+  const current = calls
+    .filter((call) => call.generation === generation)
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
+  let assistantSummary: string | undefined;
+  for (const call of current) {
+    const content =
+      call.kind === 'model' && call.status === 'succeeded'
+        ? (call.result as { content?: unknown } | null)?.content
+        : undefined;
+    if (typeof content === 'string' && content.trim())
+      assistantSummary =
+        content.length > BUDGET_SUMMARY_CHARS ? content.slice(-BUDGET_SUMMARY_CHARS) : content;
+  }
+  let plan: DriverState['plan'];
+  for (const call of current) {
+    if (
+      call.kind !== 'tool' ||
+      call.status !== 'succeeded' ||
+      !['agent.plan', 'agent.finish'].includes(call.capabilityId)
+    )
+      continue;
+    plan =
+      proposedPlan({
+        pendingTools: [
+          {
+            toolCallId: typeof call.input.toolCallId === 'string' ? call.input.toolCallId : call.id,
+            name: 'agent.plan',
+            arguments: JSON.stringify({ steps: (call.result as { steps?: unknown } | null)?.steps })
+          }
+        ]
+      }) ?? plan;
+  }
+  const unfinishedSteps = plan
+    ?.filter((step) => step.status !== 'completed')
+    .slice(0, BUDGET_UNFINISHED_STEPS)
+    .map((step) => ({
+      text:
+        step.text.length > BUDGET_STEP_TEXT_CHARS
+          ? `${step.text.slice(0, BUDGET_STEP_TEXT_CHARS)}…`
+          : step.text,
+      status: step.status
+    }));
+  return {
+    ...(assistantSummary !== undefined ? { assistantSummary } : {}),
+    ...(unfinishedSteps?.length ? { unfinishedSteps } : {})
+  };
 }
 
 /** Persistence adapter for the same Run/Call ledger; it owns no dispatcher,
@@ -391,8 +453,18 @@ export class GraphRunDriver {
         patch: {
           driverState: state,
           status: 'failed',
-          failure: { code: 'budget_exhausted', message: 'Graph execution deadline exceeded' },
-          event: { type: 'run.failed', payload: { code: 'budget_exhausted' } }
+          failure: {
+            code: 'budget_exhausted',
+            message:
+              'Graph execution deadline exceeded; declare a larger submission.budget.runDeadlineMs for this lane to continue longer'
+          },
+          event: {
+            type: 'run.failed',
+            payload: {
+              code: 'budget_exhausted',
+              ...graphBudgetProgress(calls, run.leaseGeneration)
+            }
+          }
         },
         calls: [],
         now: now()
@@ -673,9 +745,16 @@ export class GraphRunDriver {
             status: 'failed',
             failure: {
               code: 'budget_exhausted',
-              message: 'Graph call batch exceeds the run budget'
+              message:
+                'Graph call batch exceeds the run budget; declare a larger submission.budget.maxCalls for this lane to continue longer'
             },
-            event: { type: 'run.failed', payload: { code: 'budget_exhausted' } }
+            event: {
+              type: 'run.failed',
+              payload: {
+                code: 'budget_exhausted',
+                ...graphBudgetProgress(calls, run.leaseGeneration)
+              }
+            }
           },
           calls: [],
           now: now()

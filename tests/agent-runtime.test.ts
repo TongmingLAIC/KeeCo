@@ -726,7 +726,8 @@ function runStoreContract(
         action: 'run-failed',
         runId: run.id,
         code: 'budget_exhausted',
-        message: 'Run deadline exceeded'
+        message:
+          'Run deadline exceeded; declare a larger submission.budget.runDeadlineMs for this lane to continue longer'
       });
       expect((await store.getRun(run.id))?.failure?.code).toBe('budget_exhausted');
     });

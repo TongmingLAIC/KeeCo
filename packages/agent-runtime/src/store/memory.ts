@@ -895,7 +895,8 @@ export class InMemoryRunStore implements RunStore {
             run.status = 'failed';
             run.failure = {
               code: 'budget_exhausted',
-              message: 'Run deadline expired while awaiting tool approval'
+              message:
+                'Run deadline expired while awaiting tool approval; declare a larger submission.budget.runDeadlineMs for this lane to continue longer'
             };
             run.updatedAt = input.now;
             this.emit(run.id, 'run.failed', { code: 'budget_exhausted' }, input.now);
@@ -1419,7 +1420,11 @@ export class InMemoryRunStore implements RunStore {
           call.updatedAt = input.now;
           assertTransition(run.status, 'failed');
           run.status = 'failed';
-          run.failure = { code: 'budget_exhausted', message: 'Run deadline exceeded' };
+          run.failure = {
+            code: 'budget_exhausted',
+            message:
+              'Run deadline exceeded; declare a larger submission.budget.runDeadlineMs for this lane to continue longer'
+          };
           run.updatedAt = input.now;
           this.emit(run.id, 'run.failed', { code: run.failure.code }, input.now);
           return {

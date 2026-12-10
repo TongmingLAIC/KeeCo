@@ -44,6 +44,7 @@ import {
   toolUserArguments,
   validateToolArguments
 } from './domain/toolInput.js';
+import { runDeadlineExceeded } from './domain/state.js';
 import type { CallRecord, RunFailureCode, RunRecord } from './domain/state.js';
 import { RunCompositionAdmissionError } from './store/port.js';
 import type { DispatchClaim, RunScope, RunStore, SubmitOutcome } from './store/port.js';
@@ -318,10 +319,17 @@ export function runDeclaredToolsAdmissionPolicy(): ToolAdmissionPolicy {
 }
 
 /**
- * Unspecified budgets are unbounded. No hidden call, retry, or duration ceiling.
- * Exported so
- * the production SubmissionResolver seals the SAME merged budget into the
- * binding that the run ledger will enforce (E01) — the two must never diverge.
+ * Unspecified budgets are unbounded, and that is a product decision, not an
+ * oversight: personal-local runs burn the user's own tokens, visible in the
+ * usage panel — the platform does not manage the user's budget on their own
+ * machine. Lanes that need a bound declare it explicitly through
+ * submission.budget (schema ceilings: maxCalls ≤ 1000, runDeadlineMs ≤ 24h;
+ * explicit nulls are a deliberate unbounded declaration); the A2A and goal
+ * lanes declare their own budgets and are unaffected. maxAttemptsPerCall
+ * stays unbounded here: per-call retry counts are owned by retryDecision.
+ * Exported so the production SubmissionResolver seals the SAME merged budget
+ * into the binding that the run ledger will enforce (E01) — the two must
+ * never diverge.
  */
 export const DEFAULT_RUN_BUDGET: RunBudget = {
   maxCalls: null,
@@ -1317,7 +1325,7 @@ export class AgentRunService {
           // crash, continue from the settled call instead of waiting forever.
           // 'run-not-active' / 'barrier-active': concurrent state change wins.
           if (created.reason === 'budget') {
-            await this.failRun(run, 'budget_exhausted', 'Call budget exhausted');
+            await this.failRun(run, 'budget_exhausted', this.budgetExhaustedMessage(run));
             return;
           }
           if (created.reason === 'run-missing') return;
@@ -1429,11 +1437,7 @@ export class AgentRunService {
           });
           if (committed.outcome === 'rejected') {
             if (committed.reason === 'budget') {
-              await this.failRun(
-                run,
-                'budget_exhausted',
-                'Call budget exhausted while dispatching tools'
-              );
+              await this.failRun(run, 'budget_exhausted', this.budgetExhaustedMessage(run));
               return;
             }
             // duplicate: the intent already stands (maybe from a crashed
@@ -2060,6 +2064,18 @@ export class AgentRunService {
   }
 
   /** A failure belongs to the exact driver decision, never a later rewind/round. */
+  /**
+   * A budget-exhausted failure must be actionable, not a bare code: name the
+   * line that stopped the run, the progress reached, and how a lane raises it
+   * (explicitly, via submission.budget — never by widening the default).
+   */
+  private budgetExhaustedMessage(run: RunRecord): string {
+    const used = run.usage.callsCreated + (run.usage.childCallsReserved ?? 0);
+    if (runDeadlineExceeded(run, this.now()))
+      return `Run deadline exceeded after ${used} call(s); declare a larger submission.budget.runDeadlineMs for this lane to continue longer`;
+    return `Call budget exhausted at ${used}/${run.budget.maxCalls ?? 'unbounded'} calls; declare a larger submission.budget.maxCalls (and runDeadlineMs if the lane needs more time) to continue longer`;
+  }
+
   private async failRun(
     run: RunRecord,
     code: RunFailureCode,

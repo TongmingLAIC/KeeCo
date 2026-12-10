@@ -2676,7 +2676,8 @@ export class SqliteRunStore implements RunStore {
                       params: [
                         json({
                           code: 'budget_exhausted',
-                          message: 'Run deadline expired while awaiting tool approval'
+                          message:
+                            'Run deadline expired while awaiting tool approval; declare a larger submission.budget.runDeadlineMs for this lane to continue longer'
                         }),
                         iso(input.now),
                         entry.run_id
@@ -3721,7 +3722,8 @@ export class SqliteRunStore implements RunStore {
           const callError = { code: 'deadline_exceeded', message: 'Run deadline exceeded' };
           const failure = {
             code: 'budget_exhausted' as RunFailureCode,
-            message: 'Run deadline exceeded'
+            message:
+              'Run deadline exceeded; declare a larger submission.budget.runDeadlineMs for this lane to continue longer'
           };
           assertTransition(runRow.status, 'failed');
           statements.push(

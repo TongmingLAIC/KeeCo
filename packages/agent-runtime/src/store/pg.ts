@@ -2044,7 +2044,8 @@ export class PgRunStore implements RunStore {
                   entry.run_id,
                   JSON.stringify({
                     code: 'budget_exhausted',
-                    message: 'Run deadline expired while awaiting tool approval'
+                    message:
+                      'Run deadline expired while awaiting tool approval; declare a larger submission.budget.runDeadlineMs for this lane to continue longer'
                   }),
                   input.now
                 ]
@@ -2765,7 +2766,8 @@ export class PgRunStore implements RunStore {
           assertTransition(runRow.status, 'failed');
           const failure = {
             code: 'budget_exhausted' as RunFailureCode,
-            message: 'Run deadline exceeded'
+            message:
+              'Run deadline exceeded; declare a larger submission.budget.runDeadlineMs for this lane to continue longer'
           };
           await client.query(
             'UPDATE agent_runs SET status = $2, failure = $3::jsonb, updated_at = $4 WHERE id = $1',

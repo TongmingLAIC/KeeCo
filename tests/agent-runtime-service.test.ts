@@ -443,6 +443,8 @@ function serviceContract(
       expect(run?.status).toBe('failed');
       expect(run?.failure?.code).toBe('budget_exhausted');
       expect(run?.usage.callsCreated).toBe(1);
+      expect(run?.failure?.message).toContain('1/1');
+      expect(run?.failure?.message).toContain('submission.budget.maxCalls');
     });
 
     it('refuses untrusted capabilities: nothing executes, the refusal is a recorded fact', async () => {

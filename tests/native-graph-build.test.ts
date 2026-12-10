@@ -15,6 +15,8 @@ import {
   InMemoryAgentPlatformStore,
   NativeAgentBuildService,
   PgAgentPlatformStore,
+  AGENT_API_VERSION,
+  AGENT_KIND,
   NATIVE_BUILD_VERSION,
   NATIVE_GRAPH_BUILD_VERSION,
   NATIVE_GRAPH_BUNDLE_MAX_BYTES,
@@ -154,10 +156,42 @@ describe('versioned native graph artifacts', () => {
         details: { staticPlan: 'passed', runtimeSupport: 'not-asserted' }
       });
       expect(() => verifyNativeCandidate(built.candidate, built.artifact, true)).toThrowError(
-        expect.objectContaining({ code: 'native_execution_unsupported' })
+        expect.objectContaining({
+          code: 'native_execution_unsupported',
+          message: expect.stringContaining('native graph plan artifacts are not executable')
+        })
       );
     }
   );
+
+  it('names the failed conformance checks when a declaration requests unimplemented semantics', () => {
+    const source = parseAgentSpec({
+      apiVersion: AGENT_API_VERSION,
+      kind: AGENT_KIND,
+      metadata: { key: 'legacy', name: 'Legacy declaration' },
+      stateContract: { slots: [{ id: 'memo' }] },
+      experience: { surfaces: [{ id: 'api', kind: 'api', title: 'API' }] }
+    });
+    const built = compile(source);
+    const failure = (() => {
+      try {
+        verifyNativeCandidate(built.candidate, built.artifact, true);
+        return undefined as unknown as { code: string; message: string };
+      } catch (error) {
+        return error as { code: string; message: string };
+      }
+    })();
+    expect(failure).toMatchObject({ code: 'native_execution_unsupported' });
+    for (const named of [
+      'native_execution_target_unsupported',
+      'native_state_contract_unsupported',
+      'native_experience_unsupported',
+      'non-platform deployment target or sandbox provider',
+      'state contract slots',
+      'experience surfaces'
+    ])
+      expect(failure.message).toContain(named);
+  });
 
   it('retains exact historical v1 bytes and rejection, while new graph builds have distinct identities', () => {
     const legacy = historic('declaration');

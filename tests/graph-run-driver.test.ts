@@ -264,7 +264,11 @@ for (const backend of ['memory', 'pg'] as const) {
       };
     }
 
-    function multiCallFixture(maxAttempts = 1, maxWallTimeSeconds?: number) {
+    function multiCallFixture(
+      maxAttempts = 1,
+      maxWallTimeSeconds?: number,
+      override?: { model?: ModelClient; tool?: ToolCapability; tools?: ToolCapability[] }
+    ) {
       const parsed = parseAgentSpec(fixtures.runnableAgent);
       if (!isGraphAgentSpec(parsed)) throw new Error('Graph required');
       if (maxWallTimeSeconds !== undefined)
@@ -273,7 +277,7 @@ for (const backend of ['memory', 'pg'] as const) {
         if (node.kind === 'AgentStep') node.failurePolicy.maxAttempts = maxAttempts;
       const plan = compileGraphPlan(parsed);
       let effects = 0;
-      const tool: ToolCapability = {
+      const tool: ToolCapability = override?.tool ?? {
         id: 'fixture.lookup',
         version: '1.0.0',
         sideEffect: 'external-unknown',
@@ -282,7 +286,7 @@ for (const backend of ['memory', 'pg'] as const) {
           return { value: input.value };
         }
       };
-      const model: ModelClient = {
+      const model: ModelClient = override?.model ?? {
         id: 'fixture-agent-step',
         async generate(request) {
           const receipt = request.transcript.find((entry) => entry.role === 'tool');
@@ -350,7 +354,7 @@ for (const backend of ['memory', 'pg'] as const) {
           };
         }
       };
-      return { port, model, tools: [tool], effects: () => effects };
+      return { port, model, tools: override?.tools ?? [tool], effects: () => effects };
     }
 
     it('rebuilds a graph AgentStep from original node input and receipts without replaying tools', async () => {
@@ -852,6 +856,78 @@ for (const backend of ['memory', 'pg'] as const) {
       expect(f.effects()).toBe(1);
       await service(f.port, fresh, f.model, f.tools).recover();
       expect(await api.dispatchAll()).toBe(0);
+    });
+
+    it('reports assistant progress and unfinished plan steps with a budget-exhausted failure', async () => {
+      const steps = [
+        { text: 'step one', status: 'in_progress' },
+        { text: 'step two', status: 'pending' }
+      ];
+      const f = multiCallFixture(1, undefined, {
+        tool: {
+          id: 'agent.plan',
+          version: '1.0.0',
+          sideEffect: 'none',
+          async run() {
+            return { steps };
+          }
+        },
+        model: {
+          id: 'fixture-plan-agent',
+          async generate(request) {
+            return request.transcript.some((entry) => entry.role === 'tool')
+              ? { content: 'fixture final', toolCalls: [] }
+              : {
+                  content: 'fixture preparation',
+                  toolCalls: [
+                    {
+                      id: 'plan-update',
+                      name: 'agent.plan',
+                      arguments: JSON.stringify({ steps })
+                    }
+                  ]
+                };
+          }
+        }
+      });
+      const api = service(f.port, store, f.model, f.tools);
+      const run = await submit(api, '{"question":"fixture"}', 2, 1, ['agent.plan']);
+      await api.dispatchAll();
+      expect((await fresh.getRun(run.id))?.failure?.code).toBe('budget_exhausted');
+      expect((await fresh.listEvents(run.id, 0, 100)).events.at(-1)).toMatchObject({
+        type: 'run.failed',
+        payload: {
+          code: 'budget_exhausted',
+          assistantSummary: 'fixture preparation',
+          unfinishedSteps: steps
+        }
+      });
+    });
+
+    it('reports assistant progress when a run deadline ends a graph run', async () => {
+      const f = multiCallFixture();
+      const api = service(f.port, store, f.model, f.tools);
+      const submitted = await api.submit(
+        {
+          idempotencyKey: randomBytes(8).toString('hex'),
+          prompt: '{"question":"fixture"}',
+          tools: ['fixture.lookup'],
+          approvalMode: 'full_access',
+          budget: { maxCalls: 10, maxAttemptsPerCall: 1, runDeadlineMs: 1000 }
+        },
+        { principal }
+      );
+      if (submitted.outcome !== 'created') throw new Error('Expected new run');
+      await api.dispatchAll(1);
+      currentTime = new Date(now.getTime() + 1500);
+      await api.recover();
+      expect((await fresh.getRun(submitted.run.id))?.failure?.code).toBe('budget_exhausted');
+      const failed = (await fresh.listEvents(submitted.run.id, 0, 100)).events.at(-1);
+      expect(failed).toMatchObject({
+        type: 'run.failed',
+        payload: { code: 'budget_exhausted', assistantSummary: 'fixture preparation' }
+      });
+      expect(failed?.payload.unfinishedSteps).toBeUndefined();
     });
 
     it('does not continue the model or repeat an unknown multi-call tool effect', async () => {
@@ -1614,6 +1690,10 @@ for (const backend of ['memory', 'pg'] as const) {
         status: 'failed',
         output: null,
         failure: { code: 'budget_exhausted' }
+      });
+      // No receipts yet: the payload stays a bare code with no progress fields.
+      expect((await fresh.listEvents(run.id, 0, 100)).events.at(-1)?.payload).toEqual({
+        code: 'budget_exhausted'
       });
     });
 
