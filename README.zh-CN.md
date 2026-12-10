@@ -12,12 +12,12 @@
 </p>
 
 <p align="center">
-  <a href="#核心探索">核心探索</a> · <a href="#架构">架构</a> · <a href="#标准契约与格式">标准契约</a> · <a href="#协议与插件兼容">协议支持</a> · <a href="#插件生态">插件生态</a> · <a href="#快速开始">快速开始</a> · <a href="#参与项目">参与项目</a> · <a href="#contributors">贡献者</a> · <a href="#开源与商业授权">开源协议</a> · <a href="#关于我们">关于我们</a>
+  <a href="#快速开始">快速开始</a> · <a href="#架构">架构</a> · <a href="#协议与插件兼容">协议支持</a> · <a href="#插件生态">插件生态</a> · <a href="#标准契约与格式">标准契约</a> · <a href="#核心探索">核心探索</a> · <a href="#参与项目">参与项目</a> · <a href="#contributors">贡献者</a> · <a href="#开源与商业授权">开源协议</a> · <a href="#关于我们">关于我们</a>
 </p>
 
 ## KeeCo 是什么
 
-**KeeCo 是灵玑原生的开源智能体基础框架。** 它以会话为工作入口，通过插件按需组合模型、Skill、工具、记忆与外部系统，支持人与智能体在授权范围内跨会话接续和交接工作。
+**KeeCo 是灵玑原生的开源智能体基础框架。** 它以会话为工作入口，通过插件按需组合模型、Skill、工具、记忆与外部系统，支持人与智能体在授权范围内跨会话接续和交接工作。灵玑指[灵玑 OS](https://linkee.tlaic.ac.cn/)，一个开源智能体操作系统框架，KeeCo 是其生态的一部分，详见[关于我们](#关于我们)。
 
 **Kee(p) Connect：保持连接，延续工作。** Lin**KeeCo**- 中的 **Co-** 表达连接、组合、协作、共创与共同演进。项目围绕个人上下文的连续性、面向任务的能力组合、多参与者协同，以及经过验证的经验复用展开研究与开发。
 
@@ -30,6 +30,121 @@
 KeeCo 基于 Cordis 组织会话、模型网关与插件能力，由宿主负责身份管理、资源授权和执行管理。相关资料：[Cordis 入门](https://deepseek-harness.github.io/deepseek-harness/reference/cordis-primer) · [研究论文](https://arxiv.org/abs/2608.25512) · [KeeCo 插件接入](docs/runtime/CORDIS-PLUGIN-AUTHORING.md)。
 
 KeeCo 支持桌面与 Web 访问。个人本机部署使用本地数据与用户配置的模型服务；独立 Web 部署提供账号体系与共享资源。主要业务能力通过插件提供，支持按任务选择、配置与扩展。
+
+## 快速开始
+
+使用前请阅读[安全与免责声明](SAFETY.md#中文说明)。KeeCo 按现状提供，适用许可证中的担保排除与责任限制；使用者应独立评估模型输出、插件、工具及所授予的权限。疑似漏洞请按 [SECURITY.md](SECURITY.md) 私下报告。
+
+### 安装桌面应用
+
+macOS 和 Windows 桌面安装包发布在 [GitHub Releases](https://github.com/TongmingLAIC/KeeCo/releases)。下载后请用同一发布中附带的 `SHA256SUMS.txt` 校验文件。
+
+### 从源码运行
+
+开发环境要求 **Node.js 24** 和 **npm 11**。执行以下命令获取源码、安装依赖并启动开发环境：
+
+```sh
+git clone https://github.com/TongmingLAIC/KeeCo.git
+cd KeeCo
+npm ci
+npm run setup
+npm run dev
+```
+
+默认启动个人桌面宿主，应用地址为 **<http://127.0.0.1:9900>**。`npm run setup` 创建本机配置并保留已有设置。桌面平台依赖及 Windows/WSL 配置见[桌面开发文档](apps/desktop/README.md)，Linux 浏览器依赖见[开发环境说明](CONTRIBUTING.md#checks)。
+
+| 启动方式               | 命令               |
+| ---------------------- | ------------------ |
+| 桌面窗口               | `npm run dev`      |
+| 浏览器连接同一本机宿主 | `npm run dev web`  |
+| 同时打开桌面和浏览器   | `npm run dev both` |
+
+切换启动方式前，应停止当前开发进程。三种入口共享本机身份与数据；浏览器通过应用地址访问，无需直接访问 Vite 端口。
+
+启动后，配置已获授权的模型服务，创建会话并添加任务所需的资料与能力。模型请求发送至实际配置的供应商服务。
+
+独立 PostgreSQL 部署见 [Web 开发说明](CONTRIBUTING.md#debugging-the-account-backed-web-server)。
+
+## 架构
+
+桌面端与浏览器端共享客户端界面和 Session 会话体系。后端统一管理身份、执行、资源访问与存储，模型网关和插件体系负责具体能力的接入与组织。
+
+![KeeCo 架构与部署方式](docs/assets/readme/architecture.zh-CN.svg)
+
+个人本机模式使用 SQLite、本地文件存储与操作系统钥匙串，浏览器可连接同一本机宿主。Web 部署独立配置 PostgreSQL、附件存储和账号服务。发送至外部模型与工具的请求由相应服务处理，实际可用能力取决于安装、配置和授权状态。
+
+开发资料：[架构总览](docs/architecture-deployment.md) · [插件开发](packages/plugins/README.md) · [Cordis 指南](docs/runtime/CORDIS-PLUGIN-AUTHORING.md) · [MCP](packages/protocol-mcp/README.md) · [A2A](packages/protocol-a2a/README.md) · [ACP](packages/protocol-acp/README.md)
+
+## 协议与插件兼容
+
+KeeCo 通过协议适配器连接外部智能体与工具，通过插件格式导入可复用能力。下表列明当前实现的支持范围。协议能力在建立连接时协商，插件能力由安装内容与宿主支持范围共同确定。
+
+| 协议或格式                                                                                                                | KeeCo 的接入与支持范围                                                                                                                                                | 参考                                                                                                                           |
+| ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| [**A2A**](packages/protocol-a2a/README.md) · **A**gent**2A**gent                                                          | A2A 1.0 双向适配：通过 Agent Card 发现外部智能体，以 HTTP JSON-RPC 与 SSE 收发任务和流式结果。                                                                        | [适配说明](packages/protocol-a2a/README.md)                                                                                    |
+| [**ACP**](packages/protocol-acp/README.md) · **A**gent **C**lient **P**rotocol                                            | ACP v1 客户端与 Agent 角色，支持 stdio 连接、会话交互、权限请求与会话恢复；可用能力通过握手协商。                                                                     | [适配说明](packages/protocol-acp/README.md)                                                                                    |
+| [**MCP**](packages/protocol-mcp/README.md) · **M**odel **C**ontext **P**rotocol                                           | 通过官方 SDK 接入工具服务，支持 stdio 与 HTTP 连接、工具发现及调用；连接、凭据和调用授权由宿主管理。                                                                  | [适配说明](packages/protocol-mcp/README.md)                                                                                    |
+| [**Agent Plugins**](https://agent-plugins.org/)                                                                           | 解析 `plugin.json`、`skills/` 与 `mcp.json`，导入并装配已支持的 Skill 和 MCP 成员，保留来源与诊断信息。                                                               | [组件接入](docs/integration/component-admission.md) · [KeeCo 清单与格式转换](docs/standards/keeco-manifest/v1alpha1/README.md) |
+| [**DeepSeek Harness Plugins**](https://github.com/deepseek-ai/deepseek-harness) · **D**eep**S**eek **H**arness（**DSH**） | 支持识别 DSH 历史 Bundle 格式并适配 Cordis 装配；客户端兼容范围限于当前适配器已实现的服务契约与插槽。 ![部分兼容](docs/assets/readme/partial-compatibility.zh-CN.svg) | [组件接入](docs/integration/component-admission.md) · [客户端适配范围](src/client/app/plugins/dshClientAdapter.ts)             |
+
+接入的能力统一纳入安装管理、会话级选择、权限检查与调用记录。原生插件开发见 [Cordis 插件指南](docs/runtime/CORDIS-PLUGIN-AUTHORING.md)，不同来源插件的许可边界见[插件生态](#插件生态)。
+
+## 插件生态
+
+KeeCo 通过插件提供资料与记忆管理、文档创作、业务工具及外部系统连接等能力。宿主统一负责身份、安装、授权、执行和资源访问，插件实现相应领域功能。用户可按任务选择插件，开发者可通过既有扩展机制提供新的能力。
+
+- **KeeCo 自研插件**：原创代码遵循项目的 AGPL-3.0-only 协议；包含的第三方代码保留原有许可。
+- **独立第三方插件**：著作权归开发者或相应权利人，许可证由其自行选择并声明。安装、分发、商业使用与支持条件以插件自身条款为准。
+- **使用与开发**：安装前应查看插件能力、依赖与授权要求。开发者可参考[插件工作区](packages/plugins/README.md)和 [Cordis 指南](docs/runtime/CORDIS-PLUGIN-AUTHORING.md)，声明许可证、依赖和所需权限。
+
+软件许可与运行权限分别管理。插件接入不额外授予代码、模型或外部服务的使用权利。复制 KeeCo 代码或形成受 AGPL 约束的组合作品时，仍须履行相应义务，详见[插件授权边界](LICENSING.md#插件与扩展)。
+
+<a id="能力清单契约"></a>
+
+## 标准契约与格式
+
+KeeCo 用标准契约连接**资源声明、能力组合、发行安装与实际调用**。包根目录的 `keeco.yaml` 声明随包交付哪些资源、资源使用谁，以及宿主按什么条件绑定和调用它们。当前作者格式为 **`keeco.dev/v1alpha1`，属于 KeeCo 项目级 Alpha 标准**。
+
+| 层次     | 格式                                                        | 负责的内容                                     |
+| -------- | ----------------------------------------------------------- | ---------------------------------------------- |
+| 资源声明 | `keeco.yaml`，YAML 1.2 多文档                               | 资源身份、归属、引用、依赖及原生操作。         |
+| 成员实现 | Agent / Workflow 图 JSON、`SKILL.md`、MCP 配置、Cordis 模块 | 执行图、技能正文、服务连接和代码实现。         |
+| 发行安装 | 清单发行目录、Bundle 1.1、Agent Plugins                     | 随包文件、宿主装配、安装目标和修订绑定。       |
+| 外部通信 | MCP、ACP、A2A                                               | 连接外部工具或智能体，协商能力并交换调用结果。 |
+
+清单是 YAML 1.2 多文档文件，每份文档声明一个资源。资源共五类：`Plugin`、`Agent`、`Skill`、`Mcp` 和 `Workflow`。`spec.contains` 声明资源拥有的成员，`spec.uses` 引用本包或依赖包的成员，根资源的 `spec.dependencies` 指明其他包。原生操作在 `spec.operations` 中声明接口、副作用和所需权限，宿主按当前主体、安装和目标资源核验每次调用。
+
+下面的 `review-team` 随包交付并引用 `reviewer`。审阅者用本地引用名 `code-review` 选择依赖 `codex-provider` 提供的 `Agent/keeco/codex`。
+
+```yaml
+apiVersion: keeco.dev/v1alpha1
+kind: Agent
+metadata: { namespace: editorial, name: review-team, version: 1.0.0 }
+spec:
+  contains:
+    agents: [reviewer]
+  uses:
+    agents: [reviewer]
+  dependencies:
+    codex-provider: keeco://plugins/codex/keeco.yaml
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Agent
+metadata: { namespace: editorial, name: reviewer }
+spec:
+  uses:
+    agents:
+      code-review: { dependency: codex-provider, namespace: keeco, name: codex }
+```
+
+安装依赖并构建 `packages/imports` 后，可以在仓库根目录离线校验清单：
+
+```sh
+node scripts/protocols/check-keeco-manifest.mjs docs/integration/examples/feishu/keeco.yaml
+node scripts/protocols/check-keeco-manifest.mjs --assemble docs/integration/examples/feishu
+```
+
+完整契约见：[标准契约说明与最小组合包](docs/standards/README.md) · [清单规范](docs/standards/keeco-manifest/v1alpha1/README.md) · [字段手册](docs/standards/keeco-manifest/v1alpha1/authoring.md) · [JSON Schema](packages/imports/src/local-preview/manifest/resource.schema.json)。可运行的清单：[JSON 数据工具](examples/cordis/data-tools/keeco.yaml) · [飞书](packages/plugins/src/modules/feishu/keeco.yaml) · [Codex](packages/plugins/src/modules/external-agents/codex/keeco.yaml) · [Kimi Work](packages/plugins/src/modules/external-agents/kimi-work/keeco.yaml)。
 
 ## 核心探索
 
@@ -84,177 +199,6 @@ Lin[**KeeCo**](#collective-intelligence)-evolve 围绕经过验证的经验开�
 上述方向在同一工作空间内相互关联。图中实线表示工作关系，虚线表示尚待验证的群体评议与经验反馈路径。
 
 > 项目演示、视频与实验记录将随研究和开发进展补充。
-
-## 架构
-
-桌面端与浏览器端共享客户端界面和 Session 会话体系。后端统一管理身份、执行、资源访问与存储，模型网关和插件体系负责具体能力的接入与组织。
-
-![KeeCo 架构与部署方式](docs/assets/readme/architecture.zh-CN.svg)
-
-个人本机模式使用 SQLite、本地文件存储与操作系统钥匙串，浏览器可连接同一本机宿主。Web 部署独立配置 PostgreSQL、附件存储和账号服务。发送至外部模型与工具的请求由相应服务处理，实际可用能力取决于安装、配置和授权状态。
-
-开发资料：[架构总览](docs/architecture-deployment.md) · [插件开发](packages/plugins/README.md) · [Cordis 指南](docs/runtime/CORDIS-PLUGIN-AUTHORING.md) · [MCP](packages/protocol-mcp/README.md) · [A2A](packages/protocol-a2a/README.md) · [ACP](packages/protocol-acp/README.md)
-
-<a id="能力清单契约"></a>
-
-## 标准契约与格式
-
-KeeCo 用标准契约连接**资源声明、能力组合、发行安装与实际调用**。包根目录的 `keeco.yaml` 声明随包交付哪些资源、资源使用谁，以及宿主按什么条件绑定和调用它们。当前作者格式为 **`keeco.dev/v1alpha1`，属于 KeeCo 项目级 Alpha 标准**。
-
-[标准契约详细说明与最小组合包](docs/standards/README.md) · [清单规范](docs/standards/keeco-manifest/v1alpha1/README.md) · [完整字段手册](docs/standards/keeco-manifest/v1alpha1/authoring.md) · [JSON Schema](packages/imports/src/local-preview/manifest/resource.schema.json)
-
-### 契约层次与文件格式
-
-| 层次     | 格式                                                        | 负责的内容                                     |
-| -------- | ----------------------------------------------------------- | ---------------------------------------------- |
-| 资源声明 | `keeco.yaml`，YAML 1.2 多文档                               | 资源身份、归属、引用、依赖及原生操作。         |
-| 成员实现 | Agent / Workflow 图 JSON、`SKILL.md`、MCP 配置、Cordis 模块 | 执行图、技能正文、服务连接和代码实现。         |
-| 发行安装 | 清单发行目录、Bundle 1.1、Agent Plugins                     | 随包文件、宿主装配、安装目标和修订绑定。       |
-| 外部通信 | MCP、ACP、A2A                                               | 连接外部工具或智能体，协商能力并交换调用结果。 |
-
-资源通过路径引用实现文件。图定义保留自己的结构版本：Agent 使用 `agent.tlaic.io/v1alpha1`，Workflow 使用 `workflow.tlaic.io/v1alpha1`；Skill 使用带 YAML frontmatter 的 Markdown，MCP 配置从 `mcpServers` 中选择具体服务。
-
-### 包与资源
-
-清单使用 YAML 1.2，每份文档声明一个资源，文档之间用 `---` 分隔。每份文档必填 `apiVersion`、区分大小写的 `kind` 和 `metadata.name`。整包恰好有一个无所有者的根资源，需要声明整包 SemVer 发行版本时，只能填写根资源的 `metadata.version`。
-
-| 文档字段                                | 含义                                             |
-| --------------------------------------- | ------------------------------------------------ |
-| `apiVersion`、`kind`                    | 声明结构版本与资源类型。                         |
-| `metadata.name`、`namespace`            | 稳定的包内身份；与展示名、宿主安装 ID 分别管理。 |
-| `metadata.version`                      | 根资源声明的整包发行版本。                       |
-| `metadata.title`、`description`、`i18n` | 展示名、简介与本地化文案。                       |
-| `spec`                                  | 按资源类型声明实现路径、成员关系或操作接口。     |
-
-资源在包内按 `Kind/namespace/name` 寻址，例如 `Agent/editorial/reviewer`。命名空间逐文档声明，默认值为 `default`，对应简写 `Kind/name`。安装 ID 由宿主分配。
-
-| `kind`     | 资源提供的内容                                                                                               |
-| ---------- | ------------------------------------------------------------------------------------------------------------ |
-| `Plugin`   | 组织随包成员，可通过 `spec.patches` 装配 Cordis 模块，通过 `spec.operations` 声明原生操作。                  |
-| `Agent`    | 用 `spec.path` 指向智能体图，通过 `spec.operations` 声明原生操作，或通过 `contains` 和 `uses` 组合能力。     |
-| `Skill`    | 用 `spec.path` 指向技能的 `SKILL.md`。其中的 `name` 须匹配 `spec.sourceName`，省略时须匹配 `metadata.name`。 |
-| `Mcp`      | 用 `spec.path` 指向 MCP 配置。用 `spec.sourceName` 选择 `mcpServers` 中的键，省略时使用 `metadata.name`。    |
-| `Workflow` | 用 `spec.path` 指向工作流图，执行顺序由图定义。                                                              |
-
-实现路径相对于包根目录，且必须位于发行包内。[五类资源的写法](docs/standards/keeco-manifest/v1alpha1/authoring.md#五类资源)
-
-### 归属、引用与依赖
-
-| 字段                | 契约                                                                                                                                               |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `spec.contains`     | Agent 或 Plugin 声明直接拥有的本包成员。每个非根资源有且只有一个直接所有者，所有归属组成一棵树。                                                   |
-| `spec.uses`         | 每类资源都可以按类型、命名空间和名称引用本包或依赖包的成员。多个调用方可共用同一成员。短名称同时匹配本包成员和依赖别名时，必须用映射明确选择来源。 |
-| `spec.dependencies` | 仅根资源声明，按别名确定提供方。可用内置或 HTTPS 清单地址，也可按包名和 SemVer 范围查找已安装的发行包。可用 `sha256:` 发行摘要固定具体修订。       |
-
-包内引用默认使用调用方的命名空间，外部引用默认使用提供方根资源的命名空间。跨命名空间时在引用中显式填写 `namespace`。
-
-下面的 `review-team` 随包交付并引用同一命名空间下的 `reviewer`。审阅者用本地引用名 `code-review` 选择依赖 `codex-provider` 提供的 `Agent/keeco/codex`。
-
-```yaml
-apiVersion: keeco.dev/v1alpha1
-kind: Agent
-metadata: { namespace: editorial, name: review-team, version: 1.0.0 }
-spec:
-  contains:
-    agents: [reviewer]
-  uses:
-    agents: [reviewer]
-  dependencies:
-    codex-provider: keeco://plugins/codex/keeco.yaml
----
-apiVersion: keeco.dev/v1alpha1
-kind: Agent
-metadata: { namespace: editorial, name: reviewer }
-spec:
-  uses:
-    agents:
-      code-review: { dependency: codex-provider, namespace: keeco, name: codex }
-```
-
-### 操作接口与授权契约
-
-原生 Plugin 和 Agent 用 `spec.operations` 按操作 ID 声明接口，通过 `entry` 指向 Cordis 装配条目。宿主据此展示能力并核对实际实现。
-
-| 字段                                    | 含义                                                   |
-| --------------------------------------- | ------------------------------------------------------ |
-| `spec.patches`                          | 模块装配；插入条目的 `id` 与操作的 `entry` 对应。      |
-| `operations.<id>.kind`、`version`       | 操作类型与精确的 SemVer 接口版本。                     |
-| `operations.<id>.input`、`output`       | 输入输出 Schema，支持内联结构和包内 JSON Schema 引用。 |
-| `operations.<id>.effect`、`permissions` | 副作用声明与调用所需的资源、身份和服务权限。           |
-| `spec.connections`、`identities`        | 服务连接与身份声明，凭据由宿主管理。                   |
-| `spec.platforms`                        | 支持的操作系统或 Web；宿主还会核对实际原生能力。       |
-
-清单中的 `requiredFields`、`anyOfVariants`、`dialect` 分别规范化为 JSON Schema 的 `required`、`anyOf`、`$schema`。可用 [JSON 数据工具](examples/cordis/data-tools/keeco.yaml) 查看完整输入输出声明，或用[飞书清单](packages/plugins/src/modules/feishu/keeco.yaml) 查看连接、身份与权限的组合。
-
-### 校验、安装与运行
-
-1. **导入预览**校验文档结构、所有权树和包内引用，并读取包内实现。重名、重复归属、找不到目标的引用和越界路径会报错。
-2. **依赖绑定**核对声明的来源、包名、版本范围、发行摘要，以及目标成员的类型、命名空间和名称。成功的绑定记录提供方的安装 ID 和实际修订，供后续调用和审计。
-3. **运行**由支持相应能力的宿主接管。原生操作通过 `spec.operations` 声明操作 ID、版本、实现入口和所需权限，宿主按当前主体、安装和目标资源核验调用。上面的组合示例描述可预览的资源关系。要执行审阅任务，还需要宿主支持的实现及实际授权。
-
-安装依赖并构建 `packages/imports` 后，可以在仓库根目录离线检查五类资源的完整样例：
-
-```sh
-node scripts/protocols/check-keeco-manifest.mjs docs/integration/examples/feishu/keeco.yaml
-node scripts/protocols/check-keeco-manifest.mjs --assemble docs/integration/examples/feishu
-```
-
-`apiVersion` 管理清单语义，根资源的 `metadata.version` 管理整包发行，操作的 `version` 管理接口版本，发行摘要固定实际内容。安装与依赖绑定保留选中的修订；实际调用仍须通过当前授权检查。[版本与验证流程](docs/standards/README.md#校验与可复现样例)
-
-[完整组合示例](docs/standards/keeco-manifest/v1alpha1/authoring.md#通过清单地址组合能力) · [Codex 任务执行清单](packages/plugins/src/modules/external-agents/codex/keeco.yaml) · [Kimi Work 本机项目与会话只读清单](packages/plugins/src/modules/external-agents/kimi-work/keeco.yaml)
-
-## 协议与插件兼容
-
-KeeCo 通过协议适配器连接外部智能体与工具，通过插件格式导入可复用能力。下表列明当前实现的支持范围。协议能力在建立连接时协商，插件能力由安装内容与宿主支持范围共同确定。
-
-| 协议或格式                                                                                                                | KeeCo 的接入与支持范围                                                                                                                                                | 参考                                                                                                                           |
-| ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| [**A2A**](packages/protocol-a2a/README.md) · **A**gent**2A**gent                                                          | A2A 1.0 双向适配：通过 Agent Card 发现外部智能体，以 HTTP JSON-RPC 与 SSE 收发任务和流式结果。                                                                        | [适配说明](packages/protocol-a2a/README.md)                                                                                    |
-| [**ACP**](packages/protocol-acp/README.md) · **A**gent **C**lient **P**rotocol                                            | ACP v1 客户端与 Agent 角色，支持 stdio 连接、会话交互、权限请求与会话恢复；可用能力通过握手协商。                                                                     | [适配说明](packages/protocol-acp/README.md)                                                                                    |
-| [**ATI**](https://keeco.ac.cn/docs/app/agent-creation/)                                                                   | 已纳入智能体接入规划。当前文档标注为“等待接通”，尚无可用接入流程。 ![探索中](docs/assets/readme/exploring.zh-CN.svg)                                                  | [接入现状](https://keeco.ac.cn/docs/app/agent-creation/)                                                                       |
-| [**MCP**](packages/protocol-mcp/README.md) · **M**odel **C**ontext **P**rotocol                                           | 通过官方 SDK 接入工具服务，支持 stdio 与 HTTP 连接、工具发现及调用；连接、凭据和调用授权由宿主管理。                                                                  | [适配说明](packages/protocol-mcp/README.md)                                                                                    |
-| [**Agent Plugins**](https://agent-plugins.org/)                                                                           | 解析 `plugin.json`、`skills/` 与 `mcp.json`，导入并装配已支持的 Skill 和 MCP 成员，保留来源与诊断信息。                                                               | [组件接入](docs/integration/component-admission.md) · [KeeCo 清单与格式转换](docs/standards/keeco-manifest/v1alpha1/README.md) |
-| [**DeepSeek Harness Plugins**](https://github.com/deepseek-ai/deepseek-harness) · **D**eep**S**eek **H**arness（**DSH**） | 支持识别 DSH 历史 Bundle 格式并适配 Cordis 装配；客户端兼容范围限于当前适配器已实现的服务契约与插槽。 ![部分兼容](docs/assets/readme/partial-compatibility.zh-CN.svg) | [组件接入](docs/integration/component-admission.md) · [客户端适配范围](src/client/app/plugins/dshClientAdapter.ts)             |
-
-接入的能力统一纳入安装管理、会话级选择、权限检查与调用记录。原生插件开发见 [Cordis 插件指南](docs/runtime/CORDIS-PLUGIN-AUTHORING.md)，不同来源插件的许可边界见[插件生态](#插件生态)。
-
-## 插件生态
-
-KeeCo 通过插件提供资料与记忆管理、文档创作、业务工具及外部系统连接等能力。宿主统一负责身份、安装、授权、执行和资源访问，插件实现相应领域功能。用户可按任务选择插件，开发者可通过既有扩展机制提供新的能力。
-
-- **KeeCo 自研插件**：原创代码遵循项目的 AGPL-3.0-only 协议；包含的第三方代码保留原有许可。
-- **独立第三方插件**：著作权归开发者或相应权利人，许可证由其自行选择并声明。安装、分发、商业使用与支持条件以插件自身条款为准。
-- **使用与开发**：安装前应查看插件能力、依赖与授权要求。开发者可参考[插件工作区](packages/plugins/README.md)和 [Cordis 指南](docs/runtime/CORDIS-PLUGIN-AUTHORING.md)，声明许可证、依赖和所需权限。
-
-软件许可与运行权限分别管理。插件接入不额外授予代码、模型或外部服务的使用权利。复制 KeeCo 代码或形成受 AGPL 约束的组合作品时，仍须履行相应义务，详见[插件授权边界](LICENSING.md#插件与扩展)。
-
-## 快速开始
-
-使用前请阅读[安全与免责声明](SAFETY.md#中文说明)。KeeCo 按现状提供，适用许可证中的担保排除与责任限制；使用者应独立评估模型输出、插件、工具及所授予的权限。疑似漏洞请按 [SECURITY.md](SECURITY.md) 私下报告。
-
-开发环境要求 **Node.js 24** 和 **npm 11**。执行以下命令获取源码、安装依赖并启动开发环境：
-
-```sh
-git clone https://github.com/TongmingLAIC/KeeCo.git
-cd KeeCo
-npm ci
-npm run setup
-npm run dev
-```
-
-默认启动个人桌面宿主，应用地址为 **<http://127.0.0.1:9900>**。`npm run setup` 创建本机配置并保留已有设置。桌面平台依赖及 Windows/WSL 配置见[桌面开发文档](apps/desktop/README.md)，Linux 浏览器依赖见[开发环境说明](CONTRIBUTING.md#checks)。
-
-| 启动方式               | 命令               |
-| ---------------------- | ------------------ |
-| 桌面窗口               | `npm run dev`      |
-| 浏览器连接同一本机宿主 | `npm run dev web`  |
-| 同时打开桌面和浏览器   | `npm run dev both` |
-
-切换启动方式前，应停止当前开发进程。三种入口共享本机身份与数据；浏览器通过应用地址访问，无需直接访问 Vite 端口。
-
-启动后，配置已获授权的模型服务，创建会话并添加任务所需的资料与能力。模型请求发送至实际配置的供应商服务。
-
-独立 PostgreSQL 部署见 [Web 开发说明](CONTRIBUTING.md#debugging-the-account-backed-web-server)。
 
 ## 参与项目
 
@@ -328,11 +272,14 @@ KeeCo 遵循 [All Contributors 规范](https://allcontributors.org/en/project/sp
 
 ## 开源与商业授权
 
-**KeeCo 核心及自研插件的原创代码采用 AGPL-3.0-only，允许在遵守协议义务的前提下商业使用。** 文件或组件另有许可声明的，以其声明为准。如需闭源分发受 AGPL 约束的作品，或无法履行适用的源码提供义务，请洽谈独立商业授权。
+**KeeCo 核心及自研插件的原创代码以 AGPL-3.0-only 开源。** 文件或组件另有许可声明的，以其声明为准。
 
-**独立第三方插件由开发者自行声明许可，著作权归相应权利人。** KeeCo 的开源许可或商业协议不代替插件自身条款；集成时仍需遵守引用代码及组合作品的适用许可。
+- **自己使用免费，无任何义务。** 个人使用、单位内部使用（包括修改后内部使用）和商业用途都在此列。
+- **对外提供时要开放源码。** 把 KeeCo 或含 KeeCo 代码的产品交给他人，或让外部用户通过网络使用你修改过的版本，需按同一协议向对方提供你这个版本的完整源码。
+- **不开放源码需要商业授权。** 闭源分发或闭源托管修改版之前，请先[咨询商业授权](LICENSING.md#商业授权)。
+- **独立第三方插件由开发者自行选择许可。** 复制了 KeeCo 代码或与 KeeCo 合并分发的插件，随 KeeCo 适用 AGPL。
 
-完整条款见 [LICENSE](LICENSE)，插件边界、商业授权和贡献者权利见[授权说明](LICENSING.md#中文说明)。
+完整条款见 [LICENSE](LICENSE)；各种使用场景的对照表、插件边界、贡献者权利和第三方组件见[授权说明](LICENSING.md#中文说明)。
 
 ## 致谢
 
@@ -342,7 +289,7 @@ KeeCo 遵循 [All Contributors 规范](https://allcontributors.org/en/project/sp
 | ------------------------------------------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | [OmniRoute](https://github.com/cheaper-inference/OmniRoute)         | 模型协议转换，其编解码实现经适配后用于 KeeCo 模型适配器。  | [源码集成说明](packages/model-adapters/upstream/README.md)                                                                                |
 | [Cordis](https://github.com/cordiverse/cordis)                      | 插件组合、服务注入与生命周期管理。                         | [插件开发指南](docs/runtime/CORDIS-PLUGIN-AUTHORING.md)                                                                                   |
-| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) | 为 KeeCo 的插件化智能体运行时提供上游基础。                | [运行时来源与声明](docs/runtime/THIRD-PARTY-NOTICES.md)                                                                                   |
+| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) | KeeCo 本地维护的 Cordis 内核包的代码来源，以及设计参考。   | [运行时来源与声明](docs/runtime/THIRD-PARTY-NOTICES.md)                                                                                   |
 | [ZCode](https://github.com/zai-org/ZCode)                           | 工具结果展示的适配来源，以及工具摘要、权限复核的设计参考。 | [界面来源说明](src/client/app/session/tool-presentation/provenance.md) · [权限设计](docs/integration/builtin-permission-plugin-design.md) |
 | [LinkeeMem](https://gitee.com/tlaic/link-to-memory)                 | 长期记忆的存储、召回与遗忘。                               | [内嵌记忆集成说明](vendor/linkeemem/README.md)                                                                                            |
 

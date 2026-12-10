@@ -42,7 +42,6 @@ export function MobileHomeActions() {
           icon={<Plus size={24} aria-hidden />}
           ref={trigger}
           htmlType="button"
-          className="home-mobile-header-button"
           label={interfaceCopy('添加')}
           aria-haspopup="menu"
           aria-expanded={menuOpen}

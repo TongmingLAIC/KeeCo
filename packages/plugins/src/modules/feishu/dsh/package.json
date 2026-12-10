@@ -1,6 +1,7 @@
 {
   "name": "@keeco/feishu-calendar-port",
   "version": "1.0.0",
+  "license": "AGPL-3.0-only",
   "description": "Read Feishu calendars and events through an authorized KeeCo connection.",
   "type": "module",
   "exports": "./index.js",

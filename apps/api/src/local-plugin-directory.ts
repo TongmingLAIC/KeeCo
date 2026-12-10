@@ -2,6 +2,7 @@ import { basename } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { SqliteDatabase } from '@keeco/storage';
 import type { ArtifactService } from '@keeco/artifacts';
+import { isShippedLinkeeMemDigest, linkeeMemOffer } from '@keeco/plugins/memory/host/offer';
 import { sha256Hex, sha256BytesHex } from '@keeco/contracts/sha256';
 import {
   importManifestPackage,
@@ -65,6 +66,8 @@ export function mountLocalPluginDirectory(options: {
         return (await revisions(actor)).flatMap((revision) => {
           if (
             shipped.has(revision.packageKey) ||
+            (revision.packageKey === linkeeMemOffer.agentPlugin.packageKey &&
+              isShippedLinkeeMemDigest(revision.digest)) ||
             revision.owner.kind !== 'local-owner' ||
             revision.owner.id !== actor.ownerId
           )

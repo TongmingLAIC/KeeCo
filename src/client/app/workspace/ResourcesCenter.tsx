@@ -11,7 +11,7 @@ import { MaterialsMobileHead, MaterialsNavigation } from './MaterialsNavigation'
 import { fileSections, knowledgeSections, materialArea, materialSection } from './materialSections';
 import { PageHeader } from '@keeco/components/advanced/PageSkeletons';
 import './CatalogWorkspace.css';
-import { HeadingToolsContext } from './MaterialsCatalog';
+import { MaterialsPageContext } from './MaterialsCatalog';
 
 export function ResourcesCenter({ children }: { children: ReactNode }) {
   useInterfaceLanguage();
@@ -33,7 +33,7 @@ export function ResourcesCenter({ children }: { children: ReactNode }) {
   const [toolsNode, setToolsNode] = useState<HTMLDivElement | null>(null);
   return (
     <div className="resources-center">
-      <HeadingToolsContext.Provider value={toolsNode}>
+      <MaterialsPageContext.Provider value={toolsNode}>
         {!shellNavigation &&
           (compact ? (
             !memoryDetail && <MaterialsMobileHead area={area} current={section} />
@@ -61,7 +61,7 @@ export function ResourcesCenter({ children }: { children: ReactNode }) {
             </ContentLoadingIsolation>
           </div>
         </div>
-      </HeadingToolsContext.Provider>
+      </MaterialsPageContext.Provider>
     </div>
   );
 }

@@ -35,7 +35,7 @@ export function ConnectionTopologyDetails({
 }) {
   const Arrow = edge.kind === 'peer' ? ArrowLeftRight : ArrowRight;
   return (
-    <aside className="connection-topology-details" aria-label={copy('关系详情')}>
+    <aside tabIndex={-1} className="connection-topology-details" aria-label={copy('关系详情')}>
       <div className="connection-topology-card connection-topology-summary">
         <div className="connection-topology-detail-heading">
           <h3>
@@ -69,28 +69,32 @@ export function ConnectionTopologyDetails({
           </div>
         </dl>
       </div>
-      <dl className="connection-topology-card connection-topology-facts">
-        <div>
-          <dt>{copy('连接介质')}</dt>
-          <dd>{copy(edge.medium)}</dd>
-        </div>
-        {edge.protocol && (
-          <div>
-            <dt>{copy('数据传输协议')}</dt>
-            <dd>{edge.protocol}</dd>
-          </div>
-        )}
-        {edge.observedAt && (
-          <div className="connection-topology-fact-wide">
-            <dt>{copy('最近探测')}</dt>
-            <dd>
-              <time dateTime={edge.observedAt}>
-                {new Date(edge.observedAt).toLocaleString(interfaceLocale())}
-              </time>
-            </dd>
-          </div>
-        )}
-      </dl>
+      {(edge.medium || edge.protocol || edge.observedAt) && (
+        <dl className="connection-topology-card connection-topology-facts">
+          {edge.medium && (
+            <div>
+              <dt>{copy('连接介质')}</dt>
+              <dd>{copy(edge.medium)}</dd>
+            </div>
+          )}
+          {edge.protocol && (
+            <div>
+              <dt>{copy('数据传输协议')}</dt>
+              <dd>{edge.protocol}</dd>
+            </div>
+          )}
+          {edge.observedAt && (
+            <div className="connection-topology-fact-wide">
+              <dt>{copy('最近探测')}</dt>
+              <dd>
+                <time dateTime={edge.observedAt}>
+                  {new Date(edge.observedAt).toLocaleString(interfaceLocale())}
+                </time>
+              </dd>
+            </div>
+          )}
+        </dl>
+      )}
       {edge.kind === 'peer' && (
         <section className="connection-topology-supply-section">
           <h3>{copy('授权与共享')}</h3>
@@ -119,19 +123,21 @@ export function ConnectionTopologyDetails({
 
 export function ConnectionTopologyNodeDetails({
   node,
+  parent,
   connections,
   resources,
   onSelect,
   onClose
 }: {
   node: TopologyNode;
+  parent: TopologyNode | undefined;
   connections: { edge: TopologyEdge; other: TopologyNode }[];
   resources?: ReactNode;
   onSelect(id: string): void;
   onClose(): void;
 }) {
   return (
-    <aside className="connection-topology-details" aria-label={copy('节点详情')}>
+    <aside tabIndex={-1} className="connection-topology-details" aria-label={copy('节点详情')}>
       <div className="connection-topology-card connection-topology-summary">
         <div className="connection-topology-detail-heading">
           <h3>
@@ -149,6 +155,12 @@ export function ConnectionTopologyNodeDetails({
             <dt>{copy('拓扑角色')}</dt>
             <dd>{copy(topologyRoles[node.role])}</dd>
           </div>
+          {parent && (node.kind === 'agent-group' || node.kind === 'agent-member') && (
+            <div className="connection-topology-fact-wide">
+              <dt>{copy(node.kind === 'agent-group' ? '所属实体' : '所属智能体群')}</dt>
+              <dd>{parent.name}</dd>
+            </div>
+          )}
           {node.host && (
             <div className="connection-topology-fact-wide">
               <dt>{copy('服务地址')}</dt>
@@ -158,37 +170,40 @@ export function ConnectionTopologyNodeDetails({
         </dl>
       </div>
       {resources}
-      <section className="connection-topology-card connection-topology-supply-section">
-        <h3>{copy('连接关系')}</h3>
-        {connections.length ? (
-          <ul className="connection-topology-node-links">
-            {connections.map(({ edge, other }) => {
-              const Direction =
-                edge.kind === 'peer'
-                  ? ArrowLeftRight
-                  : edge.source === node.id
-                    ? ArrowRight
-                    : ArrowLeft;
-              return (
-                <li key={edge.id}>
-                  <ListItemButton variant="row" onClick={() => onSelect(edge.id)}>
-                    <Direction size={16} aria-hidden />
-                    <span>
-                      <strong>{other.name}</strong>
-                      <small>{copy(topologyRelationship(edge))}</small>
-                    </span>
-                    <span className="connection-topology-link-status" data-tone={edge.tone}>
-                      {copy(edge.status)}
-                    </span>
-                  </ListItemButton>
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <p>{copy('没有可查看的连接关系。')}</p>
-        )}
-      </section>
+      {(connections.length > 0 ||
+        (node.kind !== 'agent-group' && node.kind !== 'agent-member')) && (
+        <section className="connection-topology-card connection-topology-supply-section">
+          <h3>{copy('连接关系')}</h3>
+          {connections.length ? (
+            <ul className="connection-topology-node-links">
+              {connections.map(({ edge, other }) => {
+                const Direction =
+                  edge.kind === 'peer'
+                    ? ArrowLeftRight
+                    : edge.source === node.id
+                      ? ArrowRight
+                      : ArrowLeft;
+                return (
+                  <li key={edge.id}>
+                    <ListItemButton variant="row" onClick={() => onSelect(edge.id)}>
+                      <Direction size={16} aria-hidden />
+                      <span>
+                        <strong>{other.name}</strong>
+                        <small>{copy(topologyRelationship(edge))}</small>
+                      </span>
+                      <span className="connection-topology-link-status" data-tone={edge.tone}>
+                        {copy(edge.status)}
+                      </span>
+                    </ListItemButton>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p>{copy('没有可查看的连接关系。')}</p>
+          )}
+        </section>
+      )}
     </aside>
   );
 }

@@ -3,11 +3,12 @@ import { ContentState } from './ContentState';
 import { Button } from './Controls';
 import { RefreshCw } from 'lucide-react';
 import { LoadFailureScope } from './LoadFailure';
-import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { Component, useEffect, useState, type ErrorInfo, type ReactNode } from 'react';
 import { ContentLoadingBoundary } from './ContentLoadingBoundary';
 import { reportFrontendError } from '../../shared/telemetry/rum';
 import './PageErrorBoundary.css';
 import { isModuleLoadError } from './moduleLoadError';
+import { reportServiceOutage, useServiceUnavailable } from '../../shared/api/serviceAvailability';
 
 interface PageErrorBoundaryProps {
   children: ReactNode;
@@ -48,6 +49,8 @@ export class PageErrorBoundary extends Component<PageErrorBoundaryProps, PageErr
     // production telemetry hook could forward this further.
     console.error('PageErrorBoundary caught a render error', error, info.componentStack);
     reportFrontendError(error, 'page_boundary');
+    // A module that cannot be fetched is often the first sign of an outage.
+    if (isPageModuleLoadError(error)) reportServiceOutage();
     this.props.onError?.();
   }
 
@@ -90,23 +93,58 @@ export class PageErrorBoundary extends Component<PageErrorBoundaryProps, PageErr
         <LoadFailureScope placement="overlay">{content}</LoadFailureScope>
       );
     }
-    const subtitle = this.props.pageLabel
-      ? interfaceCopy('{{v0}} 发生异常。请重试，或联系管理员查看服务状态。', {
-          v0: this.props.pageLabel
-        })
-      : interfaceCopy('页面发生异常。请重试，或联系管理员查看服务状态。');
+    return (
+      <PageFailure error={error} pageLabel={this.props.pageLabel} onRetry={this.handleRetry} />
+    );
+  }
+}
+
+function PageFailure({
+  error,
+  pageLabel,
+  onRetry
+}: {
+  error: Error;
+  pageLabel?: string | undefined;
+  onRetry: () => void;
+}) {
+  const moduleLoad = isPageModuleLoadError(error);
+  const unavailable = useServiceUnavailable();
+  const [interrupted, setInterrupted] = useState(false);
+  useEffect(() => {
+    if (unavailable && moduleLoad) setInterrupted(true);
+  }, [unavailable, moduleLoad]);
+  // The shell states the outage; this pane only waits, then offers the way back.
+  if (moduleLoad && unavailable)
+    return <ContentState layout="fill" busy title={interfaceCopy('等待服务恢复')} />;
+  if (moduleLoad && interrupted)
     return (
       <ContentState
         layout="fill"
-        tone="error"
-        title={interfaceCopy('页面加载出错')}
-        description={subtitle}
+        title={interfaceCopy('服务已恢复')}
+        description={interfaceCopy('重新加载后继续使用此页面。')}
         actions={
-          <Button variant="outlined" icon={<RefreshCw size={14} />} onClick={this.handleRetry}>
-            {isPageModuleLoadError(error) ? interfaceCopy('重新加载页面') : interfaceCopy('重试')}
+          <Button type="primary" icon={<RefreshCw size={14} />} onClick={onRetry}>
+            {interfaceCopy('重新加载页面')}
           </Button>
         }
       />
     );
-  }
+  return (
+    <ContentState
+      layout="fill"
+      tone="error"
+      title={interfaceCopy('页面加载出错')}
+      description={
+        pageLabel
+          ? interfaceCopy('{{v0}}发生异常。请重试，或联系管理员查看服务状态。', { v0: pageLabel })
+          : interfaceCopy('页面发生异常。请重试，或联系管理员查看服务状态。')
+      }
+      actions={
+        <Button variant="outlined" icon={<RefreshCw size={14} />} onClick={onRetry}>
+          {moduleLoad ? interfaceCopy('重新加载页面') : interfaceCopy('重试')}
+        </Button>
+      }
+    />
+  );
 }

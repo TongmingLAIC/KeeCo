@@ -325,6 +325,44 @@ describe('mobile native transport activation', () => {
     expect(calls.map((call) => call.operation)).toEqual(['host.describe']);
   });
 
+  it('routes Starmap edits to the device and preserves conflict and removal responses', async () => {
+    const member = 'agent:keeco-agent';
+    const callBody = { name: 'Review', memberIds: [member] };
+    const path = '/api/v1/starmap/agent-groups';
+    const id = '0192abba-0000-7000-8000-000000000099';
+    const { calls } = installCarrier((call, key) => {
+      if (call.operation === 'host.describe') return describeResult(key, READY_CAPABILITIES, 24);
+      if (call.payload?.action === 'remove')
+        return resultEnvelope(key, { ok: true, status: 204, body: null });
+      if (call.payload?.action === 'update')
+        return resultEnvelope(key, { ok: false, status: 409, code: 'starmap_group_changed' });
+      return resultEnvelope(key, { groups: [] });
+    });
+    expect((await handleMobileNativeApiRequest('GET', path))?.status).toBe(200);
+    expect((await handleMobileNativeApiRequest('POST', path, undefined, callBody))?.status).toBe(
+      200
+    );
+    const patch = { ...callBody, previousMemberIds: [], version: 1 };
+    const conflict = await handleMobileNativeApiRequest('PATCH', path + '/' + id, undefined, patch);
+    expect(conflict?.status).toBe(409);
+    expect((await errorBody(conflict)).error.code).toBe('starmap_group_changed');
+    expect(
+      (
+        await handleMobileNativeApiRequest('POST', path + '/' + id + '/remove', undefined, {
+          version: 2
+        })
+      )?.status
+    ).toBe(204);
+    expect(
+      calls.filter((call) => call.operation === 'starmap.groups').map((call) => call.payload)
+    ).toEqual([
+      { action: 'list' },
+      { action: 'create', input: callBody },
+      { action: 'update', id, input: patch },
+      { action: 'remove', id, input: { version: 2 } }
+    ]);
+  });
+
   it('uses the native file catalog for directory and entry reads', async () => {
     const { calls } = installCarrier((call, key) => {
       if (call.operation === 'host.describe') return describeResult(key, READY_CAPABILITIES, 23);
@@ -386,6 +424,30 @@ describe('mobile native transport activation', () => {
       expect(invalid?.status).toBe(503);
     }
     expect(calls.length).toBe(count);
+  });
+
+  it('forwards a device-bound create command and rejects extra authority supplied by the caller', async () => {
+    const deviceId = '019a1234-0000-7000-8000-000000000201';
+    const pairingId = '019a1234-0000-7000-8000-000000000202';
+    const sessionId = '019a1234-0000-7000-8000-000000000203';
+    const input = { deviceId, pairingId, commandKey: 'new-conversation-1' };
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'host.describe'
+        ? describeResult(key, READY_CAPABILITIES)
+        : resultEnvelope(key, { sessionId })
+    );
+    const path = '/api/v1/connectors/devices/lan/sessions-create';
+    const created = await handleMobileNativeApiRequest('POST', path, undefined, input);
+    expect(created?.status).toBe(200);
+    expect(await created?.json()).toEqual({ sessionId });
+    const invalid = await handleMobileNativeApiRequest('POST', path, undefined, {
+      ...input,
+      ownerId: deviceId
+    });
+    expect(invalid?.ok).toBe(false);
+    expect(
+      calls.filter((call) => call.operation === 'peer.command').map((call) => call.payload)
+    ).toEqual([{ action: 'sessions-create', input }]);
   });
 
   it('re-reads the carrier every call: absence is never cached, reappearance is honored', async () => {
@@ -830,6 +892,7 @@ describe('phase 5b durable conversation mappings (v1.2 operations)', () => {
                 sessionId: '0192abba-0000-7000-8000-000000000010',
                 title: 'durable conversation',
                 lifecycle: 'open',
+                liveRun: { runId: 'run-a', status: 'running' },
                 revision: 1,
                 mainRunId: null,
                 createdAt: '2026-10-23T00:00:00.000Z',
@@ -855,7 +918,13 @@ describe('phase 5b durable conversation mappings (v1.2 operations)', () => {
         updatedAt: '2026-10-23T00:00:00.000Z'
       }
     ]);
-    expect(calls.map((call) => call.operation)).toContain('session.list');
+    const running = await handleMobileNativeApiRequest('GET', '/api/v1/sessions?runningOnly=true');
+    expect(calls.at(-1)?.payload).toEqual({ runningOnly: true });
+    expect(running?.status).toBe(200);
+    expect((await running!.json()).sessions[0].liveRun).toEqual({
+      runId: 'run-a',
+      status: 'running'
+    });
   });
 
   it('a malformed session.list result is a typed transport failure, never a fake list', async () => {

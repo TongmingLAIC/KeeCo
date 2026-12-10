@@ -1,5 +1,6 @@
+import { ownerItemSessionOwnedTools } from '../owner-item-tools.js';
 import { localizedAssetField } from '@keeco/contracts';
-import { createSkillMetadataSource } from '@keeco/execution-plane';
+import { createSkillMetadataSource, sessionCompactionEvents } from '@keeco/execution-plane';
 import { newEntityId } from '@keeco/ids';
 import { createLocalFileModelInputValidator } from '../local-file-model-input.js';
 import {
@@ -337,7 +338,10 @@ export async function composeRunLedger(d: SessionPluginsScope) {
                 port: new SqlRunToolApprovalPort(sqliteEngine(d.database)),
                 runs: runs.store,
                 officeUse: createSqliteOfficeUseAuthorizer(d.database),
-                sessionOwnedTools: () => d.localAuthoring?.sessionOwnedTools() ?? [],
+                sessionOwnedTools: () => [
+                  ...(d.localAuthoring?.sessionOwnedTools() ?? []),
+                  ...ownerItemSessionOwnedTools
+                ],
                 permissions: () => d.localPermissions,
                 admit: async (input) => {
                   await delegation.peer?.assertRun(input.runId, input.tenantId);
@@ -463,7 +467,9 @@ export async function composeRunRouting(
                 admission: sessions.admission,
                 goals: sessions.store
               }),
-              ...(delegationBilling.billing ? { wrap: delegationBilling.billing.wrap } : {})
+              ...(delegationBilling.billing ? { wrap: delegationBilling.billing.wrap } : {}),
+              connected: d.connectedModels,
+              observe: sessionCompactionEvents(sessions.store)
             })
           : undefined
       ),

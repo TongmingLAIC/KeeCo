@@ -84,6 +84,7 @@ export const shippedResourcePermissions = {
     'renew-certificate',
     'revoke',
     'revoke-grant',
+    'sessions-create',
     'sessions-list',
     'sessions-request',
     'status',

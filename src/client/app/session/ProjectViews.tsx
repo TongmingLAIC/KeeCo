@@ -75,10 +75,6 @@ export function ProjectDetails({
   useInterfaceLanguage();
   const location = useLocation();
   const navigate = useNavigate();
-  const { hoisted, chrome } = useMobilePageChrome({
-    title: interfaceCopy('项目'),
-    back: { onBack: () => navigate(backHref), label: interfaceCopy('全部项目') }
-  });
   const requestedView = new URLSearchParams(location.search).get('tab');
   const [view, setView] = useState('sessions');
   const [search, setSearch] = useState('');
@@ -347,6 +343,27 @@ export function ProjectDetails({
     </div>
   ) : null;
   const settingsView = { key: 'settings', label: interfaceCopy('项目设置') };
+  const projectMenu = project && (
+    <Dropdown
+      autoFocus
+      trigger={['click']}
+      placement="bottomRight"
+      menu={{ items: [settingsView], onClick: ({ key }) => selectView(key) }}
+    >
+      <IconButton
+        className="project-detail-menu"
+        label={interfaceCopy('项目操作')}
+        aria-haspopup="menu"
+        icon={<MoreHorizontal size={18} aria-hidden />}
+      />
+    </Dropdown>
+  );
+  const title = project?.name ?? interfaceCopy('项目');
+  const { hoisted, chrome } = useMobilePageChrome({
+    title,
+    back: { onBack: () => navigate(backHref), label: interfaceCopy('全部项目') },
+    actions: projectMenu
+  });
   const views = [
     { key: 'sessions', label: interfaceCopy('会话') },
     { key: 'files', label: interfaceCopy('文件') },
@@ -360,17 +377,19 @@ export function ProjectDetails({
   return (
     <section className="sess-project-overview" aria-label={interfaceCopy('项目详情')}>
       {chrome}
-      <header className="project-detail-heading">
+      <header className="project-detail-heading" data-mobile-hoisted={hoisted || undefined}>
         {!hoisted && (
-          <IconButton
-            className="project-detail-back"
-            label={interfaceCopy('全部项目')}
-            icon={<ChevronLeft size={20} aria-hidden />}
-            onClick={() => navigate(backHref)}
-          />
+          <>
+            <IconButton
+              className="project-detail-back"
+              label={interfaceCopy('全部项目')}
+              icon={<ChevronLeft size={20} aria-hidden />}
+              onClick={() => navigate(backHref)}
+            />
+            {project && <ProjectMark appearance={project.appearance} size={24} />}
+            <h1 className="sess-project-title">{title}</h1>
+          </>
         )}
-        {project && <ProjectMark appearance={project.appearance} size={24} />}
-        <h1 className="sess-project-title">{project?.name ?? interfaceCopy('项目')}</h1>
         {project && (
           <>
             {(view !== 'files' || project.externalAgent) && (
@@ -392,19 +411,7 @@ export function ProjectDetails({
               onChange={selectView}
               items={views}
             />
-            <Dropdown
-              autoFocus
-              trigger={['click']}
-              placement="bottomRight"
-              menu={{ items: [settingsView], onClick: ({ key }) => selectView(key) }}
-            >
-              <IconButton
-                className="project-detail-menu"
-                label={interfaceCopy('项目操作')}
-                aria-haspopup="menu"
-                icon={<MoreHorizontal size={18} aria-hidden />}
-              />
-            </Dropdown>
+            {!hoisted && projectMenu}
           </>
         )}
       </header>

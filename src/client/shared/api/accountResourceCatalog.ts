@@ -35,7 +35,14 @@ export const requestResource = <T>(
 
 export function accountResourceCatalogOptions(connection: ResourceConnection) {
   return {
-    queryKey: ['account-resources', connection.id, connection.accountId, connection.deviceId],
+    queryKey: [
+      'account-resources',
+      connection.id,
+      connection.accountId,
+      connection.deviceId,
+      connection.instanceId,
+      connection.enterprises?.map(({ id }) => id).sort()
+    ],
     queryFn: ({ signal }: { signal: AbortSignal }) =>
       requestResource<AccountResourceCatalog>(
         connection.id,

@@ -73,6 +73,7 @@ function mapMe(me: MeResponse): AuthUser {
   }
   return {
     kind: 'account',
+    ...(me.deviceId ? { deviceId: me.deviceId } : {}),
     ...(me.productSurface ? { productSurface: me.productSurface } : {}),
     ...(me.unavailableFeatures ? { unavailableFeatures: me.unavailableFeatures } : {}),
     ...(me.accountId ? { accountId: me.accountId } : {}),

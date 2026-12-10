@@ -96,6 +96,7 @@
     min-height: var(--keeco-space-8);
   }
   .keeco-sidebar-navigation--compact .keeco-sidebar-item-button--disclosure.keeco-button.ant-btn {
+    justify-content: flex-start;
     gap: var(--keeco-space-2);
     padding-inline-start: var(--keeco-space-2);
     font-weight: var(--keeco-weight-medium);

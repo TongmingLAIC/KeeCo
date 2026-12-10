@@ -10,7 +10,7 @@ import {
   type RefObject,
   type ReactNode
 } from 'react';
-import { Button, ContentState, Select } from '@keeco/components/basic/index';
+import { Button, ContentState } from '@keeco/components/basic/index';
 import {
   ManagementScopeContext,
   ManagementToolbarContext
@@ -24,7 +24,8 @@ import {
   beginManagementCredentialSelection
 } from '@keeco/shared/api/credentialAudience';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
-import type { ManagementScope } from '@keeco/shared/auth/useManagementScopes';
+import { useManagementScopes, type ManagementScope } from '@keeco/shared/auth/useManagementScopes';
+import { ManagementScopePrompt } from './ManagementScopePrompt';
 import type { ManagementDraftActions } from '@keeco/shared/auth/managementDrafts';
 import '@keeco/components/advanced/auth/ManagementCredentialBoundary.css';
 
@@ -37,6 +38,10 @@ type BoundaryProps = {
   scope?: 'tenant' | 'platform';
   toolbarInShell?: boolean;
   requestedTenant?: string;
+  entryBackdrop?: ReactNode;
+  inlinePrompt?: boolean;
+  chooseManagementScope?: boolean;
+  onCancel?: () => void;
 };
 
 function ScopedQueries({ children, tenantId }: { children: ReactNode; tenantId: string }) {
@@ -86,7 +91,11 @@ function ManagementEntry({
   scope,
   requestedTenant,
   verifiedTenant,
-  toolbarInShell = false
+  toolbarInShell = false,
+  entryBackdrop,
+  inlinePrompt,
+  chooseManagementScope,
+  onCancel
 }: BoundaryProps & { verifiedTenant: RefObject<string | undefined> }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -95,10 +104,12 @@ function ManagementEntry({
   const [status, setStatus] = useState<
     (Status & { hasPlatform: boolean; hasEnterprise: boolean }) | null
   >(null);
-  const [selected, setSelected] = useState<string>();
+  const [switching, setSwitching] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
-  const autoEnter = useRef(location.state?.chooseManagementScope !== true);
+  const autoEnter = useRef(
+    !chooseManagementScope && location.state?.chooseManagementScope !== true
+  );
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -121,6 +132,8 @@ function ManagementEntry({
     const load = () => {
       const current = ++generation;
       setError('');
+      setSwitching(false);
+      setBusy(false);
       setStatus(null);
       void apiRequest<Status>(endpoint)
         .then(async (result) => {
@@ -136,6 +149,7 @@ function ManagementEntry({
               ? result.active
               : null;
           if (!active && scopes.length === 1 && autoEnter.current) {
+            setBusy(true);
             const issued = await apiRequest<{ active: Scope }>(endpoint, {
               method: 'POST',
               body: { tenantId: scopes[0]!.tenantId }
@@ -148,16 +162,19 @@ function ManagementEntry({
               throw new Error('Issued scope differs from requested grant');
             active = issued.active;
           }
+          setBusy(false);
           setStatus({
             scopes,
             active,
             hasPlatform: result.scopes.some((item) => !item.tenantId),
             hasEnterprise: result.scopes.some((item) => !!item.tenantId)
           });
-          setSelected(active?.tenantId ?? scopes[0]?.tenantId);
         })
         .catch(() => {
-          if (live && current === generation) setError('暂时无法读取管理授权，请重试。');
+          if (live && current === generation) {
+            setBusy(false);
+            setError('暂时无法读取管理授权，请重试。');
+          }
         });
     };
     const sameActiveRequest =
@@ -188,23 +205,20 @@ function ManagementEntry({
     };
   }, [active?.tenantId, verifiedTenant]);
 
-  async function unlock() {
-    if (selected === undefined || busy) return;
+  async function unlock(selected: Scope) {
+    if (busy) return;
     setBusy(true);
     setError('');
     try {
       const result = await apiRequest<{ active: Scope }>(endpoint, {
         method: 'POST',
-        body: { tenantId: selected }
+        body: { tenantId: selected.tenantId }
       });
-      if (
-        result.active.tenantId !== selected ||
-        !status?.scopes.some(
-          (item) => item.tenantId === selected && item.userId === result.active.userId
-        )
-      )
+      if (result.active.tenantId !== selected.tenantId || result.active.userId !== selected.userId)
         throw new Error('Issued scope differs from selected grant');
-      setStatus((current) => (current ? { ...current, active: result.active } : null));
+      setStatus((current) =>
+        current && current === status ? { ...current, active: result.active } : current
+      );
     } catch {
       setError('暂时无法进入管理，请重试；若授权已变更，请联系企业管理员。');
     } finally {
@@ -216,18 +230,10 @@ function ManagementEntry({
   async function leaveManagement() {
     if (leaving.current) return;
     leaving.current = true;
-    const guard = draftGuard.current;
     try {
-      if (guard && !(await guard.confirm('scope'))) return;
       setBusy(true);
       await apiRequest(endpoint, { method: 'DELETE' });
       autoEnter.current = false;
-      if (toolbarInShell) {
-        const choose = () =>
-          navigate('/admin', { replace: true, state: { chooseManagementScope: true } });
-        if (guard) guard.navigate(choose);
-        else choose();
-      }
       window.dispatchEvent(new Event(MANAGEMENT_SESSION_EXPIRED));
     } catch {
       setError('暂时无法退出管理，请重试。');
@@ -269,8 +275,7 @@ function ManagementEntry({
                   tenantId: active.tenantId,
                   draftGuard,
                   busy,
-                  error,
-                  leave: leaveManagement
+                  chooseScope: () => setSwitching(true)
                 }
               : null
           }
@@ -293,91 +298,95 @@ function ManagementEntry({
             </ManagementScopeContext.Provider>
           </div>
         </ManagementToolbarContext.Provider>
+        {switching && (
+          <ManagementScopeSwitch
+            current={active}
+            user={auth.user}
+            guard={draftGuard}
+            onClose={() => setSwitching(false)}
+          />
+        )}
       </AuthContext.Provider>
     );
   }
   const scopeName = scope === 'platform' ? '平台管理' : scope === 'tenant' ? '企业管理' : '管理';
-  const returnLink = <Link to="/">{interfaceCopy('返回首页')}</Link>;
+  if (!status && !error && autoEnter.current && !retry)
+    return (
+      <ContentState
+        busy
+        title={interfaceCopy('正在读取{{v0}}授权', { v0: interfaceCopy(scopeName) })}
+      />
+    );
   return (
-    <section className="management-credential-gate" aria-label={interfaceCopy('管理授权')}>
-      {error ? (
-        <ContentState
-          title={interfaceCopy('暂时无法进入管理')}
-          description={error}
-          tone="error"
-          actions={
+    <>
+      {entryBackdrop}
+      <ManagementScopePrompt
+        scopeName={scopeName}
+        scopes={status?.scopes}
+        error={error}
+        busy={busy}
+        inline={inlinePrompt}
+        onCancel={onCancel ?? (() => navigate('/', { replace: true }))}
+        onChoose={(item) => void unlock(item)}
+        onRetry={() => setRetry((value) => value + 1)}
+        recovery={
+          scope === 'tenant' && (
             <>
-              <Button type="primary" onClick={() => setRetry((value) => value + 1)}>
-                {interfaceCopy('重新读取授权')}
-              </Button>
-              {returnLink}
-            </>
-          }
-        />
-      ) : !status ? (
-        <ContentState
-          title={interfaceCopy('正在读取{{v0}}授权', { v0: scopeName })}
-          busy
-          actions={returnLink}
-        />
-      ) : !status.scopes.length ? (
-        <ContentState
-          title={interfaceCopy('暂无{{v0}}权限', { v0: scopeName })}
-          description={
-            scope === 'platform'
-              ? '当前账号没有平台管理授权。如需使用此功能，请联系平台管理员。'
-              : '当前账号没有此范围的管理授权。如需使用此功能，请联系管理员。'
-          }
-          actions={
-            <>
-              {scope === 'tenant' && requestedTenant !== undefined && status.hasEnterprise && (
-                <Link to="/console" state={{ chooseManagementScope: true }}>
+              {requestedTenant !== undefined && status?.hasEnterprise && (
+                <Link to="/console" replace state={{ chooseManagementScope: true }}>
                   {interfaceCopy('选择其他企业')}
                 </Link>
               )}
-              {scope === 'tenant' && status.hasPlatform && (
-                <Link to="/platform">{interfaceCopy('返回平台管理')}</Link>
+              {status?.hasPlatform && (
+                <Link to="/platform" replace>
+                  {interfaceCopy('返回平台管理')}
+                </Link>
               )}
-              {returnLink}
-              <Button type="primary" onClick={() => setRetry((value) => value + 1)}>
-                {interfaceCopy('重新读取授权')}
-              </Button>
             </>
-          }
-        />
-      ) : (
-        <ContentState
-          title={interfaceCopy('进入{{v0}}', { v0: scopeName })}
-          description={
-            scope === 'platform'
-              ? '使用当前账号已有的平台管理授权。'
-              : '选择已获管理授权的范围，个人账号与资源保持不变。'
-          }
-          actions={returnLink}
-        />
-      )}
-      {!error && status && status.scopes.length > 0 && (
-        <form
-          className="management-credential-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void unlock();
-          }}
-        >
-          <div className="management-credential-field">
-            <span>{interfaceCopy('管理范围')}</span>
-            <Select
-              aria-label={interfaceCopy('管理范围')}
-              value={selected}
-              onChange={setSelected}
-              options={status.scopes.map((item) => ({ value: item.tenantId, label: item.name }))}
-            />
-          </div>
-          <Button type="primary" htmlType="submit" loading={busy} disabled={selected === undefined}>
-            {interfaceCopy('进入管理')}
-          </Button>
-        </form>
-      )}
-    </section>
+          )
+        }
+      />
+    </>
+  );
+}
+
+function ManagementScopeSwitch({
+  current,
+  user,
+  guard,
+  onClose
+}: {
+  current: Scope;
+  user: AuthUser;
+  guard: RefObject<ManagementDraftActions | null>;
+  onClose: () => void;
+}) {
+  const grants = useManagementScopes(user, true);
+  const navigate = useNavigate();
+  async function choose(next: Scope) {
+    onClose();
+    const drafts = guard.current;
+    if (drafts && !(await drafts.confirm('scope'))) return;
+    const enter = () =>
+      navigate(
+        next.tenantId ? '/tenant?' + new URLSearchParams({ tid: next.tenantId }) : '/center',
+        { replace: true }
+      );
+    if (drafts) drafts.navigate(enter);
+    else enter();
+    if (next.tenantId === current.tenantId)
+      window.dispatchEvent(new Event(MANAGEMENT_SESSION_EXPIRED));
+  }
+  return (
+    <ManagementScopePrompt
+      current={current}
+      scopeName="管理"
+      scopes={grants.loading ? undefined : grants.scopes}
+      error={grants.error ? '暂时无法读取管理授权，请重试。' : undefined}
+      busy={false}
+      onCancel={onClose}
+      onChoose={(next) => void choose(next)}
+      onRetry={grants.reload}
+    />
   );
 }

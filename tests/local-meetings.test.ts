@@ -55,6 +55,7 @@ async function world(withTodos = false) {
     root.provide('personalLocalSessions', { store: sessions });
     const plugin = root.plugin(
       createMeetingPlugin({
+        organizeBatchMs: 0,
         store: await createSqliteMeetingStore(db),
         sessions,
         tasks,

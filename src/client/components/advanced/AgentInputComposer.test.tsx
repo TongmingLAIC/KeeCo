@@ -1228,6 +1228,26 @@ describe('AgentInputComposer', () => {
     expect(onSubmit).toHaveBeenCalledOnce();
   });
 
+  it('keeps unavailable local model controls and their cached errors out of other conversations', () => {
+    const submit = vi.fn();
+    render(
+      <AgentInputComposer
+        value="发送到电脑"
+        onValueChange={vi.fn()}
+        onSubmit={submit}
+        features={{ model: false }}
+        actionLayout="single"
+        modelsError="本机目录读取失败"
+        modelUnavailableReason="本机默认模型不可用"
+        onModelsReload={vi.fn()}
+      />
+    );
+    expect(screen.queryByText('本机目录读取失败')).toBeNull();
+    expect(screen.queryByText('本机默认模型不可用')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+    expect(submit).toHaveBeenCalledOnce();
+  });
+
   it('keeps cancellation available when the model list fails during execution', () => {
     const stop = vi.fn();
     render(

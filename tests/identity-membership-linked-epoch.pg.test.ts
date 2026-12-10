@@ -7,7 +7,11 @@ import { newEntityId } from '@keeco/ids';
 import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { sessionEnterpriseMember } from '@keeco/agent-runtime';
 import type { Pool } from 'pg';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -50,7 +54,7 @@ describePg('identity membership link fence', () => {
         "UPDATE identity_account_memberships SET linked_at=linked_at + interval '1.234567 seconds' WHERE user_id=$1",
         [existing]
       );
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
 
       const backfilled = await fence(pool, existing);
       expect(backfilled.stored).toBe(backfilled.expected);

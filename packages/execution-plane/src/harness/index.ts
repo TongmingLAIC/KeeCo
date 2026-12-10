@@ -35,6 +35,7 @@ export {
   measureAssembly,
   nativeReferenceRequest,
   nativeSessionHistoryContext,
+  contextInputCapacity,
   resolveNativeCapacity,
   type NativeCapacityResolver,
   type NativeSessionHistoryContext,

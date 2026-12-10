@@ -961,6 +961,9 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
           inputSeq,
           kind: input.kind,
           disposition,
+          ...(input.actor.type === 'human' && input.actor.senderDevice
+            ? { senderDevice: input.actor.senderDevice }
+            : {}),
           ...discussionAuthorOf(input, origin),
           targetRunId: input.targetRunId ?? null,
           ...(answerSource

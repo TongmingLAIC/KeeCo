@@ -8,6 +8,7 @@ import {
 import { sessionHumanInputTool } from '@keeco/plugins/interactions';
 import { sessionAttachmentReader } from '@keeco/plugins/sessions';
 import { coreFilePermissions } from '../core-file-permissions.js';
+import { ownerItemSessionOwnedTools, ownerItemTools } from '../owner-item-tools.js';
 import { DEFAULT_MAX_TOKENS } from '@keeco/contracts/language-protocol';
 import {
   SqliteApplicationInvocation,
@@ -143,7 +144,6 @@ import {
   WorkManagement,
   workManagementToolsFor
 } from '@keeco/plugins/work-management';
-import { openSqliteBudgetReservations } from '@keeco/quota';
 import {
   SessionContextService,
   SyncService,
@@ -164,7 +164,6 @@ import { createExternalMemoryBroker } from '../external-agent-memory.js';
 import { registerExternalAgentRoutes } from '../external-agents.js';
 import { registerExternalProjectRoutes } from '../external-projects.js';
 import { knowledgeConfigSchema, openKnowledge } from '@keeco/plugins/knowledge';
-import { residentAutomationLimitReached } from '@keeco/execution-plane';
 import { bundledResidentAgents } from '../bundled-resident-agents.js';
 import { ResidentAgents } from '../resident-agents.js';
 import { openLocalAgents } from '../local-agents.js';
@@ -304,6 +303,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
     remoteCloudLinks,
     remoteConnectionTargets,
     requireNativeService,
+    ownerItems,
     residentAgentStore,
     resolveActor,
     resolveCommunity,
@@ -587,7 +587,10 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       sessionOwnershipPolicy({
         runs: runs.store,
         officeUse: createSqliteOfficeUseAuthorizer(d.database),
-        sessionOwnedTools: () => d.localAuthoring?.sessionOwnedTools() ?? []
+        sessionOwnedTools: () => [
+          ...(d.localAuthoring?.sessionOwnedTools() ?? []),
+          ...ownerItemSessionOwnedTools
+        ]
       })
     );
     d.localApplicationInvocation = new SqliteApplicationInvocation(
@@ -2116,15 +2119,16 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         store: residentAgentStore,
         sessions: sessions.store,
         automation: () => d.runtime.context.get('automation') ?? null,
-        backgroundLimited: async (resident) =>
-          residentAutomationLimitReached(await openSqliteBudgetReservations(d.database), resident),
-        packages: bundledResidentAgents(sessions.store, async (owner) =>
-          (
-            await d.database.query(
-              'SELECT account_id FROM host_owner_legacy_accounts WHERE owner_id=? ORDER BY migrated_at DESC,account_id',
-              [owner.ownerId]
-            )
-          ).rows.map((row) => String(row.account_id))
+        packages: bundledResidentAgents(
+          sessions.store,
+          async (owner) =>
+            (
+              await d.database.query(
+                'SELECT account_id FROM host_owner_legacy_accounts WHERE owner_id=? ORDER BY migrated_at DESC,account_id',
+                [owner.ownerId]
+              )
+            ).rows.map((row) => String(row.account_id)),
+          { items: !!ownerItems }
         ),
         workspaceId: config.runtime.workspaceId,
         lookupOwner: async (tenantId, userId) => {
@@ -2134,6 +2138,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         platform: { ...d.localAgents, skills: d.localSkills.service }
       });
       d.product.residentAgents(d.residentAgents);
+      if (ownerItems) d.product.ownerItems(ownerItems);
     }
     if (d.localAgents && options.hostProfile !== 'mobile') {
       registerLocalCreatorReviews(app, {
@@ -2888,6 +2893,17 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
           }
         ),
         ...managementTools,
+        ...(ownerItems
+          ? ownerItemTools(ownerItems, async (run) => {
+              const principal = run.input.principal;
+              const owner = await d.owners.current();
+              return principal?.subject.kind === 'user' &&
+                owner?.tenantId === principal.tenantId &&
+                owner.userId === principal.subject.id
+                ? { tenantId: owner.tenantId, ownerId: owner.ownerId }
+                : null;
+            })
+          : []),
         ...(d.localAuthoring?.tools ?? []),
         ...automationCreatorNativeTools(() => d.runtime.context.automationCreator ?? null),
         ...externalTools,

@@ -50,6 +50,18 @@ const upgraded = (before: Record<string, unknown>[]) =>
       name: 'sessions_fork_source_idx',
       tbl_name: 'sessions',
       sql: 'CREATE INDEX sessions_fork_source_idx ON sessions(tenant_id, fork_source_session_id)'
+    },
+    {
+      type: 'index',
+      name: 'session_inputs_advance_idx',
+      tbl_name: 'session_inputs',
+      sql: 'CREATE INDEX session_inputs_advance_idx ON session_inputs(session_id,tenant_id,status,queue_position,claim)'
+    },
+    {
+      type: 'index',
+      name: 'session_project_file_receipt_idx',
+      tbl_name: 'session_items',
+      sql: 'CREATE INDEX session_project_file_receipt_idx ON session_items(tenant_id,session_id,through_seq) WHERE project_file_receipt'
     }
   ].sort((a, b) => String(a['name']).localeCompare(String(b['name'])));
 
@@ -134,7 +146,7 @@ it('rebuilds legacy epoch-millisecond Session rows as ISO text and keeps their s
 
   const version = async () =>
     (await db.query("SELECT version FROM keeco_schema_versions WHERE domain='sessions'")).rows;
-  expect(await version()).toEqual([{ version: 14 }]);
+  expect(await version()).toEqual([{ version: 16 }]);
   for (const [table, columns] of Object.entries(TIMESTAMPS)) {
     const declared = (
       await db.query(
@@ -209,7 +221,7 @@ it('rebuilds legacy epoch-millisecond Session rows as ISO text and keeps their s
     db = await SqliteDatabase.open(released.path);
     const applied = vi.spyOn(db, 'migrate');
     await openSqliteSessionStore(db);
-    expect(await version()).toEqual([{ version: 14 }]);
+    expect(await version()).toEqual([{ version: 16 }]);
     expect(await admissionColumns()).toEqual([expect.objectContaining({ content_bytes: 31 })]);
     expect(await dependents(db)).toEqual(upgraded(before));
     expect(
@@ -218,7 +230,7 @@ it('rebuilds legacy epoch-millisecond Session rows as ISO text and keeps their s
           "SELECT count(*) AS n FROM keeco_domain_migrations WHERE domain='sessions' AND version>10"
         )
       ).rows
-    ).toEqual([{ n: 4 }]);
+    ).toEqual([{ n: 6 }]);
     expect(applied.mock.calls.some(([domain, step]) => domain === 'sessions' && step === 11)).toBe(
       false
     );

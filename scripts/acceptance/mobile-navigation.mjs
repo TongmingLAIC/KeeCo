@@ -98,36 +98,46 @@ try {
   page.on('pageerror', (e) => report.errors.push(String(e)));
   page.setDefaultTimeout(20000);
   await page.goto(origin);
-  await page.getByRole('heading', { name: 'KeeCo', exact: true }).waitFor();
-  await page.getByRole('link', { name: '产品设计', exact: true }).waitFor();
+  await page.locator('.home-mobile-header button[aria-haspopup="dialog"]').waitFor();
+  const projectRow = page
+    .getByRole('region', { name: '本机会话' })
+    .getByRole('button', { name: '产品设计', exact: true });
+  await projectRow.waitFor();
   const composer = page.locator('.mobile-home-composer textarea');
   await composer.fill('保留这段未发送的草稿');
   await composer.blur();
   await page.screenshot({ path: join(evidence, 'home.png') });
-  await page.getByRole('link', { name: '产品设计', exact: true }).click();
-  assert.equal(
-    await page.getByRole('link', { name: '产品设计', exact: true }).getAttribute('aria-expanded'),
-    'true'
-  );
+  assert.equal(await projectRow.getAttribute('aria-expanded'), 'true');
+  await projectRow.click();
+  assert.equal(await projectRow.getAttribute('aria-expanded'), 'false');
+  await projectRow.click();
+  assert.equal(await projectRow.getAttribute('aria-expanded'), 'true');
   report.checks.push('project row expands without leaving home');
-  await page.getByRole('button', { name: '搜索会话', exact: true }).click();
-  assert.equal(await page.getByRole('dialog').count(), 0);
+  await page.getByRole('button', { name: '搜索全部内容', exact: true }).click();
+  await page.getByRole('dialog').waitFor();
   await page.getByRole('combobox', { name: '搜索工作空间内容' }).fill('梳理');
   await page.getByRole('option', { name: /梳理移动端首页布局/ }).waitFor();
   await page.screenshot({ path: join(evidence, 'search.png') });
   await page.getByRole('button', { name: '关闭搜索' }).click();
   assert.equal(await composer.inputValue(), '保留这段未发送的草稿');
-  report.checks.push('inline server search and composer draft retained');
+  report.checks.push('workspace search and composer draft retained');
   await page.getByRole('button', { name: '展开导航', exact: true }).click();
   await page.waitForTimeout(300);
-  const offset = await page.locator('.sess-main').evaluate((el) => el.getBoundingClientRect().left);
-  assert.ok(offset > 250 && offset < 390, `page offset ${offset}`);
+  const main = await page.locator('.sess-main').boundingBox();
+  const sidebar = await page.locator('.workspace-mobile-sidebar').boundingBox();
+  assert.equal(main.x, 0);
+  assert.equal(main.width, 390);
+  assert.ok(sidebar.x === 0 && sidebar.width > 250 && sidebar.width < main.width);
+  assert.equal(
+    await page.evaluate(() => document.elementFromPoint(innerWidth - 4, 100)?.className),
+    'mobile-navigation-dismiss'
+  );
   assert.equal(await page.getByRole('dialog').count(), 0);
   await page.screenshot({ path: join(evidence, 'sidebar.png') });
   await page.getByRole('link', { name: '设置', exact: true }).click();
   await page.locator('.settings-layout-index').waitFor();
   await page.screenshot({ path: join(evidence, 'settings.png') });
-  report.checks.push('push sidebar opens settings through shared router');
+  report.checks.push('overlay navigation opens settings through shared router');
   await page.goto(origin);
   await page.getByRole('link', { name: '在 产品设计 中新建会话' }).click();
   await page.waitForURL(

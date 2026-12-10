@@ -22,6 +22,7 @@ export function registerPeerConnectionRoutes(
     'remote-join',
     'remote-configure',
     'sessions-list',
+    'sessions-create',
     'sessions-request',
     'relay',
     'webrtc',
@@ -40,6 +41,7 @@ export function registerPeerConnectionRoutes(
     'inspect',
     'check-connection',
     'resource-grants',
+    'agent-groups',
     'nearby-verify',
     'files-projects',
     'files-local-list'

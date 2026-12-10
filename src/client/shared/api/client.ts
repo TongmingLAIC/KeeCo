@@ -6,7 +6,15 @@ import {
   MANAGEMENT_SESSION_EXPIRED
 } from './credentialAudience';
 import { CLIENT_APP_HEADER, getClientApp, type ClientApp } from './clientApp';
-import { ApiError, readErrorMessage } from './errors';
+import { ApiError, apiProblemBodyCode, readErrorMessage } from './errors';
+import {
+  isOutageResponse,
+  markOutageError,
+  observedFetch,
+  reportServiceOutage,
+  reportServiceReachable,
+  setServiceProbe
+} from './serviceAvailability';
 import { classifyAuthChallenge, markSessionAbsent, requestAuthChallenge } from './session';
 import { getActiveTenantScope } from './tenantScope';
 import { fetchReadWithRecovery } from './readRecovery';
@@ -153,11 +161,29 @@ export async function apiErrorFromResponse(res: Response): Promise<ApiError> {
   const message = shouldHideResponseBody(res.status, parsed)
     ? fallback
     : readErrorMessage(parsed, fallback);
-  return new ApiError(res.status, message, parsed, {
+  const error = new ApiError(res.status, message, parsed, {
     gatewayCode: res.headers.get('X-TL-Error-Code') ?? undefined,
     requestId: res.headers.get('X-Request-ID') ?? undefined
   });
+  return isOutageResponse(res) || apiProblemBodyCode(parsed) === MOBILE_RUNTIME_NOT_READY
+    ? markOutageError(error)
+    : error;
 }
+
+const MOBILE_RUNTIME_NOT_READY = 'mobile_native_runtime_not_ready';
+
+async function isMobileRuntimeOutage(res: Response): Promise<boolean> {
+  if (res.status !== 503) return false;
+  const body: unknown = await res
+    .clone()
+    .json()
+    .catch(() => null);
+  return apiProblemBodyCode(body) === MOBILE_RUNTIME_NOT_READY;
+}
+
+setServiceProbe(() =>
+  apiResponse('/platform-config.json', { method: 'GET', unauthenticated: true })
+);
 
 function publicHTTPErrorMessage(status: number, statusText: string): string {
   if (status === 502 || status === 503 || status === 504) {
@@ -262,6 +288,8 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
     headers
   );
   if (nativeResponse) {
+    if (await isMobileRuntimeOutage(nativeResponse)) reportServiceOutage();
+    else reportServiceReachable();
     // Same 401 observation as the fetch path: an honest 401 from the trusted
     // host (no live session) must mark the session absent and surface the
     // auth challenge exactly like the web backend would, never bypass it.
@@ -301,7 +329,7 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
   try {
     res = recoverRead
       ? await fetchReadWithRecovery(requestURL, init)
-      : await fetch(requestURL, init);
+      : await observedFetch(requestURL, init);
     if (
       res.status === 401 &&
       res.headers.get('x-keeco-local-session') === 'required' &&
@@ -315,12 +343,14 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
       init.signal?.throwIfAborted();
       // This particular 401 was returned before the business handler ran.
       // Replay once with the same body/idempotency key, never a failed model call.
-      if (recovered.ok) res = await fetch(requestURL, init);
+      if (recovered.ok) res = await observedFetch(requestURL, init);
       else if (recovered.status >= 500) res = recovered.clone();
     }
   } catch {
     init.signal?.throwIfAborted();
-    throw new ApiError(0, interfaceCopy('网络请求失败，请检查后端服务是否可用'), undefined);
+    throw markOutageError(
+      new ApiError(0, interfaceCopy('网络请求失败，请检查后端服务是否可用'), undefined)
+    );
   }
 
   if (

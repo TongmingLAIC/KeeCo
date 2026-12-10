@@ -9,7 +9,9 @@ import type { PeerSessionRequest } from '../packages/connections/src/peer-sessio
 async function world() {
   let directoryStatus = 200,
     businessStatus = 200;
-  let accountDirectory: { accountPairingId: string; nextCursor: string | null } | undefined;
+  let accountDirectory:
+    { accountPairingId: string; nextCursor: string | null; canCreateSession?: boolean } | undefined;
+  let rejectContext = false;
   let beforeBusinessReply = () => {};
   let verifying = () => {};
   const requests: string[] = [];
@@ -39,20 +41,47 @@ async function world() {
     requests.push(url.pathname);
     const discovery = url.pathname.endsWith('/sessions');
     if (!discovery) beforeBusinessReply();
-    res.writeHead(discovery ? directoryStatus : businessStatus, {
+    const status =
+      discovery && rejectContext && url.searchParams.has('context')
+        ? 400
+        : discovery
+          ? directoryStatus
+          : businessStatus;
+    res.writeHead(status, {
       'content-type': 'application/json'
     });
     res.end(
       JSON.stringify(
-        discovery
-          ? {
-              deviceId: connection.instanceId,
-              accountId: connection.accountId,
-              sourceDeviceId: connection.deviceId,
-              ...accountDirectory,
-              sessions: accountDirectory && url.searchParams.get('cursor') ? [] : [session]
-            }
-          : { status: 200, body: { accepted: true } }
+        status === 429
+          ? { error: { code: 'peer_rate_limited' } }
+          : discovery
+            ? {
+                deviceId: connection.instanceId,
+                accountId: connection.accountId,
+                sourceDeviceId: connection.deviceId,
+                ...accountDirectory,
+                canCreateSession:
+                  req.headers['x-keeco-peer-session-create'] === '1'
+                    ? accountDirectory?.canCreateSession
+                    : undefined,
+                sessions:
+                  accountDirectory && url.searchParams.get('cursor')
+                    ? []
+                    : [
+                        {
+                          ...session,
+                          ...(accountDirectory && url.searchParams.get('context') === 'true'
+                            ? {
+                                liveRun: { status: 'waiting' },
+                                project: { id: session.pairingId, name: 'Remote project' }
+                              }
+                            : {})
+                        }
+                      ]
+              }
+            : url.pathname.endsWith('/sessions-create')
+              ? { sessionId: session.id }
+              : { status: 200, body: { accepted: true } }
       )
     );
   });
@@ -94,10 +123,14 @@ async function world() {
     connection,
     session,
     request,
-    useAccountDirectory() {
+    useAccountDirectory(canCreateSession?: boolean) {
       session.grantId = session.pairingId;
       request.grantId = request.pairingId;
-      accountDirectory = { accountPairingId: session.pairingId, nextCursor: 'next-page' };
+      accountDirectory = {
+        accountPairingId: session.pairingId,
+        nextCursor: 'next-page',
+        ...(canCreateSession ? { canCreateSession } : {})
+      };
     },
     requests,
     setLinks: (value: AccountConnection[]) => {
@@ -106,8 +139,11 @@ async function world() {
     discoveryFails: (status = 503) => {
       directoryStatus = status;
     },
-    businessFails: () => {
-      businessStatus = 503;
+    businessFails: (status = 503) => {
+      businessStatus = status;
+    },
+    legacyDirectory: () => {
+      rejectContext = true;
     },
     onVerify: (fn: () => void) => {
       verifying = fn;
@@ -123,6 +159,43 @@ async function world() {
     }
   };
 }
+
+it('creates only on the verified account pairing with advertised creation access', async () => {
+  const w = await world();
+  const input = {
+    deviceId: w.connection.instanceId!,
+    pairingId: w.session.pairingId,
+    commandKey: newEntityId()
+  };
+  try {
+    await expect(w.client.create(w.connection.ownerId, input)).rejects.toMatchObject({
+      statusCode: 403
+    });
+    w.useAccountDirectory();
+    await expect(w.client.create(w.connection.ownerId, input)).rejects.toMatchObject({
+      statusCode: 403
+    });
+    w.useAccountDirectory(true);
+    expect(await w.client.list(w.connection.ownerId)).toMatchObject([{ canCreateSession: true }]);
+    await expect(
+      w.client.create(w.connection.ownerId, { ...input, pairingId: newEntityId() })
+    ).rejects.toMatchObject({ statusCode: 403 });
+    expect(await w.client.create(newEntityId(), input)).toBeNull();
+    expect(w.requests).not.toContain('/api/v1/device-resources/sessions-create');
+    w.setLinks([{ ...w.connection, id: newEntityId(), accountId: newEntityId() }, w.connection]);
+    expect(await w.client.create(w.connection.ownerId, input)).toEqual({ sessionId: w.session.id });
+    expect(
+      await w.client.request(w.connection.ownerId, {
+        ...w.request,
+        method: 'POST',
+        path: '/api/v1/session-drafts',
+        body: { sessionId: w.session.id }
+      })
+    ).toMatchObject({ status: 200 });
+  } finally {
+    await w.close();
+  }
+});
 
 it('projects paginated account access and sends a saved account link through the connected authority', async () => {
   const w = await world();
@@ -140,7 +213,13 @@ it('projects paginated account access and sends a saved account link through the
     expect(first).toMatchObject({
       pairingId: w.session.pairingId,
       nextCursor: 'next-page',
-      sessions: [w.session]
+      sessions: [
+        {
+          ...w.session,
+          liveRun: { status: 'waiting' },
+          project: { id: w.session.pairingId, name: 'Remote project' }
+        }
+      ]
     });
     const [next] = await w.client.list(w.connection.ownerId, {
       deviceId: w.connection.instanceId!,
@@ -203,15 +282,48 @@ it('suppresses a response after authority changes without repeating the dispatch
   }
 });
 
-it('permits discovery fallback but never returns fallback after a dispatched business failure', async () => {
+it('opens a verified link after optional discovery fails and preserves the remote business refusal', async () => {
   const w = await world();
   try {
-    w.businessFails();
-    await expect(w.client.request(w.connection.ownerId, w.request)).rejects.toThrow();
-    expect(w.requests.filter((path) => path.endsWith('/session-request'))).toHaveLength(1);
+    w.legacyDirectory();
+    expect(await w.client.list(w.connection.ownerId)).toMatchObject([
+      { state: 'available', sessions: [{ id: w.session.id }] }
+    ]);
     w.discoveryFails();
-    await w.client.list(w.connection.ownerId); // Failed refresh invalidates its cache.
-    expect(await w.client.request(w.connection.ownerId, w.request)).toBeNull();
+    expect(await w.client.list(w.connection.ownerId)).toMatchObject([
+      { state: 'unavailable', sessions: [] }
+    ]);
+    expect(await w.client.request(w.connection.ownerId, w.request)).toMatchObject({ status: 200 });
+    w.businessFails(429);
+    await expect(w.client.request(w.connection.ownerId, w.request)).rejects.toMatchObject({
+      code: 'peer_rate_limited',
+      statusCode: 429
+    });
+    expect(w.requests.filter((path) => path.endsWith('/session-request'))).toHaveLength(2);
+    w.discoveryFails(403);
+    await w.client.list(w.connection.ownerId);
+    await expect(w.client.request(w.connection.ownerId, w.request)).rejects.toMatchObject({
+      statusCode: 403
+    });
+    expect(w.requests.filter((path) => path.endsWith('/session-request'))).toHaveLength(2);
+  } finally {
+    await w.close();
+  }
+});
+
+it('opens a saved read when a fresh directory is unavailable, without dispatching an unverified write', async () => {
+  const w = await world();
+  try {
+    w.discoveryFails(503);
+    expect(await w.client.request(w.connection.ownerId, w.request)).toMatchObject({ status: 200 });
+    await expect(
+      w.client.request(w.connection.ownerId, {
+        ...w.request,
+        method: 'POST',
+        path: '/api/v1/session-drafts',
+        body: { sessionId: w.request.sessionId }
+      })
+    ).rejects.toMatchObject({ statusCode: 503 });
     expect(w.requests.filter((path) => path.endsWith('/session-request'))).toHaveLength(1);
   } finally {
     await w.close();

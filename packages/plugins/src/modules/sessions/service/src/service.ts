@@ -383,6 +383,7 @@ export class SessionService {
       actor.type !== 'human' ||
       (body.kind !== 'advance' && body.kind !== 'queue') ||
       typeof body.text !== 'string' ||
+      !body.text.trimStart().startsWith('/') ||
       !mirrorsOwnText(body) ||
       body.reviewedPlan ||
       body.discussionReference ||

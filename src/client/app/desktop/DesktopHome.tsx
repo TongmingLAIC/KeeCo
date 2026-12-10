@@ -10,7 +10,7 @@ import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { useHostFeature } from '@keeco/shared/host/useHostFeature';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Bell, Search, Settings2 } from 'lucide-react';
-import { NavigationMenuIcon } from '@keeco/components/basic/NavigationMenuIcon';
+import { MobileTopBar } from '@keeco/components/mobile/MobileTopBar';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -39,8 +39,8 @@ import { HomeWelcome } from './HomeWelcome';
 import './DesktopHome.css';
 import './HomeOverview.css';
 import { MobileHomeDevices } from './MobileHomeDevices';
-import { MobileDeviceSessions } from './MobileDeviceSessions';
-import { MobileHomeActions } from './MobileHomeActions';
+import { homeDeviceParams } from './isDesktopHome';
+import { MobileDeviceSessions, MobileLocalSessions } from './MobileDeviceSessions';
 import '../session/session.css';
 import '../session/conversation.css';
 import '../session/projects.css';
@@ -76,6 +76,7 @@ export default function DesktopHome(props: DesktopHomeProps) {
 
 function HomeSession(props: DesktopHomeProps) {
   useInterfaceLanguage();
+  const mobile = useMobileForm();
   const { user } = useAuth();
   const location = useLocation();
   const session = useSessionView(null);
@@ -129,19 +130,23 @@ function HomeSession(props: DesktopHomeProps) {
   );
   const params = new URLSearchParams(location.search);
   const homeActive = !props.background && !props.composerHidden && !params.has('homeDevice');
+  const todoView = params.get('homeView') === 'todos' || params.get('homeTab') === 'todos';
   return (
     <>
       {contributions.surface}
       <SessionComposerAdapter
+        modelSelectionActive={homeActive && !(mobile && props.unified && todoView)}
         promptForModelSetup={homeActive}
-        loadPluginMentions={
-          homeActive && params.get('homeView') !== 'todos' && params.get('homeTab') !== 'todos'
-        }
+        loadPluginMentions={homeActive && !todoView}
         contributions={contributions.composer}
         key={generation}
         scope="new"
         locked={Boolean(props.openingText)}
-        freshStartKey={props.unified && location.state?.newConversation ? location.key : undefined}
+        freshStartKey={
+          props.unified && !params.has('homeDevice') && location.state?.newConversation
+            ? location.key
+            : undefined
+        }
         workspaceCommands={whiteboard.commands}
         workspaceCommandError={drawingError}
         prefill={drawingPrefill}
@@ -222,15 +227,7 @@ function DesktopHomeShell({
   const selectedDevice = homeParams.get('homeDevice') ?? '';
   const todoPage = homeParams.get('homeView') === 'todos';
   const selectDevice = (id: string) => {
-    setHomeParams(
-      (previous) => {
-        const next = new URLSearchParams(previous);
-        if (id) next.set('homeDevice', id);
-        else next.delete('homeDevice');
-        return next;
-      },
-      { replace: true }
-    );
+    setHomeParams((previous) => homeDeviceParams(previous, id), { replace: true });
   };
   const [dockHost, setDockHost] = useState<HTMLElement | null>(null);
   const [dockAccountHost, setDockAccountHost] = useState<HTMLElement | null>(null);
@@ -364,7 +361,6 @@ function DesktopHomeShell({
     </ControlButton>
   );
 
-  // The phone overview stays mounted behind a selected device; its home panels wait until it is in view.
   const welcome = (active = true, composer?: ReactNode) =>
     pendingText ? (
       <PendingFirstMessage text={pendingText} accepted={Boolean(openingText)} />
@@ -401,45 +397,52 @@ function DesktopHomeShell({
 
   // The phone header retains the shared navigation and connection flows.
   const homeMobileHeader = mobile && unified && (
-    <header className="home-mobile-header">
-      {sessionLayout && (
-        <IconButton
-          htmlType="button"
-          shape="circle"
-          icon={<NavigationMenuIcon />}
-          className="home-mobile-header-button mobile-navigation-trigger"
-          label={interfaceCopy('展开导航')}
-          aria-expanded={sessionLayout.historyOpen}
-          onClick={() => sessionLayout.toggleHistory()}
-        />
-      )}
-      <h1 className="home-mobile-header-title">KeeCo</h1>
-      <div className="home-mobile-header-actions">
+    <MobileTopBar
+      className="home-mobile-header"
+      title={
+        pendingText ? (
+          interfaceCopy('新会话')
+        ) : (
+          <MobileHomeDevices
+            variant="header"
+            localLabel={user?.deviceName}
+            selected={selectedDevice}
+            onSelect={selectDevice}
+          />
+        )
+      }
+      navigation={
+        sessionLayout && {
+          open: sessionLayout.historyOpen,
+          controls: sessionLayout.historyPanelId,
+          onToggle: sessionLayout.toggleHistory
+        }
+      }
+      actions={
         <IconButton
           shape="circle"
           icon={<Search size={22} aria-hidden />}
           ref={searchButton}
           htmlType="button"
-          className="home-mobile-header-button"
           label={interfaceCopy('搜索全部内容')}
           onClick={() => window.dispatchEvent(new Event('keeco:open-search'))}
         />
-        <MobileHomeActions />
-      </div>
-    </header>
+      }
+    />
   );
 
   if (unified && mobile)
     return (
       <div className="mobile-session-home" data-opening-session={Boolean(pendingText) || undefined}>
         {(!todoPage || pendingText) && homeMobileHeader}
-        {!todoPage && !pendingText && (
-          <MobileHomeDevices selected={selectedDevice} onSelect={selectDevice} />
+        {selectedDevice && (
+          <MobileDeviceSessions
+            key={selectedDevice}
+            deviceId={selectedDevice}
+            identity={signedIn && !background && !composerHidden ? authSubjectId(user) : undefined}
+          />
         )}
-        <div className="mobile-home-list">
-          {selectedDevice && (
-            <MobileDeviceSessions key={selectedDevice} deviceId={selectedDevice} />
-          )}
+        <div className="mobile-home-list" hidden={Boolean(selectedDevice)}>
           <div className="mobile-home-overview" hidden={Boolean(selectedDevice)}>
             {pendingText ? (
               welcome()
@@ -450,7 +453,12 @@ function DesktopHomeShell({
                 <TodoHomeSection active={!selectedDevice} />
               )
             ) : (
-              welcome(!background && !selectedDevice)
+              !selectedDevice &&
+              (signedIn ? (
+                <MobileLocalSessions empty={welcome(!background)} />
+              ) : (
+                welcome(!background)
+              ))
             )}
           </div>
         </div>

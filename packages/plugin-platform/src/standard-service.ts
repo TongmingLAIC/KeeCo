@@ -1363,6 +1363,23 @@ export class StandardPluginService {
                 (unsupported ||
                   (ctx.component.kind === 'bundle-host' &&
                     requiresBundleVerification(snapshot.revision, owner)));
+              // History is only appended to: a receipt it already holds is not recorded
+              // again at each start, and the transaction below changes this installation
+              // only at the control version the receipt was looked up for.
+              const recorded =
+                !!receipt &&
+                (await this.readStandard(target.tenantId, (state) =>
+                  state.audits.some(
+                    (entry) =>
+                      ['component_acquired', 'component_restored'].includes(entry.action) &&
+                      entry.installationId === snapshot.row.id &&
+                      entry.packageId === snapshot.row.packageId &&
+                      entry.detail.componentId === acquisition.componentId &&
+                      entry.detail.controlVersion === snapshot.row.controlVersion &&
+                      entry.detail.resourceId === receipt.resourceId &&
+                      entry.detail.packageDigest === snapshot.revision.digest
+                  )
+                ));
               await this.store.transactStandard(target.tenantId, (state) => {
                 const { row, control } = installation(state, target.installationId);
                 cas(row, snapshot.row.controlVersion);
@@ -1400,21 +1417,22 @@ export class StandardPluginService {
                       operationId: control.operationId
                     });
                 }
-                this.audit(
-                  state,
-                  snapshot.actor,
-                  failure ? 'component_restore_failed' : 'component_restored',
-                  row,
-                  {
-                    componentId: current.componentId,
-                    ...(failure
-                      ? { reason: failure }
-                      : {
-                          resourceId: current.resourceId,
-                          packageDigest: snapshot.revision.digest
-                        })
-                  }
-                );
+                if (failure || !recorded)
+                  this.audit(
+                    state,
+                    snapshot.actor,
+                    failure ? 'component_restore_failed' : 'component_restored',
+                    row,
+                    {
+                      componentId: current.componentId,
+                      ...(failure
+                        ? { reason: failure }
+                        : {
+                            resourceId: current.resourceId,
+                            packageDigest: snapshot.revision.digest
+                          })
+                    }
+                  );
               });
               if (requiredHostFailed) break;
             }

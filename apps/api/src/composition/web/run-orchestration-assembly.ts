@@ -18,7 +18,8 @@ import {
   type InstallationLifecycleSurface,
   type RunBindingReader,
   type SessionPreviewPort,
-  type createPersonalOptimizationServices
+  type createPersonalOptimizationServices,
+  sessionCompactionEvents
 } from '@keeco/execution-plane';
 import { readResourceIdentity } from '@keeco/identity';
 import type { MonitorService } from '@keeco/monitor';
@@ -322,7 +323,8 @@ export function assembleRunRouting(
                 ? createNativeRunCompaction(
                     runStore,
                     sessionModelCall,
-                    assemblyModelCapacity
+                    assemblyModelCapacity,
+                    sessionCompactionEvents(sessions)
                   )(input)
                 : false;
             }

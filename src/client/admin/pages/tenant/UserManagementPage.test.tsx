@@ -132,7 +132,7 @@ describe('UserManagementPage', () => {
     render(
       <AntdApp>
         <ManagementToolbarContext.Provider
-          value={{ name: '星河科技', busy: false, error: '', leave: vi.fn(async () => undefined) }}
+          value={{ name: '星河科技', busy: false, chooseScope: vi.fn(async () => undefined) }}
         >
           <MemoryRouter initialEntries={['/tenant/users?tid=Tenant123456']}>
             <UserManagementPage />

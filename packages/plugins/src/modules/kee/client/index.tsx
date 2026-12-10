@@ -23,9 +23,10 @@ import { KeeActivity } from './KeeActivity';
 import { KeeBadge, KeeLoadFailure } from './KeeCard';
 import { DEFAULT_CONVERSATION_SHARE, KeeConversation } from './KeeConversation';
 import { KeeFollowUp } from './KeeFollowUp';
+import { KeeItems, useOwnerItemChange, useOwnerItems } from './KeeItems';
 import { KeeMemories, useKeeMemoryEntries } from './KeeMemories';
-import { KeeOverview } from './KeeOverview';
 import { KeeSettings } from './KeeSettings';
+import { KeeToday } from './KeeToday';
 import {
   keeView,
   pendingCount,
@@ -121,13 +122,15 @@ export default function KeePage({
     refetchInterval: 30_000,
     retry: false
   });
-  const memory = useKeeMemoryEntries(scope, !!id && (view === 'session' || view === 'memory'));
+  const memory = useKeeMemoryEntries(scope, !!id && view === 'memory');
+  const liveItems = useOwnerItems(scope, 'candidate,open,waiting', !!id);
+  const changeItem = useOwnerItemChange(scope);
 
   if (status === 'unauthenticated')
-    return <GuestAccessEmpty description={copy('登录后使用 Kee')} />;
+    return <GuestAccessEmpty description={copy('登录后使用 KeeBot')} />;
   if (binding.isError)
-    return <KeeLoadFailure title={copy('Kee 暂时无法加载')} retry={binding.refetch} />;
-  if (!id || !binding.data) return <ContentState busy title={copy('正在打开 Kee')} />;
+    return <KeeLoadFailure title={copy('KeeBot 暂时无法加载')} retry={binding.refetch} />;
+  if (!id || !binding.data) return <ContentState busy title={copy('正在打开 KeeBot')} />;
 
   const resident = binding.data;
   const activityPages = activity.isError ? undefined : activity.data?.pages;
@@ -144,11 +147,7 @@ export default function KeePage({
       ).values()
     );
   const failures = waitingPages?.reduce((total, page) => total + page.failed, 0) ?? 0;
-  const memoryEntries = memory.isError ? undefined : memory.data;
-  const blocked =
-    blockedHomeId === resident.homeSessionId ||
-    resident.dailyLimited ||
-    model.data?.available === false;
+  const blocked = blockedHomeId === resident.homeSessionId || model.data?.available === false;
   const displayStatus =
     resident.status === 'paused'
       ? ({ label: '已暂停', tone: 'neutral' } as const)
@@ -166,6 +165,8 @@ export default function KeePage({
       if (nextView === 'session') next.delete('view');
       else next.set('view', nextView);
       next.delete('pane');
+      next.delete('items');
+      next.delete('item');
       return next;
     });
   }
@@ -187,7 +188,7 @@ export default function KeePage({
             })
           }
           overview={
-            <KeeOverview
+            <KeeToday
               resident={resident}
               running={running}
               waiting={{
@@ -195,21 +196,21 @@ export default function KeePage({
                 partial: waiting.hasNextPage || failures > 0,
                 failed: waiting.isError
               }}
-              goals={{
-                value: firstActivity?.goals.length,
-                partial: firstActivity?.goals.length === 50,
-                failed: activity.isError
-              }}
-              memory={{ value: memoryEntries?.length, failed: memory.isError }}
               waitingSessions={sessions ?? []}
               activity={firstActivity}
-              memoryEntries={memoryEntries}
               activityFailed={activity.isError}
-              retryActivity={activity.refetch}
+              refreshActivity={activity.refetch}
+              items={liveItems.data?.items ?? []}
+              changeItem={changeItem}
             />
           }
         />
       )
+    },
+    {
+      key: 'items',
+      label: copy('事项'),
+      children: <KeeItems scope={scope} />
     },
     {
       key: 'activity',
@@ -280,12 +281,12 @@ export default function KeePage({
         <div className="kee-page-heading">
           <PageHeader
             className="kee-header"
-            title="Kee"
+            title="KeeBot"
             navigation={
               <ViewTabs
                 id={viewId}
                 appearance="pills"
-                label={copy('Kee 视图')}
+                label={copy('KeeBot 视图')}
                 value={view}
                 onChange={open}
                 items={views}
@@ -301,12 +302,7 @@ export default function KeePage({
           />
           {model.data?.available === false && (
             <StatusNotice tone="warning" role="status">
-              <Link to="/settings/models">{copy('配置模型后使用 Kee')}</Link>
-            </StatusNotice>
-          )}
-          {resident.dailyLimited && (
-            <StatusNotice tone="warning" role="status">
-              {copy('今天的后台用量已达上限。')}
+              <Link to="/settings/models">{copy('配置模型后使用 KeeBot')}</Link>
             </StatusNotice>
           )}
         </div>

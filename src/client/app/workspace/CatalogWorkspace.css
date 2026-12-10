@@ -37,31 +37,39 @@
 .catalog-view-links {
   display: flex;
   min-width: 0;
-  align-items: stretch;
-  gap: var(--keeco-space-5);
+  gap: var(--keeco-space-1);
   overflow-x: auto;
-  margin: 0 0 var(--keeco-space-4);
-  border-bottom: 1px solid var(--keeco-color-split);
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: var(--catalog-gutter);
+  padding: var(--keeco-space-1) var(--catalog-gutter);
 }
 .catalog-view-links a {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   flex: none;
-  padding-block: var(--keeco-space-2);
-  border-bottom: 2px solid transparent;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding-inline: var(--keeco-space-3);
+  border-block: var(--keeco-space-1) solid transparent;
+  border-radius: var(--keeco-radius-pill);
+  background-clip: padding-box;
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-label);
   line-height: var(--keeco-leading-label);
   text-decoration: none;
   white-space: nowrap;
 }
-.catalog-view-links a:hover {
-  color: var(--keeco-color-text-heading);
+@media (hover: hover) {
+  .catalog-view-links a:hover {
+    background-color: var(--keeco-color-bg-fill);
+    color: var(--keeco-color-text-heading);
+  }
 }
 .catalog-view-links a[aria-current='page'] {
-  border-bottom-color: currentColor;
-  color: var(--keeco-color-primary);
-  font-weight: var(--keeco-weight-medium);
+  background-color: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary-on-soft);
+  font-weight: var(--keeco-weight-strong);
 }
 .catalog-view-links a:focus-visible {
   outline: 2px solid var(--keeco-color-primary);
@@ -80,10 +88,6 @@
   font-size: var(--keeco-font-title);
   font-weight: var(--keeco-weight-strong);
   line-height: var(--keeco-leading-title);
-}
-.catalog-mobile-navigation .catalog-view-links {
-  padding-inline: var(--catalog-gutter);
-  margin: 0;
 }
 .capabilities-workspace .capabilities-content .plugin-detail-document,
 .capabilities-workspace .capabilities-content .plugin-settings-record {
@@ -104,10 +108,4 @@
   margin-block: 0 var(--keeco-space-5);
   padding-block: var(--keeco-space-2) var(--keeco-space-4);
   border-bottom: 1px solid var(--keeco-color-split);
-}
-@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
-  .catalog-view-links a {
-    min-height: calc(var(--keeco-space-8) + var(--keeco-space-2));
-    box-sizing: border-box;
-  }
 }

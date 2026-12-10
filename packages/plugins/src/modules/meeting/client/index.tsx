@@ -34,10 +34,13 @@ declare module '@keeco/client-ui' {
     'recording.controls': { kind: 'keyed'; scope: 'session-maybe'; owner: RecordingSurfaceOwner };
     'recording.transcript': { kind: 'keyed'; scope: 'session-maybe'; owner: RecordingSurfaceOwner };
     'recording.workspace': { kind: 'keyed'; scope: 'session-maybe'; owner: RecordingSurfaceOwner };
+    'recording.companion': { kind: 'keyed'; scope: 'session-maybe'; owner: RecordingSurfaceOwner };
   }
 }
 function recordingSurface(
-  name: 'recording.controls' | 'recording.transcript' | 'recording.workspace'
+  name:
+    'recording.controls' | 'recording.transcript' | 'recording.workspace' | 'recording.companion',
+  fallback: ReactNode = <p role="status">{interfaceCopy('语音与录制插件暂不可用')}</p>
 ) {
   return function RecordingSurface(props: Omit<RecordingSurfaceOwner, 'scopeKey'>) {
     const sessionId = props.sessionId ?? props.meeting.sessionId ?? props.meeting.record?.sessionId;
@@ -47,7 +50,7 @@ function recordingSurface(
         entryKey="meeting"
         bundledPluginKey="keeco.meeting"
         owner={{ ...props, sessionId, scopeKey: sessionId ?? 'meeting-draft' }}
-        fallback={<p role="status">{interfaceCopy('语音与录制插件暂不可用')}</p>}
+        fallback={fallback}
       />
     );
   };
@@ -55,6 +58,7 @@ function recordingSurface(
 export const MeetingControls = recordingSurface('recording.controls');
 export const MeetingTranscript = recordingSurface('recording.transcript');
 export const MeetingRecordPane = recordingSurface('recording.workspace');
+const MeetingCompanion = recordingSurface('recording.companion', null);
 
 const meetingWorkspaceTab: PluginWorkspaceTab = {
   key: 'meeting',
@@ -97,7 +101,7 @@ export function useMeetingComposerContribution(
     key: 'keeco.meeting',
     action: {
       label: interfaceCopy('录音'),
-      disabledReason: binding ? undefined : interfaceCopy('会议插件暂不可用'),
+      disabledReason: binding ? undefined : interfaceCopy('友声暂不可用'),
       menuLabel: interfaceCopy('语音与录制'),
       icon: AudioLines,
       newSession: { title: interfaceCopy('会议记录'), query: { meeting: '1' } },
@@ -114,6 +118,8 @@ export function useMeetingComposerContribution(
         ? interfaceCopy('请先停止会议录音并等待附件保存完成。')
         : undefined,
     onModelChange: meeting?.setAnalysisModel,
+    onModelsChange: meeting?.setModels,
+    onDraft: meeting?.setDraft,
     onSubmitBackground: meeting?.record || meeting?.blocked ? () => meeting.flush() : undefined
   };
 }
@@ -140,6 +146,7 @@ function RecordingPresentation({
   return (
     <>
       <div hidden ref={setMediaContainer} />
+      {meeting.record ? <MeetingCompanion meeting={meeting} /> : null}
       {createPortal(
         <>
           {beforeControls}

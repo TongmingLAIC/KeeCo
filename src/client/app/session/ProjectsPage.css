@@ -278,6 +278,21 @@
     margin-inline-start: 0;
     padding-block-start: var(--keeco-space-1);
   }
+  .project-management .sess-project-overview > .project-detail-heading[data-mobile-hoisted] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'meta' 'tabs';
+    padding-block-start: 0;
+  }
+  .project-detail-heading[data-mobile-hoisted]:empty {
+    display: none;
+  }
+  .project-detail-heading[data-mobile-hoisted] > [role='tablist'] {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .project-detail-heading[data-mobile-hoisted] > [role='tablist'] > button {
+    flex: none;
+  }
   .project-management .project-detail-toolbar {
     flex-direction: row;
     align-items: center;

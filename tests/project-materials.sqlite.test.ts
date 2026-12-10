@@ -11,7 +11,8 @@ import {
   sqliteProjectMaterials,
   sqliteProjects
 } from '@keeco/plugins/sessions';
-import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+import type { PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 let runtime: PersonalLocalRuntime, root: string;
 let actor: { tenantId: string; userId: string };

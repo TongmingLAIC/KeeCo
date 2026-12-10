@@ -49,6 +49,7 @@ import type { ProductDomains } from './shared-domains.js';
 export async function openLocalSessionCapabilities(options: {
   /** Where the host mounts the session capability routes. */
   routes: ProductDomains['sessionCapabilities'];
+  projectFiles?: import('./peer-session-project-files.js').PeerSessionProjectFiles;
   codingRoot(
     actor: { tenantId: string; userId: string },
     sessionId: string
@@ -335,7 +336,11 @@ export async function openLocalSessionCapabilities(options: {
   options.routes({
     genui,
     members: { participants: new SessionParticipants({ store }), fork, delegation: delegations },
-    surfaces: { resources, delivery },
+    surfaces: {
+      resources,
+      delivery,
+      ...(options.projectFiles ? { projectFiles: options.projectFiles } : {})
+    },
     goals: {
       goals,
       calendarWatchAvailable: Boolean(options.observeCalendar),

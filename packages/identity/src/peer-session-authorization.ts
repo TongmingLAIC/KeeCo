@@ -95,8 +95,14 @@ async function readPairing(
 }
 
 /** The rows that authorize a remote operation, each still live at `at`. */
-function heldRows(binding: CloudPeerSessionBinding, at: string): GuardStatement[] {
-  const rows: GuardStatement[] = [
+function heldDeviceRows(
+  binding: Pick<
+    CloudPeerSessionBinding,
+    'accountId' | 'deviceId' | 'credentialGeneration' | 'pairingId'
+  >,
+  at: string
+): GuardStatement[] {
+  return [
     {
       sql: "SELECT id FROM identity_accounts WHERE id=? AND status='active' AND authentication_mode='account'",
       params: [binding.accountId],
@@ -120,6 +126,10 @@ function heldRows(binding: CloudPeerSessionBinding, at: string): GuardStatement[
       expectRows: 1
     }
   ];
+}
+
+function heldRows(binding: CloudPeerSessionBinding, at: string): GuardStatement[] {
+  const rows = heldDeviceRows(binding, at);
   if (binding.authorization !== 'account-device')
     rows.push({
       sql: `SELECT id FROM identity_device_session_grants WHERE id=? AND account_id=? AND device_id=?
@@ -137,6 +147,13 @@ function heldRows(binding: CloudPeerSessionBinding, at: string): GuardStatement[
     });
   return rows;
 }
+
+const creationOwner = `SELECT u.id,u.tenant_id FROM identity_accounts a
+ JOIN identity_account_memberships m ON m.account_id=a.id AND m.user_id=a.owner_user_id AND m.status='linked'
+ JOIN identity_users u ON u.id=m.user_id AND u.tenant_id=m.tenant_id AND u.status='active'
+ WHERE a.id=? AND a.status='active' AND a.authentication_mode='account'
+ AND (u.tenant_id='' OR EXISTS(SELECT 1 FROM identity_tenants t
+       WHERE t.id=u.tenant_id AND t.status='active' AND NOT t.sso_required))`;
 
 /** Peer session grants of an account's devices to this system instance. A node
  * never stands in for an account; device-resource proof only identifies the pairing. */
@@ -320,6 +337,65 @@ export class CloudPeerSessionAuthorization {
     return readPairing(this.engine, proof.accountId, proof.deviceId, proof.generation, at);
   }
 
+  async sessionCreationOwner(proof: DeviceResourceAuthentication) {
+    const { rows } = await this.engine.query(creationOwner, [proof.accountId]);
+    if (rows.length !== 1) return null;
+    return { tenantId: String(rows[0]!['tenant_id']), userId: String(rows[0]!['id']) };
+  }
+
+  async withSessionCreation<T>(
+    proof: DeviceResourceAuthentication,
+    instanceId: string,
+    pairingId: string,
+    work: (actor: { tenantId: string; userId: string }) => Promise<T>
+  ): Promise<T> {
+    return this.engine.coordinate(pairingKey(pairingId), async () => {
+      if ((await this.connected(proof, instanceId)) !== pairingId)
+        throw new PeerTrustError('peer_resource_denied');
+      const actor = await this.sessionCreationOwner(proof);
+      if (!actor) throw new PeerTrustError('peer_resource_denied');
+      const rows = heldDeviceRows(
+        { ...proof, credentialGeneration: proof.generation, pairingId },
+        await this.trustTime()
+      );
+      rows.push(
+        {
+          sql: "SELECT id FROM identity_system_instances WHERE slot='local' AND id=?",
+          params: [instanceId],
+          expectRows: 1
+        },
+        {
+          sql: 'SELECT id FROM identity_accounts WHERE id=? AND owner_user_id=?',
+          params: [proof.accountId, actor.userId],
+          expectRows: 1
+        },
+        {
+          sql: "SELECT user_id FROM identity_account_memberships WHERE account_id=? AND user_id=? AND tenant_id=? AND status='linked'",
+          params: [proof.accountId, actor.userId, actor.tenantId],
+          expectRows: 1
+        },
+        {
+          sql: "SELECT id FROM identity_users WHERE id=? AND tenant_id=? AND status='active'",
+          params: [actor.userId, actor.tenantId],
+          expectRows: 1
+        }
+      );
+      if (actor.tenantId)
+        rows.push({
+          sql: "SELECT id FROM identity_tenants WHERE id=? AND status='active' AND NOT sso_required",
+          params: [actor.tenantId],
+          expectRows: 1
+        });
+      try {
+        return await this.engine.holdRows(rows, () => work(actor));
+      } catch (error) {
+        if (error instanceof StorageEngineError && error.code === 'engine_expectation_failed')
+          throw new PeerTrustError('peer_resource_denied');
+        throw error;
+      }
+    });
+  }
+
   async visible(proof: DeviceResourceAuthentication, instanceId: string) {
     const pairingId = await this.connected(proof, instanceId);
     return (
@@ -430,6 +506,12 @@ export class CloudPeerSessionAuthorization {
     });
   }
 
+  async guardInputCommit(tx: StorageTransaction, binding: CloudPeerSessionBinding) {
+    const at = (await effectiveTrustNow(this.engine, this.now, tx)).effective;
+    await guardOrDeny(tx, heldRows(binding, at));
+    await this.verify(tx, binding, 'input.submit', at);
+  }
+
   private async verify(
     tx: Reader,
     binding: CloudPeerSessionBinding,
@@ -520,7 +602,7 @@ export class CloudPeerSessionAuthorization {
 /** Holds each selected row until the transaction ends, or denies when one is gone. */
 async function guardOrDeny(
   tx: StorageTransaction,
-  statements: { sql: string; params: EngineValue[] }[]
+  statements: readonly Pick<GuardStatement, 'sql' | 'params'>[]
 ): Promise<void> {
   try {
     await tx.guard(statements.map((statement) => ({ ...statement, expectRows: 1 })));

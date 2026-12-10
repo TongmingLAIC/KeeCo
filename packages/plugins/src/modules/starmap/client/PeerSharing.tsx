@@ -9,6 +9,7 @@ import { activePeerPair, type TopologyEdge } from './connectionTopology';
 
 const actions: Record<PeerGrantView['action'], string> = {
   'device.status.read': '设备状态',
+  'agent-groups.read': '读取本机智能体群目录',
   'project.files.read': '读取项目文件',
   'task.execute': '任务执行',
   'resource.sync': '资源同步',

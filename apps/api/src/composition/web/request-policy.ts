@@ -22,6 +22,7 @@ export const PROTECTED_API_PREFIXES: readonly string[] = [
   '/api/v1/projects',
   '/api/v1/personal-todos',
   '/api/v1/running-agents',
+  '/api/v1/starmap/agent-groups',
   '/api/v1/meeting-research',
   '/api/v1/meetings',
   '/api/v1/meeting-agenda',

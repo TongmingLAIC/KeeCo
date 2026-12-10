@@ -29,6 +29,7 @@ export { ComponentsProvider } from './ComponentsProvider';
 export { viewportPopupPlacements } from './viewportPopupPlacements';
 export { ConfirmActionButton, type ConfirmActionButtonProps } from './ConfirmActionButton';
 export { LoadFailure, LoadFailureScope } from './LoadFailure';
+export { ServiceStatusNotice } from './ServiceStatusNotice';
 export { Skeleton } from './Skeleton';
 export { LoadingLogo } from './LoadingLogo';
 export { ContentState } from './ContentState';

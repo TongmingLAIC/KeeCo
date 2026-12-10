@@ -101,6 +101,7 @@
     min-height: 54px;
     box-sizing: border-box;
     padding: 0 12px;
+    padding-inline: max(12px, var(--keeco-safe-left), var(--keeco-safe-right));
     flex-shrink: 0;
   }
   .sess-root[data-mobile-conversation='true'] .sess-conversation-header {
@@ -110,6 +111,36 @@
   .sess-conversation-actions {
     gap: 4px;
     justify-content: flex-start;
+  }
+  .sess-conversation-actions[data-mobile-heading] {
+    display: grid;
+    grid-template-columns: minmax(44px, 1fr) minmax(0, auto) minmax(44px, 1fr);
+  }
+  .sess-conversation-actions[data-mobile-heading] > .sess-icon-button {
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: start;
+    width: 44px;
+    min-height: 44px;
+    padding: 0;
+  }
+  .sess-conversation-actions:has(> .sess-mobile-detail-back) {
+    grid-template-columns: minmax(62px, 1fr) minmax(0, auto) minmax(62px, 1fr);
+  }
+  .sess-conversation-actions[data-mobile-heading] > .sess-mobile-detail-back {
+    width: auto;
+    min-width: 52px;
+    gap: 2px;
+  }
+  .sess-conversation-actions[data-mobile-heading] > .sess-conversation-title {
+    grid-column: 2;
+    grid-row: 1;
+    justify-content: center;
+    text-align: center;
+  }
+  .sess-conversation-actions[data-mobile-heading] > .sess-conversation-title ~ .sess-icon-button {
+    grid-column: 3;
+    justify-self: end;
   }
   .sess-conversation-title {
     padding-inline: 4px;

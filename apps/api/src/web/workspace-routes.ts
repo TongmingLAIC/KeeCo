@@ -16,7 +16,8 @@ import {
   createGoalCompletionPreflight,
   createSessionAutoCompaction,
   memoryCallPlugin,
-  withCoreMemoryEvidence
+  withCoreMemoryEvidence,
+  sessionCompactionEvents
 } from '@keeco/execution-plane';
 import { readResourceAuthenticatedAccount, readResourceIdentity } from '@keeco/identity';
 import { verifySessionDocumentReferences } from '@keeco/plugins/documents';
@@ -88,6 +89,9 @@ import {
   pgProjectFileToolStorage
 } from '@keeco/execution-plane';
 import { HighlightsDiscovery, SqlHighlights } from '@keeco/highlights';
+import { enterpriseAgentGraphCheck } from '../enterprise-member-agents.js';
+import { webStarmapAccess } from './starmap-access.js';
+import { StarmapAgentGroups } from '@keeco/plugins/starmap/store';
 import { DeviceSubjectAuthorizer } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
 import { ConnectionInvokeError } from '@keeco/plugins/connections';
@@ -102,11 +106,7 @@ import { WorkManagement } from '@keeco/plugins/work-management';
 import type { FastifyRequest } from 'fastify';
 import { bundledResidentAgents } from '../bundled-resident-agents.js';
 import { ResidentAgents } from '../resident-agents.js';
-import {
-  pgAutomationOwner,
-  pgAutomationSignalReader,
-  residentAutomationLimitReached
-} from '@keeco/execution-plane';
+import { pgAutomationOwner, pgAutomationSignalReader } from '@keeco/execution-plane';
 import { pgAutomationStore } from '../automations.js';
 import { enterpriseToolCapabilities } from '../enterprise-resource-provenance.js';
 import { httpExecutionPrincipal } from '../execution-binding.js';
@@ -155,6 +155,7 @@ import {
 import { delegationDeviceJudge } from '../delegation-transport.js';
 import { gatewaySessionRequests } from '../management-session-traces.js';
 import { sessionRunPreviewVisibility } from '../session-events.js';
+import { accountSessionSenderDevice } from '../session-sender-device.js';
 import { hydratePgSessionItems } from '../session-item-hydration.js';
 import { createSessionService, sessionRouteOptions } from '../session-host.js';
 import { createAgentRunSessionExecutionPort } from '../sessions.js';
@@ -235,6 +236,30 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
     webTodos,
     workflowSessionProjectionRef
   } = d;
+  if (pool) {
+    const groups = new StarmapAgentGroups(postgresEngine(pool));
+    d.product.starmapAgentGroups(
+      () => groups,
+      webStarmapAccess({
+        pool,
+        host,
+        groups,
+        plugins: nativePluginAdmission,
+        presets: (principal) => runtime.context.sessionAgents.list(principal),
+        ...(agentPlatform && agentLifecycle
+          ? {
+              agents: {
+                agents: agentPlatform,
+                lifecycle: agentLifecycle,
+                ...(d.workflowRunsHost
+                  ? { checkGraph: enterpriseAgentGraphCheck(d.sandboxLane) }
+                  : {})
+              }
+            }
+          : {})
+      })
+    );
+  }
   if (pool && d.applicationPolicy && nativePluginAdmission) {
     const unifiedSessionStore = pgSessionStore(pool);
     const unifiedDelegationStore = new PgSessionDelegationStore(pool);
@@ -253,11 +278,6 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
         workspaceId: scope.workspaceId,
         lookupOwner: (tenantId, userId) => pgAutomationOwner(pool, tenantId, userId),
         automation: () => runtime.context.get('automation') ?? null,
-        backgroundLimited: (resident) =>
-          residentAutomationLimitReached(
-            new SqlBudgetReservations(postgresEngine(pool, { detached: true })),
-            resident
-          ),
         platform: {
           authoring: agentPlatform,
           lifecycle: agentLifecycle,
@@ -565,7 +585,8 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
               d.sessionModelCall,
               assemblyModelCapacity,
               pool,
-              validateMaintenanceSources
+              validateMaintenanceSources,
+              sessionCompactionEvents(unifiedSessionStore)
             )
           }
         : {}),
@@ -974,7 +995,9 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
           )
       }
     );
+    const senderDeviceEngine = postgresEngine(pool, { detached: true });
     const peerSessionRoutes = sessionRouteOptions(host, {
+      senderDevice: accountSessionSenderDevice(senderDeviceEngine, true),
       automationSessions,
       applicationForRequest: sessionPolicyForRequest,
       ...(standardPlugins ? { commandPlugins } : {}),
@@ -1003,7 +1026,8 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
                 d.sessionModelCall,
                 assemblyModelCapacity,
                 pool,
-                validateMaintenanceSources
+                validateMaintenanceSources,
+                sessionCompactionEvents(unifiedSessionStore)
               )
             })
           }
@@ -1249,6 +1273,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
       }),
       hydrateItems: (scope, items) =>
         hydratePgSessionItems(pool, scope, items, {
+          senderDevice: accountSessionSenderDevice(senderDeviceEngine),
           questions: unifiedDelegationStore,
           admission: unifiedSessionAdmission,
           resources: new SqlGenuiStore(postgresEngine(pool, { detached: true }))
@@ -1268,7 +1293,39 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
       await registerCloudPeerSessions(app, {
         pool,
         devices: deviceTrust,
+        resources: sessionSurfaceResources,
+        withProjectFiles: (proof, actor, read) =>
+          d.applicationPolicy!.withResourceAccess(
+            proof,
+            actor,
+            'projects',
+            ['projects.read', 'projects.files.read'],
+            () =>
+              d.applicationPolicy!.withResourceAccess(proof, actor, 'files', ['files.read'], () =>
+                read(pgProjectFiles(pool))
+              )
+          ),
+        withResourceRead: (proof, actor, resourceId, read) => {
+          const domain = resourceId.startsWith('document:') ? 'documents' : 'files';
+          return d.applicationPolicy!.withResourceAccess(
+            proof,
+            actor,
+            domain,
+            [domain + '.read'],
+            read,
+            false
+          );
+        },
         applicationForPrincipal: d.applicationPolicy.forSession,
+        withProjectRead: (proof, actor, read) =>
+          d.applicationPolicy!.withResourceAccess(
+            proof,
+            actor,
+            'projects',
+            ['projects.read'],
+            read,
+            false
+          ),
         sessions: peerSessionRoutes,
         events: peerEventRoutes,
         runs: peerRunRoutes,

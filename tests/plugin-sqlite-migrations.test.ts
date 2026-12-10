@@ -67,6 +67,36 @@ async function initializeAtVersion(
   expect((await db.query(schemaVersion, [domain])).rows).toEqual([{ version: previous }]);
 }
 
+it('indexes existing successful project writes and edits without a timeline replay', async () => {
+  const { db } = await openDatabase();
+  await initializeAtVersion(db, 'sessions', 15, () => migrateSqliteSessions(db));
+  for (const [index, [tool, status]] of [
+    ['project.files.write', 'succeeded'],
+    ['project.files.edit', 'succeeded'],
+    ['project.files.write', 'failed'],
+    ['project.files.read', 'succeeded']
+  ].entries()) {
+    await db.query(
+      "INSERT INTO session_items(id,session_id,tenant_id,kind,payload,updated_at) VALUES (?,'session','tenant','call',?,?)",
+      [String(index), JSON.stringify({ tool, status }), new Date().toISOString()]
+    );
+  }
+  await migrateSqliteSessions(db);
+  const query =
+    'SELECT id FROM session_items WHERE tenant_id=? AND session_id=? AND project_file_receipt ORDER BY through_seq';
+  expect((await db.query(query, ['tenant', 'session'])).rows.map((row) => row.id).sort()).toEqual([
+    '0',
+    '1'
+  ]);
+  expect((await db.query('EXPLAIN QUERY PLAN ' + query, ['tenant', 'session'])).rows).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        detail: expect.stringContaining('session_project_file_receipt_idx')
+      })
+    ])
+  );
+});
+
 describe.each([
   {
     domain: 'sync-replicas',
@@ -81,7 +111,7 @@ describe.each([
   {
     domain: 'sessions',
     previous: 9,
-    latest: 14,
+    latest: 16,
     open(db: SqliteDatabase) {
       return () => migrateSqliteSessions(db);
     }

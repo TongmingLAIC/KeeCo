@@ -8,7 +8,6 @@ import { PluginUnavailableError } from '../plugin-errors.js';
 import { readSessionToken } from '../session-auth.js';
 import { registerLoginDevices } from '../login-devices.js';
 import type { Fiber } from '@keeco/cordis';
-import { SqlBudgetReservations } from '@keeco/quota';
 import { postgresEngine } from '@keeco/storage';
 import { DebugSnapshotSweep } from '../debug-snapshot-sweep.js';
 import { memoryChangeSourcePlugin } from '../memory-changes.js';
@@ -260,11 +259,7 @@ export async function composeDispatch(d: ExecutionScope) {
     const signals = automationSignals(signalReader, 'pg', (actor) =>
       pgAutomationOwner(pool, actor.tenantId, actor.userId)
     );
-    const ownerReview = ownerReviewAutomation(
-      signalReader,
-      signals,
-      new SqlBudgetReservations(postgresEngine(pool, { detached: true }))
-    );
+    const ownerReview = ownerReviewAutomation(signalReader, signals);
     const notify = notifications ? automationRunNotifier(notifications) : null;
     automationFiber = await composition.mount(
       runtimePluginControls!.registration(

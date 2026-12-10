@@ -61,10 +61,11 @@ export function hasPendingFloorCheckpoint(db: object): boolean {
 
 export async function effectiveTrustNow(
   db: TrustClockDatabase,
-  now: () => Date
+  now: () => Date,
+  reader: Pick<TrustClockDatabase, 'query'> = db
 ): Promise<EffectiveTrustTime> {
   const wall = now().toISOString();
-  const row = (await db.query('SELECT floor FROM identity_trust_clock WHERE singleton=1')).rows[0];
+  const row = (await reader.query('SELECT floor FROM identity_trust_clock WHERE singleton=1')).rows[0];
   const persisted = rememberPersistedFloor(db, row ? isoInstant(row['floor']) : '');
   const observed = observedExpiryFloor.get(db) ?? '';
   const floor = persisted > observed ? persisted : observed;

@@ -318,7 +318,8 @@ it('recovers a pending pair and shows a refusal without submitting another join'
   mount();
   paste(peerCode);
   await screen.findByText('对方未同意连接');
-  expect(screen.getByRole('button', { name: '重新扫描' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '更换连接码' }));
+  expect((screen.getByLabelText('二维码内容') as HTMLTextAreaElement).value).toBe(peerCode);
   expect(request.mock.calls.some(([path]) => path.endsWith('/join'))).toBe(false);
 });
 it('can add a service after the devices are already paired without repeating device approval', async () => {

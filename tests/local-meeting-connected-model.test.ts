@@ -32,6 +32,7 @@ it('routes meeting analysis through the selected enterprise connection and recov
   let host: Awaited<ReturnType<typeof startPersonalLocal>> | undefined;
   try {
     host = await startPersonalLocal(config, {
+      meetingOrganizeBatchMs: 0,
       admissionRuns: true,
       hostKey: {
         id: 'isolated',

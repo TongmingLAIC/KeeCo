@@ -4,29 +4,37 @@ import { ConversationContentButton } from '@keeco/components/advanced/Conversati
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useProjectOpen } from '@keeco/shared/pluginUI/fileNavigation';
+import { sessionProjectFileReference } from '@keeco/contracts';
+import type { OpenSessionArtifact } from './useOpenSessionArtifact';
 import type { SavedProjectFile } from './callFilePresentation';
 
 export type ProjectFileAction = (path: string) => (() => void) | undefined;
 
 export function useTurnProjectFiles(
   projectId: string | null | undefined,
-  files?: readonly SavedProjectFile[]
+  files?: readonly SavedProjectFile[],
+  openReceipt?: OpenSessionArtifact
 ) {
   const workspace = useProjectOpen();
   const lookup = useMemo(() => new Map(files?.map((file) => [file.path, file])), [files]);
   const fileAction = useCallback<ProjectFileAction>(
     (path) => {
       const saved = lookup.get(path);
-      if (!workspace || !projectId || !saved) return;
+      if (!saved) return;
+      if (openReceipt) {
+        const ref = sessionProjectFileReference(saved.itemId, saved.version, saved.digest);
+        return () => openReceipt(ref.resourceId, ref.versionRef);
+      }
+      if (!workspace || !projectId) return;
       return () =>
         workspace.openProjectFile(projectId, path, {
           preview: true,
           revision: { version: saved.version, digest: saved.digest.replace(/^sha256:/, '') }
         });
     },
-    [lookup, projectId, workspace]
+    [lookup, projectId, workspace, openReceipt]
   );
-  return workspace && projectId && lookup.size ? fileAction : undefined;
+  return (openReceipt || (workspace && projectId)) && lookup.size ? fileAction : undefined;
 }
 
 export function TurnProjectFiles({

@@ -3,20 +3,20 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   historyContentDigest,
   type RunHistorySource,
+  type RunStore,
   type SessionToolEvidence
 } from '@keeco/agent-runtime';
 import type { DocumentActor, DocumentStore } from '@keeco/document';
 import { FORMATS, isOfficeFormat, officeAttachmentMediaTypeOfName } from '@keeco/plugins/documents';
 import {
-  officeHistorySelectionProof,
-  type OfficeHistoryEntry,
-  type OfficeHistoryLedger
-} from './history-selection.js';
-import {
   officePreferenceHistoryProof,
   type OfficeCatalogHistoryReader
 } from './preference-history.js';
 import type { OfficeHistoryAuthority } from './history-authority.js';
+
+export type OfficeHistoryEntry = Pick<SessionToolEvidence, 'tool' | 'arguments' | 'content'> &
+  Partial<Pick<SessionToolEvidence, 'runId' | 'callId'>>;
+export type OfficeHistoryLedger = Pick<RunStore, 'getHistorySource' | 'readToolEvidence'>;
 
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -249,7 +249,8 @@ function replaceOfficeResult(
   return parsed.resultWrapper ? { ...parsed.resultWrapper, value } : value;
 }
 
-/** Current resource access plus the original selected inspection authority. */
+/** History is judged by the principal's current access to the recorded revision.
+ * The run's own selection bounds its Office calls, never the Session's history. */
 export function createOfficeEvidenceAuthorizer(
   documents: Pick<DocumentStore, 'readRevisionMetadata' | 'readRevisionMetadataMany'>,
   authorize: OfficeHistoryAuthority,
@@ -278,42 +279,22 @@ export function createOfficeEvidenceAuthorizer(
       }
     });
     if (!scopes) return evidence.map(() => false);
-    if (scopes.length > 0 && (!history?.getHistorySource || !history.readToolEvidence))
-      return evidence.map(() => 'unsupported');
     const selected = evidence.map((entry) => officeReceipt(entry));
     const verifySources: (() => Promise<void>)[] = [];
     const preferences = new Set<number>();
-    if (!scopes.length) {
-      for (let index = 0; index < evidence.length; index++) {
-        if (selected[index]) continue;
-        const proof = await officePreferenceHistoryProof(
-          run,
-          evidence[index]!,
-          history,
-          authorize,
-          catalog,
-          attachmentMetadata
-        );
-        if (proof) {
-          preferences.add(index);
-          verifySources.push(proof);
-        }
-      }
-    }
-    if (scopes.length) {
-      for (let index = 0; index < evidence.length; index++) {
-        const parsed = selected[index];
-        if (parsed)
-          verifySources.push(
-            await officeHistorySelectionProof(
-              history!,
-              authorize,
-              run,
-              evidence[index]!,
-              parsed,
-              scopes
-            )
-          );
+    for (let index = 0; index < evidence.length; index++) {
+      if (selected[index]) continue;
+      const proof = await officePreferenceHistoryProof(
+        run,
+        evidence[index]!,
+        history,
+        authorize,
+        catalog,
+        attachmentMetadata
+      );
+      if (proof) {
+        preferences.add(index);
+        verifySources.push(proof);
       }
     }
     const actor = { tenantId: run.tenantId, userId: principal.subject.id };
@@ -364,8 +345,7 @@ export function createOfficeEvidenceAuthorizer(
           source.documentId === parsed.result.documentId &&
           source.version === parsed.result.version &&
           source.digest === parsed.result.digest &&
-          ((!scopes.length &&
-            !['open', 'export', 'undo', 'redo'].includes(String(parsed.invocation.operation))) ||
+          (!['open', 'export', 'undo', 'redo'].includes(String(parsed.invocation.operation)) ||
             source.format === parsed.result.format)
         );
       });

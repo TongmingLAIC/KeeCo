@@ -104,7 +104,7 @@ import ac.cn.tlaic.keeco.trusted.TrustedWire
 object KeecoNativeBridge {
 
     private const val PROTOCOL_MAJOR = 1L
-    private const val PROTOCOL_MINOR = 23L
+    private const val PROTOCOL_MINOR = 24L
     private const val MAX_ENVELOPE_BYTES = 256 * 1024
     private const val MAX_USER_AGENT = 256
     private const val MAX_TITLE = 200
@@ -206,6 +206,7 @@ object KeecoNativeBridge {
         "model.default.get",
         "model.default.save",
         "agent.catalog",
+        "starmap.groups",
         "account.connection.list",
         "account.connection.authorization.start",
         "account.connection.authorization.status",
@@ -335,6 +336,7 @@ object KeecoNativeBridge {
         "model.default.get" to "model.default.get",
         "model.default.save" to "model.default.save",
         "agent.catalog" to "agent.catalog",
+        "starmap.groups" to "starmap.groups",
         "account.connection.list" to "account.connection.list",
         "account.connection.authorization.start" to "account.connection.authorization.start",
         "account.connection.authorization.status" to "account.connection.authorization.status",
@@ -560,7 +562,7 @@ object KeecoNativeBridge {
  TrustedWire.write(payload)
  }
             "peer.command" -> {
-                val actions = setOf("interfaces", "sync-resources", "status", "prepare", "check-connection", "discovery-scan", "nearby-verify", "renew-certificate", "configure", "invite", "cancel-invite", "preview", "join", "sync", "decide", "revoke", "grant", "revoke-grant", "inspect", "sessions-list", "sessions-request", "resource-grants")
+                val actions = setOf("interfaces", "sync-resources", "status", "prepare", "check-connection", "discovery-scan", "nearby-verify", "renew-certificate", "configure", "invite", "cancel-invite", "preview", "join", "sync", "decide", "revoke", "grant", "revoke-grant", "inspect", "sessions-list", "sessions-create", "sessions-request", "resource-grants", "agent-groups")
                 if (payload == null || payload.keys != setOf("action", "input") || payload["action"] !in actions || payload["input"] !is Map<*, *>) {
                     reply(failureResponse(key, "mobile_bridge_malformed_envelope")); return
                 }
@@ -583,6 +585,12 @@ object KeecoNativeBridge {
                 }
                 "null"
             }
+            "starmap.groups" -> {
+                if (payload == null || !validStarmapCommand(payload)) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope")); return
+                }
+                TrustedWire.write(payload)
+            }
             "plugin.installations.inspect", "plugin.installations.control", "plugin.packages.code-approval" -> {
                 if (payload == null || !validPluginPayload(operation, payload)) {
                     reply(failureResponse(key, "mobile_bridge_malformed_envelope")); return
@@ -597,8 +605,6 @@ object KeecoNativeBridge {
                 TrustedWire.write(payload)
             }
             "session.list" -> {
-                // v1.5 paging lane: null or { cursor?, limit? } (the shared
-                // listSessions client follows nextCursor through this).
                 if (!validSessionListPayload(payload)) {
                     reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
                     return
@@ -1190,6 +1196,28 @@ object KeecoNativeBridge {
         return bounded(payload["token"], 1, 200)
     }
 
+    private fun validStarmapCommand(payload: Map<*, *>): Boolean {
+        val action = payload["action"]
+        if (action == "list") return payload.keys == setOf("action")
+        val input = payload["input"] as? Map<*, *> ?: return false
+        if (action == "create") {
+            if (payload.keys != setOf("action", "input")) return false
+        } else {
+            if (payload.keys != setOf("action", "id", "input")) return false
+            val id = payload["id"] as? String ?: return false
+            if (!id.matches(Regex("^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", RegexOption.IGNORE_CASE))) return false
+            if ((input["version"] as? Long ?: 0L) !in 1L..9_007_199_254_740_991L) return false
+            if (action == "remove") return input.keys == setOf("version")
+            if (action != "update") return false
+        }
+        val keys = if (action == "create") setOf("name", "memberIds")
+            else setOf("name", "memberIds", "version", "previousMemberIds")
+        if (input.keys.any { it !in keys } || !bounded((input["name"] as? String)?.trim(), 1, 160)) return false
+        fun validMembers(value: Any?) = value is List<*> && value.all { bounded(it, 1, 512) }
+        return validMembers(input["memberIds"]) &&
+            (!input.containsKey("previousMemberIds") || validMembers(input["previousMemberIds"]))
+    }
+
     private fun validPluginPayload(operation: String, payload: Map<*, *>): Boolean {
         val id = payload["id"] as? String ?: return false
         if (!id.matches(Regex("^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"))) return false
@@ -1202,11 +1230,12 @@ object KeecoNativeBridge {
         return !payload.containsKey("reason") || (payload["reason"] is String && (payload["reason"] as String).length <= 500)
     }
 
-    /** session.list takes null or { cursor?: 1..512, limit?: 1..100 }. */
     private fun validSessionListPayload(payload: Map<*, *>?): Boolean {
         if (payload == null) return true
         val keys = stringKeys(payload) ?: return false
-        if (keys.any { it != "cursor" && it != "limit" }) return false
+        if (keys.any { it != "cursor" && it != "limit" && it != "runningOnly" }) return false
+        val runningOnly = payload["runningOnly"]
+        if (runningOnly != null && runningOnly !is Boolean) return false
         val cursor = payload["cursor"]
         if (cursor != null && !bounded(cursor, 1, 512)) return false
         val limit = payload["limit"]

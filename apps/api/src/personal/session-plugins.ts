@@ -1,3 +1,8 @@
+import {
+  openLocalStarmapGroups,
+  starmapCandidateMembers,
+  starmapLocalScope
+} from '@keeco/plugins/starmap/store';
 import { SqliteWorkspaceSearch } from '../workspace-search-sqlite.js';
 import { searchStandardPlugins } from '../workspace-search-plugins.js';
 import { localSearchSources } from '../local-workspace-search-sources.js';
@@ -174,6 +179,48 @@ export async function composeSessionPlugins(d: AgentRuntimeScope) {
     enumerable: true,
     configurable: true,
     writable: true
+  });
+  let openingGroups: ReturnType<typeof openLocalStarmapGroups> | undefined;
+  const openGroups = () =>
+    (openingGroups ??= openLocalStarmapGroups(d.database, d.host.engine).catch((error) => {
+      openingGroups = undefined;
+      throw error;
+    }));
+  const groupAccess = async (ownerId: string) => {
+    const actor = await resolveActor();
+    if (!actor || actor.ownerId !== ownerId) return null;
+    const user = {
+      tenantId: actor.tenantId,
+      subjectId: actor.userId,
+      subjectKind: 'user' as const
+    };
+    const binding = await d.starmapPlugin.resolve(user);
+    if (!binding) return null;
+    return {
+      withUse: <T>(work: () => Promise<T>) => d.starmapPlugin.withCommit(user, binding, work),
+      scope: starmapLocalScope(actor.tenantId, ownerId),
+      canManage: true,
+      members: async () => {
+        const principal = await localExecutionPrincipal(actor);
+        const [presets, registrations] = await Promise.all([
+          d.runtime.context.sessionAgents.list(principal),
+          d.registeredAgents?.list(actor) ?? []
+        ]);
+        return starmapCandidateMembers(presets, registrations);
+      }
+    };
+  };
+  d.product.starmapAgentGroups(openGroups, async (request) =>
+    request.localActor ? groupAccess(request.localActor.ownerId) : null
+  );
+  await d.runtime.context.inject(['peerConnections'], (ctx) => {
+    const detach = ctx.peerConnections.service.attachAgentGroups(async (deviceOwnerId) => {
+      const access = await groupAccess(deviceOwnerId);
+      if (!access) throw new Error('starmap_access_denied');
+      const groups = await openGroups();
+      return access.withUse(async () => groups.list(access.scope, await access.members()));
+    });
+    ctx.effect(() => detach);
   });
   const localCatalog = createSessionCatalog({
     allowed: async (actor) => {

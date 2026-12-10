@@ -79,7 +79,11 @@ export function RuntimePluginManagement({
       }
     >
       {authorized ? (
-        <ManagementCredentialBoundary scope="platform">
+        <ManagementCredentialBoundary
+          scope="platform"
+          inlinePrompt
+          onCancel={() => setAuthorized(false)}
+        >
           <ManagementContent authorized busy={busy} setBusy={setBusy} pluginKey={pluginKey} />
         </ManagementCredentialBoundary>
       ) : (

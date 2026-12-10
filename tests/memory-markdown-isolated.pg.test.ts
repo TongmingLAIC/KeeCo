@@ -6,6 +6,7 @@ import { newEntityId } from '@keeco/ids';
 import { loadConfig } from '@keeco/config';
 import { createPool, postgresEngine } from '@keeco/storage';
 import { CallGate, CoreMemory, type MemoryScopeAccess } from '@keeco/memory';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
   'keeps one Markdown per scope, whole-document versions and atomic command history',

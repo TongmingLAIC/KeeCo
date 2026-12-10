@@ -480,6 +480,7 @@ export async function composeBoot(d: Entry) {
         Array<{ modelId: string; name: string; source: string; upstreamModelId: string }>
       >)
     | undefined;
+  const starmapPlugin = localHostPlugin('@keeco/plugins/starmap');
   const linkeePlugin = localHostPlugin('@keeco/plugins/linkee-community');
   const resolveCommunity: import('../community-plugin-catalog.js').ResolveCommunity = async (
     request
@@ -832,6 +833,7 @@ export async function composeBoot(d: Entry) {
       ttsSpeechList = value;
     },
     linkeePlugin,
+    starmapPlugin,
     resolveCommunity,
     knowledgePlugin,
     kleinPlugin,

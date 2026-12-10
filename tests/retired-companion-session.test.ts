@@ -336,7 +336,7 @@ it('stops only active or paused goals stamped with the retired companion policy'
   expect(
     (await none.query("SELECT version FROM keeco_schema_versions WHERE domain='sessions'"))
       .rows[0]?.['version']
-  ).toBe(14);
+  ).toBe(16);
   expect((await none.query('SELECT id FROM session_goals')).rows).toEqual([]);
 
   const service = new SessionService({

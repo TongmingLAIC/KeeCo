@@ -46,7 +46,12 @@ it
         '0014_artifacts',
         '0371_artifact_guarded_import_recovery',
         '0372_artifact_personal_provenance',
-        '0047_plugin_standard_install'
+        '0047_plugin_standard_install',
+        '0130_plugin_installation_dependency_lock',
+        '0146_dsh_harness_foundation',
+        '0191_plugin_trust_and_effective_versions',
+        '0880_standard_plugin_columns',
+        '1113_plugin_lifecycle_audit_target'
       ])
         await pool.query(await readFile(resolve(`migrations/${path}.sql`), 'utf8'));
       await composition.mountAll([

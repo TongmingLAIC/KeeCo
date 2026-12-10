@@ -2,18 +2,8 @@ import { ManagementShellButton as Button } from '@keeco/components/advanced/Mana
 import { useContext, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import {
-  ArrowUpRight,
-  Building2,
-  ChevronRight,
-  CircleHelp,
-  PanelLeftClose,
-  Repeat2,
-  X
-} from 'lucide-react';
+import { Building2, ChevronRight, PanelLeftClose, Repeat2, X } from 'lucide-react';
 import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
-import type { AuthUser } from '@keeco/shared/auth';
-import { useManagementScopes } from '@keeco/shared/auth/useManagementScopes';
 import { ManagementToolbarContext } from '../../shared/auth/ManagementScopeContext';
 import type { AdminConsoleLayoutProps } from './AdminConsoleLayout';
 
@@ -28,8 +18,6 @@ type HeaderProps = Pick<AdminConsoleLayoutProps, 'rootLabel' | 'surface'> & {
   navigationOpen: boolean;
   toggleNavigation: () => void;
   breadcrumbs: AdminBreadcrumbItem[];
-  docsHref: string;
-  user: AuthUser | null;
 };
 
 export function AdminConsoleHeader({
@@ -39,21 +27,13 @@ export function AdminConsoleHeader({
   navigationRef,
   navigationOpen,
   toggleNavigation,
-  breadcrumbs,
-  docsHref,
-  user
+  breadcrumbs
 }: HeaderProps) {
   const { profile: branding } = useBranding();
   const { t } = useTranslation();
   const toolbar = useContext(ManagementToolbarContext);
   const brandName = branding.productShortName || branding.productName;
   const backToApp = t('settings.common.backToApp');
-  // Surface entry follows live management grants, not the scoped /me roles.
-  const { scopes } = useManagementScopes(user);
-  const switchTarget =
-    surface === 'platform'
-      ? scopes.some((scope) => scope.tenantId) && { label: '控制台', href: '/console' }
-      : scopes.some((scope) => !scope.tenantId) && { label: '平台管理', href: '/platform' };
   return (
     <header className="console-global-header" data-navigation-open={navigationOpen || undefined}>
       {compact && (
@@ -92,8 +72,8 @@ export function AdminConsoleHeader({
           })}
         </ol>
       </nav>
-      <div className="console-header-actions">
-        {surface === 'admin' && toolbar && (
+      {surface === 'admin' && toolbar && (
+        <div className="console-header-actions">
           <Button
             type="text"
             className="console-header-scope"
@@ -101,32 +81,14 @@ export function AdminConsoleHeader({
             loading={toolbar.busy}
             title={`当前企业：${toolbar.name}。点击更换管理企业`}
             aria-label={`当前企业：${toolbar.name}，更换管理企业`}
-            onClick={() => void toolbar.leave()}
+            onClick={toolbar.chooseScope}
           >
             <Building2 size={16} aria-hidden />
             <span className="console-header-scope-name">{toolbar.name}</span>
             <Repeat2 size={14} aria-hidden className="console-header-scope-switch" />
           </Button>
-        )}
-        {switchTarget && !compact && (
-          <Button type="text" className="console-header-link" href={switchTarget.href}>
-            <span>{switchTarget.label}</span>
-            <ArrowUpRight size={14} aria-hidden />
-          </Button>
-        )}
-        {!compact && (
-          <Button
-            type="text"
-            className="console-header-link"
-            href={docsHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            icon={<CircleHelp size={16} aria-hidden />}
-          >
-            帮助
-          </Button>
-        )}
-      </div>
+        </div>
+      )}
     </header>
   );
 }

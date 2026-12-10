@@ -1,7 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ConversationContentButton } from '@keeco/components/advanced/ConversationContent';
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { ChevronRight, FileDiff, X } from 'lucide-react';
+import { CloseButton } from '@keeco/components/basic/Controls';
+import { ChevronRight, FileDiff } from 'lucide-react';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import type { SessionProgressNotice } from './useSessionProgressNotices';
 
@@ -22,14 +22,12 @@ export function SessionProgressCard({
           <FileDiff size={17} aria-hidden />
           {interfaceCopy('产物与进展')}
         </h2>
-        <ControlButton
-          htmlType="button"
+        <CloseButton
           className="sess-icon-button"
-          aria-label={interfaceCopy('收起进展提示')}
+          label={interfaceCopy('收起进展提示')}
+          iconSize={16}
           onClick={onClose}
-        >
-          <X size={16} />
-        </ControlButton>
+        />
       </header>
       <div className="sess-changes-files" aria-live="polite">
         {notices.map((notice) => (

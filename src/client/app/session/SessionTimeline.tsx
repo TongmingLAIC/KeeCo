@@ -1,3 +1,4 @@
+import { isOlderArtifactVersion } from '../../shared/domain/artifactPayload';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useInRouterContext, useLocation } from 'react-router-dom';
 import { transcriptPolicy } from './sessionTranscriptPolicy';
@@ -63,9 +64,11 @@ import {
  */
 
 import type { JSX, ReactNode } from 'react';
-import type { ConnectionInteractionView } from '@keeco/contracts';
+import type { ConnectionInteractionView, SessionResourceLink } from '@keeco/contracts';
+import { placeSessionFiles, visibleSessionFiles, type TimelineFile } from './sessionTimelineFiles';
 
 import {
+  createContext,
   Fragment,
   memo,
   useCallback,
@@ -170,6 +173,7 @@ export interface BranchFrom {
 }
 
 interface SessionTimelineProps {
+  deliveries?: readonly SessionResourceLink[] | undefined;
   /** Compact assistant entry: current exchange and results; full history remains in the main session. */
   presentation?: 'full' | 'assistant' | 'member';
   /** Participants whose admissions open a member conversation. */
@@ -229,6 +233,7 @@ interface ItemPayload {
   attention?: import('@keeco/contracts').SessionGoalAttention | null;
   completion?: import('@keeco/contracts').SessionGoalCompletion | null;
   origin?: string;
+  senderDevice?: unknown;
   runId?: string;
   enterpriseProvided?: boolean;
   decision?: Parameters<typeof decisionSummary>[0];
@@ -526,6 +531,8 @@ function messageSourceHref(search: string, itemId: string): string {
   return '?' + params.toString();
 }
 
+const ViewerDeviceContext = createContext<string | undefined>(undefined);
+
 function UserMessageItem({
   item,
   text,
@@ -539,7 +546,23 @@ function UserMessageItem({
   const payload = item ? payloadOf(item) : {};
   const author = discussionAuthor(item);
   const viewer = useContext(AuthContext)?.user;
+  const remoteSession = useRemoteSession();
+  const viewerDeviceId = useContext(ViewerDeviceContext);
   const authorId = author?.id ?? item?.requestedExecution?.actorId;
+  // A paired host can accept inputs under its own local principal.
+  const fromPeer = !!viewer && !!authorId && authorId !== viewer.id && (!!author || !remoteSession);
+  const name =
+    author?.name?.trim() ||
+    (fromPeer || author ? interfaceCopy(authorId === viewer?.id ? '你' : '成员') : undefined);
+  const sender = record(payload.senderDevice);
+  const deviceLabel =
+    viewerDeviceId &&
+    typeof sender?.id === 'string' &&
+    sender.id.trim() &&
+    sender.id !== viewerDeviceId &&
+    typeof sender.label === 'string'
+      ? sender.label.trim()
+      : undefined;
   if (payload.origin === 'goal-continuation')
     return (
       <p className="sess-notice-item" data-kind="goal-continuation">
@@ -553,31 +576,7 @@ function UserMessageItem({
       </p>
     );
   return (
-    <SessionUserMessage
-      itemId={item?.itemId}
-      actions={actions}
-      fromPeer={!!viewer && !!authorId && authorId !== viewer.id}
-    >
-      {authorId && (author || authorId !== viewer?.id) && (
-        <span className="sess-goal-help" title={authorId}>
-          {author?.name || (viewer?.id === authorId ? '你' : '成员 · ' + authorId.slice(-8))}
-          {author?.relation && (
-            <>
-              {' '}
-              ·{' '}
-              <a
-                href={messageSourceHref(window.location.search, 'input:' + author.relation.inputId)}
-              >
-                {author.relation.kind === 'review'
-                  ? '受托核对的原发言'
-                  : author.relation.kind === 'correction'
-                    ? '更正原发言'
-                    : '回应原发言'}
-              </a>
-            </>
-          )}
-        </span>
-      )}
+    <SessionUserMessage itemId={item?.itemId} actions={actions} fromPeer={fromPeer}>
       <SessionMessagePlugins value={payload.plugins} />
       <SessionMessageApplications value={payload.applications} />
       {Array.isArray(payload.attachmentVersionIds) && payload.attachmentVersionIds.length ? (
@@ -586,6 +585,23 @@ function UserMessageItem({
         />
       ) : null}
       <SessionUserBubble>
+        {(name || deviceLabel || author?.relation) && (
+          <div className="sess-user-byline">
+            {name && <span>{name}</span>}
+            {deviceLabel && <span>{interfaceCopy('来自{{v0}}', { v0: deviceLabel })}</span>}
+            {author?.relation && (
+              <a
+                href={messageSourceHref(window.location.search, 'input:' + author.relation.inputId)}
+              >
+                {author.relation.kind === 'review'
+                  ? interfaceCopy('受托核对的原发言')
+                  : author.relation.kind === 'correction'
+                    ? interfaceCopy('更正原发言')
+                    : interfaceCopy('回应原发言')}
+              </a>
+            )}
+          </div>
+        )}
         {text ??
           (item ? messageTextOf(item) : undefined) ??
           interfaceCopy('输入 #{{v0}}', { v0: payload.inputSeq ?? '—' })}
@@ -1099,6 +1115,7 @@ function AgentTurn({
   profile,
   toolPreviews,
   projectId,
+  openProjectReceipt,
   onOpenArtifact,
   runtime,
   background = false,
@@ -1120,6 +1137,7 @@ function AgentTurn({
     linksInTurnActions?: boolean
   ) => JSX.Element | null;
   projectId?: string | null | undefined;
+  openProjectReceipt?: OpenSessionArtifact | undefined;
   onOpenArtifact?: OpenSessionArtifact | undefined;
   state: SessionViewState;
   items: readonly SessionItemView[];
@@ -1127,10 +1145,17 @@ function AgentTurn({
 }): JSX.Element {
   useInterfaceLanguage();
   const incomplete = turn.incomplete;
-  const fileAction = useTurnProjectFiles(projectId, turn.projectFiles);
-  const artifacts = turn.files.flatMap((entry) =>
-    entry.kind === 'item' && entry.item.kind === 'artifact_version' ? [entry.item] : []
+  const fileAction = useTurnProjectFiles(projectId, turn.projectFiles, openProjectReceipt);
+  const artifacts: Pick<SessionItemView, 'itemId' | 'sessionId' | 'payload'>[] = turn.files.flatMap(
+    (entry) => (entry.kind === 'item' && entry.item.kind === 'artifact_version' ? [entry.item] : [])
   );
+  for (const file of turn.linkedFiles ?? []) {
+    const i = artifacts.findIndex((item) => record(item.payload)?.resourceId === file.resourceId);
+    const linked = { itemId: 'resource:' + file.linkId, sessionId: file.sessionId, payload: file };
+    if (i < 0) artifacts.push(linked);
+    else if (!isOlderArtifactVersion(file.versionRef, record(artifacts[i]!.payload)?.versionRef))
+      artifacts[i] = linked;
+  }
   const fileCount = artifacts.length + (fileAction ? (turn.projectFiles?.length ?? 0) : 0);
   const fileList = fileCount > 5;
   const renderStep = (entry: TimelineEntry) => {
@@ -1688,6 +1713,7 @@ function buildRoundLookupIndex(
 }
 
 interface TimelineRoundData {
+  linkedFiles?: readonly TimelineFile[] | undefined;
   key: string;
   head?: SessionItemView;
   entries: PresentationEntry[];
@@ -1999,7 +2025,10 @@ function sameProjectFiles(a: TurnEntry['projectFiles'], b: TurnEntry['projectFil
   return a.every((file, index) => {
     const other = b[index]!;
     return (
-      file.path === other.path && file.version === other.version && file.digest === other.digest
+      file.itemId === other.itemId &&
+      file.path === other.path &&
+      file.version === other.version &&
+      file.digest === other.digest
     );
   });
 }
@@ -2025,6 +2054,8 @@ function samePresentationEntry(a: PresentationEntry, b: PresentationEntry): bool
     sameTimelineEntryArray(a.inline, b.inline) &&
     sameTimelineEntryArray(a.surfaces, b.surfaces) &&
     sameTimelineEntryArray(a.files, b.files) &&
+    a.linkedFiles?.length === b.linkedFiles?.length &&
+    !a.linkedFiles?.some((file, index) => file !== b.linkedFiles?.[index]) &&
     sameProjectFiles(a.projectFiles, b.projectFiles) &&
     sameTimelineEntryArray(a.notices, b.notices) &&
     (a.incomplete === b.incomplete ||
@@ -2049,9 +2080,38 @@ function samePresentationEntry(a: PresentationEntry, b: PresentationEntry): bool
   );
 }
 
+function LinkedFileCards({
+  files,
+  open
+}: {
+  files: readonly TimelineFile[];
+  open?: SessionTimelineProps['onOpenArtifact'] | undefined;
+}) {
+  return (
+    <ul className="sess-turn-files" aria-label={interfaceCopy('文件')}>
+      {files.map((file) => (
+        <li key={file.linkId}>
+          <ArtifactCard
+            item={{ sessionId: file.sessionId, itemId: 'resource:' + file.linkId, payload: file }}
+            onOpen={open}
+            list={files.length > 5}
+          />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function sameTimelineRound(a: TimelineRoundData, b: TimelineRoundData): boolean {
   if (a === b) return true;
-  if (a.key !== b.key || a.head !== b.head || a.entries.length !== b.entries.length) return false;
+  if (
+    a.key !== b.key ||
+    a.head !== b.head ||
+    a.entries.length !== b.entries.length ||
+    a.linkedFiles?.length !== b.linkedFiles?.length ||
+    a.linkedFiles?.some((file, i) => file !== b.linkedFiles?.[i])
+  )
+    return false;
   for (let i = 0; i < a.entries.length; i++)
     if (!samePresentationEntry(a.entries[i]!, b.entries[i]!)) return false;
   return true;
@@ -2676,8 +2736,10 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
       if (plugin) return <PluginProcessRow key={plugin.itemId} row={plugin} />;
       if (
         node &&
+        entry.item.kind !== 'artifact_version' &&
+        entry.item.kind !== 'resource_notice' &&
         (record(entry.item.payload)?.lastEventType === 'process.updated' ||
-          ['skill', 'unavailable'].includes(node.process.kind))
+          ['skill', 'unavailable', 'context'].includes(node.process.kind))
       )
         return <ProcessNodeContent key={node.key} node={node} />;
     }
@@ -2701,6 +2763,9 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
             !remoteSession && !draft && state.connection !== 'revoked'
               ? state.session?.projectId
               : undefined
+          }
+          openProjectReceipt={
+            remoteSession && !draft && state.connection !== 'revoked' ? onOpenArtifact : undefined
           }
           onOpenArtifact={onOpenArtifact}
           state={state}
@@ -3156,6 +3221,7 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
       }
     >
       <QuestionResultSequence entries={round.entries} renderEntry={renderEntry} />
+      {round.linkedFiles && <LinkedFileCards files={round.linkedFiles} open={onOpenArtifact} />}
       {awaitingTurn ? (
         <AgentTurn
           compact={presentation === 'assistant'}
@@ -3174,7 +3240,29 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
   );
 }, areSessionRoundPropsEqual);
 
+function UnplacedSessionFiles({
+  files,
+  open
+}: {
+  files: readonly TimelineFile[];
+  open?: SessionTimelineProps['onOpenArtifact'] | undefined;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <section className="sess-unplaced-files">
+      <h3>{interfaceCopy('会话文件')}</h3>
+      <LinkedFileCards files={expanded ? files : files.slice(0, 3)} open={open} />
+      {files.length > 3 && (
+        <ActionButton type="text" aria-expanded={expanded} onClick={() => setExpanded((x) => !x)}>
+          {interfaceCopy(expanded ? '收起' : '更多文件')}
+        </ActionButton>
+      )}
+    </section>
+  );
+}
+
 export default function SessionTimeline({
+  deliveries,
   presentation = 'full',
   collaboration,
   hoistLivePlan = false,
@@ -3433,7 +3521,20 @@ export default function SessionTimeline({
     request();
   };
 
-  const items = useMemo(() => orderedItems(state), [state.items, state.itemOrder, state.inputs]);
+  const ordered = useMemo(() => orderedItems(state), [state.items, state.itemOrder, state.inputs]);
+  const files = useMemo(
+    () => visibleSessionFiles(state.session?.id ?? '', ordered, deliveries),
+    [state.session?.id, ordered, deliveries]
+  );
+  const items = useMemo(() => {
+    if (!deliveries) return ordered;
+    const active = new Set(files.map((file) => JSON.stringify([file.resourceId, file.versionRef])));
+    return ordered.filter((item) => {
+      if (item.kind !== 'artifact_version') return true;
+      const p = record(item.payload);
+      return active.has(JSON.stringify([p?.resourceId, p?.versionRef]));
+    });
+  }, [ordered, deliveries, files]);
   const roundLookup = useMemo(
     () => buildRoundLookupIndex(items, interfaceLanguage),
     [items, interfaceLanguage]
@@ -3707,8 +3808,8 @@ export default function SessionTimeline({
       ? activeTurn
       : undefined;
   // A question asked in one round splits into rounds of its own.
-  const rounds = useMemo(() => {
-    const grouped: { key: string; head?: SessionItemView; entries: PresentationEntry[] }[] = [];
+  const { grouped: rounds, unplaced } = useMemo(() => {
+    const grouped: TimelineRoundData[] = [];
     for (const entry of entries) {
       if (entry.kind === 'item' && entry.item.kind === 'user_message') {
         grouped.push({ key: entry.item.itemId, head: entry.item, entries: [] });
@@ -3717,8 +3818,29 @@ export default function SessionTimeline({
       if (!grouped.length) grouped.push({ key: 'lead', entries: [] });
       grouped.at(-1)!.entries.push(entry);
     }
-    return grouped;
-  }, [entries]);
+    const { byRound, byTurn, projectFilesByTurn } = placeSessionFiles(
+      state.session?.id ?? '',
+      grouped,
+      items,
+      files
+    );
+    for (const round of grouped) {
+      round.linkedFiles = byRound.get(round.key);
+      if (projectFilesByTurn.size || byTurn.size)
+        round.entries = round.entries.map((entry) => {
+          if (entry.kind !== 'turn') return entry;
+          const projectFiles = projectFilesByTurn.get(entry),
+            linkedFiles = byTurn.get(entry);
+          if (!projectFiles && !linkedFiles) return entry;
+          return {
+            ...entry,
+            ...(projectFiles && { projectFiles }),
+            ...(linkedFiles && { linkedFiles })
+          };
+        });
+    }
+    return { grouped, unplaced: byRound.get('') };
+  }, [entries, items, files, state.session?.id]);
 
   const memberRows = useMemo(
     () => memberActivityRows(collaboration?.members ?? [], state, viewer),
@@ -3761,7 +3883,9 @@ export default function SessionTimeline({
     const needsRoundStart =
       leadBounds !== undefined &&
       leadBounds.bottom > node.getBoundingClientRect().top &&
-      (needsHistoryBuffer || leadBounds.bottom - leadBounds.top <= node.clientHeight) &&
+      (remoteSession ||
+        needsHistoryBuffer ||
+        leadBounds.bottom - leadBounds.top <= node.clientHeight) &&
       !!leadTurns?.length &&
       (leadTurns.some(
         (turn) =>
@@ -4241,6 +4365,7 @@ export default function SessionTimeline({
             !state.session?.externalAgent &&
             !inheritedMessages.length &&
             !supplementalEntries.length &&
+            !unplaced?.length &&
             items.length === 0 &&
             !streamingItemIds.length ? (
               <div className="sess-empty">
@@ -4395,6 +4520,9 @@ export default function SessionTimeline({
               .map((entry) => (
                 <Fragment key={entry.key}>{entry.node}</Fragment>
               ))}
+            {unplaced?.length ? (
+              <UnplacedSessionFiles key={sessionKey} files={unplaced} open={onOpenArtifact} />
+            ) : null}
           </div>
           {children}
         </div>
@@ -4402,5 +4530,11 @@ export default function SessionTimeline({
       </div>
     </div>
   );
-  return timeline;
+  return (
+    <ViewerDeviceContext.Provider
+      value={state.session?.remoteAccess?.viewerDeviceId ?? viewer?.deviceId}
+    >
+      {timeline}
+    </ViewerDeviceContext.Provider>
+  );
 }

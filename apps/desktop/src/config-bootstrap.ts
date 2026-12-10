@@ -308,7 +308,15 @@ export async function prepareDesktopConfig(input: {
   templateText: string;
   platform: string;
 }): Promise<PreparedDesktopConfig> {
-  const existing = await readFile(input.layout.configPath, 'utf8').catch(() => null);
+  const existing = await readFile(input.layout.configPath, 'utf8').catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null;
+      throw new DesktopBootstrapError(
+        'desktop_config_invalid',
+        'The existing configuration cannot be read.'
+      );
+    }
+  );
   if (existing !== null) {
     const summary = summarizeDesktopConfig(existing);
     return {

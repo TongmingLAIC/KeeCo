@@ -101,6 +101,7 @@ it('loads a published meeting skill and reads the full transcript through author
   });
   try {
     host = await startPersonalLocal(config, {
+      meetingOrganizeBatchMs: 0,
       admissionRuns: true,
       hostKey: {
         id: 'isolated-meeting-skill',

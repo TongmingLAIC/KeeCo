@@ -246,7 +246,7 @@ function SurfacePanel({
           {status === 'loading' ? (
             <ContentState layout="fill" busy title={interfaceCopy('加载中')} />
           ) : home ? (
-            <DesktopHome unified openingText={openingText} />
+            <DesktopHome unified background={!visible} openingText={openingText} />
           ) : (
             <RouteContent routes={routes} location={surface.location} />
           )}

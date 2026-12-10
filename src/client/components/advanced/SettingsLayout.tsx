@@ -21,6 +21,7 @@ export interface SettingsNavigationItem {
   id: string;
   label: string;
   href: string;
+  onClick?: React.MouseEventHandler<HTMLAnchorElement>;
   icon: ReactNode;
   keywords?: string;
 }
@@ -125,7 +126,10 @@ export function SettingsLayout({
                     key={item.id}
                     to={item.href}
                     state={location.state}
-                    onClick={() => setBrowsing(false)}
+                    onClick={(event) => {
+                      item.onClick?.(event);
+                      if (!event.defaultPrevented) setBrowsing(false);
+                    }}
                   >
                     <span aria-hidden="true">{item.icon}</span>
                     <span className="settings-layout-nav-label">{item.label}</span>
@@ -162,6 +166,7 @@ export function SettingsLayout({
                     <Link
                       key={item.id}
                       to={item.href}
+                      onClick={item.onClick}
                       aria-current={item.id === activeId ? 'page' : undefined}
                     >
                       <span aria-hidden="true">{item.icon}</span>

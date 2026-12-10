@@ -14,8 +14,7 @@ const render = (ui: React.ReactNode) =>
             value={{
               name: '星河科技',
               busy: false,
-              error: '',
-              leave: vi.fn(async () => undefined)
+              chooseScope: vi.fn(async () => undefined)
             }}
           >
             {children}

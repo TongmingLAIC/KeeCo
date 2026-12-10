@@ -1,4 +1,10 @@
-import { packetizeDeviceModelConversation, PROVIDER_MODEL_CAPABILITIES } from '@keeco/contracts';
+import {
+  DEVICE_MODEL_CONVERSATION_BYTES,
+  DeviceModelRequestTooLargeError,
+  packetizeDeviceModelConversation,
+  PROVIDER_MODEL_CAPABILITIES
+} from '@keeco/contracts';
+import type { ContextModelCapacity } from '@keeco/agent-protocol';
 import { generateWithEmptyCompletionRetry } from '@keeco/model-adapters';
 import { verifyConnectionInstance } from './device-authorization.js';
 import { assetI18nSchema } from '@keeco/contracts';
@@ -174,7 +180,7 @@ export class LocalConnectedModels {
         await this.deps.links.finish(current);
         throw new ModelAuthorityError('model_not_authorized', 'device_access_revoked');
       }
-      if (response.status === 413) throw new Error('connected_model_request_too_large');
+      if (response.status === 413) throw new DeviceModelRequestTooLargeError();
       // Provider failures use a safe error envelope under 502/504. Read it
       // through the same bounded parser as streaming errors, without revoking
       // the person's still-valid device connection on an upstream 401.
@@ -272,6 +278,26 @@ export class LocalConnectedModels {
   /** Live authorized semantics for auxiliary inference; never a local catalog row. */
   async describe(principal: ConnectedPrincipal, identifier: string) {
     return this.description(await this.resolve(principal, identifier));
+  }
+
+  /** Live planning facts for history reduction. */
+  async capacity(
+    principal: ConnectedPrincipal,
+    identifier: string
+  ): Promise<ContextModelCapacity | null> {
+    const { resource } = await this.resolve(principal, identifier);
+    return {
+      modelId: null,
+      routeId: null,
+      protocol: 'keeco.device-model',
+      upstreamModelId: resource.upstreamModelId ?? resource.modelId,
+      contextWindowTokens: resource.contextLength ?? null,
+      maxOutputTokens: resource.maxOutputTokens ?? null,
+      ...(resource.reasoningReplayProtocol === 'assistant-reasoning-v1'
+        ? {}
+        : { assistantReasoning: 'omit' as const }),
+      maxRequestBytes: DEVICE_MODEL_CONVERSATION_BYTES
+    };
   }
 
   async describeAll(principal: ConnectedPrincipal) {
@@ -410,7 +436,8 @@ export class LocalConnectedModels {
     fingerprint: string,
     request: Omit<Parameters<ModelClient['generate']>[0], 'invocation'>,
     origin: import('@keeco/agent-protocol').InvocationContext,
-    governance: NonNullable<PersonalLocalModelTargetOptions['governance']>
+    governance: NonNullable<PersonalLocalModelTargetOptions['governance']>,
+    callBudget: 'enforced' | 'advisory' = 'enforced'
   ) {
     if (
       origin.principal.subjectKind !== 'user' ||
@@ -438,8 +465,39 @@ export class LocalConnectedModels {
           { origin, resolve: governance.goalBudget, reservations }
         ).generate(request);
       }
-      return remote.generate(request);
+      return remote.generate(
+        callBudget === 'advisory' ? this.withEnforceableBudget(model, request) : request
+      );
     }, request);
+  }
+
+  /** A host's own cost cap on maintenance inference is not a goal limit: a peer
+   * that cannot enforce it still performs the one bounded request. */
+  private withEnforceableBudget<T extends { callBudget?: unknown }>(
+    model: ConnectedModel,
+    request: T
+  ): T {
+    if (model.resource.inferenceBudgetProtocol === 'single-inference-v1') return request;
+    const { callBudget: _unenforceable, ...unbounded } = request;
+    return unbounded as T;
+  }
+
+  /** Host-owned session maintenance has no run to charge. It keeps the live
+   * grant and sealed-identity checks and performs exactly one inference. */
+  async generateMaintenance(
+    principal: ConnectedPrincipal,
+    identifier: string,
+    fingerprint: string | undefined,
+    request: Omit<Parameters<ModelClient['generate']>[0], 'invocation'>
+  ) {
+    const model = await this.resolve(principal, identifier);
+    const current = this.description(model).fingerprint;
+    if (fingerprint !== undefined && fingerprint !== current)
+      throw new ModelAuthorityError('model_not_authorized', '企业模型授权已变化，请重新发送。');
+    return {
+      ...(await this.remote(model).generate(this.withEnforceableBudget(model, request))),
+      modelFingerprint: current
+    };
   }
 
   client(

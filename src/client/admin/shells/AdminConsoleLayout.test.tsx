@@ -8,6 +8,8 @@ import { AdminPageTabs } from './AdminPageTabs';
 import { AdminConsoleLayout } from './AdminConsoleLayout';
 import { ManagementToolbarContext } from '../../shared/auth/ManagementScopeContext';
 import { MOBILE_FORM_QUERY } from '../../shared/hooks/useMobileForm';
+import { apiRequest } from '../../shared/api/client';
+import type { AuthUser } from '../../shared/auth/AuthContext';
 
 vi.mock('@keeco/shared/branding', () => ({
   useBranding: () => ({
@@ -20,6 +22,26 @@ vi.mock('@keeco/shared/branding', () => ({
   resolveBrandingAsset: (_profile: unknown, key: string) =>
     key === 'logo_mark' ? '/mark.svg' : '/logo.svg'
 }));
+
+vi.mock('../../shared/api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../shared/api/client')>()),
+  apiRequest: vi.fn()
+}));
+
+const managementUser: AuthUser = {
+  accountId: 'account-1',
+  id: 'user-1',
+  name: '管理员',
+  email: '',
+  roles: [],
+  productSurface: 'web'
+};
+const tenantScope = {
+  tenantId: 'tenant-1',
+  userId: 'user-1',
+  name: '示例企业',
+  roles: ['tenant_admin']
+};
 
 describe('AdminConsoleLayout', () => {
   beforeAll(() => {
@@ -38,9 +60,13 @@ describe('AdminConsoleLayout', () => {
     });
   });
 
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    vi.mocked(apiRequest).mockReset();
+  });
 
   it('keeps the header, navigation and tab strip outside the route page', async () => {
+    vi.mocked(apiRequest).mockResolvedValue({ scopes: [tenantScope] });
     let finish!: () => void;
     const Page = lazy(
       () =>
@@ -60,7 +86,7 @@ describe('AdminConsoleLayout', () => {
               ariaLabel="平台控制台导航"
               pageLabel="平台控制台"
               account={{
-                user: null,
+                user: managementUser,
                 onLogout: () => undefined
               }}
             >
@@ -92,15 +118,21 @@ describe('AdminConsoleLayout', () => {
     expect(screen.queryByRole('menuitem', { name: '帮助文档' })).toBeNull();
     fireEvent.click(menuTrigger);
     const tools = within(await screen.findByRole('menu', { name: '应用菜单' }));
+    expect((await tools.findByRole('menuitem', { name: '控制台' })).getAttribute('href')).toBe(
+      '/console'
+    );
     const docsButton = tools.getByRole('menuitem', { name: '帮助文档' });
     expect(docsButton.getAttribute('href')).toBe('/docs/platform/workbench/workspaces');
+    expect(docsButton.getAttribute('target')).toBe('_blank');
     expect(tools.getByRole('menuitem', { name: '账号设置' })).toBeTruthy();
-    expect(
-      within(screen.getByRole('banner')).queryByRole('button', { name: '应用菜单' })
-    ).toBeNull();
+    const header = within(screen.getByRole('banner'));
+    expect(header.queryByRole('button', { name: '应用菜单' })).toBeNull();
+    expect(header.queryByRole('link', { name: '控制台' })).toBeNull();
+    expect(header.queryByRole('link', { name: '帮助' })).toBeNull();
   });
 
-  it('keeps the current page while searching compact navigation and restores the trigger on Escape', () => {
+  it('keeps the current page while searching compact navigation and restores the trigger on Escape', async () => {
+    vi.mocked(apiRequest).mockResolvedValue({ scopes: [tenantScope] });
     const original = window.matchMedia;
     const compact = vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
       ...original(query),
@@ -118,7 +150,7 @@ describe('AdminConsoleLayout', () => {
                 rootLabel="平台管理"
                 ariaLabel="平台管理导航"
                 pageLabel="首页"
-                account={{ user: null, onLogout: () => undefined }}
+                account={{ user: managementUser, onLogout: () => undefined }}
               >
                 <input aria-label="页内草稿" defaultValue="未提交" />
               </AdminConsoleLayout>
@@ -145,6 +177,12 @@ describe('AdminConsoleLayout', () => {
       expect(
         screen.getByRole('menuitem', { name: '运行与运维' }).getAttribute('aria-expanded')
       ).toBe('true');
+      const menuTrigger = screen.getByRole('button', { name: '应用菜单' });
+      fireEvent.keyDown(menuTrigger, { key: 'ArrowDown' });
+      const consoleEntry = await screen.findByRole('menuitem', { name: '控制台' });
+      expect(consoleEntry.getAttribute('href')).toBe('/console');
+      fireEvent.keyDown(consoleEntry, { key: 'Escape' });
+      expect(document.activeElement).toBe(menuTrigger);
     } finally {
       compact.mockRestore();
     }
@@ -172,13 +210,16 @@ describe('AdminConsoleLayout', () => {
   });
 
   it('collapses the navigation without moving the page or replacing its chrome', async () => {
-    const leave = vi.fn(async () => {});
+    const chooseScope = vi.fn(async () => {});
+    vi.mocked(apiRequest).mockResolvedValue({
+      scopes: [{ tenantId: '', userId: 'user-1', name: '平台管理', roles: ['system_admin'] }]
+    });
     render(
       <ConfigProvider>
         <App>
           <MemoryRouter initialEntries={['/tenant/agent/packages?tid=tenant-1']}>
             <ManagementToolbarContext.Provider
-              value={{ name: '示例企业', busy: false, error: '', leave }}
+              value={{ name: '示例企业', busy: false, chooseScope }}
             >
               <AdminConsoleLayout
                 surface="admin"
@@ -189,7 +230,7 @@ describe('AdminConsoleLayout', () => {
                 pageLabel="租户控制台"
                 excludedGroups={['platform-settings']}
                 account={{
-                  user: null,
+                  user: managementUser,
                   onLogout: () => undefined
                 }}
               >
@@ -211,9 +252,12 @@ describe('AdminConsoleLayout', () => {
     expect(screen.getByRole('main').textContent).toContain('content');
     const menuTrigger = screen.getByRole('button', { name: '应用菜单' });
     fireEvent.keyDown(menuTrigger, { key: 'ArrowDown' });
+    const platformEntry = await screen.findByRole('menuitem', { name: '平台管理' });
+    expect(platformEntry.getAttribute('href')).toBe('/platform');
+    expect(within(screen.getByRole('banner')).queryByRole('link', { name: '平台管理' })).toBeNull();
     const scope = await screen.findByRole('menuitem', { name: /更换管理企业.*示例企业/ });
     fireEvent.click(scope);
-    expect(leave).toHaveBeenCalledOnce();
+    expect(chooseScope).toHaveBeenCalledOnce();
     fireEvent.keyDown(scope, { key: 'Escape' });
     expect(document.activeElement).toBe(menuTrigger);
     fireEvent.click(screen.getByRole('button', { name: '展开菜单' }));

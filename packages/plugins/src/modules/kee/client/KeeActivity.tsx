@@ -1,12 +1,10 @@
-import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { History } from 'lucide-react';
 import { Button } from '@keeco/components/basic';
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { apiCommand } from '@keeco/shared/api/client';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { KeeBadge, KeeDisclosure, KeeLoadFailure } from './KeeCard';
+import { ReminderFeedback } from './KeeReminder';
 import type { KeeActivityPage } from './workspace';
 
 const filters = [
@@ -23,48 +21,6 @@ const runStatus = {
   failed: ['失败', 'error'],
   canceled: ['已取消', 'neutral']
 } as const;
-
-function ReminderFeedback({
-  item,
-  onSave
-}: {
-  item: KeeActivityPage['items'][number];
-  onSave: () => unknown;
-}) {
-  const feedback = useMutation({
-    mutationFn: (rating: 'up' | 'down') =>
-      apiCommand(
-        `/api/v1/sessions/${encodeURIComponent(item.sessionId)}/items/${encodeURIComponent(item.id)}/feedback`,
-        { rating, reasons: ['其他'], details: rating === 'up' ? '采纳提醒' : '忽略提醒' }
-      ),
-    onSuccess: () => void onSave()
-  });
-  return (
-    <div className="kee-feedback" role="group" aria-label={copy('提醒反馈')}>
-      <Button
-        size="small"
-        aria-pressed={item.rating === 'up'}
-        disabled={feedback.isPending}
-        onClick={() => feedback.mutate('up')}
-      >
-        {copy('采纳')}
-      </Button>
-      <Button
-        size="small"
-        aria-pressed={item.rating === 'down'}
-        disabled={feedback.isPending}
-        onClick={() => feedback.mutate('down')}
-      >
-        {copy('忽略')}
-      </Button>
-      {feedback.isError && (
-        <StatusNotice as="span" tone="error">
-          {copy('反馈保存失败，请重试。')}
-        </StatusNotice>
-      )}
-    </div>
-  );
-}
 
 export function KeeActivity({
   runs,
@@ -148,6 +104,8 @@ export function KeeActivity({
                   'neutral'
                 ];
                 const replies = receipts.get(run.id) ?? [];
+                const reminder = (item: KeeActivityPage['items'][number]) =>
+                  run.source === 'automation' && item.sessionId === homeSessionId;
                 return (
                   <li className="kee-card kee-activity-card" key={run.id}>
                     <div className="kee-card-meta">
@@ -164,11 +122,14 @@ export function KeeActivity({
                     {replies.length > 0 && (
                       <>
                         <p className="kee-receipt-preview">{replies[0]!.text}</p>
+                        {reminder(replies[0]!) && (
+                          <ReminderFeedback item={replies[0]!} onSave={refresh} />
+                        )}
                         <KeeDisclosure className="kee-receipt" expandLabel={copy('查看回执')}>
-                          {replies.map((item) => (
+                          {replies.map((item, index) => (
                             <div className="kee-receipt-content" key={item.id}>
                               <p>{item.text}</p>
-                              {run.source === 'automation' && item.sessionId === homeSessionId && (
+                              {index > 0 && reminder(item) && (
                                 <ReminderFeedback item={item} onSave={refresh} />
                               )}
                             </div>

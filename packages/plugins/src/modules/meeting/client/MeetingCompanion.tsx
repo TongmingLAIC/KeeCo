@@ -1,0 +1,432 @@
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { ChevronUp, X } from 'lucide-react';
+import { Button, IconButton } from '@keeco/components/basic/Controls';
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { TextInput as Input } from '@keeco/components/basic/TextFields';
+import { formatMeetingClock } from './transcription';
+import { MeetingActionTodo, useMeetingTodos } from './MeetingActionTodo';
+import {
+  companionAllowanceLabel,
+  companionModel,
+  type CompanionIntents,
+  type CompanionModel
+} from './companion';
+import { MEETING_WHISPER_KINDS } from '@keeco/contracts';
+import { readHostBridge, type HostCompanionSnapshot } from '@keeco/shared/host/hostBridge';
+import type { UnifiedMeeting } from './useUnifiedMeeting';
+import './MeetingCompanion.css';
+
+const CARD_MS = 30_000;
+
+/** The listening companion: a capsule that opens a card when there is something to see, and a panel on request. */
+export function MeetingCompanionView({
+  model,
+  intents,
+  action
+}: {
+  model: CompanionModel;
+  intents: CompanionIntents;
+  /** Host-owned control beside one recap action, by its position in the digest. */
+  action?: (index: number) => ReactNode;
+}) {
+  const askId = useId();
+  const [open, setOpen] = useState(false);
+  const [recap, setRecap] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [tuned, setTuned] = useState(false);
+  const latest = model.entries.findLast((entry) => entry.kind);
+  // Remarks made before this view appeared are history, not news.
+  const [seen, setSeen] = useState(latest?.id);
+  const phase = useRef(model.phase);
+  useEffect(() => {
+    if (phase.current !== 'ended' && model.phase === 'ended') setRecap(true);
+    phase.current = model.phase;
+  }, [model.phase]);
+  const card = !open && !model.quiet && model.phase === 'listening' && latest?.id !== seen;
+  useEffect(() => {
+    if (!card || !latest) return;
+    const timer = setTimeout(() => setSeen(latest.id), CARD_MS);
+    return () => clearTimeout(timer);
+  }, [card, latest?.id]);
+  useEffect(() => {
+    if (!tuned) return;
+    const timer = setTimeout(() => setTuned(false), 2600);
+    return () => clearTimeout(timer);
+  }, [tuned]);
+  const feed = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (open) feed.current?.scrollTo?.({ top: feed.current.scrollHeight });
+  }, [open, model.entries.length, model.markedMs]);
+
+  if (model.phase === 'ended') {
+    if (!recap) return null;
+    const { decisions, actions, questions, organized } = model.recap;
+    return (
+      <section className="ys-companion ys-recap" aria-label="友声收尾">
+        <header>
+          <h2>这场聊完了</h2>
+          <span>
+            {formatMeetingClock(model.elapsedMs)}
+            {organized ? '' : ' · 正在整理，稍后会补全'}
+          </span>
+        </header>
+        {decisions.length ? (
+          <div className="ys-recap-group">
+            <h3>定下来的</h3>
+            <ul>
+              {decisions.slice(0, 5).map((text, index) => (
+                <li key={index}>{text}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {actions.length ? (
+          <div className="ys-recap-group">
+            <h3>要做的</h3>
+            <ul>
+              {actions.slice(0, 5).map((item) => (
+                <li key={item.index} className="ys-recap-action">
+                  <span>
+                    {item.text}
+                    <small>
+                      {item.owner} · {item.due}
+                    </small>
+                  </span>
+                  {action?.(item.index)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {questions.length ? (
+          <div className="ys-recap-group">
+            <h3>还没解决</h3>
+            <ul>
+              {questions.slice(0, 5).map((text, index) => (
+                <li key={index}>{text}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {!decisions.length && !actions.length && !questions.length ? (
+          <p className="ys-muted">
+            {organized ? '这场没有需要记下的结论。' : '结论整理好之后会出现在完整记录里。'}
+          </p>
+        ) : null}
+        <footer>
+          <Button type="primary" onClick={() => setRecap(false)}>
+            完成
+          </Button>
+          <Button
+            onClick={() => {
+              setRecap(false);
+              intents.openRecord();
+            }}
+          >
+            看完整记录
+          </Button>
+        </footer>
+      </section>
+    );
+  }
+
+  const state = model.phase === 'paused' ? '已暂停' : model.quiet ? '已安静' : '在听';
+  const dot = (
+    <span
+      className="ys-dot"
+      data-state={model.phase === 'paused' || model.quiet ? 'idle' : 'live'}
+      aria-hidden="true"
+    />
+  );
+  if (!open)
+    return (
+      <div className="ys-companion ys-collapsed">
+        <button
+          type="button"
+          className="ys-capsule"
+          aria-label="展开友声面板"
+          aria-expanded={false}
+          onClick={() => {
+            setOpen(true);
+            setSeen(latest?.id);
+          }}
+        >
+          {dot}
+          <strong>{state}</strong>
+          {model.topic ? <span className="ys-capsule-topic">{model.topic}</span> : null}
+          <time>{formatMeetingClock(model.elapsedMs)}</time>
+        </button>
+        {card && latest ? (
+          <section className="ys-card" aria-label="友声回应" role="status">
+            <header>
+              <strong>{latest.label}</strong>
+              <IconButton
+                label="收起卡片"
+                icon={<X size={16} aria-hidden />}
+                onClick={() => setSeen(latest.id)}
+              />
+            </header>
+            <p>{latest.text}</p>
+            <footer>
+              <Button
+                type="primary"
+                onClick={() => {
+                  setOpen(true);
+                  setSeen(latest.id);
+                }}
+              >
+                细看
+              </Button>
+              {latest.kind && latest.kind !== 'translation' ? (
+                <Button
+                  onClick={() => {
+                    intents.muteKind(latest.kind!);
+                    setSeen(latest.id);
+                    setTuned(true);
+                  }}
+                >
+                  这类少提醒
+                </Button>
+              ) : null}
+            </footer>
+          </section>
+        ) : null}
+        {tuned ? (
+          <p className="ys-toast" role="status">
+            好，这类提醒这场不再出现
+          </p>
+        ) : null}
+      </div>
+    );
+
+  const submit = () => {
+    const question = draft.trim();
+    if (!question || model.asking) return;
+    setDraft('');
+    intents.ask(question);
+  };
+  return (
+    <section className="ys-companion ys-panel" aria-label="友声">
+      <header>
+        {dot}
+        <strong>友声</strong>
+        <span>
+          {state} · {formatMeetingClock(model.elapsedMs)}
+        </span>
+        <IconButton
+          label="收起面板"
+          icon={<ChevronUp size={18} aria-hidden />}
+          onClick={() => setOpen(false)}
+        />
+      </header>
+      <div className="ys-panel-tools">
+        <Button aria-pressed={model.quiet} onClick={() => intents.setQuiet(!model.quiet)}>
+          {model.quiet ? '恢复提醒' : '先安静'}
+        </Button>
+        <Button disabled={model.phase !== 'listening'} onClick={intents.mark}>
+          记下这一刻
+        </Button>
+      </div>
+      <div className="ys-feed" ref={feed}>
+        {model.trail.length ? (
+          <div className="ys-trail">
+            <h3>聊到哪了</h3>
+            <ol>
+              {model.trail.map((entry) => (
+                <li key={entry.topic} data-current={entry.current}>
+                  <span>
+                    <strong>{entry.topic}</strong>
+                    {entry.summary}
+                  </span>
+                  <time>{entry.current ? '进行中' : formatMeetingClock(entry.startMs)}</time>
+                </li>
+              ))}
+            </ol>
+          </div>
+        ) : (
+          <p className="ys-muted">听一会儿之后，这里会列出聊过的话题。</p>
+        )}
+        {model.entries.map((entry) =>
+          entry.kind ? (
+            <p key={entry.id} className="ys-bubble">
+              <strong>{entry.label}</strong>
+              {entry.text}
+            </p>
+          ) : (
+            <div key={entry.id} className="ys-exchange">
+              <p className="ys-bubble" data-mine>
+                {entry.question}
+              </p>
+              <p className="ys-bubble">{entry.text}</p>
+            </div>
+          )
+        )}
+        {model.asking ? (
+          <p className="ys-muted" role="status">
+            正在翻这场的记录…
+          </p>
+        ) : null}
+        {model.markedMs !== undefined ? (
+          <p className="ys-muted" role="status">
+            已记下 {formatMeetingClock(model.markedMs)} 这一刻，会后在完整记录里能找到
+          </p>
+        ) : null}
+      </div>
+      <footer>
+        {model.askError ? (
+          <StatusNotice as="p" tone="error" role="alert">
+            {model.askError}
+          </StatusNotice>
+        ) : null}
+        <div className="ys-ask">
+          <label htmlFor={askId}>问友声</label>
+          <Input
+            id={askId}
+            value={draft}
+            maxLength={500}
+            placeholder="直接问，比如：刚才说的截止日期是哪天？"
+            onChange={(event) => setDraft(event.target.value)}
+            onPressEnter={submit}
+          />
+          <Button type="primary" loading={model.asking} disabled={!draft.trim()} onClick={submit}>
+            问
+          </Button>
+        </div>
+        <div className="ys-panel-end">
+          <span role="status">
+            <svg
+              role="img"
+              aria-label={companionAllowanceLabel(model)}
+              width="20"
+              height="20"
+              viewBox="0 0 20 20"
+            >
+              <circle className="ys-ring-track" cx="10" cy="10" r="7" />
+              <circle
+                className="ys-ring-left"
+                cx="10"
+                cy="10"
+                r="7"
+                strokeDasharray={`${44 * (model.allowance ?? 0)} 44`}
+                transform="rotate(-90 10 10)"
+              />
+            </svg>
+            {companionAllowanceLabel(model)}
+          </span>
+          <Button onClick={intents.end}>结束聆听</Button>
+        </div>
+      </footer>
+    </section>
+  );
+}
+
+function hostCompanion(model: CompanionModel): HostCompanionSnapshot {
+  const remark = model.entries.findLast((entry) => entry.kind);
+  return {
+    state: model.phase === 'paused' ? '已暂停' : model.quiet ? '已安静' : '在听',
+    clock: formatMeetingClock(model.elapsedMs),
+    topic: model.topic,
+    live: model.phase === 'listening' && !model.quiet,
+    quiet: model.quiet,
+    listening: model.phase === 'listening',
+    card: remark
+      ? {
+          id: remark.id,
+          kind: remark.kind!,
+          label: remark.label ?? '',
+          text: remark.text,
+          mutable: remark.kind !== 'translation'
+        }
+      : null,
+    trail: model.trail.map((entry) => ({
+      topic: entry.topic,
+      summary: entry.summary,
+      time: entry.current ? '进行中' : formatMeetingClock(entry.startMs),
+      current: entry.current
+    })),
+    entries: model.entries.map((entry) => ({
+      id: entry.id,
+      label: entry.label ?? '',
+      question: entry.question ?? '',
+      text: entry.text
+    })),
+    note:
+      model.markedMs === undefined
+        ? ''
+        : `已记下 ${formatMeetingClock(model.markedMs)} 这一刻，会后在完整记录里能找到`,
+    allowance: companionAllowanceLabel(model),
+    share: model.allowance ?? 0,
+    asking: model.asking,
+    askError: model.askError
+  };
+}
+
+/** Mounts the companion beside whatever the person is looking at in this window. */
+export function MeetingCompanion({ meeting: m }: { meeting: UnifiedMeeting }) {
+  const record = m.record;
+  const todos = useMeetingTodos(
+    record?.status === 'ended' && record.digest?.actions.length ? record.sessionId : undefined
+  );
+  const model = record
+    ? companionModel({
+        record,
+        recording: m.recording,
+        elapsedMs: m.elapsed,
+        asking: m.asking,
+        askError: m.askError
+      })
+    : null;
+  const intents: CompanionIntents = {
+    setQuiet: m.setQuiet,
+    muteKind: m.muteKind,
+    mark: () => void m.mark().catch(() => undefined),
+    ask: (question) => void m.ask(question).catch(() => undefined),
+    end: () => void m.stop('ended'),
+    openRecord: () => m.setOpen(true)
+  };
+  const latest = useRef(intents);
+  latest.current = intents;
+  // The desktop host shows the same companion above other applications while this window is behind them.
+  const floating = model && model.phase !== 'ended' ? JSON.stringify(hostCompanion(model)) : null;
+  useEffect(() => {
+    void readHostBridge()?.setCompanion?.(floating ? JSON.parse(floating) : null);
+  }, [floating]);
+  useEffect(() => {
+    const bridge = readHostBridge();
+    const stop = bridge?.onCompanionIntent?.((intent) => {
+      const to = latest.current;
+      if (intent.type === 'quiet') to.setQuiet(intent.value);
+      else if (intent.type === 'mute') {
+        const kind = MEETING_WHISPER_KINDS.find((item) => item === intent.kind);
+        if (kind) to.muteKind(kind);
+      } else if (intent.type === 'ask') to.ask(intent.question);
+      else if (intent.type === 'mark') to.mark();
+      else if (intent.type === 'end') to.end();
+      else to.openRecord();
+    });
+    return () => {
+      stop?.();
+      void bridge?.setCompanion?.(null);
+    };
+  }, []);
+  if (!record || !model) return null;
+  return createPortal(
+    <MeetingCompanionView
+      key={record.id}
+      model={model}
+      intents={intents}
+      action={(index) => (
+        <MeetingActionTodo
+          key={`${record.id}:${record.revision}:${index}`}
+          meeting={record}
+          index={index}
+          linked={todos.todos}
+          confirmed={todos.confirmed}
+          refresh={todos.refresh}
+        />
+      )}
+    />,
+    document.body
+  );
+}

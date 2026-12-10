@@ -86,7 +86,7 @@ vi.mock('./HomeOverview', () => ({
     );
   }
 }));
-vi.mock('./MobileHomeDevices', () => ({ MobileHomeDevices: () => null }));
+vi.mock('./MobileHomeDevices', () => ({ MobileHomeDevices: () => <button>本机</button> }));
 vi.mock('./TodoHomeSection', () => ({
   TodoHomeSection: () => <section aria-label="本机待办" />
 }));
@@ -350,19 +350,61 @@ it('uses the shared mention action from a matching app card without changing the
   expect(mocks.preparePrompt).not.toHaveBeenCalled();
 });
 
-it('shows KeeCo with navigation and global search above the existing composer', () => {
+it('centers the device switcher between navigation and search above the existing composer', () => {
   mocks.compact = true;
   mocks.sessionLayout = { toggleHistory: vi.fn(), historyOpen: false };
   const { container } = setup();
   const header = container.querySelector('.home-mobile-header') as HTMLElement;
-  expect(within(header).getByRole('heading', { name: 'KeeCo' })).toBeTruthy();
+  expect(within(header).getByRole('heading', { name: '本机' })).toBeTruthy();
   expect(within(header).getByRole('button', { name: '展开导航' })).toBeTruthy();
-  expect(within(header).getByRole('button', { name: '添加' })).toBeTruthy();
+  expect(within(header).getByRole('button', { name: '本机' })).toBeTruthy();
   expect(screen.getByRole('button', { name: '搜索全部内容' })).toBeTruthy();
   expect(mocks.overview).not.toHaveBeenCalled();
   expect(screen.getByRole('heading', { name: '今天，想做点什么？' })).toBeTruthy();
   expect(screen.getAllByLabelText('共享会话输入区')).toHaveLength(1);
   expect(screen.queryByRole('button', { name: '理清一个想法' })).toBeNull();
+});
+it('opens ungrouped local sessions from the home list and keeps the composer available', () => {
+  mocks.compact = true;
+  mocks.sessionLayout = {
+    toggleHistory: vi.fn(),
+    historyOpen: false,
+    recentHistory: {
+      sessions: [
+        {
+          id: 'local-entry',
+          title: '会议笔记',
+          lifecycle: 'open',
+          revision: 1,
+          mainRunId: null,
+          createdAt: '',
+          updatedAt: ''
+        }
+      ],
+      loading: false,
+      home: {
+        catalog: {
+          projects: [],
+          available: true,
+          localFoldersAvailable: false,
+          unavailableReason: undefined,
+          loading: false,
+          error: '',
+          revision: 0,
+          retry: vi.fn()
+        },
+        reload: 0,
+        hasMore: false,
+        loadMore: vi.fn(),
+        retry: vi.fn()
+      }
+    }
+  };
+  setup();
+  expect(screen.getByLabelText('共享会话输入区')).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: '今天，想做点什么？' })).toBeNull();
+  fireEvent.click(screen.getByRole('link', { name: '会议笔记' }));
+  expect(screen.getByLabelText('目标地址').textContent).toBe('/session/local-entry');
 });
 it('omits the compact phone header outside the unified mobile home', () => {
   const wide = setup(true);
@@ -391,7 +433,7 @@ it('hides the history entry when no shared session layout context exists', () =>
   const header = container.querySelector('.home-mobile-header') as HTMLElement;
   expect(within(header).queryByRole('button', { name: '展开导航' })).toBeNull();
   // Search and fresh conversation stay reachable without the layout context.
-  expect(within(header).getByRole('button', { name: '添加' })).toBeTruthy();
+  expect(within(header).getByRole('button', { name: '本机' })).toBeTruthy();
   expect(screen.getByRole('button', { name: '搜索全部内容' })).toBeTruthy();
 });
 it('opens global search without a separate mobile session search or hiding the composer', () => {

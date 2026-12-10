@@ -79,6 +79,7 @@ export interface SessionAuthorityCeilingProvider {
 }
 
 export interface SessionRouteOptions {
+  senderDevice?: import('@keeco/plugins/sessions').SessionSenderDeviceLookup;
   /** Trusted transport evidence; never sourced from an HTTP header or body. */
   requestEvidence?: (request: FastifyRequest) => {
     peerAccess?: import('@keeco/session').SessionPeerBinding;
@@ -946,9 +947,13 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
     };
     let result: SubmitResult;
     try {
+      const senderDevice = await options.senderDevice?.(
+        { tenantId: tenantOf(actor), userId: actor.id },
+        actor.authorityCeiling
+      );
       result = await service.submit(
         { tenantId: tenantOf(actor), workspaceId },
-        actor,
+        senderDevice ? { ...actor, senderDevice } : actor,
         {
           ...body,
           text,

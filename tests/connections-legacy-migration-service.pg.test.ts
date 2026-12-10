@@ -5,7 +5,7 @@ import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import type { Principal } from '@keeco/contracts';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresIsolatedEngine, postgresEngine } from '@keeco/storage';
+import { createPool, postgresIsolatedEngine, postgresEngine } from '@keeco/storage';
 import {
   AccountIdentityService,
   LoginThrottle,

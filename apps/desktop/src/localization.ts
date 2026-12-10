@@ -3,48 +3,173 @@ export function desktopLanguage(value: string | undefined): DesktopLanguage {
   return value?.toLowerCase().startsWith('en') ? 'en-US' : 'zh-CN';
 }
 const english: Readonly<Record<string, string>> = {
+  友声: 'Yousheng',
+  展开友声面板: 'Open the Yousheng panel',
+  收起面板: 'Collapse panel',
+  收起卡片: 'Dismiss',
+  友声回应: 'Yousheng remark',
+  拖动: 'Drag to move',
+  细看: 'Look closer',
+  这类少提醒: 'Fewer like this',
+  '好，这类提醒这场不再出现': 'These will stay quiet for this session',
+  先安静: 'Stay quiet',
+  恢复提醒: 'Resume remarks',
+  记下这一刻: 'Flag this moment',
+  聊到哪了: 'Where the talk is',
+  '听一会儿之后，这里会列出聊过的话题。': 'Topics appear here after a little listening.',
+  '正在翻这场的记录…': 'Looking through this session…',
+  问友声: 'Ask Yousheng',
+  '直接问，比如：刚才说的截止日期是哪天？': 'Ask directly, e.g. which date was the deadline?',
+  问: 'Ask',
+  完整记录: 'Full record',
+  结束聆听: 'Stop listening',
+  工作区密钥暂不可用: 'The workspace key is unavailable',
+  '请确认当前系统账户可以访问这份资料使用的钥匙库，再重试启动。':
+    'Check that your system account has access to the keychain used by this workspace, then try again.',
+  '未能定位配置文件。请复制诊断信息，交给配置这台设备的人检查。':
+    'The configuration file could not be located. Copy the diagnostic details for the person who set up this device.',
   '在此位置新建文件夹？': 'Create a folder at this location?',
   新建文件夹: 'New folder',
-  无法写入数据目录: 'Cannot write to the data folder',
-  '请检查所选目录的权限和磁盘空间后重新启动。现有数据不会被自动迁移或删除。':
-    'Check folder permissions and disk space, then restart. Existing data will not be moved or deleted automatically.',
-  安装文件不完整: 'Installation files are incomplete',
-  '请使用完整安装包重新安装 KeeCo，保留原有数据目录。':
-    'Reinstall KeeCo using the complete installer and keep the existing data folder.',
-  缺少本地运行组件: 'The local runtime is missing',
-  '安装版请重新安装完整包；开发环境请从工作区开发入口启动并指定 Node 24。':
-    'Reinstall the complete package. For development, start from the workspace development entry with Node 24.',
-  缺少本地服务文件: 'Local service files are missing',
-  '请重新安装完整版本，保留原有数据目录。':
-    'Reinstall the complete version and keep the existing data folder.',
-  尚未指定开发运行组件: 'No development runtime was specified',
-  '请通过当前工作区的开发入口启动，并使用受支持的 Node 运行时。':
-    'Start through the current workspace development entry using a supported Node runtime.',
-  本地服务无法启动: 'The local service cannot start',
-  '请检查安装是否完整、系统是否允许执行运行组件，再重新启动。':
-    'Check that the installation is complete and the system allows the runtime to execute, then restart.',
-  本地服务启动超时: 'Local service startup timed out',
-  '请检查磁盘空间及本地服务日志后重试。不要删除数据库或密钥库。':
-    'Check disk space and local service logs, then retry. Keep the database and keychain.',
-  本地服务在启动期间退出: 'The local service exited during startup',
-  '请检查本地服务日志并确认安装版本与数据兼容，不要删除数据库或密钥库。':
-    'Check local service logs and confirm the installed version is compatible with the data. Keep the database and keychain.',
-  本地配置无法读取: 'The local configuration cannot be read',
-  '请修复本地配置后重启，保留数据目录与密钥库。':
-    'Repair the local configuration and restart. Keep the data folder and keychain.',
-  本地配置缺少必要字段: 'Required local configuration fields are missing',
-  '请检查本地监听地址、端口和来源配置，保留数据目录与密钥库。':
-    'Check the local listen address, port and origin configuration. Keep the data folder and keychain.',
-  本地配置不一致: 'The local configuration is inconsistent',
-  '请将本地来源地址与服务监听端口保持一致后重启。':
-    'Make the local origin match the service port, then restart.',
-  启动参数无效: 'Invalid startup arguments',
-  '请检查启动参数，或从正常应用入口启动。':
-    'Check startup arguments or start from the normal application entry.',
-  '可重新启动应用；如果仍然失败，请检查安装文件和本地服务状态。':
-    'Restart the app. If it still fails, check installation files and local service status.',
-  '请记录下方错误代码并检查本地日志后重试，保留现有数据和密钥库。':
-    'Record the error code below and check local logs before retrying. Keep existing data and the keychain.',
+  安装文件不完整: 'Some installation files are missing',
+  '请重新安装 KeeCo 的完整版本，然后打开原来的工作区。':
+    'Reinstall the full version of KeeCo, then open your existing workspace.',
+  无法使用系统钥匙库: 'KeeCo could not access your system keychain',
+  '请解锁系统钥匙库，在系统询问时允许 KeeCo 访问，然后重试。':
+    'Unlock your system keychain, allow KeeCo access if prompted, then try again.',
+  无法读取启动配置: 'The startup configuration could not be read',
+  '可以定位配置文件，交给配置这台设备的人检查，修复后再试。':
+    'Locate the configuration file and ask the person who set up this device to check it. Try again once it has been corrected.',
+  无法写入数据文件夹: 'KeeCo cannot write to the data folder',
+  '请确认数据所在的磁盘已连接，且当前账户有写入权限，然后重试。':
+    'Make sure the drive is connected and your account has write permissions for the data folder, then try again.',
+  找不到指定的数据文件夹: 'The selected data folder could not be found',
+  '请使用数据文件夹的完整路径启动 KeeCo。': 'Start KeeCo with the full path to the data folder.',
+  缺少工作区界面文件: 'Workspace interface files are missing',
+  缺少本地运行组件: 'A component needed to run KeeCo is missing',
+  本地服务无法启动: 'The local service could not start',
+  '请确认系统允许 KeeCo 运行，然后重试。':
+    'Check that your system allows KeeCo to run, then try again.',
+  打开工作区超时: 'The workspace took too long to open',
+  '本地服务没有及时响应。请稍后重试。':
+    'The local service did not respond in time. Wait a moment and try again.',
+  工作区未能打开: 'Your workspace could not open',
+  'KeeCo 在准备工作区时意外停止了。请再试一次。':
+    'KeeCo stopped unexpectedly while preparing your workspace. Try opening it again.',
+  'KeeCo 在打开本机资料时意外停止了。请重试启动。':
+    'KeeCo stopped while opening your local data. Try opening your workspace again.',
+  'KeeCo 在准备内置应用时意外停止了。请重试启动。':
+    'KeeCo stopped while preparing built-in apps. Try opening your workspace again.',
+  本地服务多次中断: 'The local service keeps stopping',
+  '可以复制诊断信息，帮助维护者排查中断的原因。':
+    'Copy the diagnostic details to help the maintainers investigate the interruption.',
+  启动配置中的地址不一致: 'The addresses in the startup configuration do not match',
+  '请让配置这台设备的人检查本地地址和服务端口，修复后再试。':
+    'Ask the person who set up this device to check the local address and service port, then try again.',
+  无法建立本机连接: 'A local connection could not be established',
+  '请稍后重试。如果问题持续，可以反馈诊断信息。':
+    'Try again in a moment. If the issue persists, include the diagnostic details in a report.',
+  启动选项无效: 'A startup option is invalid',
+  '请从应用图标打开 KeeCo，或检查自定义的启动选项。':
+    'Open KeeCo from its app icon or check your custom startup options.',
+  无法显示工作区: 'The workspace could not be displayed',
+  '界面加载中断了。请重新尝试打开工作区。':
+    'Loading was interrupted. Try opening your workspace again.',
+  可用磁盘空间不足: 'There is not enough disk space',
+  '请在存放 KeeCo 数据的磁盘上腾出空间，再重试启动。':
+    'Free up space on the drive where your KeeCo data is stored, then try again.',
+  工作区正被占用: 'Your workspace is already in use',
+  '请退出正在使用同一份资料的另一个 KeeCo，再回到这里重试。':
+    'Quit the other instance of KeeCo using this workspace, then try again here.',
+  工作区资料只读: 'Your workspace is read-only',
+  '请检查资料所在的磁盘和文件夹，让当前账户获得写入权限后重试。':
+    'Check the drive and folder permissions. Try again once your account has write access.',
+  '这份资料需要更新版本的 KeeCo': 'This workspace needs a newer version of KeeCo',
+  '请使用创建或上次打开这份资料的 KeeCo 版本，或安装更新的版本。':
+    'Use the version of KeeCo that created or last opened this workspace, or install a newer version.',
+  工作区资料未通过检查: 'Your workspace did not pass its data check',
+  '请保留原有资料，复制诊断信息并联系维护者确认恢复办法。':
+    'Keep the original data and copy the diagnostic details. Share them with the maintainers to discuss recovery.',
+  工作区资料升级中断: 'The workspace data upgrade was interrupted',
+  '请保留原有资料和备份，复制诊断信息并反馈这次升级问题。':
+    'Keep the original data and backups. Copy the diagnostic details to report the upgrade issue.',
+  本地连接已被占用: 'Another program is using the local port',
+  '请关闭使用同一服务端口的程序，然后重试。':
+    'Close the program using the same service port, then try again.',
+  'KeeCo 尚未确定中断原因。可以先重试，也可以复制诊断信息获取帮助。':
+    'KeeCo could not identify the cause. Try again or copy the diagnostic details to get help.',
+  '请通过 TestFlight 或 App Store 更新 KeeCo，再打开工作区。':
+    'Update KeeCo through TestFlight or the App Store, then open your workspace.',
+  '请更新工作区代码，构建支持这份资料的版本后重试。':
+    'Update the project code and build a version that supports this workspace, then try again.',
+  '请确认已安装项目依赖，并从项目目录运行 npm run dev 重新构建桌面应用。':
+    'Install the project dependencies, then run npm run dev from the project directory to rebuild the desktop app.',
+  检查启动环境: 'Checking the startup environment',
+  启动本地服务: 'Starting the local service',
+  打开本机资料: 'Opening local data',
+  准备内置应用: 'Preparing built-in apps',
+  加载工作区界面: 'Loading the workspace',
+  错误代码: 'Error code',
+  启动步骤: 'Startup step',
+  发生时间: 'Time',
+  启动次数: 'Startup attempt',
+  'KeeCo 版本': 'KeeCo version',
+  操作系统: 'Operating system',
+  正在重新打开工作区: 'Reopening your workspace',
+  本机工作区: 'Local workspace',
+  启动中断: 'Startup interrupted',
+  正在启动: 'Starting up',
+  '共 {{v0}} 行': '{{v0}} lines',
+  查找日志内容: 'Find in log',
+  上一个匹配: 'Previous match',
+  下一个匹配: 'Next match',
+  未找到: 'No matches',
+  启动进度: 'Startup progress',
+  '第 {{v0}} 次启动': 'Attempt {{v0}}',
+  已完成: 'Done',
+  待开始: 'Pending',
+  进行中: 'In progress',
+  已中断: 'Interrupted',
+  '启动完成后会自动进入原来的工作区。': 'Your workspace will open as soon as it is ready.',
+  重试启动: 'Try again',
+  '重试未能开始，请再试一次。': 'The retry could not start. Try again.',
+  复制诊断信息: 'Copy diagnostic details',
+  '已复制，可以粘贴到问题反馈中。': 'Copied. You can paste the details into your issue report.',
+  '请选中下方的诊断信息，使用系统复制命令。':
+    'Select the diagnostic details and use your system’s Copy command.',
+  上一次启动仍在结束: 'The previous startup is still stopping',
+  本次启动日志: 'Startup log for this attempt',
+  查看本次启动日志: 'View startup log',
+  '无法读取本次日志，请复制诊断信息。':
+    'The log could not be read. You can still copy the diagnostic details.',
+  复制日志: 'Copy log',
+  '已复制本次启动日志。': 'Copied the log for this attempt.',
+  '请选中日志文字，使用系统复制命令。': 'Select the log text and use your system’s Copy command.',
+  '本次输出较长，仅保留最近 1 MiB 的日志。':
+    'This attempt produced a long log. The most recent 1 MiB is retained.',
+  '日志仅在本机显示。': 'This log is displayed locally.',
+  关闭: 'Close',
+  '第 {{v0}} 次启动 · {{v1}}': 'Attempt {{v0}} · {{v1}}',
+  定位配置文件: 'Show configuration file',
+  '请在文件管理器中查看配置文件。':
+    'You can now locate the configuration file in your file manager.',
+  '配置文件已不可用，可以复制诊断信息。':
+    'The configuration file is unavailable. You can still copy the diagnostic details.',
+  获取安装包: 'Get the installer',
+  '正在打开 KeeCo 下载页面。': 'Opening the KeeCo downloads page in your browser.',
+  '无法打开下载页面，请检查默认浏览器。':
+    'The downloads page could not open. Check your default browser.',
+  查找相同问题: 'Find similar issues',
+  '正在浏览器中查找相关问题。': 'Looking up related issues in your browser.',
+  '无法打开搜索页面，可以复制错误代码后再查找。':
+    'The search page could not open. Copy the error code to search later.',
+  '复制诊断并前往 GitHub 反馈': 'Copy details and report on GitHub',
+  '请将已复制的诊断信息粘贴到反馈表单的「实际结果与影响」中。':
+    'Paste the copied diagnostic details under “Actual result and impact” in the issue form.',
+  '无法打开反馈页面。请保留诊断信息，稍后再试。':
+    'The issue page could not open. Keep the diagnostic details and try again later.',
+  '重试后仍未能打开工作区。可以查找相同问题，或复制诊断信息向维护者反馈。':
+    'Your workspace still could not open. Look for similar issues or copy the diagnostic details to report the problem.',
+  诊断与帮助: 'Diagnostics and help',
   此刻: 'Now',
   资料: 'Files',
   记忆: 'Memory',
@@ -134,12 +259,7 @@ const english: Readonly<Record<string, string>> = {
     'The new data folder takes effect after KeeCo restarts. Current conversation data will not be moved or deleted.',
   '选择要交给 KeeCo 的文件': 'Choose Files for KeeCo',
   '正在启动 KeeCo': 'Opening KeeCo',
-  'KeeCo 启动失败': 'KeeCo Startup Failed',
-  'KeeCo 本地服务未能启动': 'KeeCo could not start the local service',
-  '错误代码：': 'Error code:',
-  '请退出后重试。若问题持续，请查看数据目录下的':
-    'Quit and try again. If the problem persists, check the data folder log:',
-  '本地服务启动失败，请查看日志。': 'The local service could not start. Check the logs.'
+  'KeeCo 启动失败': 'KeeCo Startup Failed'
 };
 /** Fixed host copy only; paths, versions and error codes are interpolated unchanged. */
 export function desktopText(

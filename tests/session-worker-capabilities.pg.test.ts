@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { Context } from '@keeco/cordis';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   AgentAuthoringService,
   AgentLifecycleService,
@@ -26,7 +26,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const context = new Context();
     let worker: Awaited<ReturnType<typeof composeExecutionWorker>> | undefined;
     try {
-      await migrate(pool, 'migrations', schema);
+      await migrateTestSchema(pool, schema);
       const store = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
         personalDataOwner: 'accountId'
       });

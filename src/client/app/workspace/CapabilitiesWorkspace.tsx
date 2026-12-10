@@ -33,10 +33,11 @@ export function CapabilityCatalogHeader({
   primaryAction?: ReactNode;
 }) {
   const target = useContext(HeadingSlot);
+  const mobile = useMobileForm();
   const header = (
     <PageHeader
       className="catalog-page-header"
-      title={title}
+      title={!mobile || back || leading ? title : undefined}
       leading={leading}
       back={back}
       actions={actions}

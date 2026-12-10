@@ -1,6 +1,5 @@
-import { ChevronLeft, PanelLeft } from 'lucide-react';
+import { ChevronLeft } from 'lucide-react';
 
-/** Familiar navigation symbols share the same size and stroke weight. */
 export function NavigationMenuIcon({
   size = 22,
   mirrored = false
@@ -8,6 +7,17 @@ export function NavigationMenuIcon({
   size?: number;
   mirrored?: boolean;
 }) {
-  const Icon = mirrored ? ChevronLeft : PanelLeft;
-  return <Icon size={size} strokeWidth={1.8} aria-hidden="true" focusable="false" />;
+  if (mirrored) return <ChevronLeft size={size} aria-hidden="true" focusable="false" />;
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M3 8h18M3 16h12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
 }

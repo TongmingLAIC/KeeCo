@@ -56,7 +56,16 @@ export function StarmapConnectionActions({
       </>
     ) : null;
 
+  const canInvite = peer?.available && !peer.clientOnly;
   const items: MenuProps['items'] = [
+    compact && canInvite
+      ? {
+          key: 'invite',
+          label: copy('出示邀请'),
+          icon: <QrCode size={16} />,
+          onClick: () => setAction('invite')
+        }
+      : null,
     nativeCodeScanner()
       ? {
           key: 'scan',
@@ -95,10 +104,9 @@ export function StarmapConnectionActions({
       }
     }
   ];
-  const canInvite = peer?.available && !peer.clientOnly;
   return (
     <>
-      {canInvite && (
+      {canInvite && !compact && (
         <Button variant="outlined" icon={<QrCode size={16} />} onClick={() => setAction('invite')}>
           {copy('出示邀请')}
         </Button>

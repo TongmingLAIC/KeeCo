@@ -24,13 +24,15 @@ export interface CallFile {
 }
 
 export interface SavedProjectFile {
+  itemId: string;
   path: string;
   version: number;
   digest: string;
 }
 
 /** Recognize the project file owner's mutation receipt, including native envelopes. */
-export function savedProjectFile(payload: unknown): SavedProjectFile | undefined {
+export function savedProjectFile(item: SessionItemView): SavedProjectFile | undefined {
+  const payload = item.payload;
   const data = record(payload);
   if (data?.externalActivity) return;
   const tool = data?.tool ?? data?.title;
@@ -50,7 +52,7 @@ export function savedProjectFile(payload: unknown): SavedProjectFile | undefined
     !/^(?:sha256:)?[a-f0-9]{64}$/.test(digest)
   )
     return;
-  return { path, version, digest };
+  return { itemId: item.itemId, path, version, digest };
 }
 
 function string(value: unknown): string | undefined {

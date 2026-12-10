@@ -19,6 +19,6 @@ export function peerSessionStatus(group: PeerSessionDirectoryGroup) {
   return '此设备尚未向本机共享会话';
 }
 
-export function peerSessionPermission(actions: string[]) {
-  return actions.includes('input.submit') ? '可发消息' : '只读';
+export function peerSessionReadOnly(actions: string[]) {
+  return !actions.includes('input.submit');
 }

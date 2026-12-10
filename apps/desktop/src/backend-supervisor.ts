@@ -1,6 +1,8 @@
 import {
+  readLocalHostStartupFailure,
   readLocalHostStartupStage,
   type LocalHostProofPurpose,
+  type LocalHostStartupFailure,
   type LocalHostStartupStage
 } from '@keeco/contracts/local-browser-access';
 /**
@@ -43,6 +45,7 @@ export interface BackendSupervisorOptions {
   maxRestarts: number;
   onStatus?: (snapshot: BackendSnapshot) => void;
   onStartupStage?: (stage: LocalHostStartupStage) => void;
+  onStartupOutput?: (chunk: Buffer) => void;
   log?: (event: string, detail?: string) => void;
 }
 
@@ -120,6 +123,8 @@ export class BackendSupervisor {
     this.clearStability();
     const child = this.child;
     if (child === null || this.exitPromise === null) {
+      this.finishLog();
+      await within(this.logClosed, KILL_GRACE_MS);
       this.setPhase('stopped');
       return { clean: true, code: null, signal: null };
     }
@@ -181,9 +186,15 @@ export class BackendSupervisor {
     });
     this.child = child;
     this.startedAt = new Date().toISOString();
+    let startupFailure: LocalHostStartupFailure | null = null;
     if (phase === 'starting') {
+      if (this.options.onStartupOutput) {
+        child.stdout?.on('data', this.options.onStartupOutput);
+        child.stderr?.on('data', this.options.onStartupOutput);
+      }
       child.on('message', (message: unknown) => {
         if (this.child !== child || this.phase !== 'starting') return;
+        startupFailure ??= readLocalHostStartupFailure(message);
         const stage = readLocalHostStartupStage(message);
         const previous = this.startupProgress?.stage;
         if (!stage || stage === previous || previous === 'builtin-apps') return;
@@ -220,7 +231,7 @@ export class BackendSupervisor {
           this.exitPromise = null;
           this.finishLog();
           resolve(report);
-          this.handleUnexpectedExit(report);
+          this.handleUnexpectedExit(report, startupFailure);
         })();
       });
     });
@@ -247,10 +258,23 @@ export class BackendSupervisor {
     this.setPhase('failed');
   }
 
-  private handleUnexpectedExit(report: BackendExitReport): void {
+  private handleUnexpectedExit(
+    report: BackendExitReport,
+    startupFailure: LocalHostStartupFailure | null
+  ): void {
     this.clearStability();
     if (!this.desiredRunning) {
       this.setPhase('stopped');
+      return;
+    }
+    if (this.phase === 'starting') {
+      // The failure window owns the next attempt. Only a previously ready backend auto-restarts.
+      this.desiredRunning = false;
+      this.lastError = {
+        code: startupFailure ?? 'backend_exited',
+        message: 'The local service stopped during startup.'
+      };
+      this.setPhase('failed');
       return;
     }
     this.restarts += 1;
@@ -301,10 +325,13 @@ export class BackendSupervisor {
       // Confirm readiness once more before declaring failure: the backend may
       // have started listening during the final probe or polling interval.
       const finalProbe = Date.now() >= deadline();
-      if (this.child === null) {
+      const child = this.child;
+      if (child === null || !this.desiredRunning) {
         throw new Error(this.lastError?.code ?? 'backend_exited');
       }
       const probe = await probeReadiness(this.options.port, PROBE_TIMEOUT_MS);
+      if (this.child !== child || !this.desiredRunning)
+        throw new Error(this.lastError?.code ?? 'backend_exited');
       if (probe.ready) {
         this.lastError = null;
         this.setPhase('ready');

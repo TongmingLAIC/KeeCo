@@ -201,9 +201,6 @@ html:has(.console-frame) {
   font-family: inherit;
   pointer-events: none;
 }
-.console-sidebar[data-collapsed='true'] .admin-console-menu {
-  width: calc(var(--keeco-space-8) + var(--keeco-space-2));
-}
 .console-menu-scroll,
 .console-page-scroll {
   min-height: 0;
@@ -214,6 +211,14 @@ html:has(.console-frame) {
   flex: 1;
   padding: 0 var(--keeco-space-3) var(--keeco-space-3);
   scrollbar-width: thin;
+}
+.console-sidebar[data-collapsed='true'] .console-menu-scroll {
+  padding-inline: 0;
+  scrollbar-gutter: stable both-edges;
+}
+.console-sidebar[data-collapsed='true'] .admin-console-menu {
+  width: min(100%, calc(var(--keeco-space-8) + var(--keeco-space-2)));
+  margin-inline: auto;
 }
 .console-navigation .console-menu-scroll a {
   color: inherit;
@@ -239,8 +244,6 @@ html:has(.console-frame) {
   border-block-start: 1px solid var(--keeco-color-split);
 }
 .console-frame .console-sidebar-footer .console-sidebar-collapse {
-  justify-content: flex-start;
-  gap: var(--keeco-space-2);
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-label);
 }
@@ -252,8 +255,6 @@ html:has(.console-frame) {
   width: 100%;
   min-height: calc(var(--keeco-space-12) - var(--keeco-space-1));
   text-align: start;
-}
-.console-frame .console-sidebar-footer .console-app-menu-trigger.keeco-button {
   overflow: hidden;
 }
 .console-app-menu-label {
@@ -286,8 +287,14 @@ html:has(.console-frame) {
   flex: none;
   color: var(--keeco-color-text-tertiary);
 }
-.console-sidebar[data-collapsed='true'] .console-sidebar-footer .console-app-menu-trigger {
+.console-sidebar[data-collapsed='true'] .console-sidebar-footer {
+  gap: calc(var(--keeco-space-1) / 2);
+}
+.console-sidebar[data-collapsed='true']
+  .console-sidebar-footer
+  :is(.console-sidebar-collapse, .console-app-menu-trigger.keeco-button) {
   justify-content: center;
+  min-height: calc(var(--keeco-space-12) - var(--keeco-space-1));
   padding-inline: 0;
 }
 .console-sidebar[data-collapsed='true'] :is(.console-app-menu-label, .console-app-menu-chevron) {

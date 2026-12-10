@@ -47,7 +47,8 @@ export function bundledMeetingUIPlugin() {
       for (const name of [
         'recording.controls',
         'recording.transcript',
-        'recording.workspace'
+        'recording.workspace',
+        'recording.companion'
       ] as const)
         ctx.slots.declare({ name, kind: 'keyed', scope: 'session-maybe' });
       ctx.slots.register({ name: 'application.runtime', id: 'keeco.recording' }, async () => () => (
@@ -103,6 +104,10 @@ export function bundledMeetingUIPlugin() {
       ctx.slots.register(
         { name: 'recording.workspace', key: 'meeting' },
         async () => (await import('./surfaces')).MeetingRecordPane
+      );
+      ctx.slots.register(
+        { name: 'recording.companion', key: 'meeting' },
+        async () => (await import('./MeetingCompanion')).MeetingCompanion
       );
     }
   };

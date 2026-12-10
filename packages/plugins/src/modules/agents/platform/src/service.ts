@@ -387,6 +387,29 @@ export class AgentAuthoringService {
     return agent;
   }
 
+  /** Changes the display name only; the current name replays without a version bump. */
+  async renameAgent(input: {
+    tenantId: string;
+    agentId: string;
+    name: string;
+    actor: string;
+  }): Promise<AgentRecord> {
+    requireValues(input.tenantId, input.agentId, input.actor);
+    const name = input.name.trim();
+    if (name === '') throw new AgentPlatformError('agent_invalid', 'name is required');
+    const agent = await this.getAgent(input.tenantId, input.agentId);
+    if (agent.name === name) return agent;
+    const next: AgentRecord = {
+      ...agent,
+      name,
+      version: agent.version + 1,
+      updatedBy: input.actor,
+      updatedAt: this.now()
+    };
+    await this.store.saveAgent(next, agent.version);
+    return next;
+  }
+
   /** Read a prior creation without replaying its write. Ownership remains with the caller. */
   findAgentByCreationKey(tenantId: string, idempotencyKey: string): Promise<AgentRecord | null> {
     return this.store.findAgentByIdempotencyKey(tenantId, idempotencyKey);

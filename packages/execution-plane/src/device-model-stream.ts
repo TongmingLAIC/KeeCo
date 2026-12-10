@@ -196,5 +196,8 @@ function terminalModelFailure(code: string): Error {
     code === 'provider_stream_interrupted'
   )
     return new ProviderHttpError(code, 0, code);
+  // The peer forwards only the code. A context refusal is the provider's own
+  // rejection of the whole request, which is what permits reducing and retrying.
+  if (code === 'provider_context_exceeded') return new ProviderHttpError(code, 400, code);
   return Object.assign(new Error(code), { code });
 }

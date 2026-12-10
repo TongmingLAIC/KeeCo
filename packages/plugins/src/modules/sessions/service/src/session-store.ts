@@ -1603,6 +1603,19 @@ export class SqlSessionStore implements SessionStore, SessionProjectionStore, Se
     return items;
   }
 
+  async listProjectFileReceipts(scope: SessionTenantScope, sessionId: string) {
+    const recovery = recoveryFilter(await this.conversationRecovery(sessionId));
+    const { rows } = await this.engine.query(
+      `SELECT ${ITEM_COLUMNS} FROM session_items
+       WHERE tenant_id=? AND session_id=? AND project_file_receipt ${recovery.sql} ORDER BY through_seq`,
+      [scope.tenantId, sessionId, ...recovery.params]
+    );
+    return rows.map((row) => ({
+      item: mapItemRow(row),
+      updatedAt: time(row['updated_at']).toISOString()
+    }));
+  }
+
   async listItems(
     scope: SessionTenantScope,
     sessionId: string,

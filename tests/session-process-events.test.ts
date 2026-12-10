@@ -208,6 +208,12 @@ for (const engine of ['memory', 'sqlite', 'postgresql'] as const) {
           role: 'input'
         },
         { type: 'skill.applied', payload: {}, kind: 'skill', role: 'progress' },
+        {
+          type: 'context.compaction',
+          payload: { title: '正在整理上下文', status: 'running' },
+          kind: 'context',
+          role: 'progress'
+        },
         { type: 'plugin.applied', payload: {}, kind: 'plugin', role: 'progress' },
         { type: 'question.answered', payload: {}, kind: 'question', role: 'progress' },
         { type: 'graph.sealed', payload: {}, kind: 'tool', role: 'progress', hidden: true },

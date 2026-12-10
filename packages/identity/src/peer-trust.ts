@@ -119,6 +119,7 @@ export interface PeerGrant {
   resourceId: string;
   action:
     | 'device.status.read'
+    | 'agent-groups.read'
     | 'project.files.read'
     | 'task.execute'
     | 'resource.sync'

@@ -1,6 +1,13 @@
 import type { SessionAttentionPage } from '@keeco/contracts';
 
-export const keeViews = ['session', 'activity', 'follow-up', 'memory', 'settings'] as const;
+export const keeViews = [
+  'session',
+  'items',
+  'activity',
+  'follow-up',
+  'memory',
+  'settings'
+] as const;
 export type KeeView = (typeof keeViews)[number];
 
 export function keeView(value: string | null): KeeView {
@@ -28,6 +35,7 @@ export interface AttentionTask {
     maxAttemptsPerCall?: number | null;
     runDeadlineMs?: number | null;
   };
+  schedule: { kind: string; time?: string; timezone: string };
 }
 
 export interface KeeBinding {
@@ -36,7 +44,6 @@ export interface KeeBinding {
   installationId: string;
   status: 'active' | 'paused';
   version: string;
-  dailyLimited: boolean;
   quietHours: QuietHours | null;
   attention: AttentionTask[];
   instructions: string;
@@ -63,6 +70,22 @@ export interface KeeActivityPage {
   ratings: { taskId: string; total: number; adopted: number; suggestAdjustment: boolean }[];
   goals: (ActivityRow & { objective: string })[];
   nextCursor: string | null;
+}
+
+export type Reminder = KeeActivityPage['items'][number] & { updatedAt: string };
+
+/** Replies that background runs left in the home session for the owner to judge. */
+export function reminders(
+  { runs, items }: Pick<KeeActivityPage, 'runs' | 'items'>,
+  homeSessionId: string
+): Reminder[] {
+  const background = new Map(
+    runs.flatMap((run) => (run.source === 'automation' ? [[run.id, run.updatedAt] as const] : []))
+  );
+  return items.flatMap((item) => {
+    const updatedAt = background.get(item.runId);
+    return updatedAt && item.sessionId === homeSessionId ? [{ ...item, updatedAt }] : [];
+  });
 }
 
 export type WaitingSession = SessionAttentionPage['sessions'][number];

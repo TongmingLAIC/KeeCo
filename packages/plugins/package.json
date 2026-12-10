@@ -2,6 +2,7 @@
   "name": "@keeco/plugins",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-only AND MIT",
   "type": "module",
   "exports": {
     "./package.json": "./package.json",
@@ -129,6 +130,11 @@
       "types": "./src/modules/permission-control/client/options.ts",
       "browser": "./src/modules/permission-control/client/options.ts",
       "import": "./src/modules/permission-control/client/options.ts"
+    },
+    "./starmap/store": {
+      "keeco-source": "./src/modules/starmap/store.ts",
+      "types": "./dist/modules/starmap/store.d.ts",
+      "import": "./dist/modules/starmap/store.js"
     },
     "./starmap": {
       "keeco-source": "./src/modules/starmap/entry.ts",
@@ -2877,10 +2883,6 @@
     "./data/host/execute": {
       "types": "./dist/modules/data/host/execute.d.ts",
       "import": "./dist/modules/data/host/execute.js"
-    },
-    "./office/host/history-selection": {
-      "types": "./dist/modules/office/host/history-selection.d.ts",
-      "import": "./dist/modules/office/host/history-selection.js"
     },
     "./office/host/preference-history": {
       "types": "./dist/modules/office/host/preference-history.d.ts",

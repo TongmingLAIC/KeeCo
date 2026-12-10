@@ -1251,6 +1251,7 @@ export function buildTrustedChatEntries(
       actor: {
         type: 'human',
         id: localOwner.scope.userId,
+        senderDevice: { id: localOwner.deviceId, label: localOwner.deviceName },
         ...(authority ? { authorityCeiling: await authority() } : {})
       }
     };

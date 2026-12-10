@@ -176,7 +176,7 @@ function setup(initial = '/', settingsRoutes?: RouteObject[]) {
     { path: '/settings', element: <Editor name="设置" /> },
     { path: '/memory/personal', element: <Editor name="记忆" /> },
     { path: '/automations', element: <Editor name="自动化" /> },
-    { path: '/kee', element: <Editor name="Kee" /> },
+    { path: '/kee', element: <Editor name="KeeBot" /> },
     { path: '/projects', element: <Editor name="项目" /> },
     { path: '/applications', element: <Editor name="应用" /> },
     {
@@ -226,9 +226,8 @@ it('keeps the home draft editable while history loads independently', async () =
   const draft = await screen.findByLabelText<HTMLInputElement>('首页草稿');
   expect(rail.closest('[inert]')).toBeNull();
   expect(draft.closest('[inert]')).toBeNull();
-  expect(
-    within(screen.getByRole('navigation', { name: '会话历史' })).getByRole('status').textContent
-  ).toBe('读取中…');
+  const history = within(screen.getByRole('navigation', { name: '会话历史' }));
+  expect(history.getByText('读取中…').closest('[role="status"]')).toBeTruthy();
   fireEvent.change(draft, { target: { value: '等待时输入' } });
   await act(async () => finishHistory());
   expect(screen.getByLabelText('首页草稿')).toBe(draft);
@@ -245,7 +244,7 @@ it('opens project management as its own retained surface', async () => {
     Array.from(entries)
       .slice(0, 5)
       .map((entry) => entry.getAttribute('aria-label'))
-  ).toEqual(['主页', 'Kee', '项目', '文件', '知识']);
+  ).toEqual(['主页', 'KeeBot', '项目', '文件', '知识']);
   fireEvent.click(within(rail).getByRole('link', { name: '项目' }));
   await screen.findByLabelText('项目草稿');
   expect(
@@ -256,12 +255,12 @@ it('opens project management as its own retained surface', async () => {
   );
 });
 
-it('opens Kee from the rail and retains its selected view across session navigation', async () => {
+it('opens KeeBot from the rail and retains its selected view across session navigation', async () => {
   const router = setup();
   const rail = screen.getByRole('navigation', { name: '主导航' });
-  const link = within(rail).getByRole('link', { name: 'Kee' });
+  const link = within(rail).getByRole('link', { name: 'KeeBot' });
   fireEvent.click(link);
-  await screen.findByLabelText('Kee草稿');
+  await screen.findByLabelText('KeeBot草稿');
   expect(router.state.location.pathname).toBe('/kee');
   expect(link.getAttribute('aria-current')).toBe('page');
   await act(() => router.navigate('/kee?view=activity'));

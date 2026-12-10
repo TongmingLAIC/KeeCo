@@ -5,7 +5,8 @@ import type { ResidentAgentPackage } from './resident-agents.js';
 
 export function bundledResidentAgents(
   sessions: Pick<SessionStore, 'resolveAlias'>,
-  legacyOwners?: (owner: ResidentAgentOwner) => Promise<readonly string[]>
+  legacyOwners?: (owner: ResidentAgentOwner) => Promise<readonly string[]>,
+  host: { items?: boolean } = {}
 ): readonly ResidentAgentPackage[] {
   const assembly = loadKeePackage();
   const root = assembly.parts.get(assembly.root)!;
@@ -33,7 +34,7 @@ export function bundledResidentAgents(
       version: root.resource.metadata.version,
       name: root.display.name,
       spec: root.asset.definition,
-      defaultTasks: (resident) => keeAttentionDefaults(resident, skills),
+      defaultTasks: (resident) => keeAttentionDefaults(resident, skills, host),
       skills,
       async previousHome(owner) {
         for (const id of [owner.ownerId, ...((await legacyOwners?.(owner)) ?? [])]) {

@@ -1,5 +1,9 @@
 import { mobilePeerCommandSchema } from '@keeco/contracts/mobile-peer';
-import { peerErrorMessage, PeerSessionBindingSchema } from '@keeco/contracts';
+import {
+  peerErrorMessage,
+  PeerSessionBindingSchema,
+  PeerSessionResponseSchema
+} from '@keeco/contracts';
 import {
   ConnectedPeerSessions,
   PeerConnectionsCore,
@@ -19,6 +23,20 @@ import type { MobileSqliteDriver } from './sqlite-driver.js';
 import type { TrustedLocalOwnerView } from './trusted-entries.js';
 import type { TrustedEntryHandler } from './trusted-engine-core.js';
 import type { TrustedFacilities } from '../src/trusted-abi.js';
+import { validateTrustedSettlement } from '../src/trusted-abi.js';
+
+export function boundedPeerSessionResponse(method: 'GET' | 'POST', result: unknown): unknown {
+  if (method !== 'GET') return result;
+  const response = PeerSessionResponseSchema.safeParse(result);
+  if (!response.success || response.data.status >= 300) return result;
+  const settlement = validateTrustedSettlement({
+    kind: 'completion',
+    callId: 'x'.repeat(128),
+    ok: true,
+    result
+  });
+  return settlement.ok ? result : { status: 413, body: { code: 'peer_response_too_large' } };
+}
 
 /** Same plugin core and original session services, composed inside the native trusted realm. */
 export async function openTrustedPeers(deps: {
@@ -131,7 +149,10 @@ export async function openTrustedPeers(deps: {
       }
       if (parsed.data.action === 'sync-resources')
         throw new PeerTrustError('peer_operation_unavailable', 409);
-      return await peer.command(token, parsed.data.action, parsed.data.input);
+      const result = await peer.command(token, parsed.data.action, parsed.data.input);
+      return parsed.data.action === 'sessions-request'
+        ? boundedPeerSessionResponse(parsed.data.input.method, result)
+        : result;
     } catch (error) {
       return {
         ok: false,
