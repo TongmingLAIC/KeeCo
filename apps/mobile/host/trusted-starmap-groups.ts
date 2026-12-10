@@ -1,10 +1,11 @@
 import { starmapGroupCommandSchema, type StarmapAgentDirectory } from '@keeco/contracts';
 import {
+  StarmapAgentGroups,
   StarmapGroupError,
-  openLocalStarmapGroups,
   starmapLocalScope,
   starmapNativeMemberId
 } from '@keeco/plugins/starmap/store';
+import { applyStarmapSchema } from '@keeco/local-schema';
 import { sqliteEngine, type SqliteDriverPort } from '@keeco/storage/driver';
 import type { TrustedLocalOwnerView } from './trusted-entries.js';
 import type { TrustedEntryHandler } from './trusted-engine-core.js';
@@ -14,7 +15,8 @@ export async function openTrustedStarmapGroups(
   driver: SqliteDriverPort,
   resolveOwner: () => Promise<TrustedLocalOwnerView | null>
 ): Promise<TrustedEntryHandler> {
-  const groups = await openLocalStarmapGroups(driver, sqliteEngine(driver));
+  await applyStarmapSchema(driver);
+  const groups = new StarmapAgentGroups(sqliteEngine(driver));
   const candidates = [
     { id: starmapNativeMemberId(trustedBuiltInAgent.id), name: trustedBuiltInAgent.name }
   ];

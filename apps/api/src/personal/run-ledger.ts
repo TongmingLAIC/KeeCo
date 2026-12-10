@@ -260,7 +260,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
     const previewHub = new SessionPreviewHub();
     localRuns = {
       runs,
-      ledger: sqliteRunLedger,
+      ledger: localLedger,
       humanDecisions,
       governedProviders,
       applyCatalogRoutes,
@@ -332,7 +332,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
         sessions: sessions.store,
         decisions: humanDecisions,
         orchestrator: {
-          ledger: sqliteRunLedger,
+          ledger: localLedger,
           preview: createPersonalLocalSessionPreviewPort({ hub: previewHub, runs: runs.store }),
           approvals: d.localPermissions
             ? {
@@ -415,7 +415,7 @@ export async function composeRunRouting(
   if (d.localRuns && d.runOrchestration?.orchestrator) {
     const {
       runs,
-      ledger: sqliteRunLedger,
+      ledger: localLedger,
       humanDecisions,
       governedProviders,
       applyCatalogRoutes,

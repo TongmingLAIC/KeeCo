@@ -32,4 +32,5 @@ export {
 export { applySkillHubContributionSchema } from './skill-hub-contributions.js';
 export { applySkillHubSchema } from './skill-hub.js';
 export { applySkillPublicationSchema } from './skill-publications.js';
+export { applyStarmapSchema } from './starmap.js';
 export { applyWhiteboardSchema } from './whiteboard.js';
