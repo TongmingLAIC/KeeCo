@@ -367,8 +367,11 @@ type CellEdit =
       type: 'setDataValidation';
       sheetId: string;
       range: string;
-      kind: 'list' | 'none' | 'whole' | 'decimal';
+      kind: 'list' | 'listSource' | 'none' | 'whole' | 'decimal';
       values?: string[];
+      /** A1 reference the dropdown reads its options from, for kind 'listSource'.
+       *  `$A$1:$A$10` reads this sheet, `Data!$A$1:$A$10` another tab. */
+      source?: string;
       /** Numeric rule comparison; present for whole/decimal. */
       operator?:
         | 'between'
@@ -396,6 +399,7 @@ type CellEdit =
             fill: string;
           }
         | { preset: 'duplicate' | 'unique'; fill: string }
+        | { expression: string; fill: string }
         | 'none';
     }
   | {
@@ -823,7 +827,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
               ...(command['type'] === 'reorderRangeRows' ? ['sourceRows'] : []),
               ...(command['type'] === 'setAutoFilter' ? ['enabled'] : []),
               ...(command['type'] === 'setDataValidation'
-                ? ['kind', 'values', 'operator', 'value1', 'value2']
+                ? ['kind', 'values', 'source', 'operator', 'value1', 'value2']
                 : []),
               ...(command['type'] === 'setConditionalFormat' ? ['rule'] : []),
               ...(command['type'] === 'setRangeValues' ? ['values', 'parseFormulas'] : []),
@@ -843,14 +847,18 @@ function parseCellEdits(raw: unknown): CellEdit[] {
                 ? ['duplicate', 'unique'].includes(
                     (command['rule'] as Record<string, unknown>)['preset'] as string
                   )
-                : CONDITIONAL_OPERATORS.has(
-                    (command['rule'] as Record<string, unknown>)['operator'] as string
-                  ) &&
-                  typeof (command['rule'] as Record<string, unknown>)['value1'] === 'string' &&
-                  (!CONDITIONAL_TWO_BOUND.has(
-                    (command['rule'] as Record<string, unknown>)['operator'] as string
-                  ) ||
-                    typeof (command['rule'] as Record<string, unknown>)['value2'] === 'string')) &&
+                : (command['rule'] as Record<string, unknown>)['expression'] !== undefined
+                  ? typeof (command['rule'] as Record<string, unknown>)['expression'] ===
+                      'string' && (command['rule'] as Record<string, unknown>)['expression'] !== ''
+                  : CONDITIONAL_OPERATORS.has(
+                      (command['rule'] as Record<string, unknown>)['operator'] as string
+                    ) &&
+                    typeof (command['rule'] as Record<string, unknown>)['value1'] === 'string' &&
+                    (!CONDITIONAL_TWO_BOUND.has(
+                      (command['rule'] as Record<string, unknown>)['operator'] as string
+                    ) ||
+                      typeof (command['rule'] as Record<string, unknown>)['value2'] ===
+                        'string')) &&
               typeof (command['rule'] as Record<string, unknown>)['fill'] === 'string' &&
               /^#[0-9A-Fa-f]{6}$/.test(
                 (command['rule'] as Record<string, unknown>)['fill'] as string
@@ -872,7 +880,8 @@ function parseCellEdits(raw: unknown): CellEdit[] {
                   !item.includes(',')
               )) ||
             ((command['kind'] === 'whole' || command['kind'] === 'decimal') &&
-              validValidationRule(command))
+              validValidationRule(command)) ||
+            (command['kind'] === 'listSource' && validListSource(command['source']))
           )) ||
         (!bounds && !(command['type'] === 'setPrintArea' && command['range'] === ''))
       )
@@ -1556,6 +1565,63 @@ function validValidationRule(command: Record<string, unknown>): boolean {
   if (operator !== 'between' && operator !== 'notBetween') return command['value2'] === undefined;
   const value2 = command['value2'];
   return typeof value2 === 'number' && Number.isFinite(value2);
+}
+
+/** A list-source reference: `$A$1:$A$10` on this sheet, `Data!$A$1:$A$10` or
+ *  `'Q1 Data'!$A$1:$A$10` on another. Absolute markers are optional because
+ *  Excel accepts both, but the address must be a cell range or a defined name
+ *  and never a union, so a malformed token cannot reach `formula1`. */
+function validListSource(source: unknown): boolean {
+  if (typeof source !== 'string') return false;
+  const trimmed = source.trim();
+  if (!trimmed || [...trimmed].length > 255 || !validCellText(trimmed)) return false;
+  if (trimmed.startsWith('=')) return false;
+  return listSourceAddress(trimmed) !== null;
+}
+
+/** Split a list source into its sheet qualifier (absent for this sheet) and its
+ *  address, or return null when the text is not a plain A1 range. */
+function listSourceAddress(source: string): { sheet?: string; address: string } | null {
+  const text = source.trim();
+  let rest = text;
+  let sheet: string | undefined;
+  if (rest.startsWith("'")) {
+    let index = 1;
+    let name = '';
+    let closed = false;
+    while (index < rest.length) {
+      if (rest[index] === "'") {
+        if (rest[index + 1] === "'") {
+          name += "'";
+          index += 2;
+          continue;
+        }
+        index += 1;
+        closed = true;
+        break;
+      }
+      name += rest[index];
+      index += 1;
+    }
+    if (!closed || !name || rest[index] !== '!') return null;
+    sheet = name;
+    rest = rest.slice(index + 1);
+  } else {
+    const bang = rest.lastIndexOf('!');
+    if (bang >= 0) {
+      const name = rest.slice(0, bang);
+      if (!/^[A-Za-z_\u0080-\uFFFF][A-Za-z0-9_.\u0080-\uFFFF]*$/.test(name)) return null;
+      sheet = name;
+      rest = rest.slice(bang + 1);
+    }
+  }
+  // A3:B7 style only: no unions, no whole-row/column spans, no stray operators.
+  const range = /^(\$?[A-Za-z]{1,3}\$?[1-9]\d*):(\$?[A-Za-z]{1,3}\$?[1-9]\d*)$/.exec(rest);
+  if (!range) return null;
+  // rangeBounds parses plain A1 (no `$` markers); strip them for the bounds
+  // check but keep the address as written so absolute references stay intact.
+  if (!rangeBounds(rest.replaceAll('$', ''))) return null;
+  return sheet === undefined ? { address: rest } : { sheet, address: rest };
 }
 
 /** A hyperlink target: an http(s)/mailto URL, a `#`-prefixed internal jump, or
@@ -5521,17 +5587,20 @@ function patchAutoFilter(source: Uint8Array, range: RangeBounds, enabled: boolea
 }
 
 /** Set a dropdown (list) validation over `range`, or clear validations on it.
- *  The list is written as an inline `formula1` so the file needs no extra
- *  defined name; items are comma-joined, which is why values may not contain a
- *  comma (the engine's validation rejects one). A matching existing entry is
- *  replaced in place; otherwise one `dataValidation` is appended to the sheet's
- *  single `dataValidations` container. */
+ *  `kind: 'list'` writes the options inline as a comma-joined `formula1`, which
+ *  is why values may not contain a comma (the engine's validation rejects one).
+ *  `kind: 'listSource'` writes an A1 reference instead, so the options stay in
+ *  a range another tab can own; the reference is left as written and follows
+ *  rename/delete through the worksheet reference rewrite. A matching existing
+ *  entry is replaced in place; otherwise one `dataValidation` is appended to the
+ *  sheet's single `dataValidations` container. */
 function patchDataValidation(
   source: Uint8Array,
   range: RangeBounds,
-  kind: 'list' | 'none' | 'whole' | 'decimal',
+  kind: 'list' | 'listSource' | 'none' | 'whole' | 'decimal',
   values: string[],
-  rule?: { operator: string; value1: number; value2?: number }
+  rule?: { operator: string; value1: number; value2?: number },
+  source_: string = ''
 ): Uint8Array {
   const root = parseXml(source);
   const ref = `${cellName(range.top, range.left)}:${cellName(range.bottom, range.right)}`;
@@ -5574,13 +5643,18 @@ function patchDataValidation(
       ? `<${name('dataValidation')} type="list" allowBlank="1" sqref="${ref}">` +
         `<${name('formula1')}>${escapeXmlText(`"${values.join(',').replaceAll('"', '""')}"`)}</${name('formula1')}>` +
         `</${name('dataValidation')}>`
-      : // whole/decimal: a cellIs rule with the numeric bounds in formula1/2.
-        `<${name('dataValidation')} type="${kind}" operator="${rule!.operator}" allowBlank="1" sqref="${ref}">` +
-        `<${name('formula1')}>${escapeXmlText(String(rule!.value1))}</${name('formula1')}>` +
-        (rule!.value2 === undefined
-          ? ''
-          : `<${name('formula2')}>${escapeXmlText(String(rule!.value2))}</${name('formula2')}>`) +
-        `</${name('dataValidation')}>`;
+      : kind === 'listSource'
+        ? // A range reference stays unquoted so Excel resolves it as a source.
+          `<${name('dataValidation')} type="list" allowBlank="1" sqref="${ref}">` +
+          `<${name('formula1')}>${escapeXmlText(source_.trim())}</${name('formula1')}>` +
+          `</${name('dataValidation')}>`
+        : // whole/decimal: a cellIs rule with the numeric bounds in formula1/2.
+          `<${name('dataValidation')} type="${kind}" operator="${rule!.operator}" allowBlank="1" sqref="${ref}">` +
+          `<${name('formula1')}>${escapeXmlText(String(rule!.value1))}</${name('formula1')}>` +
+          (rule!.value2 === undefined
+            ? ''
+            : `<${name('formula2')}>${escapeXmlText(String(rule!.value2))}</${name('formula2')}>`) +
+          `</${name('dataValidation')}>`;
   if (entries.length)
     return applyBytePatches(
       source,
@@ -5652,7 +5726,12 @@ type CellIsFormatRule = {
 
 type PresetFormatRule = { preset: 'duplicate' | 'unique'; fill: string };
 
-type ConditionalFormatRule = CellIsFormatRule | PresetFormatRule;
+/** A formula rule: the fill applies to every cell in the range for which
+ *  `expression` evaluates true. Relative addresses stay relative, so
+ *  `$B2>100` shades a whole row from its B column. */
+type ExpressionFormatRule = { expression: string; fill: string };
+
+type ConditionalFormatRule = CellIsFormatRule | PresetFormatRule | ExpressionFormatRule;
 
 /** Write numeric inputs as numbers and all other inputs as escaped Excel text literals. */
 function conditionalFormulaLiteral(value: string): string {
@@ -5789,12 +5868,16 @@ function patchConditionalFormat(
   const cfRule =
     'preset' in rule
       ? `<${name('cfRule')} type="${rule.preset === 'duplicate' ? 'duplicateValues' : 'uniqueValues'}" dxfId="${dxfId}" priority="${priority}"/>`
-      : `<${name('cfRule')} type="cellIs" dxfId="${dxfId}" priority="${priority}" operator="${rule.operator}">` +
-        (CONDITIONAL_TWO_BOUND.has(rule.operator)
-          ? `<${name('formula')}>${escapeXmlText(conditionalFormulaLiteral(rule.value1))}</${name('formula')}>` +
-            `<${name('formula')}>${escapeXmlText(conditionalFormulaLiteral(rule.value2 ?? rule.value1))}</${name('formula')}>`
-          : `<${name('formula')}>${escapeXmlText(conditionalFormulaLiteral(rule.value1))}</${name('formula')}>`) +
-        `</${name('cfRule')}>`;
+      : 'expression' in rule
+        ? `<${name('cfRule')} type="expression" dxfId="${dxfId}" priority="${priority}">` +
+          `<${name('formula')}>${escapeXmlText(rule.expression)}</${name('formula')}>` +
+          `</${name('cfRule')}>`
+        : `<${name('cfRule')} type="cellIs" dxfId="${dxfId}" priority="${priority}" operator="${rule.operator}">` +
+          (CONDITIONAL_TWO_BOUND.has(rule.operator)
+            ? `<${name('formula')}>${escapeXmlText(conditionalFormulaLiteral(rule.value1))}</${name('formula')}>` +
+              `<${name('formula')}>${escapeXmlText(conditionalFormulaLiteral(rule.value2 ?? rule.value1))}</${name('formula')}>`
+            : `<${name('formula')}>${escapeXmlText(conditionalFormulaLiteral(rule.value1))}</${name('formula')}>`) +
+          `</${name('cfRule')}>`;
   const markup = `<${name('conditionalFormatting')} sqref="${ref}">${cfRule}</${name('conditionalFormatting')}>`;
   if (blocks.length)
     return {
@@ -11979,13 +12062,14 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
     required: ['type', 'sheetId', 'range', 'kind'],
     additionalProperties: false,
     description:
-      'Add a data validation over a range, or clear the validations on it with kind "none". kind "list" takes values (1–32 dropdown options, each up to 255 characters and without a comma; the list is comma-joined inline). kind "whole" or "decimal" takes a numeric rule: operator (between, notBetween, greaterThan, lessThan, greaterThanOrEqual, lessThanOrEqual, equal, notEqual), value1, and value2 for the two between operators. Re-applying to the same range replaces the entry.',
+      'Add a data validation over a range, or clear the validations on it with kind "none". kind "list" takes values (1–32 dropdown options, each up to 255 characters and without a comma; the list is comma-joined inline). kind "listSource" takes source, an A1 range reference such as "$A$1:$A$10" (this sheet) or "Data!$A$1:$A$10" (another tab); the dropdown reads its options from that range. kind "whole" or "decimal" takes a numeric rule: operator (between, notBetween, greaterThan, lessThan, greaterThanOrEqual, lessThanOrEqual, equal, notEqual), value1, and value2 for the two between operators. Re-applying to the same range replaces the entry.',
     properties: {
       type: { const: 'setDataValidation' },
       sheetId: { type: 'string' },
       range: { type: 'string' },
-      kind: { type: 'string', enum: ['list', 'none', 'whole', 'decimal'] },
+      kind: { type: 'string', enum: ['list', 'listSource', 'none', 'whole', 'decimal'] },
       values: { type: 'array', items: { type: 'string' } },
+      source: { type: 'string' },
       operator: {
         type: 'string',
         enum: [
@@ -12008,7 +12092,7 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
     required: ['type', 'sheetId', 'range', 'rule'],
     additionalProperties: false,
     description:
-      'Add a conditional-format rule over a range, or clear the rules on it with rule "none". A cellIs rule compares the cell value with operator (greaterThan, lessThan, between, notBetween, greaterThanOrEqual, lessThanOrEqual, equal, notEqual) against value1 (and value2 for between/notBetween); a preset rule with preset "duplicate" or "unique" marks cells whose value repeats or does not repeat in the range. Either paints the fill "#RRGGBB" when it matches. Re-applying to the same range replaces its rule.',
+      'Add a conditional-format rule over a range, or clear the rules on it with rule "none". A cellIs rule compares the cell value with operator (greaterThan, lessThan, between, notBetween, greaterThanOrEqual, lessThanOrEqual, equal, notEqual) against value1 (and value2 for between/notBetween); a preset rule with preset "duplicate" or "unique" marks cells whose value repeats or does not repeat in the range; an expression rule shades every cell whose formula evaluates true. Each paints the fill "#RRGGBB" when it matches. Re-applying to the same range replaces its rule.',
     properties: {
       type: { const: 'setConditionalFormat' },
       sheetId: { type: 'string' },
@@ -12045,6 +12129,15 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
             additionalProperties: false,
             properties: {
               preset: { type: 'string', enum: ['duplicate', 'unique'] },
+              fill: { type: 'string', pattern: '^#[0-9A-Fa-f]{6}$' }
+            }
+          },
+          {
+            type: 'object',
+            required: ['expression', 'fill'],
+            additionalProperties: false,
+            properties: {
+              expression: { type: 'string', minLength: 1 },
               fill: { type: 'string', pattern: '^#[0-9A-Fa-f]{6}$' }
             }
           }
@@ -13966,7 +14059,8 @@ export class XlsxFormatEngine {
             bounds,
             command.kind,
             command.values ?? [],
-            rule
+            rule,
+            command.source ?? ''
           )
         });
         continue;
