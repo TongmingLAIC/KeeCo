@@ -486,6 +486,16 @@ export function registerAgentAttachmentRoutes(
   app.get('/api/self/v1/agent-attachments/text', authorized('files.read', textContent));
   app.post('/api/v1/agent-attachments/parse/retry', authorized('files.manage', retryParse));
   app.post('/api/self/v1/agent-attachments/parse/retry', authorized('files.manage', retryParse));
-  app.get('/api/v1/agent-attachments/download', authorized('files.read', download));
-  app.get('/api/self/v1/agent-attachments/download', authorized('files.read', download));
+  // Binary/range download: bytes stay untouched by the response compression
+  // registered in app-core (arbitrary media types, byte-exact ranges).
+  app.get(
+    '/api/v1/agent-attachments/download',
+    { compress: false },
+    authorized('files.read', download)
+  );
+  app.get(
+    '/api/self/v1/agent-attachments/download',
+    { compress: false },
+    authorized('files.read', download)
+  );
 }
