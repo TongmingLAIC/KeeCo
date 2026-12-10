@@ -6013,6 +6013,30 @@ it('opens the read-only slideshow from the ribbon View menu and pages through it
   await waitFor(() => expect(screen.queryByRole('dialog', { name: '文档演示' })).toBeNull());
 });
 
+it('shows live word, paragraph and table counts from the ribbon View menu', async () => {
+  view.result!.inspect = {
+    ...view.result!.inspect,
+    blocks: [
+      { blockId: 'p1', type: 'paragraph', text: '第一段文字', editable: true },
+      { blockId: 'p2', type: 'paragraph', text: '第二段 ab', editable: true },
+      { blockId: 't1', type: 'table', editable: false }
+    ]
+  };
+  render(<OfficeDocumentEditor documentId="word" name="字数.docx" onClose={() => {}} />);
+  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  await chooseWordToolbar('专业工具栏');
+  fireEvent.click(screen.getByRole('tab', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('button', { name: '字数统计' }));
+  const dialog = await screen.findByRole('dialog', { name: '字数统计' });
+  // '第一段文字' (5) + '第二段 ab' (6 incl. the space) = 11 characters; 10 without spaces.
+  expect(within(dialog).getByText('11')).toBeTruthy();
+  expect(within(dialog).getByText('10')).toBeTruthy();
+  expect(within(dialog).getByText('段落数')).toBeTruthy();
+  expect(within(dialog).getByText('2')).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '字数统计' })).toBeNull());
+});
+
 it('keeps the Insert menu 目录 entry inactive when the document has no headings', async () => {
   // The default view has only a plain body paragraph.
   render(<OfficeDocumentEditor documentId="word" name="无标题.docx" onClose={() => {}} />);
