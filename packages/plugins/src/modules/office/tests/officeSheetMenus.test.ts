@@ -564,6 +564,39 @@ it('inserts columns left and right of the selection when a handler is supplied',
   expect(insertColumns).toHaveBeenLastCalledWith({ at: 4, count: 3 });
 });
 
+it('edits the active cell link through the insert menu', () => {
+  const edit = vi.fn();
+  const items = officeSheetInsertItems('A1:B3', false, undefined, undefined, undefined, undefined, {
+    edit,
+    cell: 'B2'
+  }) as Array<Item & { key?: string }>;
+  const link = items.find((item) => item.key === 'insert-link')!;
+  expect(String(link.label)).toBe('链接');
+  link.onClick!();
+  expect(edit).toHaveBeenLastCalledWith('B2');
+});
+
+it('labels the link entry as 编辑链接 when the cell already has one', () => {
+  const items = officeSheetInsertItems('A1:B3', false, undefined, undefined, undefined, undefined, {
+    edit: vi.fn(),
+    cell: 'A1',
+    current: 'https://example.com'
+  }) as Array<Item & { key?: string }>;
+  const link = items.find((item) => item.key === 'insert-link')!;
+  expect(String(link.label)).toBe('编辑链接');
+});
+
+it('keeps the link entry pending without a cell handler', () => {
+  const items = officeSheetInsertItems('A1:B3') as Array<{
+    key?: string;
+    disabled?: boolean;
+    children?: unknown;
+  }>;
+  const link = items.find((item) => item.key === 'insert-object:2')!;
+  expect(link.disabled).toBe(true);
+  expect(link.children).toBeUndefined();
+});
+
 it('toggles the selected rows through the view submenu', () => {
   const onToggle = vi.fn();
   const onShowAll = vi.fn();
