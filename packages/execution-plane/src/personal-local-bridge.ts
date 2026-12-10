@@ -122,6 +122,11 @@ export interface PersonalLocalBridgedRunRouterOptions {
    * bridge-kind run that is the R09.2 terminal refusal.
    */
   readonly waitingForDecision?: (runId: string) => Promise<boolean>;
+  /**
+   * Whether the active generation can persist a bridged session. While it
+   * cannot, a bridge-sealed run waits for an owner that can.
+   */
+  readonly sessionPersistence?: () => boolean;
   readonly agentOptionsOf: (
     binding: ExecutionBinding
   ) => AgentOptions | null | Promise<AgentOptions | null>;
@@ -264,6 +269,8 @@ export function createPersonalLocalBridgedRunRouter(
       }
       const driverRoute = routeBeforeHarness(run.executionKind, run.binding);
       if (driverRoute) return driverRoute;
+      if (bridgeSealed && options.sessionPersistence && !options.sessionPersistence())
+        return 'unrouted';
       const agentOptions = run.binding ? await options.agentOptionsOf(run.binding) : null;
       if (!agentOptions) {
         // R09.2: a durable condition, not a topology one — for a sealed or
