@@ -208,3 +208,59 @@ test('rejects an invalid fill color', () => {
     ])
   ).toThrow();
 });
+
+test('writes a notBetween rule with two formulas', () => {
+  const saved = engine.apply(fixture(), [
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'C1:C5',
+      rule: { operator: 'notBetween', value1: '10', value2: '20', fill: '#00FF00' }
+    }
+  ]);
+  const sheet = sheetXml(saved.document);
+  expect(sheet).toContain('operator="notBetween"');
+  expect(sheet).toContain('<formula>10</formula>');
+  expect(sheet).toContain('<formula>20</formula>');
+});
+
+test('writes the extended single-bound operators', () => {
+  for (const operator of ['greaterThanOrEqual', 'lessThanOrEqual', 'equal', 'notEqual'] as const) {
+    const saved = engine.apply(fixture(), [
+      {
+        type: 'setConditionalFormat',
+        sheetId: 's1',
+        range: 'B2:B10',
+        rule: { operator, value1: '7', fill: '#FF0000' }
+      }
+    ]);
+    const sheet = sheetXml(saved.document);
+    expect(sheet).toContain(`operator="${operator}"`);
+    expect(sheet).toContain('<formula>7</formula>');
+    // A single-bound operator carries exactly one formula.
+    expect(sheet.match(/<formula>/g)).toHaveLength(1);
+  }
+});
+
+test('rejects a between operator missing value2 and an unknown operator', () => {
+  expect(() =>
+    engine.apply(fixture(), [
+      {
+        type: 'setConditionalFormat',
+        sheetId: 's1',
+        range: 'B2',
+        rule: { operator: 'notBetween', value1: '1', fill: '#FF0000' }
+      }
+    ])
+  ).toThrow();
+  expect(() =>
+    engine.apply(fixture(), [
+      {
+        type: 'setConditionalFormat',
+        sheetId: 's1',
+        range: 'B2',
+        rule: { operator: 'approx' as never, value1: '1', fill: '#FF0000' }
+      }
+    ])
+  ).toThrow();
+});
