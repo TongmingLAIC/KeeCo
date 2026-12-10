@@ -14,7 +14,6 @@ import type { Pool } from 'pg';
 import { createPool, postgresEngine } from '@keeco/storage';
 import { LifecycleCoordinator, managementIntentDigest } from '@keeco/harness';
 import { HarnessInstallationService, SqlControlGate } from '@keeco/plugin-platform';
-import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;

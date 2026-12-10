@@ -2137,7 +2137,8 @@ export const sessionItemsTable = defineTable({
     item_status: { type: 'text', nullable: true, generated: true },
     approval_status: { type: 'text', nullable: true, generated: true },
     plugin_state: { type: 'text', nullable: true, generated: true },
-    needs_attention: { type: 'boolean', nullable: true, generated: true }
+    needs_attention: { type: 'boolean', nullable: true, generated: true },
+    project_file_receipt: { type: 'boolean', nullable: true, generated: true }
   }
 });
 

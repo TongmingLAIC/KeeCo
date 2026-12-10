@@ -1,3 +1,6 @@
+-- The rewrite and the index build exceed the pool's 5s statement_timeout on a populated table.
+SET LOCAL statement_timeout = '5min';
+
 ALTER TABLE session_items ADD COLUMN project_file_receipt boolean GENERATED ALWAYS AS (
   COALESCE(kind = 'call' AND payload ->> 'status' = 'succeeded'
     AND payload ->> 'tool' IN ('project.files.write', 'project.files.edit'), false)

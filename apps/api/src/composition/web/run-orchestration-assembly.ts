@@ -257,6 +257,8 @@ export function assembleRunLedger(deps: RunOrchestrationAssemblyDeps) {
   };
 }
 
+export type RunLedgerAssembly = ReturnType<typeof assembleRunLedger>;
+
 /** Routes accepted runs onto the orchestrator the runOrchestration stage built. */
 export function assembleRunRouting(
   deps: RunOrchestrationAssemblyDeps &

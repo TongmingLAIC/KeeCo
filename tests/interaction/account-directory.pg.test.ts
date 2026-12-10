@@ -8,7 +8,6 @@ import { createPool, postgresEngine } from '@keeco/storage';
 import type { Pool } from 'pg';
 import { newEntityId } from '@keeco/ids';
 import { AccountParticipationService, SqlIdentityStore, hashPassword } from '@keeco/identity';
-import { migrateTestSchema } from '../helpers/bounded-test-database.js';
 
 /**
  * PG truth for the interaction account directory (AGENTS.md accountId 边界,

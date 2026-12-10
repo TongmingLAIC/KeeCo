@@ -31,6 +31,7 @@ const resolve = {
 const SERIAL_FILES = [
   'tests/session-plan-execution.test.ts',
   'tests/resident-agent-host.test.ts',
+  'tests/resident-attention.test.ts',
   'tests/automation-execution.pg.test.ts',
   // Full application fixtures share a bounded host-boot lane.
   'tests/core-memory.pg.test.ts',

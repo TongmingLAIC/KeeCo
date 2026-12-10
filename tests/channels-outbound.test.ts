@@ -26,7 +26,7 @@ import {
   type RunLaunchRequest,
   type RunOutcome
 } from '@keeco/channels';
-import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import { migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /**
  * P15 batch 2 contract: channel outbound outbox + fenced run-completion

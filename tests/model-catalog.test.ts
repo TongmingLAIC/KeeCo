@@ -28,7 +28,6 @@ import {
   type ModelCatalogStore
 } from '@keeco/model-gateway';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
-import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /**
  * P03 contract suite. Runs against the in-memory store, the SQLite store and, when

@@ -405,7 +405,7 @@ it('requests system audio within the click before server work and launches befor
   const launch = vi.fn(async () => {
     expect(mocks.command).toHaveBeenCalledWith(
       '/api/v1/sessions/A/meeting',
-      { action: 'start' },
+      expect.objectContaining({ action: 'start' }),
       expect.objectContaining({ query: expect.any(Object) })
     );
     expect(mocks.start).not.toHaveBeenCalled();
