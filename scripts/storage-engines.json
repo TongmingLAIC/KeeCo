@@ -454,6 +454,7 @@
     "apps/api/src/local-managed-documents.ts",
     "apps/api/src/local-office-publication-review.ts",
     "apps/api/src/local-office-working-context.ts",
+    "apps/api/src/local-owner-items.ts",
     "apps/api/src/local-resource-directory.ts",
     "apps/api/src/local-revision-tasks.ts",
     "apps/api/src/memory-library-experience-ids.ts",

@@ -1,12 +1,6 @@
 import type { StarmapAgentGroup, StarmapAgentMember } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
-import {
-  applyDomainMigrations,
-  defineTable,
-  type DomainMigrationDatabase,
-  type EngineValue,
-  type StorageEngine
-} from '@keeco/storage/driver';
+import { defineTable, type EngineValue, type StorageEngine } from '@keeco/storage/driver';
 
 export const starmapAgentGroupsTable = defineTable({
   name: 'starmap_agent_groups',
@@ -170,17 +164,4 @@ export class StarmapAgentGroups {
         : new StarmapGroupError(404, 'starmap_group_not_found');
     }
   }
-}
-
-export async function openLocalStarmapGroups(
-  driver: DomainMigrationDatabase,
-  engine: StorageEngine
-) {
-  await applyDomainMigrations(driver, 'starmap-agent-groups', [
-    {
-      version: 1,
-      statements: engine.createTable(starmapAgentGroupsTable).map((sql) => ({ sql }))
-    }
-  ]);
-  return new StarmapAgentGroups(engine);
 }
