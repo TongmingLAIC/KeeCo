@@ -16,7 +16,7 @@ metadata:
       title: KeeCo Starweave
       description: Connect KeeCo devices and enterprises, and inspect neighboring nodes, link health, transport protocols, and shared resources.
 spec:
-  platforms: [macos, windows, ios, android, web]
+  platforms: [macos, windows, linux, ios, android, web]
   patches:
     insert:
       - id: keeco-starmap

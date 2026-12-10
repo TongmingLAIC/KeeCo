@@ -26255,7 +26255,7 @@ export const hostBundles: Record<
           }
         }
       },
-      digest: 'sha256:6bc340619c91b5d28bc8d34207c3126b62dee157ea75ce2cb68e6a37b81b9988',
+      digest: 'sha256:956b0641f0644ddd6609f4b20840e677a37a825802fd28d34ce79befdbf78cd1',
       components: [
         {
           id: 'host',
@@ -26289,7 +26289,7 @@ export const hostBundles: Record<
                 '连接 KeeCo 设备和企业，查看当前节点的上下游、连接状态、传输协议及授权资源。',
               purpose: 'integrations',
               specVersion: '1.1',
-              platforms: ['macos', 'windows', 'ios', 'android', 'web'],
+              platforms: ['macos', 'windows', 'linux', 'ios', 'android', 'web'],
               section: 'builtin',
               tags: [
                 { 'zh-CN': '连接', en: 'Connections' },
@@ -26380,8 +26380,8 @@ export const hostBundles: Record<
         {
           path: 'keeco.yaml',
           content:
-            'YXBpVmVyc2lvbjoga2VlY28uZGV2L3YxYWxwaGExCmtpbmQ6IFBsdWdpbgptZXRhZGF0YToKICBuYW1lOiBzdGFybWFwCiAgdGl0bGU6IEtlZUNvIOe7h+aYnwogIHZlcnNpb246IDEuMC4wCiAgaWNvbjogaWNvbi5zdmcKICBkZXNjcmlwdGlvbjog6L+e5o6lIEtlZUNvIOiuvuWkh+WSjOS8geS4mu+8jOafpeeci+W9k+WJjeiKgueCueeahOS4iuS4i+a4uOOAgei/nuaOpeeKtuaAgeOAgeS8oOi+k+WNj+iuruWPiuaOiOadg+i1hOa6kOOAggogIHB1cnBvc2U6IGludGVncmF0aW9ucwogIHNlY3Rpb246IGJ1aWx0aW4KICB0YWdzOgogICAgemgtQ046IFvov57mjqUsIOaLk+aJkSwg6K6+5aSHLCDkvIHkuJpdCiAgICBlbjogW0Nvbm5lY3Rpb25zLCBUb3BvbG9neSwgRGV2aWNlcywgRW50ZXJwcmlzZV0KICBpMThuOgogICAgZW46CiAgICAgIHRpdGxlOiBLZWVDbyBTdGFyd2VhdmUKICAgICAgZGVzY3JpcHRpb246IENvbm5lY3QgS2VlQ28gZGV2aWNlcyBhbmQgZW50ZXJwcmlzZXMsIGFuZCBpbnNwZWN0IG5laWdoYm9yaW5nIG5vZGVzLCBsaW5rIGhlYWx0aCwgdHJhbnNwb3J0IHByb3RvY29scywgYW5kIHNoYXJlZCByZXNvdXJjZXMuCnNwZWM6CiAgcGxhdGZvcm1zOiBbbWFjb3MsIHdpbmRvd3MsIGlvcywgYW5kcm9pZCwgd2ViXQogIHBhdGNoZXM6CiAgICBpbnNlcnQ6CiAgICAgIC0gaWQ6IGtlZWNvLXN0YXJtYXAKICAgICAgICBuYW1lOiAnQGtlZWNvL3BsdWdpbnMvc3Rhcm1hcCcK',
-          digest: 'sha256:3536d23a7a9e7c34d776cf7e01e75b5b5c82615b0f60aa12f7d17378904ca84c',
+            'YXBpVmVyc2lvbjoga2VlY28uZGV2L3YxYWxwaGExCmtpbmQ6IFBsdWdpbgptZXRhZGF0YToKICBuYW1lOiBzdGFybWFwCiAgdGl0bGU6IEtlZUNvIOe7h+aYnwogIHZlcnNpb246IDEuMC4wCiAgaWNvbjogaWNvbi5zdmcKICBkZXNjcmlwdGlvbjog6L+e5o6lIEtlZUNvIOiuvuWkh+WSjOS8geS4mu+8jOafpeeci+W9k+WJjeiKgueCueeahOS4iuS4i+a4uOOAgei/nuaOpeeKtuaAgeOAgeS8oOi+k+WNj+iuruWPiuaOiOadg+i1hOa6kOOAggogIHB1cnBvc2U6IGludGVncmF0aW9ucwogIHNlY3Rpb246IGJ1aWx0aW4KICB0YWdzOgogICAgemgtQ046IFvov57mjqUsIOaLk+aJkSwg6K6+5aSHLCDkvIHkuJpdCiAgICBlbjogW0Nvbm5lY3Rpb25zLCBUb3BvbG9neSwgRGV2aWNlcywgRW50ZXJwcmlzZV0KICBpMThuOgogICAgZW46CiAgICAgIHRpdGxlOiBLZWVDbyBTdGFyd2VhdmUKICAgICAgZGVzY3JpcHRpb246IENvbm5lY3QgS2VlQ28gZGV2aWNlcyBhbmQgZW50ZXJwcmlzZXMsIGFuZCBpbnNwZWN0IG5laWdoYm9yaW5nIG5vZGVzLCBsaW5rIGhlYWx0aCwgdHJhbnNwb3J0IHByb3RvY29scywgYW5kIHNoYXJlZCByZXNvdXJjZXMuCnNwZWM6CiAgcGxhdGZvcm1zOiBbbWFjb3MsIHdpbmRvd3MsIGxpbnV4LCBpb3MsIGFuZHJvaWQsIHdlYl0KICBwYXRjaGVzOgogICAgaW5zZXJ0OgogICAgICAtIGlkOiBrZWVjby1zdGFybWFwCiAgICAgICAgbmFtZTogJ0BrZWVjby9wbHVnaW5zL3N0YXJtYXAnCg==',
+          digest: 'sha256:fd7f307a9e77ab4d612f1632f97b29212692b850fada576faae8e970c7426f9a',
           mediaType: 'application/octet-stream'
         },
         {
@@ -26401,8 +26401,8 @@ export const hostBundles: Record<
         {
           path: 'keeco.v1alpha1.generated.patch.json',
           content:
-            'W3sia2VlY28iOnsiZGlzcGxheU5hbWUiOiJLZWVDbyDnu4fmmJ8iLCJzdW1tYXJ5Ijoi6L+e5o6lIEtlZUNvIOiuvuWkh+WSjOS8geS4mu+8jOafpeeci+W9k+WJjeiKgueCueeahOS4iuS4i+a4uOOAgei/nuaOpeeKtuaAgeOAgeS8oOi+k+WNj+iuruWPiuaOiOadg+i1hOa6kOOAgiIsInB1cnBvc2UiOiJpbnRlZ3JhdGlvbnMiLCJzcGVjVmVyc2lvbiI6IjEuMSIsInBsYXRmb3JtcyI6WyJtYWNvcyIsIndpbmRvd3MiLCJpb3MiLCJhbmRyb2lkIiwid2ViIl0sInNlY3Rpb24iOiJidWlsdGluIiwidGFncyI6W3siemgtQ04iOiLov57mjqUiLCJlbiI6IkNvbm5lY3Rpb25zIn0seyJ6aC1DTiI6IuaLk+aJkSIsImVuIjoiVG9wb2xvZ3kifSx7InpoLUNOIjoi6K6+5aSHIiwiZW4iOiJEZXZpY2VzIn0seyJ6aC1DTiI6IuS8geS4miIsImVuIjoiRW50ZXJwcmlzZSJ9XSwidHJhbnNsYXRpb25zIjp7ImVuIjp7ImRpc3BsYXlOYW1lIjoiS2VlQ28gU3RhcndlYXZlIiwic3VtbWFyeSI6IkNvbm5lY3QgS2VlQ28gZGV2aWNlcyBhbmQgZW50ZXJwcmlzZXMsIGFuZCBpbnNwZWN0IG5laWdoYm9yaW5nIG5vZGVzLCBsaW5rIGhlYWx0aCwgdHJhbnNwb3J0IHByb3RvY29scywgYW5kIHNoYXJlZCByZXNvdXJjZXMuIn19LCJjYXBhYmlsaXRpZXMiOltdfX0seyJpbnNlcnQiOlt7ImlkIjoia2VlY28tc3Rhcm1hcCIsIm5hbWUiOiJAa2VlY28vcGx1Z2lucy9zdGFybWFwIn1dfV0=',
-          digest: 'sha256:f287bb208882593cef3eb3e5b8b152f5fa7db7c0f7b6ba2ddd903c6692ec46fe',
+            'W3sia2VlY28iOnsiZGlzcGxheU5hbWUiOiJLZWVDbyDnu4fmmJ8iLCJzdW1tYXJ5Ijoi6L+e5o6lIEtlZUNvIOiuvuWkh+WSjOS8geS4mu+8jOafpeeci+W9k+WJjeiKgueCueeahOS4iuS4i+a4uOOAgei/nuaOpeeKtuaAgeOAgeS8oOi+k+WNj+iuruWPiuaOiOadg+i1hOa6kOOAgiIsInB1cnBvc2UiOiJpbnRlZ3JhdGlvbnMiLCJzcGVjVmVyc2lvbiI6IjEuMSIsInBsYXRmb3JtcyI6WyJtYWNvcyIsIndpbmRvd3MiLCJsaW51eCIsImlvcyIsImFuZHJvaWQiLCJ3ZWIiXSwic2VjdGlvbiI6ImJ1aWx0aW4iLCJ0YWdzIjpbeyJ6aC1DTiI6Iui/nuaOpSIsImVuIjoiQ29ubmVjdGlvbnMifSx7InpoLUNOIjoi5ouT5omRIiwiZW4iOiJUb3BvbG9neSJ9LHsiemgtQ04iOiLorr7lpIciLCJlbiI6IkRldmljZXMifSx7InpoLUNOIjoi5LyB5LiaIiwiZW4iOiJFbnRlcnByaXNlIn1dLCJ0cmFuc2xhdGlvbnMiOnsiZW4iOnsiZGlzcGxheU5hbWUiOiJLZWVDbyBTdGFyd2VhdmUiLCJzdW1tYXJ5IjoiQ29ubmVjdCBLZWVDbyBkZXZpY2VzIGFuZCBlbnRlcnByaXNlcywgYW5kIGluc3BlY3QgbmVpZ2hib3Jpbmcgbm9kZXMsIGxpbmsgaGVhbHRoLCB0cmFuc3BvcnQgcHJvdG9jb2xzLCBhbmQgc2hhcmVkIHJlc291cmNlcy4ifX0sImNhcGFiaWxpdGllcyI6W119fSx7Imluc2VydCI6W3siaWQiOiJrZWVjby1zdGFybWFwIiwibmFtZSI6IkBrZWVjby9wbHVnaW5zL3N0YXJtYXAifV19XQ==',
+          digest: 'sha256:e41f18e9998503687d9a0a8f7205821e056820afc12c0d6e44bdde8fabffac19',
           mediaType: 'application/json'
         }
       ],
