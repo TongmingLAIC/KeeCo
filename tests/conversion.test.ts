@@ -1200,3 +1200,24 @@ describe('skill candidate distillation and replay', () => {
     expect(evidence.unverifiedGeneralization).toHaveLength(3);
   });
 });
+
+describe('in-memory store tenant isolation', () => {
+  it('isolates jobs and events across tenants whose tenantId+id concatenations collide', async () => {
+    const ids = ['2-job', '-job'];
+    let idx = 0;
+    const { service, store } = makeHarness({ newId: () => ids[idx++]! });
+
+    const jobA = await service.create({ tenantId: 'tenant-1', userId: 'user-a' }, createCommand());
+    expect(jobA.id).toBe('2-job');
+
+    // Before the fix, `${tenantId}${id}` collides: 'tenant-1' + '2-job' === 'tenant-12' + '-job'.
+    await expect(store.getJob('tenant-12', '-job')).rejects.toMatchObject({
+      code: 'conversion_job_not_found'
+    });
+
+    const jobB = await service.create({ tenantId: 'tenant-12', userId: 'user-b' }, createCommand());
+    expect(jobB.id).toBe('-job');
+    expect((await store.getJob('tenant-1', '2-job')).ownerUserId).toBe('user-a');
+    expect((await store.getJob('tenant-12', '-job')).ownerUserId).toBe('user-b');
+  });
+});
