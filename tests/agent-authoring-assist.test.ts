@@ -255,8 +255,37 @@ describe('POST /api/v1/agents/authoring-assist', () => {
     const server = buildServer({ modelCall });
     const response = await post(server);
     expect(response.statusCode).toBe(502);
-    expect(response.json()).toMatchObject({ error: { code: 'authoring_assist_output_invalid' } });
+    expect(response.json()).toMatchObject({
+      error: {
+        code: 'authoring_assist_output_invalid',
+        detail: {
+          stage: 'shape',
+          fields: ['bogusField'],
+          issues: ['unrecognized_keys'],
+          modelCalls: 2,
+          repairCount: 1
+        }
+      }
+    });
+    // The raw model output stays out of the response; only field names and categories travel.
+    expect(response.body).not.toContain('"bogusField":true');
     expect(modelCall).toHaveBeenCalledTimes(2);
+    await server.close();
+  });
+
+  it('reports a JSON parse failure as its own diagnostic category', async () => {
+    const modelCall: ModelCall = vi.fn(async () => ({ content: '这不是 JSON' }));
+    const server = buildServer({ modelCall });
+    const response = await post(server);
+    expect(response.statusCode).toBe(502);
+    const body = response.json();
+    expect(body.error.code).toBe('authoring_assist_output_invalid');
+    expect(body.error.detail).toMatchObject({
+      stage: 'json',
+      issues: ['invalid_json'],
+      modelCalls: 2
+    });
+    expect(response.body).not.toContain('这不是 JSON');
     await server.close();
   });
 
@@ -299,7 +328,12 @@ describe('POST /api/v1/agents/authoring-assist', () => {
     });
     const response = await post(server);
     expect(response.statusCode).toBe(502);
-    expect(response.json()).toMatchObject({ error: { code: 'authoring_assist_failed' } });
+    expect(response.json()).toMatchObject({
+      error: {
+        code: 'authoring_assist_failed',
+        detail: { stage: 'model_call', modelCalls: 1, repairCount: 0 }
+      }
+    });
     expect(response.json().error.message).toContain('当前会话已不可使用 AI 自动创建');
     await server.close();
   });

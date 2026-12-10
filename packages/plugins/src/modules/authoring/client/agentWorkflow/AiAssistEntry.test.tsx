@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentAuthoringAssistResponse } from '@keeco/contracts';
 import { agentLifecycleApi } from '@keeco/plugins/authoring/client/api/agentLifecycle';
+import { ApiError } from '@keeco/shared/api/errors';
 import AgentWorkflowAuthoring from './AgentWorkflowAuthoring';
 
 // The create studio module statically imports the FlowGram canvas chain, whose
@@ -67,13 +68,21 @@ function renderStudio() {
           <AgentWorkflowAuthoring
             DebugConversation={() => null}
             tenantId="tenant-1"
-            kind="agent"
+            kind="studio"
             navigation={{
               agentLibraryHref: '/agents',
               agentBack: { href: '/agents', label: '返回' },
               agentEditorHref: () => '/agents/edit',
               workflowCreateHref: '/workflows/new',
-              workflowEditorHref: () => '/workflows/edit'
+              workflowEditorHref: () => '/workflows/edit',
+              workflowLibraryHref: '/workflows',
+              resourceLibraryHrefs: {
+                models: '/resources/models',
+                agents: '/resources/agents',
+                workflows: '/resources/workflows',
+                plugins: '/resources/plugins',
+                skills: '/resources/skills'
+              }
             }}
           />
         </AntApp>
@@ -94,7 +103,7 @@ function assistResponse(): AgentAuthoringAssistResponse {
         { kind: 'plugin', id: 'keeco-office', label: 'KeeCo-Office', sourceBadge: '内置' }
       ]
     },
-    receipt: { modelCalls: 1, repairCount: 0, usageComplete: true }
+    receipt: { modelCalls: 1, repairCount: 0, usage: { usageComplete: true } }
   };
 }
 
@@ -151,14 +160,14 @@ describe('AgentCreateStudio ✦ AI 自动创建 entry', () => {
           name: { zh: '首轮名称' },
           instruction: 'x'.repeat(30001)
         },
-        receipt: { modelCalls: 1, repairCount: 0, usageComplete: true }
+        receipt: { modelCalls: 1, repairCount: 0, usage: { usageComplete: true } }
       })
       .mockResolvedValueOnce({
         suggestions: {
           name: { zh: '重试名称' },
           instruction: '你是报销助手。'
         },
-        receipt: { modelCalls: 2, repairCount: 1, usageComplete: true }
+        receipt: { modelCalls: 2, repairCount: 1, usage: { usageComplete: true } }
       });
     renderStudio();
 
@@ -178,5 +187,36 @@ describe('AgentCreateStudio ✦ AI 自动创建 entry', () => {
     // The retried field takes the new value; the previously valid one stays.
     expect(screen.getAllByDisplayValue('首轮名称').length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByLabelText('此字段由 AI 生成').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('shows actionable failure copy with the server diagnostic summary', async () => {
+    vi.spyOn(agentLifecycleApi, 'authoringAssist').mockRejectedValue(
+      new ApiError(502, 'AI 生成结果未通过校验，请调整描述后重试或手工填写表单。', {
+        error: {
+          code: 'authoring_assist_output_invalid',
+          message: 'AI 生成结果未通过校验，请调整描述后重试或手工填写表单。',
+          requestId: 'req-1',
+          detail: {
+            stage: 'shape',
+            fields: ['instruction'],
+            issues: ['invalid_type'],
+            modelCalls: 2,
+            repairCount: 1
+          }
+        }
+      })
+    );
+    renderStudio();
+
+    fireEvent.click(await screen.findByRole('button', { name: /AI 自动创建/ }));
+    fireEvent.change(await screen.findByRole('textbox', { name: '用一段话描述你想创建的智能体' }), {
+      target: { value: '创建一个报销助手。' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: '生成建议' }));
+
+    expect(await screen.findByText(/未通过校验的字段：instruction/)).toBeTruthy();
+    expect(screen.getByText(/校验类别：invalid_type/)).toBeTruthy();
+    // The original actionable server copy stays in front of the diagnostic.
+    expect(screen.getByText(/请调整描述后重试或手工填写表单/)).toBeTruthy();
   });
 });

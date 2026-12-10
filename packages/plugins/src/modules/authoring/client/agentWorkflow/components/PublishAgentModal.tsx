@@ -141,10 +141,8 @@ export function PublishAgentModal({
                     setError(undefined);
                     try {
                       await onUsePersonal();
-                    } catch {
-                      setError(
-                        '暂时无法设置自己的使用配置，请重试。已发布版本与可见范围不受影响。'
-                      );
+                    } catch (useError) {
+                      setError(presentPublishError(useError));
                     } finally {
                       setOpening(false);
                     }
@@ -220,7 +218,36 @@ export function PublishAgentModal({
 
 function presentPublishError(error: unknown) {
   if (error instanceof AgentPublishFlowError) return error.message;
-  if (error instanceof ApiError && apiProblemCode(error) === 'agent_release_revoked')
-    return interfaceCopy('此版本已撤销，请更新配置并发布新版本。');
-  return '请稍后重试；当前已发布版本不会受到影响。';
+  if (error instanceof ApiError) {
+    if (apiProblemCode(error) === 'agent_release_revoked')
+      return interfaceCopy('此版本已撤销，请更新配置并发布新版本。');
+    // The server names the exact unsupported semantics after the prefix;
+    // surface them verbatim with the fix suggestion instead of the bare code.
+    if (apiProblemCode(error) === 'native_execution_unsupported')
+      return `${interfaceCopy('本机运行时尚不支持当前声明中的这些能力')}: ${nativeUnsupportedDetail(error)}。${interfaceCopy('请移除这些能力或改用支持的等价配置后重试；已发布版本不会受到影响。')}`;
+    // 404 = this host never mounted the publish step. A capability boundary,
+    // not a transient fault — say so instead of hinting at a retry.
+    if (error.isNotFound)
+      return interfaceCopy(
+        '当前宿主没有提供此发布步骤所需的服务能力，无法在这里完成发布；已发布版本不受影响。'
+      );
+    // Network failure or server fault: retrying may help; published releases
+    // stay untouched either way.
+    if (error.status === 0 || error.status >= 500)
+      return interfaceCopy('请稍后重试；当前已发布版本不会受到影响。');
+    // Every other failure carries a server-readable reason; show it verbatim
+    // instead of collapsing it into a generic retry hint.
+    const detail = error.message.trim();
+    if (detail) return detail;
+  }
+  return interfaceCopy('请稍后重试；当前已发布版本不会受到影响。');
+}
+
+/** Keep the named conformance failures from the enriched server message;
+ * other native_execution_unsupported variants keep their own server reason. */
+function nativeUnsupportedDetail(error: ApiError) {
+  const message = error.message.trim();
+  const prefix = 'native declaration requests runtime semantics that are not implemented:';
+  if (message.startsWith(prefix)) return message.slice(prefix.length).trim() || message;
+  return message;
 }

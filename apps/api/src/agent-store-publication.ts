@@ -75,15 +75,37 @@ export function agentStorePublisher(
     const result = existing
       ? { release: existing, replayed: true }
       : await lifecycle.publishRelease(command);
-    const receipt = await source.publish({
-      principal,
-      owner,
-      release: result.release,
-      visibility,
-      ...(body.dependencyBindings !== undefined
-        ? { dependencyBindings: body.dependencyBindings }
-        : {})
-    });
+    let receipt: Awaited<ReturnType<AgentPublicationSource['publish']>>;
+    try {
+      receipt = await source.publish({
+        principal,
+        owner,
+        release: result.release,
+        visibility,
+        ...(body.dependencyBindings !== undefined
+          ? { dependencyBindings: body.dependencyBindings }
+          : {})
+      });
+    } catch (error) {
+      // publishRelease already inserted the release row: a failed store
+      // publication must not leave a live orphan release. Revocation is the
+      // only release invalidation path (releases are append-only); it must not
+      // mask the publication error, which still propagates.
+      if (!result.replayed) {
+        try {
+          await lifecycle.revokeRelease({
+            tenantId: command.tenantId,
+            agentId: command.agentId,
+            releaseId: result.release.id,
+            reasonCode: 'publish-failed',
+            actor: command.actor
+          });
+        } catch (compensationError) {
+          (error as { cause?: unknown }).cause = compensationError;
+        }
+      }
+      throw error;
+    }
     return { ...result, store: { status: 'published', ...receipt } };
   };
 }

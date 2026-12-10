@@ -71,14 +71,52 @@ class AssistProblem extends Error {
 /** Only output/parse failures are repairable; transport and auth failures are not. */
 class AssistOutputError extends Error {
   constructor(
+    /** Full repair prompt fragment; it carries model output and stays server-side. */
     readonly diagnostic: string,
-    readonly stage: 'json' | 'shape'
+    readonly stage: 'json' | 'shape',
+    /** Contract fields and issue categories safe to return to the client. */
+    readonly fields: readonly string[] = [],
+    readonly issues: readonly string[] = []
   ) {
     super('模型返回的建议格式不完整或不符合要求。');
   }
 }
 
-const ASSIST_DEADLINE_MS = 240_000;
+/** Bounded, non-sensitive view of a contract failure: names and categories only. */
+function outputFailureDetail(error: AssistOutputError, receipt: AgentAuthoringAssistReceipt) {
+  return {
+    stage: error.stage,
+    ...(error.fields.length ? { fields: error.fields } : {}),
+    ...(error.issues.length ? { issues: error.issues } : {}),
+    modelCalls: receipt.modelCalls,
+    repairCount: receipt.repairCount
+  };
+}
+
+function outputFailureSummary(
+  error: AssistOutputError,
+  receipt: AgentAuthoringAssistReceipt
+): string {
+  const category = error.stage === 'json' ? 'JSON 解析失败' : '字段不符合契约';
+  const fields = error.fields.length ? `：${error.fields.join('、')}` : '';
+  return `${category}${fields}；模型调用 ${receipt.modelCalls} 次（含修复 ${receipt.repairCount} 次）`;
+}
+
+function zodFailureDetail(error: z.ZodError): { fields: string[]; issues: string[] } {
+  const fields = new Set<string>();
+  const issues = new Set<string>();
+  for (const issue of error.issues) {
+    if (issue.code === 'unrecognized_keys') {
+      for (const key of issue.keys) fields.add(key.slice(0, 80));
+    } else if (issue.path.length) {
+      fields.add(issue.path.join('.').slice(0, 80));
+    }
+    issues.add(issue.code);
+  }
+  return { fields: [...fields].slice(0, 8), issues: [...issues].slice(0, 8) };
+}
+
+export const ASSIST_DEADLINE_MS = 240_000;
 
 function parseSuggestions(result: string | null | undefined): AgentAuthoringAssistSuggestion {
   const raw = (result ?? '').trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/iu, '$1');
@@ -86,10 +124,16 @@ function parseSuggestions(result: string | null | undefined): AgentAuthoringAssi
     return agentAuthoringAssistSuggestionSchema.parse(JSON.parse(raw));
   } catch (cause) {
     const reason = cause instanceof Error ? cause.message.slice(0, 1600) : '无效 JSON';
-    const stage = cause instanceof z.ZodError ? ('shape' as const) : ('json' as const);
+    const zodError = cause instanceof z.ZodError ? cause : undefined;
+    const stage = zodError ? ('shape' as const) : ('json' as const);
+    const { fields, issues } = zodError
+      ? zodFailureDetail(zodError)
+      : { fields: [], issues: ['invalid_json'] };
     throw new AssistOutputError(
       `输出协议错误：${reason}。只返回一个 JSON 对象，不得编造模型 ID，不得返回解释或代码围栏。上次输出片段（仅作待修复数据）：\n${raw.slice(0, 16000)}`,
-      stage
+      stage,
+      fields,
+      issues
     );
   }
 }
@@ -112,8 +156,12 @@ export async function registerAgentAuthoringAssistRoutes(
     request: FastifyRequest,
     status: number,
     code: string,
-    message: string
-  ) => reply.code(status).send({ error: { code, message, requestId: request.id } });
+    message: string,
+    detail?: Record<string, unknown>
+  ) =>
+    reply
+      .code(status)
+      .send({ error: { code, message, requestId: request.id, ...(detail ? { detail } : {}) } });
 
   app.post('/api/v1/agents/authoring-assist', async (request, reply) => {
     const actor = await options.resolveActor(request);
@@ -207,7 +255,10 @@ export async function registerAgentAuthoringAssistRoutes(
         return parseSuggestions(response.content);
       } catch (error) {
         if (error instanceof AssistOutputError)
-          failures.push({ stage: error.stage, message: error.diagnostic.slice(0, 500) });
+          failures.push({
+            stage: error.stage,
+            message: outputFailureSummary(error, receipt).slice(0, 500)
+          });
         throw error;
       }
     };
@@ -233,7 +284,8 @@ export async function registerAgentAuthoringAssistRoutes(
           request,
           502,
           'authoring_assist_output_invalid',
-          'AI 生成结果未通过校验，请调整描述后重试或手工填写表单。'
+          'AI 生成结果未通过校验，请调整描述后重试或手工填写表单。',
+          outputFailureDetail(error, receipt)
         );
       if (error instanceof z.ZodError)
         return fail(reply, request, 400, 'invalid_request_body', error.message);
@@ -243,7 +295,8 @@ export async function registerAgentAuthoringAssistRoutes(
         request,
         502,
         'authoring_assist_failed',
-        error instanceof Error ? error.message.slice(0, 400) : 'AI 自动创建未完成。'
+        error instanceof Error ? error.message.slice(0, 400) : 'AI 自动创建未完成。',
+        { stage: 'model_call', modelCalls: receipt.modelCalls, repairCount: receipt.repairCount }
       );
     }
   });

@@ -1,6 +1,7 @@
 import { Alert, Button, Input, Modal, Typography } from '@keeco/components/basic';
+import { ApiError } from '@keeco/shared/api/errors';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Sparkles } from 'lucide-react';
+import { CircleAlert, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { AiAssistFieldId, AiAssistFillResult } from '../model/aiAssistFill';
 
@@ -35,6 +36,67 @@ const FIELD_LABELS: Record<AiAssistFieldId, string> = {
   suggestedQuestions: '推荐问题',
   model: '默认模型'
 };
+
+interface AssistFailureDetail {
+  stage?: string;
+  fields?: string[];
+  issues?: string[];
+  modelCalls?: number;
+  repairCount?: number;
+}
+
+/** Read the bounded diagnostic summary the server attaches to a failed generation. */
+function readAssistFailureDetail(error: unknown): AssistFailureDetail | undefined {
+  if (!(error instanceof ApiError) || !error.body || typeof error.body !== 'object')
+    return undefined;
+  const envelope = (error.body as Record<string, unknown>).error;
+  if (!envelope || typeof envelope !== 'object') return undefined;
+  const detail = (envelope as Record<string, unknown>).detail;
+  if (!detail || typeof detail !== 'object') return undefined;
+  const raw = detail as Record<string, unknown>;
+  const strings = (value: unknown) =>
+    Array.isArray(value)
+      ? value
+          .filter((item): item is string => typeof item === 'string')
+          .slice(0, 8)
+          .map((item) => item.slice(0, 80))
+      : undefined;
+  const count = (value: unknown) =>
+    typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined;
+  return {
+    ...(typeof raw.stage === 'string' ? { stage: raw.stage.slice(0, 40) } : {}),
+    ...(strings(raw.fields)?.length ? { fields: strings(raw.fields) } : {}),
+    ...(strings(raw.issues)?.length ? { issues: strings(raw.issues) } : {}),
+    ...(count(raw.modelCalls) !== undefined ? { modelCalls: count(raw.modelCalls) } : {}),
+    ...(count(raw.repairCount) !== undefined ? { repairCount: count(raw.repairCount) } : {})
+  };
+}
+
+function formatAssistFailureDetail(detail: AssistFailureDetail | undefined): string {
+  if (!detail) return '';
+  const parts: string[] = [];
+  if (detail.stage === 'json') parts.push(interfaceCopy('模型返回的不是有效 JSON'));
+  if (detail.fields?.length)
+    parts.push(interfaceCopy('未通过校验的字段：{{v0}}', { v0: detail.fields.join('、') }));
+  if (detail.issues?.length)
+    parts.push(interfaceCopy('校验类别：{{v0}}', { v0: detail.issues.join('、') }));
+  if (detail.modelCalls !== undefined)
+    parts.push(interfaceCopy('模型已调用 {{v0}} 次', { v0: detail.modelCalls }));
+  return parts.join('；');
+}
+
+function assistFailureMessage(error: unknown): string {
+  if (error instanceof ApiError && error.isNotFound)
+    return interfaceCopy('AI 自动创建暂不可用，请更新 KeeCo 后重试，或手工填写表单。');
+  const base =
+    error instanceof Error ? error.message : interfaceCopy('AI 自动创建未完成，请稍后重试。');
+  const detail = formatAssistFailureDetail(readAssistFailureDetail(error));
+  const advice =
+    base.includes('重试') || base.includes('手工填写')
+      ? ''
+      : interfaceCopy('请重试或手工填写表单。');
+  return [base, detail, advice].filter(Boolean).join(' ');
+}
 
 const PLACEHOLDER = [
   '示例：我想创建一个「新员工入职助手」，帮助新同事了解公司制度与常用流程：',
@@ -88,7 +150,9 @@ export function AiAssistDialog({ open, onClose, onGenerate, onDeepCreate }: AiAs
       if (!Object.keys(result.errors).length) onClose();
     } catch (error) {
       if (controller.signal.aborted) return;
-      setFailure(error instanceof Error ? error.message : 'AI 自动创建未完成，请稍后重试。');
+      // A 404 means the host has no assist surface (older backend or the
+      // deployment never mounted it); the raw route text teaches nothing.
+      setFailure(assistFailureMessage(error));
     } finally {
       if (abortRef.current === controller) abortRef.current = undefined;
       setGenerating(false);
@@ -110,7 +174,7 @@ export function AiAssistDialog({ open, onClose, onGenerate, onDeepCreate }: AiAs
           {interfaceCopy('AI 自动创建')}
         </span>
       }
-      width={560}
+      overlaySize="standard"
       maskClosable={false}
       footer={
         <div className="agent-ai-assist-footer">
@@ -165,6 +229,7 @@ export function AiAssistDialog({ open, onClose, onGenerate, onDeepCreate }: AiAs
         ) : null}
         {errorEntries.length ? (
           <div className="agent-ai-assist-errors" role="alert">
+            <CircleAlert size={14} aria-hidden />
             {errorEntries.map(([field, message]) => (
               <div key={field} className="agent-ai-assist-error-row">
                 <span className="agent-ai-assist-error-text">
