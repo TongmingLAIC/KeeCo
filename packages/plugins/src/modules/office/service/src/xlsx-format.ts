@@ -420,7 +420,13 @@ type CellEdit =
        *  (`SUM(...)`); a leading `=` is accepted and dropped. */
       refersTo: string;
     }
-  | { type: 'deleteDefinedName'; name: string };
+  | { type: 'deleteDefinedName'; name: string }
+  | {
+      type: 'setCalcMode';
+      /** 'auto' recalculates on every change; 'manual' waits for the user to
+       *  recalculate (F9). Both refresh the cached results on the next open. */
+      mode: 'auto' | 'manual';
+    };
 type CellValueEdit = Extract<CellEdit, { type: 'setTableCell' | 'setCellFormula' }>;
 
 function parseCellEdits(raw: unknown): CellEdit[] {
@@ -514,7 +520,8 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setSheetVisibility',
         'setSheetTabColor',
         'setDefinedName',
-        'deleteDefinedName'
+        'deleteDefinedName',
+        'setCalcMode'
       ].includes(String(command['type']))
     )
       throw new OfficeError('operationUnsupported', 'Spreadsheet command is not implemented yet.');
@@ -601,6 +608,15 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         !validDefinedName(command['name'])
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet defined name is invalid.');
+      return command as CellEdit;
+    }
+    // Calculation mode is workbook-global, so it carries no sheetId.
+    if (command['type'] === 'setCalcMode') {
+      if (
+        Object.keys(command).some((key) => !['type', 'mode'].includes(key)) ||
+        (command['mode'] !== 'auto' && command['mode'] !== 'manual')
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet calculation mode is invalid.');
       return command as CellEdit;
     }
     if (typeof command['sheetId'] !== 'string' || !/^s[1-9][0-9]*$/.test(command['sheetId']))
@@ -8434,7 +8450,28 @@ function patchDeleteDefinedName(source: Uint8Array, name: string): Uint8Array {
   ]);
 }
 
+/** The workbook's current calculation mode from calcPr@calcMode. Excel treats a
+ *  missing or unrecognized value as automatic. */
+function workbookCalcMode(archive: OoxmlPackage): 'auto' | 'manual' {
+  const settings = directChildren(parseXml(archive.part('xl/workbook.xml')), SHEET, 'calcPr');
+  const mode = settings[0] ? attr(settings[0], 'calcMode') : undefined;
+  return mode === 'manual' ? 'manual' : 'auto';
+}
+
 function requestWorkbookRecalculation(source: Uint8Array): Uint8Array {
+  return patchWorkbookCalcMode(source, 'auto', true);
+}
+
+/** Write calcPr@calcMode and, when `markDirty` is set, ask Excel to recompute
+ *  on open. Other calcPr attributes (calcId, iterate, …) are preserved; an
+ *  existing empty element is rewritten in place, and a missing one is inserted
+ *  in schema order. Setting automatic mode without `markDirty` leaves an
+ *  already-correct element untouched. */
+function patchWorkbookCalcMode(
+  source: Uint8Array,
+  mode: 'auto' | 'manual',
+  markDirty: boolean
+): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'workbook')
     throw new OfficeError('packageInvalid', 'Workbook root is invalid.');
@@ -8442,20 +8479,32 @@ function requestWorkbookRecalculation(source: Uint8Array): Uint8Array {
   if (settings.length > 1)
     throw new OfficeError('packageInvalid', 'Workbook has multiple calculation settings.');
   const existing = settings[0];
-  const values = { calcMode: 'auto', fullCalcOnLoad: '1', forceFullCalc: '1' };
   if (existing) {
     if (existing.children.length > 0)
       throw new OfficeError('operationUnsupported', 'Workbook calculation settings are complex.');
-    const markup = openMarkup(existing, values);
+    // Switching to manual clears any stale recalc flag; every other calcPr
+    // attribute (calcId, iterate, …) is preserved. Setting automatic mode
+    // without markDirty keeps the element exactly as it is.
+    const removed = markDirty ? [] : ['fullCalcOnLoad', 'forceFullCalc'];
+    const changes = markDirty
+      ? { calcMode: mode, fullCalcOnLoad: '1', forceFullCalc: '1' }
+      : { calcMode: mode };
+    const markup = openMarkupWithout(existing, removed, changes);
+    const rendered = markup.endsWith('/>') ? markup : `${markup.slice(0, -1)}/>`;
     return applyBytePatches(source, [
-      {
-        start: existing.start,
-        end: existing.end,
-        bytes: new TextEncoder().encode(markup.endsWith('/>') ? markup : `${markup.slice(0, -1)}/>`)
-      }
+      { start: existing.start, end: existing.end, bytes: new TextEncoder().encode(rendered) }
     ]);
   }
-  return insertWorkbookChild(source, root, 'calcPr', childMarkup(root.prefix, 'calcPr', values));
+  return insertWorkbookChild(
+    source,
+    root,
+    'calcPr',
+    childMarkup(
+      root.prefix,
+      'calcPr',
+      markDirty ? { calcMode: mode, fullCalcOnLoad: '1', forceFullCalc: '1' } : { calcMode: mode }
+    )
+  );
 }
 
 function refuseFormulaValue(parsed: ParsedSheet, cell: string): void {
@@ -12163,6 +12212,17 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       name: { type: 'string' }
     }
   },
+  setCalcMode: {
+    type: 'object',
+    required: ['type', 'mode'],
+    additionalProperties: false,
+    description:
+      'Set the workbook calculation mode (Excel 公式 → 计算选项). "auto" recalculates on every change; "manual" waits for the user to press F9. Both write calcPr@calcMode and ask Excel to refresh cached results on the next open; other calcPr attributes (calcId, iterate, …) are preserved. A protected workbook refuses the change.',
+    properties: {
+      type: { const: 'setCalcMode' },
+      mode: { type: 'string', enum: ['auto', 'manual'] }
+    }
+  },
   insertChart: {
     type: 'object',
     required: ['type', 'sheetId', 'range'],
@@ -12331,7 +12391,8 @@ export class XlsxFormatEngine {
         'setSheetVisibility',
         'setSheetTabColor',
         'setDefinedName',
-        'deleteDefinedName'
+        'deleteDefinedName',
+        'setCalcMode'
       ],
       commandSchemas: XLSX_COMMAND_SCHEMAS
     };
@@ -12648,6 +12709,7 @@ export class XlsxFormatEngine {
           : {}),
         definedNames: definedNameViews(archive),
         cellStyles: namedCellStyles(archive),
+        calcMode: workbookCalcMode(archive),
         ...(excelChartStyle(archive) !== undefined ? { chartStyle: excelChartStyle(archive) } : {}),
         statistics: { sheets: sheets.length, rows }
       }
@@ -12888,6 +12950,19 @@ export class XlsxFormatEngine {
             ? patchDefinedName(archive.part('xl/workbook.xml'), command.name, command.refersTo)
             : patchDeleteDefinedName(archive.part('xl/workbook.xml'), command.name);
         updated = archive.replace('xl/workbook.xml', workbook);
+        continue;
+      }
+      if (command.type === 'setCalcMode') {
+        // Calculation mode is workbook-global and touches only calcPr, so a
+        // protected workbook is the only blocker.
+        if (workbookSafety(archive).protected)
+          throw new OfficeError('operationUnsupported', 'Workbook is protected and read-only.');
+        // Ask Excel to refresh cached results on open so a switch to manual
+        // never leaves stale values behind.
+        updated = archive.replace(
+          'xl/workbook.xml',
+          patchWorkbookCalcMode(archive.part('xl/workbook.xml'), command.mode, true)
+        );
         continue;
       }
       if (

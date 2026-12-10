@@ -280,7 +280,12 @@ export function officeSheetCommonFunctionItems(
 export function officeSheetFormulaItems(
   insert?: (functionName: string) => void,
   disabled = false,
-  nameManager?: { open: () => void; disabled: boolean }
+  nameManager?: { open: () => void; disabled: boolean },
+  calcMode?: {
+    current: 'auto' | 'manual';
+    set: (mode: 'auto' | 'manual') => void;
+    disabled: boolean;
+  }
 ): Items {
   return [
     {
@@ -313,7 +318,28 @@ export function officeSheetFormulaItems(
           onClick: nameManager.open
         }
       : pending('formula-tools:name-manager', interfaceCopy('名称管理')),
-    ...pendingItems('formula-tools', ['快速创建', '计算选项'])
+    ...pendingItems('formula-tools', ['快速创建']),
+    calcMode
+      ? {
+          key: 'formula-tools:calc-mode',
+          label: interfaceCopy('计算选项'),
+          disabled: calcMode.disabled,
+          children: [
+            {
+              key: 'formula-tools:calc-mode:auto',
+              label: `${calcMode.current === 'auto' ? '✓ ' : ''}${interfaceCopy('自动计算')}`,
+              disabled: calcMode.disabled,
+              onClick: () => calcMode.set('auto')
+            },
+            {
+              key: 'formula-tools:calc-mode:manual',
+              label: `${calcMode.current === 'manual' ? '✓ ' : ''}${interfaceCopy('手动计算')}`,
+              disabled: calcMode.disabled,
+              onClick: () => calcMode.set('manual')
+            }
+          ]
+        }
+      : pending('formula-tools:calc-mode', interfaceCopy('计算选项'))
   ];
 }
 

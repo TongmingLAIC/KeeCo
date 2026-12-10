@@ -763,7 +763,6 @@ it('marks the data-label toggle on its label because the menu has no checked sta
   const on = chartOf(true).children!.find((item) => item.key === 'insert-chart:labels')!;
   expect(String(on.label)).toBe('✓ 显示数据标签');
 });
-
 it('keeps 名称管理 pending without a handler and live with one', () => {
   const pending = officeSheetFormulaItems(vi.fn(), false) as Array<
     Item & { key?: string; onClick?: () => void }
@@ -786,4 +785,37 @@ it('keeps 名称管理 pending without a handler and live with one', () => {
     disabled: true
   }) as Array<Item & { key?: string }>;
   expect(locked.find((item) => item.key === 'formula-tools:name-manager')!.disabled).toBe(true);
+});
+
+it('keeps 计算选项 pending without a setter and live with one', () => {
+  const pendingItemsList = officeSheetFormulaItems(vi.fn(), false) as Array<
+    Item & { key?: string; onClick?: () => void; children?: unknown }
+  >;
+  const pendingEntry = pendingItemsList.find((item) => item.key === 'formula-tools:calc-mode')!;
+  expect(pendingEntry.disabled).toBe(true);
+  expect(pendingEntry.onClick).toBeUndefined();
+
+  const set = vi.fn();
+  const live = officeSheetFormulaItems(vi.fn(), false, undefined, {
+    current: 'manual',
+    set,
+    disabled: false
+  }) as Array<Item & { key?: string; children?: Array<Item & { key?: string }> }>;
+  const liveEntry = live.find((item) => item.key === 'formula-tools:calc-mode')!;
+  expect(liveEntry.disabled).toBe(false);
+  const auto = liveEntry.children!.find((item) => item.key === 'formula-tools:calc-mode:auto')!;
+  const manual = liveEntry.children!.find((item) => item.key === 'formula-tools:calc-mode:manual')!;
+  expect(String(manual.label)).toBe('✓ 手动计算');
+  expect(String(auto.label)).toBe('自动计算');
+  auto.onClick!();
+  expect(set).toHaveBeenLastCalledWith('auto');
+  manual.onClick!();
+  expect(set).toHaveBeenLastCalledWith('manual');
+
+  const locked = officeSheetFormulaItems(vi.fn(), false, undefined, {
+    current: 'auto',
+    set: vi.fn(),
+    disabled: true
+  }) as Array<Item & { key?: string }>;
+  expect(locked.find((item) => item.key === 'formula-tools:calc-mode')!.disabled).toBe(true);
 });
