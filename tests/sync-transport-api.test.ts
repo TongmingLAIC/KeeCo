@@ -23,7 +23,9 @@ import {
 } from '@keeco/session';
 import { unavailableSessionRunPorts } from '@keeco/plugins';
 import { ArtifactService, InMemoryBlobStore, openSqliteArtifactMetaStore } from '@keeco/artifacts';
-import { createLocalHttpApp, mountLocalSessionRoutes } from '../apps/api/src/app-core.js';
+import { createLocalHttpApp } from '../apps/api/src/app-core.js';
+import { createSessionService, sessionRouteOptions } from '../apps/api/src/session-host.js';
+import { registerSessionRoutes } from '../apps/api/src/sessions.js';
 import { registerSyncTransportRoutes } from '../apps/api/src/sync-transport.js';
 import type { FastifyInstance } from 'fastify';
 
@@ -129,12 +131,22 @@ describe('sync transport routes (local wiring)', () => {
       owners,
       resolveActor: async () => bootstrap.owner
     });
-    mountLocalSessionRoutes(app, {
-      application: allowedSessionApplication,
-      store: sessions,
-      admission,
-      workspaceId: 'ws-1'
-    });
+    registerSessionRoutes(
+      app,
+      sessionRouteOptions(
+        { workspaceId: 'ws-1', actor: (request) => request.localActor ?? null },
+        {
+          service: createSessionService(app, {
+            application: allowedSessionApplication,
+            store: sessions,
+            admission
+          }),
+          application: allowedSessionApplication,
+          store: sessions,
+          admission
+        }
+      )
+    );
     registerSyncTransportRoutes(app, {
       service: runtime.service,
       handoffStore: handoffs,

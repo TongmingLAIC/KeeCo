@@ -26,6 +26,7 @@ export const STAGES = [
   'connectionsProjects',
   'execution',
   'dispatch',
+  'management',
   'lifecycle',
   'publicRoutes',
   'workspaceRoutes',

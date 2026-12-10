@@ -23,6 +23,7 @@ import { mountInteractionRoutes } from './web/interaction-routes.js';
 import { mountProductRoutes } from './web/product-routes.js';
 import { mountRealtime, type RealtimeScope } from './web/realtime.js';
 import { startHost, type Stage } from './host-composition.js';
+import { composeManagement } from './management.js';
 import { ApiStartupCleanup } from './startup-cleanup.js';
 // EC-06b/R24: the SAME quota ledger the initiator reserved against, wired as
 // the target-side budget verifier (structural DelegationBudgetLedgerPort).
@@ -116,6 +117,7 @@ export async function buildApp(config: AppConfig, options: BuildAppOptions = {})
       connectionsProjects: composeConnectionsAndProjects,
       execution: composeExecution,
       dispatch: composeDispatch,
+      management: composeManagement,
       lifecycle: composeLifecycle,
       publicRoutes: mountPublicRoutes,
       workspaceRoutes: mountWorkspaceRoutes,

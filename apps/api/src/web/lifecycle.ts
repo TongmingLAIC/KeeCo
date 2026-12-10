@@ -1,5 +1,4 @@
 import { ExternalContentScanner } from '@keeco/plugin-platform/resources';
-import { managementApplicationOptions } from '../shared-domains.js';
 import { CLOUD_PEER_SESSION_PATHS } from '../cloud-peer-sessions.js';
 import { INTERACTION_NODE_BROKER_PREFIX } from '../interaction-node-broker.js';
 import { INTERACTION_NODE_PATH } from '../interaction-node-ws.js';
@@ -14,15 +13,9 @@ import {
 import { resolveRequestResourceActor } from '../resource-actor.js';
 import type { SystemStatus } from '@keeco/contracts';
 import { databaseStatus, postgresEngine, releaseIdentity } from '@keeco/storage';
-import {
-  SqlCompositionPublicationStore,
-  executionCompositionScope,
-  tagsRegistration
-} from '@keeco/plugins';
+import { SqlCompositionPublicationStore, executionCompositionScope } from '@keeco/plugins';
 import { creatorReviewDevicePath } from '../creator-review-device-transfer.js';
-import { registerManagementApplication } from '../management-application.js';
 import { CORDIS_VERSION } from '../runtime.js';
-import { readSessionToken } from '../session-auth.js';
 import {
   CONNECTION_PUBLIC_PATHS,
   PROTECTED_API_PREFIXES
@@ -35,7 +28,6 @@ import type { DispatchScope } from './dispatch.js';
 /** @internal */
 export async function composeLifecycle(d: DispatchScope) {
   const {
-    accountIdentity,
     accountIdentityFiber,
     accountParticipation,
     agentPlatform,
@@ -47,30 +39,24 @@ export async function composeLifecycle(d: DispatchScope) {
     artifacts,
     budgetFiber,
     budgetHost,
-    captureFeishu,
     channelAdapterFibers,
     channelsFiber,
     cleanupBudgetMs,
     cleanupTick,
-    composition,
     config,
     databaseModelClient,
     dbSchema,
     devUi,
-    directoryReader,
     dispatcher,
     documentFiber,
     documentHost,
     documentPluginHost,
     gatewayKeys,
     graphSessionCompositions,
-    hasTenantPermission,
     hasUI,
-    host,
     identity,
     installedMcp,
     managementSessionService,
-    managementStores,
     mcpInputDecisions,
     modelCatalog,
     monitor,
@@ -97,88 +83,6 @@ export async function composeLifecycle(d: DispatchScope) {
     usageLedger,
     workflowAuthoring
   } = d;
-  if (pool && identity && accountIdentity && managementSessionService && managementStores) {
-    await composition.mount(
-      tagsRegistration({
-        ...managementStores.tags,
-        permission: {
-          authorize: async ({ tenantId, userId, permission }) =>
-            (await hasTenantPermission({ id: userId, tenantId }, permission)) ? 'allow' : 'deny'
-        }
-      })
-    );
-    d.product.managementApplication((app) =>
-      registerManagementApplication(
-        app,
-        managementApplicationOptions(host, managementStores, {
-          usage: {
-            resolveActor: (request) => request.sessionPrincipal?.user ?? null,
-            authorize: hasTenantPermission,
-            authorizePlatform: async (userId) => {
-              const scope = managementRequestContext.getStore()?.scope;
-              return (
-                !!scope &&
-                scope.tenantId === '' &&
-                scope.userId === userId &&
-                !!d.resourceAuthorization &&
-                (
-                  await d.resourceAuthorization.authorize({
-                    subjectId: userId,
-                    scope: { kind: 'platform' },
-                    permission: 'tenant.manage'
-                  })
-                ).allowed
-              );
-            }
-          },
-          orgSyncProvider: async (tenantId, provider) => {
-            if (!secretsBox || !directoryReader(provider)) return;
-            try {
-              await captureFeishu(tenantId);
-              return 'feishu';
-            } catch (error) {
-              if (!(error instanceof PluginUnavailableError)) throw error;
-            }
-          },
-          ...(secretsBox
-            ? { loginHosts: { store: managementStores.loginHosts, secrets: secretsBox } }
-            : {}),
-          tags: runtime.context.tags.tags,
-          credentials: {
-            resolvePrincipal: async (request) => {
-              const token = readSessionToken(request.headers.cookie, config.identity.cookieName);
-              return token ? accountIdentity.resolve(token) : null;
-            },
-            applyScope: async (request, scope) => {
-              const user = await identity.userById(scope.userId);
-              if (!user || user.status !== 'active' || user.tenantId !== scope.tenantId)
-                return false;
-              if (request.sessionPrincipal)
-                request.sessionPrincipal = { ...request.sessionPrincipal, user };
-              return true;
-            },
-            service: managementSessionService,
-            cookie: { name: config.identity.cookieName, secure: config.identity.cookieSecure }
-          },
-          tenants: {
-            authorize: async (actor, permission) =>
-              hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
-            authorizePlatform: async (actor, permission) =>
-              Boolean(
-                d.resourceAuthorization &&
-                (
-                  await d.resourceAuthorization.authorize({
-                    subjectId: actor.userId,
-                    scope: { kind: 'platform' },
-                    permission
-                  })
-                ).allowed
-              )
-          }
-        })
-      )
-    );
-  }
   app.addHook('preHandler', async (request, reply) => {
     if (
       pool &&

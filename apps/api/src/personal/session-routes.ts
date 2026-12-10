@@ -49,7 +49,8 @@ import {
 } from '@keeco/plugins/sessions';
 import { SessionContextService, type SessionExecutionPort } from '@keeco/session';
 import { sqliteEngine } from '@keeco/storage/driver';
-import { mountLocalSessionRoutes } from '../app-core.js';
+import { createSessionService, sessionRouteOptions } from '../session-host.js';
+import { registerSessionRoutes } from '../sessions.js';
 import { DocumentHostAttachments } from '../document-attachments.js';
 import { externalAgentAuthorized } from '../external-agents.js';
 import { openSqliteReplyFeedbackStore } from '../feedback-store.js';
@@ -813,15 +814,25 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
     configurable: true,
     writable: true
   });
-  let peerSessionRoutes: import('../sessions.js').SessionRouteOptions | undefined;
-  const sessionService = mountLocalSessionRoutes(app, {
+  const sessionService = createSessionService(app, {
+    store: sessions.store,
+    admission: sessions.admission,
+    ...(lazySessionExecution === undefined ? {} : { execution: lazySessionExecution }),
     ...(d.residentAgents
       ? { defaultAgent: d.residentAgents.defaultAgent.bind(d.residentAgents) }
       : {}),
+    ...(d.sessionApplicationGuard ? { application: d.sessionApplicationGuard } : {}),
+    ...(sessionTitleGeneration
+      ? { onInputAccepted: (...args) => sessionTitleGeneration.afterInput(...args) }
+      : {}),
+    ...(runsLedger === undefined ? {} : { kick: sessionKick }),
+    ...(d.localData ? { commandPlugins } : {})
+  });
+  const peerSessionRoutes = sessionRouteOptions(d.host, {
     ...(meetingSkillService ? { scenarioSkills: meetingSkillService } : {}),
-    onRoutesReady: (routes) => {
-      peerSessionRoutes = routes;
-    },
+    service: sessionService,
+    store: sessions.store,
+    admission: sessions.admission,
     context: sessionContext,
     ...(d.localData ? { commandPlugins } : {}),
     ...(secrets
@@ -842,19 +853,10 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
           })
         }
       : {}),
+    titles: sessionTitles,
     projects,
     automationSessions,
     ...(nativeCatalogLinks ? { nativeSources: nativeCatalogLinks } : {}),
-    store: sessions.store,
-    admission: sessions.admission,
-    titles: sessionTitles,
-    ...(sessionTitleGeneration
-      ? { onInputAccepted: (...args) => sessionTitleGeneration.afterInput(...args) }
-      : {}),
-    workspaceId: config.runtime.workspaceId,
-    ...(lazySessionExecution === undefined ? {} : { execution: lazySessionExecution }),
-    ...(runsLedger === undefined ? {} : { kick: sessionKick }),
-    ...(d.sessionApplicationGuard ? { application: d.sessionApplicationGuard } : {}),
     authorityCeiling: {
       factsOf: (request) =>
         authorityFacts.get(request) ?? {
@@ -862,8 +864,10 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
           code: 'authority_subject_unknown',
           message: 'authority facts unresolved for this request'
         }
-    }
+    },
+    ...(d.sessionApplicationGuard ? { application: d.sessionApplicationGuard } : {})
   });
+  registerSessionRoutes(app, peerSessionRoutes);
   Object.defineProperty(d, 'sessionService', {
     value: sessionService,
     enumerable: true,

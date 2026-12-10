@@ -14,7 +14,6 @@ import { registerHighlightsRoutes, type HighlightsRouteOptions } from './highlig
 import { dataOwnerOf, requestOwner, type Host, type HostActor, type StoredHost } from './host.js';
 import { registerHumanDecisionRoutes } from './human-decisions.js';
 import { registerKnowledgeRoutes } from './knowledge.js';
-import type { registerManagementApplication } from './management-application.js';
 import { registerManagementSessionMonitor } from './management-session-monitor.js';
 import { registerModelCatalogRoutes } from './model-catalog.js';
 import { registerModelStorePublication } from './model-store-publication.js';
@@ -41,7 +40,6 @@ import type { SessionMeetings } from './session-meetings.js';
 import { registerSessionPluginRoutes } from './session-plugins.js';
 import { registerSessionRecommendationRoutes } from './session-recommendations.js';
 import { registerSessionSkillRoutes } from './session-skills.js';
-import type { ManagementStorage } from './storage/management-storage.js';
 import { registerTelemetryRoutes } from './telemetry.js';
 import { registerUIPluginState } from './ui-plugin-state.js';
 import { registerWorkspaceSearchRoutes } from './workspace-search.js';
@@ -273,13 +271,7 @@ const domains = {
       codes,
       authorize: host.manages,
       resolveActor: host.manager
-    }),
-  /** The management application is generic over each host's stores, so the host registers it. */
-  managementApplication: (
-    app: FastifyInstance,
-    _host: Host,
-    register: (app: FastifyInstance) => void
-  ) => register(app)
+    })
 } satisfies Record<string, (app: FastifyInstance, host: Host, ...args: never[]) => unknown>;
 
 type Supply<E> = E extends (app: FastifyInstance, host: Host, ...args: infer A) => unknown
@@ -322,39 +314,6 @@ export function productDomains(app: FastifyInstance, host: Host): ProductDomains
       mounted = true;
       for (const key of Object.keys(domains)) await supplied.get(key)?.();
     }
-  };
-}
-
-type ManagementOptions<A, Tx> = Parameters<typeof registerManagementApplication<A, Tx>>[1];
-
-/**
- * The management application's options on either host: its stores and whom a
- * management request acts as are the same everywhere; a host adds its
- * credentials and how it judges usage and tenant permissions.
- */
-export function managementApplicationOptions<A, Tx>(
-  host: Host,
-  stores: ManagementStorage<Tx>,
-  own: Pick<ManagementOptions<A, Tx>, 'credentials' | 'loginHosts' | 'orgSyncProvider'> & {
-    tags: ManagementOptions<A, Tx>['tags']['service'];
-    usage: Omit<ManagementOptions<A, Tx>['usage'], 'store'>;
-    tenants: Pick<ManagementOptions<A, Tx>['tenants'], 'authorize' | 'authorizePlatform'>;
-  }
-): ManagementOptions<A, Tx> {
-  const { tags, usage, tenants, ...rest } = own;
-  return {
-    ...rest,
-    ops: stores.ops,
-    databaseMonitor: stores.databaseMonitor,
-    audit: stores.audit,
-    enterpriseAuth: stores.enterpriseAuth,
-    teams: stores.teams,
-    directory: stores.directory,
-    monthly: stores.monthly,
-    branding: stores.branding,
-    usage: { ...usage, store: stores.usage },
-    tags: { service: tags, resolveActor: host.actor },
-    tenants: { ...tenants, store: stores.tenants, resolveActor: host.manager }
   };
 }
 
