@@ -1,4 +1,4 @@
-// Prepares the MCPWorkflow checkout pinned by the Klein lock for the gated Klein tests.
+// Prepares the upstream checkout pinned by the Klein lock for the gated Klein tests.
 // Without KLEIN_UPSTREAM_TOKEN nothing is cloned and those tests keep their default skip.
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
@@ -73,7 +73,7 @@ export function ensureToolchain({ directory, lock, token, run = execFileSync }) 
   assert.equal(
     git(['status', '--porcelain', '--untracked-files=normal'], directory),
     '',
-    'The MCPWorkflow checkout must be clean'
+    'The Klein upstream checkout must be clean'
   );
   for (const part of [directory, join(directory, 'compiler/analyzer')])
     if (!existsSync(join(part, 'node_modules/.package-lock.json')))

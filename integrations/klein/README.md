@@ -1,6 +1,6 @@
 # Klein 2
 
-Klein 把已授权网站的源码和业务任务编译为可安装的 KeeCo 插件。插件在用户选定的网站标签里执行任务图。缺少业务字段时，用户可在原表单补齐或保存，交还后继续。编译、页面适配和执行使用同一份 [MCPWorkflow 上游](https://github.com/TongmingLAIC/MCPWorkflow)。
+Klein 把已授权网站的源码和业务任务编译为可安装的 KeeCo 插件。插件在用户选定的网站标签里执行任务图。缺少业务字段时，用户可在原表单补齐或保存，交还后继续。编译、页面适配和执行使用同一份 [Klein 上游](https://github.com/TongmingLAIC/Klein)。
 
 ## 在会话中制作和使用
 
@@ -16,18 +16,18 @@ Klein 把已授权网站的源码和业务任务编译为可安装的 KeeCo 插�
 
 ## 项目输入与分发
 
-工作目录包含 `workflow.json`、`catalog.json`、`evidence/evidence.json` 和可选的 `evidence/proposal.json`，用项目相对路径 `workflowDirectory` 指向它。也可以在会话工具参数中直接传入对应文档。上游仓库的工作流目录使用同一布局。 [锁定提交](https://github.com/TongmingLAIC/MCPWorkflow/tree/067338b22df9fc050026ebf14635f1027204d60a/examples)
+工作目录包含 `workflow.json`、`catalog.json`、`evidence/evidence.json` 和可选的 `evidence/proposal.json`，用项目相对路径 `workflowDirectory` 指向它。也可以在会话工具参数中直接传入对应文档。上游仓库的工作流目录使用同一布局。 [锁定提交](https://github.com/TongmingLAIC/Klein/tree/27b081d367f0d4629f3996dc436953ad644c7141/examples)
 
-首次制作需要该私有仓库的 Git 读取权限、Node.js 24 和 npm 11。源码提取还需要 Python 3.11 或更高版本。Klein 按提交缓存工具链，校验工作区和编译、运行文件的摘要。分发时复制完整的插件目录，接收端用自己的账号安装、绑定网站并登录。[工具链锁](../../packages/plugins/src/modules/klein/compiler/upstream.lock.json)
+首次制作会克隆上游仓库，需要 Git、Node.js 24 和 npm 11。源码提取还需要 Python 3.11 或更高版本。Klein 按提交缓存工具链，校验工作区和编译、运行文件的摘要。分发时复制完整的插件目录，接收端用自己的账号安装、绑定网站并登录。[工具链锁](../../packages/plugins/src/modules/klein/compiler/upstream.lock.json)
 
 ## 验证
 
-在 KeeCo 的开发目录运行以下用例。将环境变量指向锁定提交的干净 MCPWorkflow 检出。测试使用临时 SQLite、Cookie、本地网站和 Chromium，覆盖提取、校验、取证、编译、安装、人工保存、交还和读回。两个文件都不需要模型，适配环节使用保存的提案。
+在 KeeCo 的开发目录运行以下用例。将环境变量指向锁定提交的干净上游检出。测试使用临时 SQLite、Cookie、本地网站和 Chromium，覆盖提取、校验、取证、编译、安装、人工保存、交还和读回。两个文件都不需要模型，适配环节使用保存的提案。
 
 ```sh
-KLEIN_WORKFLOW_ROOT=/path/to/MCPWorkflow npm exec -- vitest run tests/klein-workflow.test.ts tests/klein-installation.test.ts
+KLEIN_WORKFLOW_ROOT=/path/to/Klein npm exec -- vitest run tests/klein-workflow.test.ts tests/klein-installation.test.ts
 ```
 
-CI 设置对上游仓库只读的 `KLEIN_UPSTREAM_TOKEN` 后，由 `scripts/ci/klein-toolchain.mjs` 准备同一份检出并运行这两个文件。未设置时它们保持跳过。
+CI 设置可读取上游仓库的 `KLEIN_UPSTREAM_TOKEN` 后，由 `scripts/ci/klein-toolchain.mjs` 准备同一份检出并运行这两个文件。未设置时它们保持跳过。
 
-升级前的候选回执使用不同格式，需要按任务重新编译。安装身份、历史回执及用户数据按原宿主的持久化规则保留。[产物格式](../../docs/integration/klein-artifacts.md)
+用其他上游提交编译的插件和候选回执不再通过校验，需要按任务重新编译。安装身份、历史回执及用户数据按原宿主的持久化规则保留。[产物格式](../../docs/integration/klein-artifacts.md)
