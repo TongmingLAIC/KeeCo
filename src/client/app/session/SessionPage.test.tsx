@@ -11,7 +11,7 @@ import {
 import type { SessionCreationView, SessionOptimizationView } from '@keeco/contracts';
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { writeWorkspaceLayout } from '../workspace/workspaceTabStorage';
 import * as officeApi from '@keeco/plugins/documents/client/api/office';
 import * as platformApi from '../../shared/api';
@@ -23,7 +23,10 @@ import type { UseSessionViewResult } from './useSessionView';
 
 const mocks = vi.hoisted(() => ({
   refreshEpoch: 0,
+  remoteCreate: false,
+  remoteFileOwner: undefined as string | undefined,
   historyOpen: true,
+  beforeNavigate: vi.fn<() => boolean>(),
   view: {} as UseSessionViewResult,
   creations: [] as SessionCreationView[],
   optimizations: [] as SessionOptimizationView[],
@@ -87,12 +90,24 @@ vi.mock('@keeco/plugins/authoring/client/session/useSessionOptimizations', () =>
     decide: vi.fn()
   })
 }));
+vi.mock('./useRemoteSessionGroups', () => ({
+  useRemoteSessionGroups: (_refresh: number, deviceId?: string) => ({
+    data: {
+      groups: deviceId
+        ? [{ deviceId, state: 'available', canCreateSession: mocks.remoteCreate }]
+        : []
+    }
+  })
+}));
 vi.mock('./useSessionView', () => ({ useSessionView: () => mocks.view }));
 vi.mock('../../shared/hooks/useMobileForm', () => ({
   useMobileForm: () => mocks.compact
 }));
 vi.mock('@keeco/shared/auth', () => ({
-  useAuth: () => ({ user: { id: 'owner' }, status: 'authenticated' })
+  useAuth: () => ({
+    user: { id: 'owner', accountId: mocks.remoteFileOwner },
+    status: 'authenticated'
+  })
 }));
 vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@keeco/shared/auth/authChallengeContext')>();
@@ -106,12 +121,14 @@ vi.mock('react-router-dom', async (original) => ({
   ...(await original<typeof import('react-router-dom')>()),
   useOutletContext: () => ({
     historyOpen: mocks.historyOpen,
+    beforeNavigate: mocks.beforeNavigate,
     toggleHistory: vi.fn(),
     refreshHistory: mocks.refreshHistory,
     recentHistory: mocks.recentHistory
   })
 }));
-vi.mock('./sessionApi', () => ({
+vi.mock('./sessionApi', async (original) => ({
+  createSessionApi: (await original<typeof import('./sessionApi')>()).createSessionApi,
   describeSessionResource: mocks.describeResource,
   archiveSession: mocks.archive,
   restoreSession: mocks.restore,
@@ -202,7 +219,10 @@ function render(ui: ReactNode) {
 }
 
 beforeEach(() => {
+  mocks.remoteCreate = false;
+  mocks.remoteFileOwner = undefined;
   mocks.historyOpen = true;
+  mocks.beforeNavigate.mockReset().mockReturnValue(true);
   mocks.recentHistory = undefined;
   sessionStorage.clear();
   localStorage.clear();
@@ -237,6 +257,7 @@ beforeEach(() => {
       }
     },
     rename: vi.fn().mockResolvedValue(undefined),
+    reconnect: vi.fn().mockResolvedValue(undefined),
     refresh: vi.fn().mockResolvedValue(undefined)
   } as unknown as UseSessionViewResult;
   mocks.restore.mockResolvedValue({ lifecycle: 'open', revision: 8 });
@@ -564,17 +585,137 @@ it('omits the desktop header history toggle when the sidebar is collapsed', () =
   expect(screen.getByRole('button', { name: /^(打开|恢复)工作区$/ })).toBeTruthy();
 });
 
-it('keeps one mobile navigation trigger beside the conversation title', () => {
+const mobilePeer = '01900000-0000-7000-8000-000000000001';
+function HomeDestination() {
+  const location = useLocation();
+  return (
+    <output aria-label="首页位置">
+      {JSON.stringify({
+        path: location.pathname + location.search,
+        fresh: location.state?.newConversation === true
+      })}
+    </output>
+  );
+}
+function openMobileSession(remote: boolean) {
   mocks.compact = true;
-  mocks.historyOpen = false;
-  open();
-  const navigation = screen.getByRole('button', { name: '展开导航' });
-  expect(navigation.textContent?.trim()).toBe('');
-  expect(screen.getByRole('heading', { name: '原名称' })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: '返回首页' })).toBeNull();
-  expect(screen.queryByRole('button', { name: '展开会话历史' })).toBeNull();
+  const id = remote ? '01900000-0000-7000-8000-000000000003' : 'session-one';
+  const pairing = '01900000-0000-7000-8000-000000000002';
+  const query = remote
+    ? '?' + new URLSearchParams({ device: mobilePeer, pairing, grant: pairing })
+    : '';
+  mocks.view.state.session = { ...mocks.view.state.session!, id };
+  return render(
+    <MemoryRouter initialEntries={['/session/' + id + query]}>
+      <Routes>
+        <Route path="/session/:sessionId" element={<SessionPage />} />
+        <Route path="/" element={<HomeDestination />} />
+      </Routes>
+    </MemoryRouter>
+  );
+}
+it.each([false, true])(
+  'returns to the original device home after the mobile navigation guard allows it (remote=%s)',
+  (remote) => {
+    openMobileSession(remote);
+    const back = screen.getByRole('button', { name: '返回首页' });
+    expect(screen.getByRole('heading', { name: '原名称' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '更多操作' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '展开导航' })).toBeNull();
+    mocks.beforeNavigate.mockReturnValueOnce(false);
+    fireEvent.click(back);
+    expect(screen.queryByLabelText('首页位置')).toBeNull();
+    fireEvent.click(back);
+    expect(mocks.beforeNavigate).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(screen.getByLabelText('首页位置').textContent!)).toEqual({
+      path: remote ? '/?homeDevice=' + mobilePeer : '/',
+      fresh: false
+    });
+  }
+);
+it.each([false, true])(
+  'opens the fresh local composer from the mobile actions menu (remote=%s)',
+  async (remote) => {
+    openMobileSession(remote);
+    const trigger = screen.getByRole('button', { name: '更多操作' });
+    fireEvent.click(trigger);
+    const fresh = await screen.findByRole('menuitem', {
+      name: remote ? '在本机新建会话' : '新建会话'
+    });
+    if (remote) {
+      expect(screen.queryByRole('menuitem', { name: '打开工作区' })).toBeNull();
+      expect(screen.queryByRole('menuitem', { name: '新建会话' })).toBeNull();
+    } else {
+      expect(screen.getByRole('menuitem', { name: '打开工作区' })).toBeTruthy();
+    }
+    const command = vi.spyOn(platformApi, 'apiCommand');
+    try {
+      fireEvent.click(fresh);
+      expect(JSON.parse(screen.getByLabelText('首页位置').textContent!)).toEqual({
+        path: '/',
+        fresh: true
+      });
+      const { createSessionDraft } = await import('./sessionApi');
+      expect(createSessionDraft).not.toHaveBeenCalled();
+      expect(command).not.toHaveBeenCalledWith(
+        '/api/v1/connectors/devices/lan/sessions-request',
+        expect.objectContaining({ method: 'POST' }),
+        expect.anything()
+      );
+    } finally {
+      command.mockRestore();
+    }
+  }
+);
+
+it('opens the target device composer from an owner-authorized remote session', async () => {
+  mocks.remoteCreate = true;
+  openMobileSession(true);
+  fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
+  const fresh = await screen.findByRole('menuitem', { name: '在此设备新建会话' });
+  fireEvent.click(fresh);
+  expect(JSON.parse(screen.getByLabelText('首页位置').textContent!)).toEqual({
+    path: '/?homeDevice=' + mobilePeer,
+    fresh: true
+  });
 });
 
+it('lists documents from the open device session when the timeline has no file cards', async () => {
+  mocks.remoteFileOwner = 'mobile-owner';
+  const command = vi
+    .spyOn(platformApi, 'apiCommand')
+    .mockResolvedValue({ status: 200, body: { links: [] } });
+  try {
+    openMobileSession(true);
+    fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '会话文件' }));
+    expect(await screen.findByRole('dialog', { name: '会话文件' })).toBeTruthy();
+    await waitFor(() =>
+      expect(command).toHaveBeenCalledWith(
+        '/api/v1/connectors/devices/lan/sessions-request',
+        expect.objectContaining({
+          method: 'GET',
+          targetDeviceId: mobilePeer,
+          sessionId: mocks.view.state.session!.id,
+          path: '/api/v1/sessions/' + mocks.view.state.session!.id + '/resource-links',
+          query: { relation: 'artifact_delivery', activeOnly: 'true' }
+        }),
+        expect.anything()
+      )
+    );
+  } finally {
+    command.mockRestore();
+  }
+});
+
+it('refreshes the existing remote conversation from the mobile menu', async () => {
+  openMobileSession(true);
+  fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '刷新会话' }));
+  expect(mocks.view.reconnect).toHaveBeenCalledOnce();
+  expect(screen.getByRole('heading', { name: '原名称' })).toBeTruthy();
+  expect(screen.queryByLabelText('首页位置')).toBeNull();
+});
 it('selects an earlier member attempt by keyboard in the restored conversation tab', async () => {
   const attempts = ['first', 'second'].map((id, index) => ({
     itemId: id,
@@ -1238,7 +1379,8 @@ it('uses compact workspace navigation on phones and keeps the conversation mount
   mocks.compact = true;
   open();
   const conversation = screen.getByText('既有正文');
-  fireEvent.click(screen.getByRole('button', { name: '打开工作区' }));
+  fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '打开工作区' }));
   expect(screen.getByRole('navigation', { name: '工具快捷入口' })).toBeTruthy();
   expect(screen.queryByRole('tablist')).toBeNull();
   expect(screen.queryByRole('button', { name: '打开标签页菜单' })).toBeNull();
@@ -1246,10 +1388,11 @@ it('uses compact workspace navigation on phones and keeps the conversation mount
   fireEvent.click(await screen.findByRole('menuitem', { name: '目标与续行' }));
   expect(screen.getByRole('region', { name: '目标与续行' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '返回会话' }));
-  const opener = screen.getByRole('button', { name: '打开工作区' });
+  const opener = screen.getByRole('button', { name: '更多操作' });
   expect(document.activeElement).toBe(opener);
   expect(screen.getByText('既有正文')).toBe(conversation);
   fireEvent.click(opener);
+  fireEvent.click(await screen.findByRole('menuitem', { name: '打开工作区' }));
   fireEvent.click(screen.getByRole('button', { name: '目标与续行' }));
   expect(screen.getByRole('region', { name: '目标与续行' })).toBeTruthy();
   localStorage.clear();

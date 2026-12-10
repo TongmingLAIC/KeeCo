@@ -1,5 +1,5 @@
 import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
-import { Button } from '@keeco/components/basic';
+import { Button, IconButton } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { MouseEvent } from 'react';
 import { Link, useLocation, useNavigate, type Location } from 'react-router-dom';
@@ -12,7 +12,6 @@ import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
 import type { WorkspaceNavEntry } from './workspaceNavEntries';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 
-/** Navigation shares the workspace's retained routes; SessionLayout owns the push motion. */
 export function WorkspaceMobileNav({
   entries,
   surfaces,
@@ -47,14 +46,14 @@ export function WorkspaceMobileNav({
         <Link to={home} onClick={guardLink} aria-label={interfaceCopy('返回首页')}>
           <strong>KeeCo</strong>
         </Link>
-        <Button
+        <IconButton
           htmlType="button"
-          aria-label={interfaceCopy('收起导航')}
+          label={interfaceCopy('收起导航')}
+          icon={<X size={20} aria-hidden />}
+          aria-controls={history?.historyPanelId}
           aria-expanded={history?.historyOpen}
           onClick={history?.toggleHistory}
-        >
-          <X size={22} aria-hidden />
-        </Button>
+        />
       </header>
       <div className="mobile-menu-scroll">
         <nav className="mobile-menu-links" aria-label={interfaceCopy('应用')}>

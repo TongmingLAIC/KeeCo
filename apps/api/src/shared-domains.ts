@@ -1,3 +1,4 @@
+import { registerStarmapGroupRoutes } from './starmap-agent-groups.js';
 import { registerAgentAttachmentRoutes } from './agent-attachments.js';
 import { registerAsrRoutes, registerAsrStreamRoute } from './asr.js';
 import { registerCoreMemoryRoutes } from './core-memory.js';
@@ -26,6 +27,7 @@ import { registerDelegationViewRoutes } from './delegation-view.js';
 import { registerInteractionRoutes } from './interaction-routes.js';
 import type { FastifyInstance } from 'fastify';
 import { agentAuthoringPrincipal } from './agent-store-publication.js';
+import type { OwnerItems } from '@keeco/execution-plane';
 import type { SqlHighlights } from '@keeco/highlights';
 import { KNOWLEDGE_PERM_CONTENT_MANAGE, type KnowledgeService } from '@keeco/plugins/knowledge';
 import type { SkillsAdmin, SkillsHost } from '@keeco/plugins/skills';
@@ -49,6 +51,7 @@ import { registerNotificationRoutes } from './notifications.js';
 import { registerOfficeTemplateRoutes } from './office-template-routes.js';
 import { registerOfficeUseWriteRoutes } from './office-use-writes.js';
 import { registerOutboundEnrollmentRoutes } from './outbound-enrollment.js';
+import { registerOwnerItemRoutes } from './owner-items.js';
 import { registerPersonalTodoRoutes } from './personal-todos.js';
 import type { PluginClientAssets } from './plugin-client-assets.js';
 import { registerPluginResourceRoutes } from './plugin-resources.js';
@@ -146,6 +149,7 @@ const domains = {
     host: Host,
     options: Omit<Options<typeof registerSessionFeedbackRoutes>, 'resolveActor'>
   ) => registerSessionFeedbackRoutes(app, { ...options, resolveActor: host.actor }),
+  starmapAgentGroups: plain(registerStarmapGroupRoutes),
   sessionPlugins: (
     app: FastifyInstance,
     host: Host,
@@ -194,6 +198,8 @@ const domains = {
   },
   residentAgents: (app: FastifyInstance, host: Host, agents: ResidentAgents) =>
     registerResidentAgentRoutes(app, agents, (request) => residentOwnerOf(host.principal(request))),
+  ownerItems: (app: FastifyInstance, host: Host, items: OwnerItems) =>
+    registerOwnerItemRoutes(app, items, (request) => residentOwnerOf(host.principal(request))),
   runningAgents: (
     app: FastifyInstance,
     host: Host,

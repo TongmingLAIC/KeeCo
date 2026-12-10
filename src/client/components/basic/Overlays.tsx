@@ -15,6 +15,7 @@ import {
 import { claimNativeBack, useNativeOverlayBackClaim } from '../../shared/hooks/useNativeBackIntent';
 import { useMobileForm } from '../mobile/useMobileForm';
 import { useSwipeDownToClose } from '../mobile/useSwipeDownToClose';
+import { ServiceStatusNotice } from './ServiceStatusNotice';
 import './Overlays.css';
 
 /** Business callers choose a content capacity, never a viewport calculation. */
@@ -477,14 +478,38 @@ function useModal() {
   const responsiveApi = useMemo(() => modalApi(api), [api]);
   return [responsiveApi, holder] as const;
 }
+type MessageApi = ReturnType<typeof AntApp.useApp>['message'];
+/** Repeating a failure replaces its message instead of stacking another one. */
+function messageApi(api: MessageApi): MessageApi {
+  const keyed =
+    (type: 'error' | 'warning'): MessageApi['error'] =>
+    (content, duration, onClose) => {
+      if (typeof content !== 'string') return api[type](content, duration, onClose);
+      const close = typeof duration === 'function' ? duration : onClose;
+      return api.open({
+        type,
+        content,
+        key: `${type}:${content}`,
+        ...(typeof duration === 'number' ? { duration } : {}),
+        ...(close ? { onClose: close } : {})
+      });
+    };
+  return { ...api, error: keyed('error'), warning: keyed('warning') };
+}
 function useApp() {
   const app = AntApp.useApp();
   const modal = useMemo(() => modalApi(app.modal), [app.modal]);
-  return { ...app, modal };
+  const message = useMemo(() => messageApi(app.message), [app.message]);
+  return { ...app, modal, message };
 }
 export const App = Object.assign(
-  forwardRef<HTMLElement, AppProps>(function OverlayApp(props, ref) {
-    return <AntApp {...props} ref={ref} />;
+  forwardRef<HTMLElement, AppProps>(function OverlayApp({ children, ...props }, ref) {
+    return (
+      <AntApp message={{ maxCount: 1 }} {...props} ref={ref}>
+        <ServiceStatusNotice />
+        {children}
+      </AntApp>
+    );
   }),
   { useApp }
 );

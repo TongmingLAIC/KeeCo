@@ -673,6 +673,14 @@ export class SqlProjects implements ProjectRepository {
     actor: ProjectActor,
     ids: readonly string[]
   ): Promise<Record<string, string>> {
+    const summaries = await this.sessionProjectSummaries(actor, ids);
+    return Object.fromEntries(Object.entries(summaries).map(([id, project]) => [id, project.id]));
+  }
+
+  async sessionProjectSummaries(
+    actor: ProjectActor,
+    ids: readonly string[]
+  ): Promise<Record<string, { id: string; name: string }>> {
     if (!ids.length || !(await this.available())) return {};
     const owner = await this.ownership(actor);
     if (!owner) {
@@ -681,12 +689,14 @@ export class SqlProjects implements ProjectRepository {
     }
     const rows = (
       await this.engine.query(
-        `SELECT ps.session_id,ps.project_id FROM project_sessions ps JOIN projects p ON p.id=ps.project_id AND p.tenant_id=ps.tenant_id
+        `SELECT ps.session_id,ps.project_id,p.name FROM project_sessions ps JOIN projects p ON p.id=ps.project_id AND p.tenant_id=ps.tenant_id
          WHERE p.tenant_id=? AND p.owner_user_id=? AND p.${owner.column}=? AND ps.session_id IN (${ids.map(() => '?').join(',')})`,
         [actor.tenantId, actor.userId, owner.id, ...ids]
       )
     ).rows;
-    return Object.fromEntries(rows.map((r) => [text(r['session_id']), text(r['project_id'])]));
+    return Object.fromEntries(
+      rows.map((r) => [text(r['session_id']), { id: text(r['project_id']), name: text(r['name']) }])
+    );
   }
 
   async sessionPages(actor: ProjectActor, queries: readonly ProjectSessionQuery[]) {

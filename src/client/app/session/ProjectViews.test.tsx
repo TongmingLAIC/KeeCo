@@ -104,6 +104,7 @@ import { useSessionView } from './useSessionView';
 import { saveSessionDraft, loadSessionDraft } from './sessionDraft';
 import { ProjectActionsMenu } from './ProjectActionsMenu';
 import { ConfigProvider } from '@keeco/components/basic';
+import { MobileShellProvider, MobileShellTopBar } from '@keeco/components/mobile/MobileShell';
 const project: ProjectView = {
   id: 'project-a',
   name: '个人产品',
@@ -114,6 +115,23 @@ const project: ProjectView = {
   createdAt: '2026-10-09T00:00:00Z',
   updatedAt: '2026-10-09T00:00:00Z'
 };
+
+it('shows the project name once in the mobile header with its return and action controls', async () => {
+  const { container } = render(
+    <MemoryRouter>
+      <MobileShellProvider>
+        <MobileShellTopBar title="项目" />
+        <ProjectDetails projectId={project.id} backHref="/projects?status=active" />
+      </MobileShellProvider>
+    </MemoryRouter>
+  );
+  const header = within(container.querySelector<HTMLElement>('.keeco-mobile-top-bar')!);
+  expect(await header.findByRole('heading', { name: project.name })).toBeTruthy();
+  expect(screen.getAllByRole('heading', { name: project.name })).toHaveLength(1);
+  expect(header.getByRole('button', { name: '项目操作' })).toBeTruthy();
+  fireEvent.click(header.getByRole('button', { name: '全部项目' }));
+  expect(mocks.navigate).toHaveBeenCalledWith('/projects?status=active');
+});
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();

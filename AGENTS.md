@@ -5,7 +5,7 @@ This file is the rulebook for people and agents working in the repository. Each 
 ## Build, submit, release
 
 - Node.js 24 and npm 11. Install with `npm ci` and run `npm run check` against an isolated test database before submitting changes. Procedure: [CONTRIBUTING.md](CONTRIBUTING.md#checks).
-- Work on the current branch, including new tasks and chats. Changes to upstream `dev`, `release` and `master` go through [pull requests](CONTRIBUTING.md#branches-and-pull-requests).
+- Work on the current branch, including new tasks and chats. Changes to upstream `main`, `dev`, `release` and `master` go through [pull requests](CONTRIBUTING.md#branches-and-pull-requests).
 - Android production releases use the existing production signing identity and pass the [APK staging and official QR checks](apps/mobile/README.md#android-production-releases) before they are announced.
 - Keep credentials, deployment-specific files, local operator records and private artifacts outside version control. Report security issues through [SECURITY.md](SECURITY.md).
 

@@ -1629,9 +1629,10 @@ export class SqlRunStore {
     scope: RunScope,
     binding: ExecutionBinding
   ): Promise<{ runId: string } | null> {
+    // The digest column narrows the rows whose whole binding is compared.
     const row = await this.one(
-      'SELECT id FROM agent_runs WHERE tenant_id = ? AND workspace_id = ? AND binding = ? LIMIT 1',
-      [scope.tenantId, scope.workspaceId, json(binding)]
+      'SELECT id FROM agent_runs WHERE tenant_id = ? AND workspace_id = ? AND closure_digest = ? AND binding = ? LIMIT 1',
+      [scope.tenantId, scope.workspaceId, binding.closureDigest, json(binding)]
     );
     return row ? { runId: text(row['id']) } : null;
   }

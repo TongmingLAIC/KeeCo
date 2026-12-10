@@ -20,6 +20,10 @@ export interface SessionComposerContribution {
   slotDisabledReason?: string;
   navigationDisabledReason?: string;
   onModelChange?: (modelId: string | undefined) => void;
+  /** The models the composer currently offers, for a contribution that lets the person pick one. */
+  onModelsChange?: (models: readonly { id: string; label: string }[]) => void;
+  /** Hands over a way to add text to the unsent draft. Sending stays with the person. */
+  onDraft?: (add: (text: string) => void) => void;
   /** Non-blocking persistence. The contribution owns failure display and recovery. */
   onSubmitBackground?: () => void | Promise<void>;
 }

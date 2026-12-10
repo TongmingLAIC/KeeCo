@@ -1,6 +1,8 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
+import { filePreviewByteLimit } from '@keeco/shared/domain/artifactPayload';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, Select } from '@keeco/components/basic';
 import { ApiError } from '@keeco/shared/api/errors';
@@ -75,7 +77,8 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
   }, []);
   const [error, setError] = useState('');
   const baseline = useRef<{ version: number; digest: string } | undefined>(undefined);
-  const offset = offsets.at(-1)!;
+  const mobile = useMobileForm();
+  const offset = mobile ? 0 : offsets.at(-1)!;
   useEffect(() => {
     if (!foreground) return;
     const controller = new AbortController();
@@ -107,6 +110,47 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
         )
           throw new Error(interfaceCopy('文档已更新，请刷新后重新阅读'));
       }
+      if (mobile && isSourceDocumentFormat(view.format) && view.result?.inspect?.partial) {
+        let window = view.result.inspect;
+        const chunks = [window.text!];
+        let cursor = 0;
+        while (window.partial) {
+          const next = window.nextCharacter;
+          if (
+            typeof next !== 'number' ||
+            next !== cursor + Array.from(chunks.at(-1)!).length ||
+            next <= cursor
+          )
+            throw new Error(interfaceCopy('文档内容未完整载入，请刷新'));
+          if (next > filePreviewByteLimit('text')) throw new Error(interfaceCopy('请在电脑端查看'));
+          const part = await invokeOffice(
+            'inspect',
+            { documentId: opened.documentId, sourceOffset: next },
+            undefined,
+            controller.signal
+          );
+          if (!active) return;
+          if (part.version !== view.version || part.digest !== view.digest)
+            throw new Error(interfaceCopy('文档已更新，请刷新后重新阅读'));
+          if (
+            part.result?.inspect?.startCharacter !== next ||
+            typeof part.result.inspect.text !== 'string'
+          )
+            throw new Error(interfaceCopy('文档内容未完整载入，请刷新'));
+          window = part.result.inspect;
+          chunks.push(window.text!);
+          cursor = next;
+        }
+        setDocument({
+          ...view,
+          result: {
+            ...view.result,
+            inspect: { ...view.result.inspect, partial: false, text: chunks.join('') }
+          }
+        });
+        baseline.current = { version: view.version, digest: view.digest };
+        return;
+      }
       baseline.current = { version: view.version, digest: view.digest };
       if (active) setDocument(view);
     })().catch((cause: unknown) => {
@@ -124,7 +168,7 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
       active = false;
       controller.abort();
     };
-  }, [documentId, attachmentId, requestKey, attempt, offset, foreground, onLoadFailure]);
+  }, [documentId, attachmentId, requestKey, attempt, offset, foreground, mobile, onLoadFailure]);
   const restored = useOfficeScrollRestore(
     container,
     reading.scroll,
@@ -246,7 +290,7 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
             kind={document.format === 'markdown' ? 'markdown' : 'text'}
             text={inspect.text}
           />
-          {(offset > 0 || inspect.partial) && (
+          {!mobile && (offset > 0 || inspect.partial) && (
             <div className="office-readonly-actions">
               <Button
                 type="text"
@@ -280,7 +324,7 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
       ) : null}
       {inspect?.partial && !source ? (
         <StatusNotice as="p" tone="info" role="status">
-          {interfaceCopy('部分内容未载入')}
+          {mobile ? interfaceCopy('请在电脑端查看') : interfaceCopy('部分内容未载入')}
         </StatusNotice>
       ) : null}
     </section>
@@ -300,7 +344,8 @@ export function WordReader({
     { page: 0, scroll: emptyOfficeScroll },
     z.object({ page: z.number().int().nonnegative(), scroll: officeScrollSchema })
   );
-  const page = position.page;
+  const mobile = useMobileForm();
+  const page = mobile ? 0 : position.page;
   const setPage = (page: number) => setPosition({ page, scroll: emptyOfficeScroll });
   const content = useRef<HTMLElement>(null);
   const restored = useOfficeScrollRestore(
@@ -356,7 +401,7 @@ export function WordReader({
         />
         {block.truncated ? (
           <StatusNotice as="span" tone="info" role="status">
-            {interfaceCopy('内容未完整载入')}
+            {mobile ? interfaceCopy('请在电脑端查看') : interfaceCopy('内容未完整载入')}
           </StatusNotice>
         ) : null}
       </p>
@@ -377,9 +422,11 @@ export function WordReader({
           if (restored()) setPosition((previous) => ({ ...previous, scroll }));
         }}
       >
-        {roots.slice(current * 40, (current + 1) * 40).map((block) => renderBlock(block))}
+        {(mobile ? roots : roots.slice(current * 40, (current + 1) * 40)).map((block) =>
+          renderBlock(block)
+        )}
       </article>
-      {roots.length > 40 ? (
+      {!mobile && roots.length > 40 ? (
         <div className="office-readonly-actions">
           <Button type="text" disabled={current === 0} onClick={() => setPage(current - 1)}>
             {interfaceCopy('上一段')}

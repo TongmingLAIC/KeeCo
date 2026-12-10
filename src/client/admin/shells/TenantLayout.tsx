@@ -3,6 +3,7 @@ import { Outlet, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { beginActiveTenantScope, clearTenantScopedCache } from '@keeco/shared/api';
 import { hasPermission, useAuth } from '@keeco/shared/auth';
+import { refetchFailedReadsOnRecovery } from '@keeco/shared/hooks/querySupport';
 import { buildTenantNavigation, resolveAdminActiveKey } from '../navigation';
 import { AdminConsoleLayout } from './AdminConsoleLayout';
 import { useAdminPageTitle, useAdminRouteQuery } from '../routing';
@@ -21,7 +22,13 @@ export default function TenantLayout() {
     () => new QueryClient({ defaultOptions: qc.getDefaultOptions() }),
     [qc, tenantId, account]
   );
-  useEffect(() => () => workspaceQueries.clear(), [workspaceQueries]);
+  useEffect(() => {
+    const release = refetchFailedReadsOnRecovery(workspaceQueries);
+    return () => {
+      release();
+      workspaceQueries.clear();
+    };
+  }, [workspaceQueries]);
 
   useLayoutEffect(() => {
     const scope = beginActiveTenantScope(tenantId);

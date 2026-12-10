@@ -9,14 +9,18 @@ import {
   ReactFlow,
   getBezierPath,
   getSmoothStepPath,
+  getViewportForBounds,
+  useReactFlow,
+  useStore,
   type Edge,
   type EdgeProps,
   type FitViewOptions,
   type Node,
   type NodeProps,
+  type Rect,
   type XYPosition
 } from '@xyflow/react';
-import { useEffect, useId, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { ArrowLeftRight, ArrowRight } from 'lucide-react';
 import { ListItemButton, Popover } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
@@ -29,12 +33,25 @@ import {
   type TopologyNode,
   type TopologySelection
 } from './connectionTopology';
+import { groupDirectoryMessage } from './starmapGroupDirectoryMessage';
+import type { GroupDirectoryState } from './useStarmapAgentGroups';
+import {
+  entityHeaderHeight,
+  entitySize,
+  layoutEntityGroups,
+  StarmapEntityNode,
+  topologyNodeLabel,
+  type EntityData,
+  type Neighbor
+} from './StarmapEntityNode';
 import { TopologyNodeIcon } from './TopologyNodeIcon';
 import '@xyflow/react/dist/style.css';
 
 type GraphNode = Node<{
   node: TopologyNode;
   active: boolean;
+
+  entity?: EntityData;
   activate(): void;
 }>;
 
@@ -45,6 +62,7 @@ type GraphEdge = Edge<{
   link: TopologyEdge;
   links: readonly TopologyEdge[];
   vertical: boolean;
+  named: boolean;
   upstream: boolean;
   sourceOffset: number;
   targetOffset: number;
@@ -70,8 +88,12 @@ function ConnectionPreview({ id, data }: { id: string; data: NonNullable<GraphEd
             <dd className="connection-topology-link-status" data-tone={link.tone}>
               {copy(link.status)}
             </dd>
-            <dt>{copy('连接介质')}</dt>
-            <dd>{copy(link.medium)}</dd>
+            {link.medium && (
+              <>
+                <dt>{copy('连接介质')}</dt>
+                <dd>{copy(link.medium)}</dd>
+              </>
+            )}
             {link.protocol && (
               <>
                 <dt>{copy('数据传输协议')}</dt>
@@ -87,39 +109,39 @@ function ConnectionPreview({ id, data }: { id: string; data: NonNullable<GraphEd
 
 function ConnectionNode({ data }: NodeProps<GraphNode>) {
   const { node, active, activate } = data;
+  const landmark = data.entity && !data.entity.open;
+  const west = landmark ? { left: 'calc(50% - 26px)', top: 28 } : undefined;
+  const east = landmark ? { right: 'calc(50% - 26px)', top: 28 } : undefined;
+  const north = landmark
+    ? { top: 2 }
+    : data.entity?.open
+      ? { left: 'var(--starmap-site-x)', top: entityHeaderHeight(data.entity) / 2 - 27 }
+      : undefined;
   return (
     <>
-      <Handle id="west" type="target" position={Position.Left} />
-      <Handle id="north" type="target" position={Position.Top} />
-      <ListItemButton
-        variant="row"
-        className="connection-topology-node nodrag nopan"
-        data-current={node.role === 'current' || undefined}
-        data-kind={node.kind}
-        aria-label={copy('查看节点 {{v0}}，{{v1}}', {
-          v0: node.name,
-          v1: copy(topologyNodeKinds[node.kind])
-        })}
-        aria-pressed={active}
-        onClick={activate}
-      >
-        <span className="connection-topology-node-icon">
-          <TopologyNodeIcon kind={node.kind} />
-        </span>
-        <span className="connection-topology-node-copy">
-          <strong title={node.name}>{node.name}</strong>
-          <small>
-            {copy(
-              node.role === 'current'
-                ? node.kind === 'service'
-                  ? '当前服务'
-                  : '当前设备'
-                : topologyNodeKinds[node.kind]
-            )}
-          </small>
-        </span>
-      </ListItemButton>
-      <Handle id="east" type="source" position={Position.Right} />
+      <Handle id="west" type="target" position={Position.Left} style={west} />
+      <Handle id="north" type="target" position={Position.Top} style={north} />
+      {data.entity ? (
+        <StarmapEntityNode {...data.entity} />
+      ) : (
+        <ListItemButton
+          variant="row"
+          className="connection-topology-node nodrag nopan"
+          data-kind={node.kind}
+          aria-label={topologyNodeLabel(node)}
+          aria-pressed={active}
+          onClick={activate}
+        >
+          <span className="connection-topology-node-icon">
+            <TopologyNodeIcon kind={node.kind} />
+          </span>
+          <span className="connection-topology-node-copy">
+            <strong title={node.name}>{node.name}</strong>
+            <small>{copy(topologyNodeKinds[node.kind])}</small>
+          </span>
+        </ListItemButton>
+      )}
+      <Handle id="east" type="source" position={Position.Right} style={east} />
       <Handle id="south" type="source" position={Position.Bottom} />
     </>
   );
@@ -167,6 +189,7 @@ function ConnectionEdge({ data, id, markerStart, markerEnd, ...positions }: Edge
   const label = multiple
     ? copy('{{v0}} 条连接', { v0: links.length })
     : copy(topologyRelationship(link));
+  const named = data.named || active;
   const tone = multiple && !active ? 'neutral' : link.tone;
   const openDetails = () => {
     closePreview();
@@ -226,6 +249,7 @@ function ConnectionEdge({ data, id, markerStart, markerEnd, ...positions }: Edge
             variant="row"
             className="connection-topology-edge nopan nodrag"
             data-tone={tone}
+            data-named={named || undefined}
             aria-label={copy('查看与 {{v0}} 的连接，{{v1}}', {
               v0: name,
               v1: multiple ? label : [label, copy(link.status)].join(' · ')
@@ -241,7 +265,12 @@ function ConnectionEdge({ data, id, markerStart, markerEnd, ...positions }: Edge
             onBlur={leavePreview}
             onClick={openDetails}
           >
-            {multiple ? (
+            {named ? (
+              <span className="starmap-edge-caption" aria-hidden>
+                <i className="connection-topology-edge-light" />
+                {label}
+              </span>
+            ) : multiple ? (
               <span className="connection-topology-edge-count" aria-hidden>
                 {links.length}
               </span>
@@ -258,75 +287,279 @@ function ConnectionEdge({ data, id, markerStart, markerEnd, ...positions }: Edge
 const nodeTypes = { topology: ConnectionNode };
 const edgeTypes = { topology: ConnectionEdge };
 const edgeStroke = (active: boolean) =>
-  active ? 'var(--keeco-color-primary)' : 'var(--keeco-color-text-tertiary)';
+  active ? 'var(--keeco-color-tag)' : 'var(--starmap-network-line)';
 
 function portOffset(index: number, count: number, span = 54) {
   return (index - (count - 1) / 2) * Math.min(32, span / Math.max(1, count - 1));
+}
+
+interface PlacedNode extends GraphNode {
+  width: number;
+  height: number;
+}
+
+function FitTopology({
+  layoutKey,
+  target,
+  owner,
+  bounds,
+  exploring,
+  navigationRevision,
+  hasSelection
+}: {
+  layoutKey: string;
+  target: XYPosition;
+  owner: PlacedNode;
+  bounds: Rect;
+  exploring: boolean;
+  navigationRevision: number;
+  hasSelection: boolean;
+}) {
+  const { setViewport, getViewport, viewportInitialized } = useReactFlow();
+  const canvas = useStore((state) => state.domNode);
+  const width = useStore((state) => state.width);
+  const height = useStore((state) => state.height);
+  useEffect(() => {
+    if (!canvas) return;
+    const reveal = (event: FocusEvent) => {
+      const element = event.target;
+      if (
+        !(element instanceof Element) ||
+        !element.matches(':focus-visible') ||
+        !element.closest('.react-flow__node, .react-flow__edgelabel-renderer')
+      )
+        return;
+      const rect = element.getBoundingClientRect();
+      const bounds = canvas.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return;
+      const dx =
+        Math.max(0, bounds.left + 12 - rect.left) - Math.max(0, rect.right - bounds.right + 12);
+      const dy =
+        Math.max(0, bounds.top + 12 - rect.top) - Math.max(0, rect.bottom - bounds.bottom + 52);
+      if (dx || dy) {
+        const view = getViewport();
+        void setViewport({ ...view, x: view.x + dx, y: view.y + dy });
+      }
+    };
+    canvas.addEventListener('focusin', reveal);
+    return () => canvas.removeEventListener('focusin', reveal);
+  }, [canvas, getViewport, setViewport]);
+  const lastNavigation = useRef(navigationRevision);
+  const geometry = useRef({ target, owner, bounds, hasSelection });
+  geometry.current = { target, owner, bounds, hasSelection };
+  useEffect(() => {
+    if (!viewportInitialized || !width || !height) return;
+    const { target: anchor, owner: box, bounds: all } = geometry.current;
+    const navigating =
+      lastNavigation.current !== navigationRevision && geometry.current.hasSelection;
+    lastNavigation.current = navigationRevision;
+    const availableWidth = width - 24;
+    const availableHeight = height - 90;
+    if (
+      (!exploring || (all.width <= availableWidth && all.height <= availableHeight)) &&
+      !navigating
+    ) {
+      void setViewport(
+        getViewportForBounds(all, width, height, 0.02, 1, {
+          x: '12px',
+          top: '24px',
+          bottom: '66px'
+        })
+      );
+      return;
+    }
+    const zoom = Math.min(1, Math.max(0.25, availableWidth / box.width));
+    const x = box.position.x;
+    const y = box.height * zoom <= availableHeight ? box.position.y : anchor.y;
+    void setViewport({ zoom, x: width / 2 - x * zoom, y: (height - 42) / 2 - y * zoom });
+  }, [viewportInitialized, width, height, layoutKey, exploring, navigationRevision, setViewport]);
+  return null;
 }
 
 export function ConnectionTopologyGraph({
   current,
   neighbors,
   selection,
-  onSelect
+  expanded,
+  onSelect,
+  directoryStates,
+  editGroupAction,
+  onInspect,
+  navigationRevision = 0
 }: ConnectionTopology & {
   selection: TopologySelection | null;
+  expanded?: ReadonlySet<string>;
+  navigationRevision?: number;
+  directoryStates?: ReadonlyMap<string, GroupDirectoryState>;
+  editGroupAction?: EntityData['editGroupAction'];
+  onInspect?: EntityData['onInspect'];
   onSelect(selection: TopologySelection): void;
 }) {
   const vertical = useMobileForm();
-  const sparse = neighbors.length <= 3;
-  const fit: FitViewOptions = {
-    padding: vertical ? { x: '12px', top: '8px', bottom: '56px' } : 0.12,
-    maxZoom: !vertical && sparse ? 1.1 : 1
-  };
-  const width = vertical ? 158 : 224;
-  const nodes: GraphNode[] = [
-    {
-      id: current.id,
+  const fit = useMemo<FitViewOptions>(
+    () => ({
+      padding: vertical ? { x: '10px', top: '12px', bottom: '54px' } : 0.13,
+      maxZoom: 1
+    }),
+    [vertical]
+  );
+  const children = new Map<string, Neighbor[]>();
+  for (const neighbor of neighbors) {
+    const parent = neighbor.node.parentId;
+    if (!parent) continue;
+    const list = children.get(parent);
+    if (list) list.push(neighbor);
+    else children.set(parent, [neighbor]);
+  }
+  const outer = neighbors.filter(
+    ({ node }) => node.kind !== 'agent-group' && node.kind !== 'agent-member'
+  );
+  const placed = new Map<string, PlacedNode>();
+  for (const node of [current, ...outer.map(({ node }) => node)]) {
+    const currentNode = node.id === current.id;
+    const open = node.expandable && expanded ? expanded.has(node.id) : undefined;
+    const width = open ? (vertical ? 300 : 470) : vertical ? 156 : 194;
+    const isEntity = node.kind === 'device' || node.kind === 'service';
+    const message = open ? groupDirectoryMessage(node, directoryStates?.get(node.id)) : undefined;
+    const entity: EntityData | undefined = isEntity
+      ? {
+          node,
+          current: currentNode,
+          width,
+          selection,
+          onSelect,
+          ...(open !== undefined && { open }),
+          ...(message && { message }),
+          ...(onInspect && { onInspect }),
+          ...(editGroupAction && { editGroupAction }),
+          clusters: layoutEntityGroups(
+            (children.get(node.id) ?? []).filter(({ node: child }) => child.kind === 'agent-group'),
+            children,
+            expanded,
+            width - 2,
+            vertical,
+            selection?.kind === 'node' ? selection.id : undefined
+          )
+        }
+      : undefined;
+    const height = entity ? entitySize(entity) : vertical ? 72 : 76;
+    placed.set(node.id, {
+      id: node.id,
       type: 'topology',
-      width: width + (vertical ? 12 : 16),
+      style: { pointerEvents: 'auto' },
+      width,
+      height,
+      initialHeight: height,
       position: { x: 0, y: 0 },
       data: {
-        node: current,
-        active: selection?.kind === 'node' && selection.id === current.id,
-        activate: () => onSelect({ kind: 'node', id: current.id })
+        node,
+        active: selection?.kind === 'node' && selection.id === node.id,
+        ...(entity && { entity }),
+        activate: () => onSelect({ kind: 'node', id: node.id })
       }
-    }
-  ];
-  const edges: GraphEdge[] = [];
-  const names = new Map([
-    [current.id, current.name],
-    ...neighbors.map(({ node }) => [node.id, node.name] as const)
-  ]);
-  function add(
-    { node, edges: links }: ConnectionTopology['neighbors'][number],
-    position: XYPosition,
-    offset = 0,
-    throughCenter = false
+    });
+  }
+  const center = placed.get(current.id)!;
+  const client = outer.find(({ node }) => node.kind === 'agent-client');
+  const direct = outer.filter(({ node }) => !node.parentId && node.kind !== 'agent-client');
+  const offsets = new Map<string, number>();
+  const routed = new Set<string>();
+  function verticalLane(
+    boxes: PlacedNode[],
+    parent: PlacedNode,
+    sign: number,
+    edgeY = parent.position.y + (sign * parent.height) / 2
   ) {
-    const activeLink =
+    let y = edgeY + sign * (vertical ? 64 : 82);
+    for (let i = 0; i < boxes.length; i += 2) {
+      const row = boxes.slice(i, i + 2);
+      for (const [column, box] of row.entries()) {
+        const side = column ? 1 : -1;
+        const single = boxes.length === 1;
+        box.position = {
+          x: parent.position.x + (single ? 0 : side * (18 + box.width / 2)),
+          y: y + (sign * box.height) / 2
+        };
+        if (i > 0) routed.add(box.id);
+        offsets.set(
+          box.id,
+          i > 0 ? portOffset(i + column - 2, boxes.length - 2, 16) : single ? 0 : side * 22
+        );
+      }
+      y += sign * (Math.max(...row.map((box) => box.height)) + 80);
+    }
+  }
+  const hosted = client ? placed.get(client.node.id) : undefined;
+  const downstream = direct.filter(({ node }) => node.role !== 'upstream');
+  for (const upstream of [true, false]) {
+    const lane = direct
+      .filter(({ node }) => (node.role === 'upstream') === upstream)
+      .map(({ node }) => placed.get(node.id)!);
+    const sign = upstream ? -1 : 1;
+    if (vertical) {
+      if (!upstream && hosted && lane.length <= 1) lane.push(hosted);
+      verticalLane(lane, center, sign);
+      continue;
+    }
+    const height = lane.reduce((sum, box) => sum + box.height + 38, -38);
+    let start = -height / 2;
+    for (const [index, box] of lane.entries()) {
+      box.position = {
+        x: sign * (center.width / 2 + 116 + box.width / 2),
+        y: start + box.height / 2
+      };
+      start += box.height + 38;
+      offsets.set(box.id, portOffset(index, lane.length));
+    }
+  }
+  if (hosted) {
+    if (!vertical || downstream.length > 1) {
+      const bottom = Math.max(
+        center.height / 2,
+        ...(vertical ? downstream : direct).map(({ node }) => {
+          const box = placed.get(node.id)!;
+          return box.position.y + box.height / 2;
+        })
+      );
+      hosted.position = { x: 0, y: bottom + 90 + hosted.height / 2 };
+    }
+    const agents = (children.get(hosted.id) ?? []).map(({ node }) => placed.get(node.id)!);
+    if (!vertical && agents.length === 3) {
+      agents.forEach((box, index) => {
+        box.position = {
+          x: hosted.position.x + (index - 1) * (box.width + 34),
+          y: hosted.position.y + hosted.height / 2 + 90 + box.height / 2
+        };
+        offsets.set(box.id, portOffset(index, 3));
+      });
+    } else {
+      const baseline = Math.max(
+        hosted.position.y + hosted.height / 2,
+        ...downstream.map(({ node }) => {
+          const box = placed.get(node.id)!;
+          return box.position.y + box.height / 2;
+        })
+      );
+      verticalLane(agents, hosted, 1, baseline);
+    }
+  }
+  const nodes = [...placed.values()];
+  const edges: GraphEdge[] = outer.map(({ node, edges: links }) => {
+    const active =
       selection?.kind === 'edge' ? links.find((link) => link.id === selection.id) : undefined;
-    const link = activeLink ?? links[0]!;
-    const stacked = vertical || link.kind === 'agent-client' || link.kind === 'agent';
+    const link = active ?? links[0]!;
     const upstream = node.role === 'upstream';
+    const stacked = vertical || link.kind === 'agent' || link.kind === 'agent-client';
+    const laneOffset = offsets.get(node.id) ?? 0;
+    const currentPortIsLandmark = !stacked && center.data.entity && !center.data.entity.open;
+    const offset = currentPortIsLandmark ? Math.max(-8, Math.min(8, laneOffset)) : laneOffset;
     const marker = {
       type: MarkerType.ArrowClosed,
       width: 12,
       height: 12,
-      color: edgeStroke(Boolean(activeLink))
+      color: edgeStroke(!!active)
     };
-    nodes.push({
-      id: node.id,
-      type: 'topology',
-      width,
-      position,
-      data: {
-        node,
-        active: selection?.kind === 'node' && selection.id === node.id,
-        activate: () => onSelect({ kind: 'node', id: node.id })
-      }
-    });
-    edges.push({
+    return {
       id: node.id,
       type: 'topology',
       source: link.source,
@@ -334,64 +567,64 @@ export function ConnectionTopologyGraph({
       sourceHandle: stacked ? 'south' : 'east',
       targetHandle: stacked ? 'north' : 'west',
       markerEnd: marker,
-      ...(link.kind === 'peer' ? { markerStart: marker } : {}),
+      ...(link.kind === 'peer' && { markerStart: marker }),
       data: {
         name: node.name,
-        source: names.get(link.source) ?? '',
-        target: names.get(link.target) ?? '',
+        source: placed.get(link.source)?.data.node.name ?? '',
+        target: placed.get(link.target)?.data.node.name ?? '',
         link,
         links,
         vertical: stacked,
+        named: direct.length <= 4 && (link.kind === 'enterprise' || link.kind === 'peer'),
         upstream,
         sourceOffset: upstream ? 0 : offset,
         targetOffset: upstream ? offset : 0,
-        throughCenter,
-        active: Boolean(activeLink),
+        throughCenter: routed.has(node.id),
+        active: !!active,
         activate: () => onSelect({ kind: 'edge', id: link.id })
       }
-    });
-  }
-
-  const agentClient = neighbors.find(({ node }) => node.kind === 'agent-client');
-  const direct = neighbors.filter(({ node }) => !node.parentId && node.kind !== 'agent-client');
-  for (const upstream of [true, false]) {
-    const lane = direct.filter(({ node }) => (node.role === 'upstream') === upstream);
-    const direction = upstream ? -1 : 1;
-    lane.forEach((neighbor, index) => {
-      if (!vertical) {
-        const row = index - (lane.length - 1) / 2;
-        add(
-          neighbor,
-          { x: direction * (sparse ? 408 : 372), y: row * 120 },
-          portOffset(index, lane.length)
-        );
-        return;
+    };
+  });
+  const left = Math.min(...nodes.map((box) => box.position.x - box.width / 2));
+  const top = Math.min(...nodes.map((box) => box.position.y - box.height / 2));
+  const bounds = {
+    x: left,
+    y: top,
+    width: Math.max(...nodes.map((box) => box.position.x + box.width / 2)) - left,
+    height: Math.max(...nodes.map((box) => box.position.y + box.height / 2)) - top
+  };
+  let owner = center;
+  let target = center.position;
+  for (const box of nodes) {
+    if (selection?.id === box.id || (!selection && box.id === center.id)) {
+      owner = box;
+      target =
+        box.height > 330
+          ? { x: box.position.x, y: box.position.y - box.height / 2 + 130 }
+          : box.position;
+    }
+    const y =
+      box.position.y - box.height / 2 + (box.data.entity ? entityHeaderHeight(box.data.entity) : 0);
+    for (const cluster of box.data.entity?.clusters ?? []) {
+      const member = cluster.members.find(({ entry }) => selection?.id === entry.node.id);
+      if (member || selection?.id === cluster.group.node.id) {
+        owner = box;
+        const point = member?.point ?? cluster.hub;
+        target = {
+          x: box.position.x - box.width / 2 + cluster.left + point.x,
+          y: y + cluster.top + point.y
+        };
       }
-      const row = Math.floor(index / 2);
-      const single = index % 2 === 0 && index + 1 === lane.length;
-      const x = single && (upstream || !agentClient) ? 0 : index % 2 === 0 ? -90 : 90;
-      // The gap between the compact columns carries the edges from the farther rows.
-      const offset = row > 0 ? portOffset(index - 2, lane.length - 2, 14) : Math.sign(x) * 27;
-      add(neighbor, { x, y: direction * (132 + row * 126) }, offset, row > 0);
-    });
+    }
   }
-  if (agentClient) {
-    const y = 136 + Math.max(0, ...nodes.map((node) => node.position.y));
-    add(agentClient, { x: 0, y });
-    const agents = neighbors.filter(({ node }) => node.parentId === agentClient.node.id);
-    const columns = vertical ? 2 : 3;
-    agents.forEach((neighbor, index) => {
-      const row = Math.floor(index / columns);
-      const count = Math.min(columns, agents.length - row * columns);
-      const column = index % columns;
-      add(
-        neighbor,
-        { x: (column - (count - 1) / 2) * (vertical ? 180 : 246), y: y + 132 + row * 110 },
-        portOffset(column, count)
-      );
-    });
-  }
-
+  const layoutKey = JSON.stringify(
+    nodes.map(({ id, width, height, data }) => [
+      id,
+      width,
+      height,
+      data.entity?.clusters.map((cluster) => [cluster.group.node.id, cluster.expanded])
+    ])
+  );
   return (
     <div
       className="connection-topology-canvas"
@@ -400,15 +633,12 @@ export function ConnectionTopologyGraph({
       aria-label={copy('节点拓扑')}
     >
       <ReactFlow
-        key={JSON.stringify([vertical, ...nodes.map(({ id }) => id)])}
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         nodeOrigin={[0.5, 0.5]}
-        fitView
-        fitViewOptions={fit}
-        minZoom={Math.min(0.35, 1 / (neighbors.length + 1))}
+        minZoom={Math.min(0.3, 1 / (nodes.length + 1))}
         maxZoom={1.6}
         nodesDraggable={false}
         nodesConnectable={false}
@@ -429,7 +659,16 @@ export function ConnectionTopologyGraph({
         }}
         onEdgeClick={(_, edge) => edge.data?.activate()}
       >
-        <Background gap={24} size={1} color="var(--keeco-color-split)" />
+        <FitTopology
+          layoutKey={layoutKey}
+          bounds={bounds}
+          owner={owner}
+          target={target}
+          exploring={Boolean(expanded?.size)}
+          navigationRevision={navigationRevision}
+          hasSelection={selection?.kind === 'node'}
+        />
+        <Background gap={24} size={1.1} color="var(--starmap-map-dot)" />
         <Controls
           showInteractive={false}
           fitViewOptions={fit}

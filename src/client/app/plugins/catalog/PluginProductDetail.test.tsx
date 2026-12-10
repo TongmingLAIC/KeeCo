@@ -7,6 +7,7 @@ import { PluginAvailabilityStatus } from './PluginAvailabilityStatus';
 import { PluginProductDetail } from './PluginProductDetail';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { PluginDetailPanel } from '../../pages/PluginDetailDrawer';
+import { MobileShellProvider, MobileShellTopBar } from '@keeco/components/mobile/MobileShell';
 
 afterEach(cleanup);
 const document: PluginDisplayDocument = {
@@ -64,7 +65,8 @@ it('starts a generic plugin trial without choosing a task; only an explicit exam
         product: { ...document.product, packageKey: 'connector-http-request', name: 'HTTP 请求' }
       }}
       onTry={onTry}
-    />
+    />,
+    { wrapper: MemoryRouter }
   );
   fireEvent.click(screen.getByRole('button', { name: '立即试用' }));
   expect(onTry).toHaveBeenLastCalledWith('');
@@ -148,7 +150,8 @@ it('shows user guides while keeping developer files and runtime tags out of sess
           digest: 'sha256:manifest'
         }
       ]}
-    />
+    />,
+    { wrapper: MemoryRouter }
   );
   expect(screen.queryByText('Cordis')).toBeNull();
   expect(screen.queryByText('运行时')).toBeNull();
@@ -191,7 +194,8 @@ it('keeps plugin content and management separate and retains an unsaved manageme
           <input aria-label="连接草稿" defaultValue="" />
         </label>
       }
-    />
+    />,
+    { wrapper: MemoryRouter }
   );
   expect(screen.getByText('诊断事件')).toBeTruthy();
   expect(screen.queryByRole('tablist')).toBeNull();
@@ -205,4 +209,20 @@ it('keeps plugin content and management separate and retains an unsaved manageme
   expect(screen.queryByRole('tablist')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '管理' }));
   expect(screen.getByDisplayValue('keep-this-draft')).toBeTruthy();
+});
+
+it('shows the selected plugin name and return control in the mobile top bar', () => {
+  const onBack = vi.fn();
+  render(
+    <MobileShellProvider>
+      <MobileShellTopBar title="能力" />
+      <PluginProductDetail document={document} onBack={onBack} backLabel="返回插件目录" />
+    </MobileShellProvider>,
+    { wrapper: MemoryRouter }
+  );
+  expect(
+    screen.getByRole('heading', { name: '运行监测' }).closest('.keeco-mobile-top-bar')
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '返回插件目录' }));
+  expect(onBack).toHaveBeenCalledOnce();
 });

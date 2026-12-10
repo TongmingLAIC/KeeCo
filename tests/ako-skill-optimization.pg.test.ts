@@ -8,6 +8,7 @@ import { loadConfig } from '@keeco/config';
 import { createPool, postgresEngine } from '@keeco/storage';
 import { SqlAkoStore, AkoService } from '@keeco/skills';
 import { SqlSkillStore, SkillService, sha256Digest } from '@keeco/skills';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const schema = `ako_test_${randomBytes(6).toString('hex')}`;

@@ -259,7 +259,7 @@ export function KeeMemories({ entries }: { entries: ReturnType<typeof useKeeMemo
           <div className="kee-card kee-memory-empty">
             <BookMarked size={28} aria-hidden="true" />
             <h3>{copy('暂无记忆条目')}</h3>
-            <p>{copy('把希望 Kee 下次想起的事实、偏好或流程存成一条记忆。')}</p>
+            <p>{copy('把希望 KeeBot 下次想起的事实、偏好或流程存成一条记忆。')}</p>
           </div>
         }
         errorMessage={copy('记忆条目暂时无法加载')}

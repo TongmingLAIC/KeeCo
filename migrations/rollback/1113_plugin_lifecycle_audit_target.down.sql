@@ -1,0 +1,2 @@
+DROP INDEX plugin_standard_audit_target;
+ALTER TABLE plugin_standard_audits DROP COLUMN lifecycle_target_id;

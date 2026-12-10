@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { it, expect } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { SqliteDatabase, createPool, migrate, postgresEngine } from '@keeco/storage';
+import { SqliteDatabase, createPool, postgresEngine } from '@keeco/storage';
 import { AgentRunService, PgRunStore, SqliteRunStore, type RunStore } from '@keeco/agent-runtime';
 import {
   parseGraphValue,

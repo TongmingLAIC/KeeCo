@@ -13,6 +13,15 @@ let totalChangesStmt: StatementSync | undefined;
 function totalChanges(): number {
   return Number((totalChangesStmt!.get() as { changes: number | bigint }).changes);
 }
+// Without statistics the planner cannot tell that a tenant index matches
+// every row of a single-tenant file, and scans through it.
+function refreshStatistics(pragma: string) {
+  try {
+    db!.exec(pragma);
+  } catch {
+    // Statistics only change plans; a database that refuses them stays usable.
+  }
+}
 // Compiled once: the read-only mode check runs before every transaction, and a
 // prepared PRAGMA reads live connection state on each step.
 let queryOnlyProbe: StatementSync | undefined;
@@ -41,6 +50,7 @@ try {
   );
   chmodSync(workerData.path, 0o600);
   chmodSync(`${workerData.path}.owner`, 0o600);
+  refreshStatistics('PRAGMA optimize=0x10002');
   statements = new SqliteStatements((sql) => db!.prepare(sql));
   totalChangesStmt = db!.prepare('SELECT total_changes() AS changes');
   queryOnlyProbe = db.prepare('PRAGMA query_only');
@@ -92,6 +102,11 @@ function restoreForeignKeys() {
 // The interactive transaction that currently holds the connection.
 let openTransaction: number | undefined;
 let commandTail = Promise.resolve();
+setInterval(() => {
+  commandTail = commandTail.then(() => {
+    if (openTransaction === undefined) refreshStatistics('PRAGMA optimize');
+  });
+}, 3_600_000).unref();
 port.on(
   'message',
   (request: {

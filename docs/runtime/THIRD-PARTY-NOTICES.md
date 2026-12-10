@@ -1,23 +1,22 @@
 # KeeCo Runtime — Third-Party Notices
 
-This file records the third-party provenance of the KeeCo Runtime source
-migrated under `packages/cordis`, `packages/cordis-plugin-*`,
-`packages/cosmokit`, `packages/schemastery` and `packages/runtime-*`
-per `docs/runtime/upstream-lock.json` (KEECO-RUNTIME-SOURCE-MIGRATION.md §3, M01).
+This file records the third-party provenance of the Cordis kernel and support
+packages kept under `packages/cordis`, `packages/cordis-plugin-include`,
+`packages/cordis-plugin-loader`, `packages/cosmokit` and `packages/schemastery`.
+Source digests are in [upstream-lock.json](upstream-lock.json).
 
-- Upstream repository: https://github.com/deepseek-ai/deepseek-harness.git
+- Source repository: https://github.com/deepseek-ai/deepseek-harness.git
 - Pinned commit: 477b4f420553e8a52c2fbccc464d7561b239c443 (tag dsh-v0.1.7-rc.2)
-- `packages/cordis`, `packages/cordis-plugin-include`, `packages/cordis-plugin-loader`,
-  `packages/cosmokit`, `packages/schemastery`: MIT, Copyright (c) 2021-present
-  Shigma — each package carries the upstream in-tree `LICENSE` verbatim.
-- All `packages/runtime-*` packages: MIT, Copyright (c) 2026 DeepSeek — each
-  package carries the upstream repository-root `LICENSE` verbatim.
+- All five packages: MIT, Copyright (c) 2021-present Shigma — each package
+  carries the in-tree `LICENSE` of its source verbatim.
 - No copyright or attribution notice has been replaced by KeeCo; the local
   manifests only add KeeCo package identity. KeeCo-specific changes are
-  recorded per file in `docs/runtime/LOCAL-CHANGES.md`.
+  recorded in [LOCAL-CHANGES.md](LOCAL-CHANGES.md).
 
-The remainder of this file is the upstream repository THIRD_PARTY_NOTICES.md,
-copied verbatim from the pinned commit.
+The remainder of this file is the source repository's THIRD_PARTY_NOTICES.md,
+copied verbatim from the pinned commit. It describes that repository's own
+dependencies and paths, not the set of components KeeCo ships; KeeCo's
+components are listed in the [licensing guide](../../LICENSING.md#third-party-components).
 
 ---
 

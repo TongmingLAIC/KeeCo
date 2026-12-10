@@ -480,6 +480,7 @@ export default function AppLayout() {
       <div className="app-site-header-main">
         <div className="app-brand-cluster">
           <ControlButton
+            type="text"
             htmlType="button"
             className="app-brand app-header-brand-menu"
             aria-label={

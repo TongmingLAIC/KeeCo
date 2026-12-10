@@ -10,6 +10,7 @@ import { pgSessionStore } from '@keeco/session';
 import { SqlDocumentStore, documentDigest } from '@keeco/document';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
 import { SessionModelMessages, SqlSessionMessageEvidenceSource } from '@keeco/execution-plane';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 

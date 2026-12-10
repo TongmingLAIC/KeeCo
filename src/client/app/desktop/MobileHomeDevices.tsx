@@ -4,7 +4,16 @@ import { useId, useRef, useState } from 'react';
 import { PickerPopover, PickerPopoverDialog } from '@keeco/components/basic/PickerPopover';
 import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { Button, Drawer, ListItemButton } from '@keeco/components/basic';
-import { Check, ChevronDown, Monitor, MonitorSmartphone, Plus, Smartphone } from 'lucide-react';
+import { SystemScanDialog } from '@keeco/plugins/connections/client/SystemScanDialog';
+import {
+  Check,
+  ChevronDown,
+  Monitor,
+  MonitorSmartphone,
+  Plus,
+  ScanLine,
+  Smartphone
+} from 'lucide-react';
 import {
   peerDeviceStatus,
   peerSessionStatus
@@ -16,10 +25,12 @@ import { useRemoteSessionGroups } from '../session/useRemoteSessionGroups';
 export function MobileHomeDevices({
   selected = '',
   variant = 'home',
+  localLabel,
   onSelect
 }: {
   selected?: string;
-  variant?: 'home' | 'sidebar';
+  localLabel?: string | undefined;
+  variant?: 'home' | 'header' | 'sidebar';
   onSelect?: (deviceId: string) => void;
 }) {
   useInterfaceLanguage();
@@ -29,8 +40,10 @@ export function MobileHomeDevices({
   const triggerRef = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
   const activeOption = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  if (!query.enabled) return null;
+  const [scanning, setScanning] = useState(false);
+  if (!query.enabled && variant !== 'header') return null;
   const device = query.data?.groups.find((item) => item.deviceId === selected);
+  const localName = localLabel?.trim() || interfaceCopy('本机');
   const LocalIcon = compact ? Smartphone : Monitor;
   const closePicker = () => {
     setOpen(false);
@@ -42,7 +55,7 @@ export function MobileHomeDevices({
   };
   const trigger = (
     <Button
-      type={variant === 'sidebar' ? 'text' : undefined}
+      type="text"
       ref={triggerRef}
       htmlType="button"
       className={variant === 'sidebar' ? 'session-device-trigger' : 'mobile-device-trigger'}
@@ -53,12 +66,14 @@ export function MobileHomeDevices({
     >
       {query.isError ? (
         <StateIcon tone="warning" />
-      ) : selected ? (
-        <MonitorSmartphone size={18} aria-hidden />
-      ) : (
-        <LocalIcon size={18} aria-hidden />
-      )}
-      <span>{selected ? (device?.label ?? interfaceCopy('所选设备')) : interfaceCopy('本机')}</span>
+      ) : variant === 'sidebar' ? (
+        selected ? (
+          <MonitorSmartphone size={18} aria-hidden />
+        ) : (
+          <LocalIcon size={18} aria-hidden />
+        )
+      ) : null}
+      <span>{selected ? (device?.label ?? interfaceCopy('所选设备')) : localName}</span>
       {selected && device?.state !== 'available' && (
         <small>
           {interfaceCopy(
@@ -72,7 +87,7 @@ export function MobileHomeDevices({
           )}
         </small>
       )}
-      <ChevronDown size={16} aria-hidden />
+      <ChevronDown size={14} aria-hidden />
     </Button>
   );
   const loading = query.isLoading && (
@@ -88,7 +103,7 @@ export function MobileHomeDevices({
     />
   );
   const options = (
-    <>
+    <LoadFailureScope summary={interfaceCopy('设备列表读取失败')}>
       {loading}
       {open && error}
       <nav className="mobile-device-picker" aria-label={interfaceCopy('设备')}>
@@ -99,7 +114,7 @@ export function MobileHomeDevices({
           onClick={() => choose('')}
         >
           <LocalIcon size={22} aria-hidden />
-          <span>{interfaceCopy('本机')}</span>
+          <span>{localName}</span>
           {!selected && <Check size={18} aria-hidden />}
         </ListItemButton>
         {query.data?.groups.map((item) => (
@@ -121,15 +136,36 @@ export function MobileHomeDevices({
             {selected === item.deviceId && <Check size={18} aria-hidden />}
           </ListItemButton>
         ))}
+        {variant === 'header' && (
+          <ListItemButton
+            variant="card"
+            onClick={() => {
+              setOpen(false);
+              setScanning(true);
+            }}
+          >
+            <ScanLine size={22} aria-hidden />
+            <span>{interfaceCopy('扫一扫')}</span>
+          </ListItemButton>
+        )}
         <Link to="/profile/devices?connect=1" onClick={() => setOpen(false)}>
           <Plus size={22} aria-hidden />
           {interfaceCopy('连接设备')}
         </Link>
       </nav>
-    </>
+    </LoadFailureScope>
   );
+  const Wrapper = variant === 'header' ? 'span' : 'div';
   return (
-    <div className={variant === 'sidebar' ? 'session-device-picker' : 'mobile-home-devices'}>
+    <Wrapper
+      className={
+        variant === 'sidebar'
+          ? 'session-device-picker'
+          : variant === 'header'
+            ? 'mobile-home-device-heading'
+            : 'mobile-home-devices'
+      }
+    >
       {compact ? (
         <>
           {trigger}
@@ -161,15 +197,25 @@ export function MobileHomeDevices({
               aria-label={interfaceCopy('设备')}
               onDismiss={closePicker}
             >
-              <LoadFailureScope>{options}</LoadFailureScope>
+              {options}
             </PickerPopoverDialog>
           }
         >
           {trigger}
         </PickerPopover>
       )}
-      {loading}
-      {!open && (!selected || variant === 'sidebar') && error}
-    </div>
+      {scanning && (
+        <SystemScanDialog
+          open
+          startCamera
+          onClose={() => {
+            setScanning(false);
+            requestAnimationFrame(() => triggerRef.current?.focus());
+          }}
+        />
+      )}
+      {variant !== 'header' && loading}
+      {variant !== 'header' && !open && (!selected || variant === 'sidebar') && error}
+    </Wrapper>
   );
 }

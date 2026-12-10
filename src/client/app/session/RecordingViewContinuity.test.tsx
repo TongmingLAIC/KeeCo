@@ -99,6 +99,11 @@ function meeting() {
     recording: false,
     elapsed: 45000,
     speechModels: [{ modelId: 'default-asr', name: '默认转写', source: '模型服务' }],
+    live: { scene: 'meeting', level: 'balanced' },
+    models: [],
+    gateSilence: true,
+    recognizedAudio: null,
+    followUp: vi.fn(),
     transcriptionModel: 'default-asr',
     unsavedTranscript: [],
     unsavedAudio: [],
@@ -171,7 +176,7 @@ it('keeps one plugin surface, one settings entry and the same playing media thro
     view.rerender(<Fixture meeting={{ ...m, open }} full={full} />);
     await waitFor(() => expect(screen.getByRole('complementary', { name: '会议记录' })).toBe(pane));
     expect(screen.getAllByRole('region', { name: '会议录音' })).toHaveLength(1);
-    expect(screen.getAllByRole('button', { name: '会议设置' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: '友声设置' })).toHaveLength(1);
     expect(screen.getAllByRole('group', { name: '音频播放器：会议录音回放 2' })).toHaveLength(1);
     expect(screen.getByLabelText('会议录音回放 2')).toBe(audio);
     expect(audio.isConnected).toBe(true);
@@ -185,7 +190,7 @@ it('keeps one plugin surface, one settings entry and the same playing media thro
   expect(m.start).not.toHaveBeenCalled();
   expect(m.stop).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('tab', { name: '原始转写' }));
-  fireEvent.click(screen.getByRole('button', { name: '会议设置' }));
+  fireEvent.click(screen.getByRole('button', { name: '友声设置' }));
   view.rerender(<Fixture meeting={m} />);
   expect(await screen.findByRole('combobox', { name: '默认语音模型' })).toBeTruthy();
   expect(screen.queryByText('默认语音模型设置')).toBeNull();

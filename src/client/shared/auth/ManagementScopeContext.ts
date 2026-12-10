@@ -11,8 +11,7 @@ export const ManagementScopeContext = createContext<{
 export const ManagementToolbarContext = createContext<{
   name: string;
   busy: boolean;
-  error: string;
   tenantId?: string;
   draftGuard?: RefObject<ManagementDraftActions | null>;
-  leave: () => Promise<void>;
+  chooseScope: () => void;
 } | null>(null);

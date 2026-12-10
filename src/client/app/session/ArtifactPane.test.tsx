@@ -372,9 +372,9 @@ describe('ArtifactPane', () => {
   it('never invents a filename or document opening target when metadata is unavailable', async () => {
     vi.mocked(describeSessionResource).mockRejectedValue(new Error('not found'));
     render(<ArtifactPane artifacts={[artifact('v1')]} />);
-    expect((await screen.findByRole('alert')).textContent).toBe(
-      '无法读取这份文件，请检查资源权限后重试。'
-    );
+    const alert = within(await screen.findByRole('alert'));
+    expect(alert.getByText('无法读取这份文件，请检查资源权限后重试。')).toBeTruthy();
+    expect(alert.getByRole('button', { name: '重试' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: '文件' })).toBeTruthy();
     expect(screen.queryByText(/document:doc|artifact:/)).toBeNull();
     expect(screen.queryByRole('button', { name: '在文档区打开' })).toBeNull();

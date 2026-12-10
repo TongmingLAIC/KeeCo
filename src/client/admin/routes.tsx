@@ -68,6 +68,7 @@ const PlatformSandboxesPage = lazy(() => import('./pages/ops/sandboxes/PlatformS
 const ComputerUseGuidePage = lazy(() => import('./pages/tenant/ComputerUseGuidePage'));
 
 // 企业 attach 端点 / 企业共享设备（slice ②：A23 企业 overlay 配置页）
+const EnterpriseStarmapPage = lazy(() => import('./pages/tenant/EnterpriseStarmapPage'));
 const InteractionEndpointsPage = lazy(() => import('./pages/tenant/InteractionEndpointsPage'));
 const InteractionDevicesPage = lazy(() => import('./pages/tenant/InteractionDevicesPage'));
 
@@ -327,6 +328,15 @@ export const tenantPageRoutes: RouteObject[] = [
   { path: 'interaction-endpoints', element: <InteractionEndpointsPage /> },
   { path: 'interaction-devices', element: <InteractionDevicesPage /> },
   { path: 'node-pairing', element: <NodePairingGuidePage /> },
+  {
+    path: 'starmap',
+    handle: { adminPageTitle: '织星' },
+    element: (
+      <RequirePermission perm="agent.manage">
+        <EnterpriseStarmapPage />
+      </RequirePermission>
+    )
+  },
   {
     path: 'audit',
     element: (

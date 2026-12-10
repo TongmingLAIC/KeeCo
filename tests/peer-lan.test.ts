@@ -4,6 +4,7 @@ import {
   readPeerConnectionReference,
   peerConnectionReference
 } from '@keeco/contracts';
+import { newEntityId } from '@keeco/ids';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm, mkdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -12,6 +13,7 @@ import { request } from 'node:https';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import {
+  PeerTrustError,
   openSqliteLocalOwnerStore,
   openSqlitePeerTrustStore,
   type PeerInvitation,
@@ -30,7 +32,7 @@ import {
 import type { HostNetworkAddress, PeerConnectionsStatus } from '@keeco/contracts';
 
 const fixtures: { close(): Promise<void> }[] = [];
-async function host(label: string, portable = false, automatic = false) {
+async function host(label: string, portable: boolean | 'client-only' = false, automatic = false) {
   let cryptoCalls = 0;
   const crypto = {
     sha256Hex: (text: string) => {
@@ -110,10 +112,12 @@ async function host(label: string, portable = false, automatic = false) {
   delete platform.webRtc;
   const create = () =>
     portable
-      ? new PeerConnectionsCore(platform, trust, network, undefined, discovery)
+      ? new PeerConnectionsCore(platform, trust, network, undefined, discovery, {
+          clientOnly: portable === 'client-only'
+        })
       : new PeerConnectionsService(trust, network, undefined, discovery);
   let service = create();
-  if (automatic) await service.command(token, 'prepare', {});
+  if (automatic || portable === 'client-only') await service.command(token, 'prepare', {});
   else
     await service.command(token, 'configure', {
       label,
@@ -290,6 +294,71 @@ describe('isolated cloud-free peer pairing and authorization over real TLS', () 
         h.ownerId
       );
     }
+  });
+
+  it('preserves grant discovery when an older peer refuses the directory capability', async () => {
+    const a = await host('Legacy peer');
+    const b = await host('Directory viewer');
+    const { pairingId } = await connected(a, b);
+    const permission = await grant(a, pairingId);
+    const request = b.service.call.bind(b.service);
+    vi.spyOn(b.service, 'call').mockImplementation((...args) => {
+      const [, path, body] = args;
+      if (
+        path === '/v1/hello' &&
+        (body as { capabilities?: string[] }).capabilities?.includes('agent-groups.read')
+      )
+        return Promise.reject(new PeerTrustError('peer_request_invalid', 400));
+      return request(...args);
+    });
+    expect(await b.command('agent-groups', { pairingId })).toEqual({
+      state: 'unsupported',
+      groups: []
+    });
+    expect(await b.command('resource-grants', { pairingId })).toMatchObject({
+      grants: [{ id: permission.id }]
+    });
+  });
+
+  it('shares a named group directory only with the approved peer and fences an in-flight read', async () => {
+    const a = await host('Group host');
+    const b = await host('Group viewer');
+    const { pairingId } = await connected(a, b);
+    const directory = () => b.command('agent-groups', { pairingId });
+    expect(await directory()).toEqual({ state: 'unsupported', groups: [] });
+    const group = {
+      id: newEntityId(),
+      name: 'Research',
+      version: 1,
+      members: Array.from({ length: 400 }, () => ({ id: newEntityId(), name: '分析'.repeat(64) }))
+    };
+    const read = vi.fn(async (ownerId: string) => {
+      expect(ownerId).toBe(a.ownerId);
+      return [group];
+    });
+    a.service.attachAgentGroups(read);
+    await grant(a, pairingId);
+    expect(await directory()).toEqual({ state: 'not-shared', groups: [] });
+    expect(read).not.toHaveBeenCalled();
+    const granted = await a.command<PeerGrant>('grant', {
+      pairingId,
+      resourceId: (await a.status()).device!.deviceId,
+      action: 'agent-groups.read',
+      purpose: 'Group discovery',
+      ttlSeconds: 3600
+    });
+    expect(await directory()).toEqual({ state: 'ready', groups: [group] });
+    expect(read.mock.calls.length).toBeGreaterThan(1);
+    expect(await a.command('agent-groups', { pairingId })).toEqual({
+      state: 'unsupported',
+      groups: []
+    });
+    read.mockImplementationOnce(async () => {
+      await a.service.authorization.revoke(a.token, pairingId, granted.id);
+      return [group];
+    });
+    await expect(directory()).rejects.toThrow('peer_resource_denied');
+    expect(await directory()).toEqual({ state: 'not-shared', groups: [] });
   });
 
   it('binds opaque usage credentials to the TLS device, exact resource and live grant', async () => {
@@ -571,37 +640,43 @@ describe('isolated cloud-free peer pairing and authorization over real TLS', () 
     ).resolves.toMatchObject({ label: '鸿蒙' });
   });
 
-  it('updates a changed peer endpoint only after the pinned certificate proves the original paired identity', async () => {
-    const a = await host('A'),
-      b = await host('B'),
-      unrelated = await host('unrelated');
-    const { pairingId } = await connected(a, b);
-    await grant(a, pairingId);
-    const before = await a.status();
-    await a.command('configure', { ...before.settings, label: 'A', enabled: true, port: 0 });
-    const after = await a.status();
-    expect(after.endpoint).not.toBe(before.endpoint);
-    const other = await unrelated.status();
-    await unrelated.command('configure', {
-      ...other.settings,
-      label: 'unrelated',
-      enabled: true,
-      port: Number(new URL(before.endpoint!).port)
-    });
-    expect((await unrelated.status()).endpoint).toBe(before.endpoint);
-    // A stale address can now belong to another device. Discovery may recover
-    // the original pin without first requiring that unrelated listener to stop.
-    b.discover([(await unrelated.status()).endpoint!, after.endpoint!]);
-    expect(await b.command('inspect', { pairingId })).toMatchObject({
-      deviceId: after.device!.deviceId
-    });
-    expect((await b.trust.pair(pairingId)).endpoint).toBe(after.endpoint);
-    await b.restart();
-    expect((await b.trust.pair(pairingId)).endpoint).toBe(after.endpoint);
-    expect(await b.command('inspect', { pairingId })).toMatchObject({
-      deviceId: after.device!.deviceId
-    });
-  });
+  it.each([false, 'client-only'] as const)(
+    'updates a changed peer endpoint after authenticating the original device (client mode %s)',
+    async (mode) => {
+      const a = await host('A'),
+        b = await host('B', mode),
+        unrelated = await host('unrelated');
+      const { pairingId } = await connected(a, b);
+      await grant(a, pairingId);
+      const before = await a.status();
+      await a.command('configure', { ...before.settings, label: 'A', enabled: true, port: 0 });
+      const after = await a.status();
+      expect(after.endpoint).not.toBe(before.endpoint);
+      const other = await unrelated.status();
+      await unrelated.command('configure', {
+        ...other.settings,
+        label: 'unrelated',
+        enabled: true,
+        port: Number(new URL(before.endpoint!).port)
+      });
+      expect((await unrelated.status()).endpoint).toBe(before.endpoint);
+      // A stale address can now belong to another device. Discovery may recover
+      // the original pin without first requiring that unrelated listener to stop.
+      b.discover([(await unrelated.status()).endpoint!, after.endpoint!]);
+      const simultaneous = await Promise.all([
+        b.command('inspect', { pairingId }),
+        b.command('inspect', { pairingId })
+      ]);
+      for (const view of simultaneous)
+        expect(view).toMatchObject({ deviceId: after.device!.deviceId });
+      expect((await b.trust.pair(pairingId)).endpoint).toBe(after.endpoint);
+      await b.restart();
+      expect((await b.trust.pair(pairingId)).endpoint).toBe(after.endpoint);
+      expect(await b.command('inspect', { pairingId })).toMatchObject({
+        deviceId: after.device!.deviceId
+      });
+    }
+  );
 
   it('rejects TLS 1.2 downgrade before receiving an application request', async () => {
     const a = await host('A');

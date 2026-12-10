@@ -2,11 +2,7 @@ import { messagingApplications } from '@keeco/plugins/composition/messaging-appl
 import { starmapPackage } from '@keeco/plugins/starmap';
 import type { Principal } from '@keeco/contracts';
 import { localizedAsset } from '@keeco/contracts';
-import {
-  assertExecutableGraphPlan,
-  compileSealedPlan,
-  graphRuntimeRequirements
-} from '@keeco/execution-plane';
+import { enterpriseAgentGraphCheck } from '../enterprise-member-agents.js';
 import { pgAccountPluginContext, pgPluginOwner } from '@keeco/identity';
 import { modelCheckRequest } from '@keeco/model-gateway';
 import { CommunityError } from '@keeco/plugins/linkee-community';
@@ -24,7 +20,6 @@ import { SkillImportService } from '@keeco/plugins/skills';
 import { postgresEngine } from '@keeco/storage';
 import { orgSyncSourceAuthority } from '../org-sync-source-authority.js';
 import { orgSnapshotLoader } from '../org-sync-source.js';
-import { AgentPlatformError } from '@keeco/plugins/agents';
 import { linkeeMemOffer } from '@keeco/plugins/memory/host/offer';
 import type { FastifyRequest } from 'fastify';
 import { registerAccountQuotaRoutes } from '../account-quotas.js';
@@ -49,6 +44,7 @@ import { nativeRuntimeModeReadiness } from '../runtime-modes.js';
 import { registerSandboxRoutes } from '../sandboxes.js';
 import { registerSelfGatewayRoutes } from '../self-gateway.js';
 import { mountCloudSync } from '../cloud-sync.js';
+import { StarmapAgentGroups } from '@keeco/plugins/starmap/store';
 import { registerDeviceResources } from '../device-resources.js';
 import {
   listEnterpriseDeviceMcp,
@@ -277,6 +273,7 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
             catalog: catalogStore,
             modelCall: d.sessionModelCall,
             agents: agentPlatform,
+            agentGroups: new StarmapAgentGroups(postgresEngine(pool, { detached: true })),
             lifecycle: agentLifecycle,
             sessions: runtimeSessionStore,
             trigger: runtimeTrigger,
@@ -319,18 +316,7 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
               ),
             ...(d.workflowRunsHost
               ? {
-                  checkGraph: (spec: import('@keeco/plugins/agents').AgentSpec) => {
-                    try {
-                      const plan = compileSealedPlan(spec);
-                      assertExecutableGraphPlan(plan);
-                      graphRuntimeRequirements(plan.definition.executionRequirements, sandboxLane);
-                    } catch {
-                      throw new AgentPlatformError(
-                        'agent_graph_unsupported',
-                        'Graph runtime cannot execute this definition'
-                      );
-                    }
-                  }
+                  checkGraph: enterpriseAgentGraphCheck(sandboxLane)
                 }
               : {})
           });

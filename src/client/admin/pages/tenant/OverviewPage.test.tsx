@@ -7,7 +7,7 @@ import type { UsageQueryParams, UsageSummary, UsageTotals } from '@keeco/shared/
 import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeContext';
 import OverviewPage from './OverviewPage';
 
-const leave = vi.hoisted(() => vi.fn(async () => undefined));
+const chooseScope = vi.hoisted(() => vi.fn(async () => undefined));
 const refetch = vi.hoisted(() => vi.fn());
 const modelRefetch = vi.hoisted(() => vi.fn());
 const usageHook = vi.hoisted(() => vi.fn());
@@ -68,7 +68,7 @@ function renderHome() {
     <ConfigProvider>
       <App>
         <ManagementToolbarContext.Provider
-          value={{ name: '示例企业 · 研发', busy: false, error: '', leave }}
+          value={{ name: '示例企业 · 研发', busy: false, chooseScope }}
         >
           <MemoryRouter initialEntries={['/console?tid=tenant-1']}>
             <OverviewPage />
@@ -99,7 +99,7 @@ describe('enterprise console home', () => {
     usageHook.mockReset();
     refetch.mockReset();
     modelRefetch.mockReset();
-    leave.mockClear();
+    chooseScope.mockClear();
     usageState.data = undefined;
     usageState.error = null;
     usageState.isLoading = false;
@@ -255,7 +255,7 @@ describe('enterprise console home', () => {
     expect(screen.getByRole('heading', { name: '无权查看当前企业的用量' })).toBeTruthy();
     expect(screen.queryByRole('region', { name: '用量概况' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '选择其他企业' }));
-    expect(leave).toHaveBeenCalledOnce();
+    expect(chooseScope).toHaveBeenCalledOnce();
     expect(screen.getByRole('link', { name: '返回应用' }).getAttribute('href')).toBe('/');
   });
 

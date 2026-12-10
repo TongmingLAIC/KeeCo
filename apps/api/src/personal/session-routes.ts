@@ -1,10 +1,16 @@
+import { PeerSessionProjectFiles } from '../peer-session-project-files.js';
+import { ownerItemReviewTools } from '../owner-item-tools.js';
 import {
   readRemoteRunContinuation,
   readRemoteRunContinuationRef,
   remoteRunContinuationReference
 } from '@keeco/agent-runtime';
 import { PeerSessionBindingSchema, isKnowledgeSubscription } from '@keeco/contracts';
-import { createSkillMetadataSource, memoryCallPlugin } from '@keeco/execution-plane';
+import {
+  createSkillMetadataSource,
+  memoryCallPlugin,
+  sessionCompactionEvents
+} from '@keeco/execution-plane';
 import { runtimeManagementEntries } from '@keeco/plugins/composition';
 import { NativeRunningAgents } from '@keeco/plugins/external-agents';
 import { GenuiInteractions } from '@keeco/plugins/interactions';
@@ -53,7 +59,11 @@ import { createSessionService, sessionRouteOptions } from '../session-host.js';
 import { DocumentHostAttachments } from '../document-attachments.js';
 import { externalAgentAuthorized } from '../external-agents.js';
 import { openSqliteReplyFeedbackStore } from '../feedback-store.js';
-import { automationSignals, sqliteAutomationSignalReader } from '@keeco/execution-plane';
+import {
+  automationSignals,
+  ownerItemSignals,
+  sqliteAutomationSignalReader
+} from '@keeco/execution-plane';
 import { sqliteResidentBackgroundFence } from '../resident-agent-store.js';
 import { openLocalAutomation } from '../local-automation.js';
 import { isConnectedModel } from '../local-connected-models.js';
@@ -78,6 +88,7 @@ import {
   withSessionTitleDispatchRefusal
 } from '../session-application-policy.js';
 import { createRequestedSessionCompaction } from '../session-context-compaction.js';
+import { localSessionSenderDevice } from '../session-sender-device.js';
 import { hydrateSessionItems, localSessionAgentProfile } from '../session-item-hydration.js';
 import type { RunLedgerScope } from './run-ledger.js';
 
@@ -111,6 +122,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
     outboundSealer,
     producerContributions,
     projects,
+    ownerItems,
     residentAgentStore,
     resolveActor,
     runsLedger,
@@ -123,6 +135,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
     sessions,
     submissionWake
   } = d;
+  const senderDevice = localSessionSenderDevice(sqliteEngine(d.database));
   if (runsLedger) {
     const historyStrategy =
       d.sessionDocuments && d.localSessionEvidence
@@ -281,6 +294,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
       ? {
           hydrateItems: (scope, items) =>
             hydrateSessionItems(scope, items, {
+              senderDevice,
               questions: sessions.delegations,
               runs: {
                 getRun: async (id) => {
@@ -409,7 +423,11 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
                       db: d.database,
                       catalog: () => catalogServices.get()?.catalog,
                       credentials: async () => new ProviderCredentialResolver(await secrets.box()),
-                      ...(delegationBilling.billing ? { wrap: delegationBilling.billing.wrap } : {})
+                      ...(delegationBilling.billing
+                        ? { wrap: delegationBilling.billing.wrap }
+                        : {}),
+                      connected: d.connectedModels,
+                      observe: sessionCompactionEvents(sessions.store)
                     })
                   }
                 : {}),
@@ -828,6 +846,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
     ...(d.localData ? { commandPlugins } : {})
   });
   const peerSessionRoutes = sessionRouteOptions(d.host, {
+    senderDevice,
     ...(meetingSkillService ? { scenarioSkills: meetingSkillService } : {}),
     service: sessionService,
     store: sessions.store,
@@ -847,7 +866,9 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
               db: d.database,
               catalog: () => catalogServices.get()?.catalog,
               credentials: async () => new ProviderCredentialResolver(await secrets.box()),
-              ...(delegationBilling.billing ? { wrap: delegationBilling.billing.wrap } : {})
+              ...(delegationBilling.billing ? { wrap: delegationBilling.billing.wrap } : {}),
+              connected: d.connectedModels,
+              observe: sessionCompactionEvents(sessions.store)
             })
           })
         }
@@ -866,6 +887,35 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
     },
     ...(d.sessionApplicationGuard ? { application: d.sessionApplicationGuard } : {})
   });
+  const projectPolicy = d.projectApplicationGuard;
+  const sessionPolicy = peerSessionRoutes.application;
+  const projectFiles =
+    projectPolicy &&
+    sessionPolicy &&
+    new PeerSessionProjectFiles({
+      store: sessions.store,
+      hydrateItems: peerEventRoutes?.hydrateItems,
+      projectId: async (actor, sessionId) =>
+        (await projects.sessionProjectSummaries(actor, [sessionId]))[sessionId]?.id ?? null,
+      withProjectFiles: (actor, read) =>
+        sessionPolicy.withPermissions(actor, ['sessions.read'], () =>
+          fileInput(actor, () =>
+            projectPolicy.withPermissions(
+              actor,
+              ['projects.read', 'projects.files.read'],
+              async () => {
+                const files = d.runtime.context.get('workspaceFiles');
+                if (!files)
+                  throw Object.assign(new Error('工作区文件服务已停用。'), { statusCode: 503 });
+                const result = await read(files);
+                if (d.runtime.context.get('workspaceFiles') !== files)
+                  throw Object.assign(new Error('工作区文件服务已停用。'), { statusCode: 503 });
+                return result;
+              }
+            )
+          )
+        )
+    });
   d.product.sessions(peerSessionRoutes);
   Object.defineProperty(d, 'sessionService', {
     value: sessionService,
@@ -910,6 +960,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
     const budgetReservations = (await localModelGovernance(d.database)).quotaGuard.reservations;
     d.localSessionCapabilities = await openLocalSessionCapabilities({
       routes: d.product.sessionCapabilities,
+      ...(projectFiles ? { projectFiles } : {}),
       codingRoot: (actor, sessionId) => d.codingRoot?.(actor, sessionId) ?? Promise.resolve(null),
       ...(observeCalendar ? { observeCalendar } : {}),
       documentAccess,
@@ -1050,9 +1101,17 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
         attachments: new DocumentHostAttachments(artifacts, meta),
         peer,
         clouds: cloudPeerSessions,
+        ...(projectFiles ? { projectFiles } : {}),
+        ...(d.projectApplicationGuard ? { projectApplication: d.projectApplicationGuard } : {}),
         db: d.database,
         routes,
-        ...(d.localSessionCapabilities ? { questions: d.localSessionCapabilities.genui } : {}),
+        withFileRead: fileInput,
+        ...(d.localSessionCapabilities
+          ? {
+              questions: d.localSessionCapabilities.genui,
+              resources: d.localSessionCapabilities.resources
+            }
+          : {}),
         ...(peerEventRoutes ? { events: peerEventRoutes } : {}),
         ...(peerRunRoutes ? { runs: peerRunRoutes } : {}),
         actor: resolveActor,
@@ -1083,12 +1142,14 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
       async ({ tenantId, userId }) => {
         const actor = await resolveActor();
         return actor?.tenantId === tenantId && actor.userId === userId ? actor : null;
-      }
+      },
+      ownerItems ? ownerItemSignals(ownerItems) : {}
     );
     if (d.localAgents)
       d.localAutomation = await openLocalAutomation({
         routes: d.product.automation,
         ...(residentAgentStore ? { signals: localAutomationSignals } : {}),
+        ...(ownerItems ? { reviewTools: ownerItemReviewTools } : {}),
         projects,
         composition: d.runtime.composition,
         controls: runtimePluginControls,

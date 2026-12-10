@@ -1,5 +1,6 @@
 .keeco-mobile-top-bar {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
   align-items: center;
   flex: none;
   gap: var(--keeco-space-1);
@@ -13,33 +14,41 @@
   color: var(--keeco-color-text-heading);
 }
 .keeco-mobile-top-bar-title {
-  flex: 1;
+  grid-column: 2;
+  grid-row: 1;
   min-width: 0;
   margin: 0;
   overflow: hidden;
   font-size: var(--keeco-font-section);
   font-weight: var(--keeco-weight-strong);
   line-height: var(--keeco-leading-section);
+  text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.keeco-mobile-top-bar-title:first-child {
-  padding-inline-start: var(--keeco-space-2);
+.keeco-mobile-top-bar > .keeco-icon-button {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: start;
 }
 .keeco-mobile-top-bar-actions {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
   display: flex;
   align-items: center;
-  flex: none;
-  gap: var(--keeco-space-2);
-  max-width: 50%;
+  gap: var(--keeco-space-1);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 45vw;
 }
 .keeco-mobile-top-bar-actions:empty {
   display: none;
 }
-.keeco-mobile-top-bar :is(button, a).keeco-button {
+.keeco-mobile-top-bar :is(button, a).keeco-button.ant-btn {
   flex: none;
-  min-width: var(--keeco-touch-target);
-  min-height: var(--keeco-touch-target);
+  min-width: 44px;
+  min-height: 44px;
 }
 .keeco-mobile-slot {
   display: contents;

@@ -335,6 +335,7 @@ export class SqlAccountIdentityStore implements AccountIdentityStorePort {
         displayName: credential.display_name,
         session: {
           id,
+          ...(deviceId ? { deviceId } : {}),
           expiresAt,
           createdAt,
           rememberMe,
@@ -349,7 +350,7 @@ export class SqlAccountIdentityStore implements AccountIdentityStorePort {
     if (!token.startsWith('acs_')) return null;
     const row = (
       await this.engine.query(
-        `SELECT c.account_id, c.email, c.display_name, s.id AS session_id, s.created_at, s.expires_at, s.remember_me, s.ip, s.user_agent
+        `SELECT c.account_id, c.email, c.display_name, s.id AS session_id, s.device_id, s.created_at, s.expires_at, s.remember_me, s.ip, s.user_agent
          FROM identity_account_sessions s
          JOIN identity_account_credentials c ON c.account_id = s.account_id AND c.version = s.credential_version
          JOIN identity_accounts a ON a.id = c.account_id AND a.status = 'active' AND a.authentication_mode = 'account'
@@ -370,6 +371,7 @@ export class SqlAccountIdentityStore implements AccountIdentityStorePort {
       displayName: String(row['display_name']),
       session: {
         id: String(row['session_id']),
+        ...(row['device_id'] ? { deviceId: String(row['device_id']) } : {}),
         createdAt: String(row['created_at']),
         expiresAt: String(row['expires_at']),
         rememberMe: Number(row['remember_me']) === 1,

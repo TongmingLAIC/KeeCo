@@ -1,5 +1,4 @@
 import { Modal, NameAvatar, Popover } from '@keeco/components/basic';
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   SidebarLink,
   SidebarMenuButton,
@@ -14,8 +13,10 @@ import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import { UNIFIED_LOGIN_PATH, type AuthUser } from '@keeco/shared/auth';
+import { useManagementScopes } from '@keeco/shared/auth/useManagementScopes';
 import { ManagementToolbarContext } from '../../shared/auth/ManagementScopeContext';
 import { isLocalOwner } from '@keeco/shared/auth/subject';
+import type { AdminConsoleLayoutProps } from './AdminConsoleLayout';
 
 export interface SidebarAccountMenuProps {
   user: AuthUser | null;
@@ -27,12 +28,29 @@ export function SidebarAccountMenu({
   onLogout,
   docsHref,
   compact,
-  showScope
-}: SidebarAccountMenuProps & { docsHref: string; compact: boolean; showScope: boolean }) {
+  surface
+}: SidebarAccountMenuProps & {
+  docsHref: string;
+  compact: boolean;
+  surface: AdminConsoleLayoutProps['surface'];
+}) {
   useInterfaceLanguage();
   const { t } = useTranslation();
   const { pathname, search } = useLocation();
   const toolbar = useContext(ManagementToolbarContext);
+  const { scopes } = useManagementScopes(user);
+  const showScope = surface === 'admin';
+  const switchTarget = showScope
+    ? scopes.some((scope) => !scope.tenantId) && {
+        label: interfaceCopy('平台管理'),
+        href: '/platform',
+        icon: 'platform' as const
+      }
+    : scopes.some((scope) => scope.tenantId) && {
+        label: interfaceCopy('控制台'),
+        href: '/console',
+        icon: 'console' as const
+      };
   const [open, setOpen] = useState(false);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -114,26 +132,34 @@ export function SidebarAccountMenu({
               <span>{t('settings.common.backToApp')}</span>
             </SidebarLink>
             {showScope && toolbar && (
-              <>
-                <SidebarMenuButton
-                  role="menuitem"
-                  disabled={toolbar.busy}
-                  loading={toolbar.busy}
-                  title={toolbar.name}
-                  onClick={() => void toolbar.leave()}
-                >
-                  <Building2 size={24} aria-hidden />
-                  <span className="console-menu-scope">
-                    <span>{interfaceCopy('更换管理企业')}</span>
-                    <small>{toolbar.name}</small>
-                  </span>
-                </SidebarMenuButton>
-                {toolbar.error && (
-                  <StatusNotice as="div" tone="error" role="alert">
-                    {toolbar.error}
-                  </StatusNotice>
-                )}
-              </>
+              <SidebarMenuButton
+                role="menuitem"
+                disabled={toolbar.busy}
+                loading={toolbar.busy}
+                title={toolbar.name}
+                onClick={() => {
+                  closeMenu();
+                  toolbar.chooseScope();
+                }}
+              >
+                <Building2 size={24} aria-hidden />
+                <span className="console-menu-scope">
+                  <span>{interfaceCopy('更换管理企业')}</span>
+                  <small>{toolbar.name}</small>
+                </span>
+              </SidebarMenuButton>
+            )}
+            {switchTarget && (
+              <SidebarLink
+                kind="menu"
+                to={switchTarget.href}
+                reloadDocument
+                role="menuitem"
+                onClick={closeMenu}
+              >
+                <NavigationIcon name={switchTarget.icon} />
+                <span>{switchTarget.label}</span>
+              </SidebarLink>
             )}
             <SidebarLink
               kind="menu"

@@ -8,7 +8,7 @@ it('assembles a conversation Agent and the five bundled skills', () => {
   expect(root.resource.metadata).toMatchObject({
     namespace: 'keeco',
     name: 'kee',
-    version: '1.0.0'
+    version: '2.1.0'
   });
   if (root.asset.kind !== 'Agent' || !('definition' in root.asset))
     throw Error('Expected a bundled Agent definition');

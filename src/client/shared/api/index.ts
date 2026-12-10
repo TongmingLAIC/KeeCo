@@ -140,6 +140,7 @@ export {
   resolveOfficeDocumentFormat
 } from '@keeco/shared/domain/documentFormat';
 export * from './runtimeModes';
+export * from './serviceAvailability';
 export * from './session';
 export * from './superEntry';
 export * from './tenantScope';

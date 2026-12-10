@@ -37,7 +37,7 @@ const activityPriority: Record<SessionActivityState, number> = {
   waiting: 3
 };
 
-function higherPriorityActivity(
+export function higherPriorityActivity(
   activity: SessionActivityState,
   current: SessionActivityState | undefined
 ): SessionActivityState {

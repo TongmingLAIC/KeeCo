@@ -1,6 +1,9 @@
 import { isDeviceSetupProtocol } from '@keeco/contracts/language-protocol';
 import type { SessionItemView } from '@keeco/contracts';
-import { mobileSessionCreateSchema } from '@keeco/contracts/mobile-native-bridge';
+import {
+  mobileSessionCreateSchema,
+  mobileSessionListSchema
+} from '@keeco/contracts/mobile-native-bridge';
 import { hydrateSessionItems } from '@keeco/execution-plane/portable';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform/portable';
 /**
@@ -286,6 +289,7 @@ export async function openTrustedSessionStores(
 // -- view sanitation ---------------------------------------------------------
 
 export interface TrustedSessionListItem {
+  liveRun?: { runId: string; status: string } | null;
   projectId?: string | null;
   sessionId: string;
   title: string;
@@ -384,56 +388,35 @@ export function buildTrustedSessionEntries(
   };
 
   const sessionList: TrustedEntryHandler = async (payload) => {
-    // Optional paging payload: null/absent = first page of 50 (the shared
-    // UI's default); {cursor, limit} continues — the SAME cursor vocabulary
-    // the store mints (validated there; a garbage cursor reads as a fresh
-    // first page, never a typed leak).
-    let cursor: string | undefined;
-    let limit = 50;
-    if (payload !== null && payload !== undefined) {
-      if (!isObject(payload)) failInvalid('session.list takes no payload or {cursor?, limit?}');
-      for (const key of Object.keys(payload)) {
-        if (key !== 'cursor' && key !== 'limit') {
-          failInvalid('session.list accepts only cursor and limit');
-        }
-      }
-      cursor = optionalString(payload, 'cursor');
-      if (cursor !== undefined && (cursor.length === 0 || cursor.length > 512)) {
-        failInvalid('session.list cursor must be a bounded non-empty string');
-      }
-      const rawLimit = payload['limit'];
-      if (rawLimit !== undefined && rawLimit !== null) {
-        if (
-          !Number.isSafeInteger(rawLimit) ||
-          (rawLimit as number) < 1 ||
-          (rawLimit as number) > 100
-        ) {
-          failInvalid('session.list limit must be an integer between 1 and 100');
-        }
-        limit = rawLimit as number;
-      }
-    }
+    const parsed = mobileSessionListSchema.safeParse(payload ?? {});
+    if (!parsed.success) failInvalid('Invalid session.list query');
+    const { cursor, limit, runningOnly } = parsed.data;
     const actor = await requireOwner();
-    const page = await stores().sessions.listSessions(
-      { tenantId: actor.tenantId, workspaceId: 'personal' },
-      actor.userId,
-      { limit, ...(cursor !== undefined ? { cursor } : {}) }
-    );
-    const projectIds = await stores().projects.sessionProjects(
+    const { admission, projects, sessions } = stores();
+    const scope = { tenantId: actor.tenantId, workspaceId: 'personal' };
+    const page = await sessions.listSessions(scope, actor.userId, {
+      limit: limit ?? 50,
+      ...(cursor ? { cursor } : {}),
+      ...(runningOnly ? { runningOnly } : {})
+    });
+    const projectIds = await projects.sessionProjects(
       actor,
       page.sessions.map((session) => session.id)
     );
-    const sessions: TrustedSessionListItem[] = page.sessions.map((session) => ({
-      sessionId: session.id,
-      projectId: projectIds[session.id] ?? null,
-      title: session.title,
-      lifecycle: session.lifecycle,
-      revision: session.revision,
-      mainRunId: session.mainRunId,
-      createdAt: new Date(session.createdAt).toISOString(),
-      updatedAt: new Date(session.updatedAt).toISOString()
-    }));
-    return { sessions, nextCursor: page.nextCursor };
+    const rows = await Promise.all(
+      page.sessions.map(async (session): Promise<TrustedSessionListItem> => ({
+        sessionId: session.id,
+        projectId: projectIds[session.id] ?? null,
+        title: session.title,
+        lifecycle: session.lifecycle,
+        revision: session.revision,
+        mainRunId: session.mainRunId,
+        ...(runningOnly ? { liveRun: await admission.liveRootRun(scope, session.id) } : {}),
+        createdAt: new Date(session.createdAt).toISOString(),
+        updatedAt: new Date(session.updatedAt).toISOString()
+      }))
+    );
+    return { sessions: rows, nextCursor: page.nextCursor };
   };
 
   const sessionCreate: TrustedEntryHandler = async (payload) => {

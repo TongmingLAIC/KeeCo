@@ -9,6 +9,11 @@ import { emptyMeetingDraft } from '@keeco/contracts';
 
 function meeting(overrides: Partial<UnifiedMeeting> = {}): UnifiedMeeting {
   return {
+    live: { scene: 'meeting', level: 'balanced' },
+    models: [],
+    followUp: vi.fn(),
+    gateSilence: true,
+    recognizedAudio: null,
     open: true,
     record: null,
     recording: false,
@@ -35,7 +40,7 @@ function meeting(overrides: Partial<UnifiedMeeting> = {}): UnifiedMeeting {
 it('searches transcription models by source and selects with the keyboard', async () => {
   const m = meeting();
   render(<MeetingControls meeting={m} />);
-  fireEvent.click(await screen.findByRole('button', { name: '会议设置' }));
+  fireEvent.click(await screen.findByRole('button', { name: '友声设置' }));
   const input = await screen.findByRole('combobox', { name: '默认语音模型' });
   fireEvent.mouseDown(input);
   fireEvent.change(input, { target: { value: '团队' } });
@@ -49,7 +54,7 @@ it('searches transcription models by source and selects with the keyboard', asyn
 it('refreshes the catalog inside the picker and preserves an unavailable selection', async () => {
   const m = meeting({ transcriptionModel: 'unavailable' });
   render(<MeetingControls meeting={m} />);
-  fireEvent.click(await screen.findByRole('button', { name: '会议设置' }));
+  fireEvent.click(await screen.findByRole('button', { name: '友声设置' }));
   expect(await screen.findByText('所选模型暂不可用')).toBeTruthy();
   fireEvent.mouseDown(screen.getByRole('combobox', { name: '默认语音模型' }));
   fireEvent.click(await screen.findByRole('button', { name: '刷新转写模型' }));
@@ -60,7 +65,7 @@ it('refreshes the catalog inside the picker and preserves an unavailable selecti
 it('locks model changes while recording and keeps pause available', async () => {
   const m = meeting({ recording: true });
   render(<MeetingControls meeting={m} />);
-  fireEvent.click(await screen.findByRole('button', { name: '会议设置' }));
+  fireEvent.click(await screen.findByRole('button', { name: '友声设置' }));
   expect(
     ((await screen.findByRole('combobox', { name: '默认语音模型' })) as HTMLInputElement).disabled
   ).toBe(true);
@@ -108,7 +113,7 @@ it('keeps the configuration action disabled during capture and does not require 
     transcriptionModel: 'speech-one'
   });
   render(<MeetingControls meeting={m} />);
-  fireEvent.click(await screen.findByRole('button', { name: '会议设置' }));
+  fireEvent.click(await screen.findByRole('button', { name: '友声设置' }));
   expect(
     ((await screen.findByRole('combobox', { name: '默认语音模型' })) as HTMLInputElement).disabled
   ).toBe(true);
@@ -127,7 +132,7 @@ it('keeps follow-up opt-in tied to saved state and exposes an actionable submiss
   } as UnifiedMeeting['record'];
   const m = meeting({ record, setResearch, researchBusy: false });
   const view = render(<MeetingControls meeting={m} />);
-  fireEvent.click(await screen.findByRole('button', { name: '会议设置' }));
+  fireEvent.click(await screen.findByRole('button', { name: '友声设置' }));
   const toggle = await screen.findByRole('switch', { name: '会后跟进' });
   expect(toggle.getAttribute('aria-checked')).toBe('false');
   fireEvent.click(toggle);

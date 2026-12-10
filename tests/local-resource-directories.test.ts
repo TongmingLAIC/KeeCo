@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { officeThemePackage } from '@keeco/office-kernel';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 it('indexes the four desktop resource roots, follows Finder moves and restores the index at startup', async () => {
   const temporary = await mkdtemp(join(tmpdir(), 'keeco-resource-directories-'));

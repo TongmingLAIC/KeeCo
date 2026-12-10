@@ -6,6 +6,7 @@ import { expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool } from '@keeco/storage';
 import { contentSourceInputSeq, pgSessionStore } from '@keeco/session';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 it.skipIf(!existsSync(configPath))(

@@ -2,6 +2,7 @@ package ac.cn.tlaic.keeco.trusted
 
 import android.content.Context
 import android.util.Log
+import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
@@ -127,6 +128,15 @@ object TrustedHostHolder {
                 when (entry) {
                     "model.check", "model.provider.discover" -> owner.invoke(entry, payload, 35_000L)
                     "account.resources" -> owner.invoke(entry, payload, 130_000L)
+                    "peer.command" -> {
+                        val command = JSONObject(payload ?: "{}")
+                        val input = command.optJSONObject("input")
+                        val sendsInput = command.optString("action") == "sessions-request" &&
+                            input?.optString("method") == "POST" &&
+                            input.optString("path") == "/api/v1/session-inputs" &&
+                            !input.optJSONObject("body")?.optString("submissionToken").isNullOrEmpty()
+                        if (sendsInput) owner.invoke(entry, payload, 130_000L) else owner.invoke(entry, payload)
+                    }
                     else -> owner.invoke(entry, payload)
                 }
             } catch (_: Exception) { null }

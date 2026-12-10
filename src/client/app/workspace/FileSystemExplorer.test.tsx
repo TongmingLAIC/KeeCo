@@ -1,13 +1,51 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FileSystemToolbarContext } from '@keeco/components/advanced/fileExplorer/FileSystemToolbarContext';
+import { MOBILE_FORM_QUERY } from '@keeco/shared/hooks/useMobileForm';
 import { FileSystemExplorer } from './FileSystemExplorer';
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 const items = [
   { id: 'folder', name: '项目', folder: true },
   { id: 'file', name: '笔记.md' }
 ];
 describe('shared filesystem interactions', () => {
+  it('keeps phone directory tools in a sheet and preserves folder navigation', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      media: query,
+      matches: query === MOBILE_FORM_QUERY || query === '(pointer: coarse)',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn()
+    }));
+    const navigate = vi.fn();
+    const refresh = vi.fn();
+    render(
+      <FileSystemExplorer
+        appearance="workbench"
+        standardControls
+        label="产物"
+        items={items}
+        path={[{ id: 'parent', name: '当前目录' }]}
+        onNavigate={navigate}
+        onOpen={vi.fn()}
+        onRefresh={refresh}
+        toolbar={<button>筛选类型</button>}
+      />
+    );
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: '筛选类型' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '目录工具' }));
+    const tools = within(await screen.findByRole('dialog', { name: '目录工具' }));
+    expect(tools.getByRole('button', { name: '筛选类型' })).toBeTruthy();
+    fireEvent.click(tools.getByRole('menuitem', { name: '刷新' }));
+    expect(refresh).toHaveBeenCalledOnce();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: '产物' }));
+    expect(navigate).toHaveBeenCalledWith('');
+  });
+
   it('waits for the shared toolbar host before mounting directory controls', () => {
     const toolbar = render(<div aria-label="顶部工具栏" />).getByLabelText('顶部工具栏');
     const explorer = (

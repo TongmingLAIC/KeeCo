@@ -42,19 +42,32 @@
 .connection-scan-notes > p + p {
   margin-block-start: var(--keeco-space-1);
 }
-.connection-scan-qr {
-  display: grid;
-  justify-items: center;
-  min-width: 0;
-}
 .connection-scan-actions {
   display: flex;
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: var(--keeco-space-2);
 }
-
-.connection-scan-object {
-  font-size: var(--keeco-font-body);
-  font-weight: var(--keeco-weight-strong);
+.connection-scan-dialog {
+  container-type: inline-size;
+  min-width: 0;
+  gap: var(--keeco-space-4);
+}
+.connection-scan-field {
+  display: grid;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+  font-size: var(--keeco-font-label);
+  font-weight: var(--keeco-weight-medium);
+}
+.connection-scan-field textarea {
+  font-weight: var(--keeco-weight-regular);
+}
+.connection-scan-dialog .connection-scan-actions {
+  border-block-start: 1px solid var(--keeco-color-split);
+  padding-block-start: var(--keeco-space-4);
+}
+.connection-scan-dialog .connection-scan-notes {
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-body);
 }

@@ -739,7 +739,28 @@ export async function migrateSqliteSessions(database: SessionSqliteDatabase): Pr
         }
       ]);
     if (version <= 13) await database.migrate('sessions', 13, SESSION_CORE_COLUMNS);
-    await database.migrate('sessions', 14, SESSION_ADMISSION_COLUMNS);
+    if (version <= 14) await database.migrate('sessions', 14, SESSION_ADMISSION_COLUMNS);
+    // The advance scan reads these columns for every input; in the row they sit behind its content.
+    if (version <= 15)
+      await database.migrate('sessions', 15, [
+        {
+          sql: 'CREATE INDEX IF NOT EXISTS session_inputs_advance_idx ON session_inputs(session_id,tenant_id,status,queue_position,claim)'
+        }
+      ]);
+    await database.migrate('sessions', 16, [
+      generated(
+        'session_items',
+        'project_file_receipt',
+        'INTEGER',
+        jsonTest(
+          'payload',
+          "kind = 'call' AND json_extract(payload, '$.status') = 'succeeded' AND json_extract(payload, '$.tool') IN ('project.files.write','project.files.edit')"
+        )
+      ),
+      {
+        sql: 'CREATE INDEX session_project_file_receipt_idx ON session_items(tenant_id,session_id,through_seq) WHERE project_file_receipt'
+      }
+    ]);
   });
 }
 

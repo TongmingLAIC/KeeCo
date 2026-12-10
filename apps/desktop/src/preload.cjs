@@ -20,6 +20,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 const CHANNELS = Object.freeze({
+  startupAction: 'keeco-host:startup-action',
+  startupProgress: 'keeco-host:startup-progress',
   nativeBrowserPages: 'keeco-host:native-browser-pages',
   nativeBrowserPagesChanged: 'keeco-host:native-browser-pages-changed',
   nativeBrowserPresent: 'keeco-host:native-browser-present',
@@ -36,6 +38,8 @@ const CHANNELS = Object.freeze({
   getPerformance: 'keeco-host:get-performance',
   getWindowActivity: 'keeco-host:get-window-activity',
   focusWindow: 'keeco-host:focus-window',
+  setCompanion: 'keeco-host:set-companion',
+  companionIntent: 'keeco-host:companion-intent',
   windowActivityChanged: 'keeco-host:window-activity-changed',
   getCacheStorage: 'keeco-host:get-cache-storage',
   clearCaches: 'keeco-host:clear-caches',
@@ -131,6 +135,13 @@ const api = {
   },
   getWindowActivity: () => ipcRenderer.invoke(CHANNELS.getWindowActivity),
   focusWindow: () => ipcRenderer.invoke(CHANNELS.focusWindow),
+  setCompanion: (snapshot) => ipcRenderer.invoke(CHANNELS.setCompanion, snapshot),
+  onCompanionIntent: (listener) => {
+    if (typeof listener !== 'function') return () => {};
+    const wrapped = (_event, intent) => listener(intent);
+    ipcRenderer.on(CHANNELS.companionIntent, wrapped);
+    return () => ipcRenderer.removeListener(CHANNELS.companionIntent, wrapped);
+  },
   onWindowActivity: (listener) => {
     if (typeof listener !== 'function') return () => {};
     const wrapped = (_event, state) => listener(state);
@@ -172,4 +183,115 @@ if (
   globalThis.location.hostname === '127.0.0.1'
 ) {
   contextBridge.exposeInMainWorld('keecoHost', Object.freeze(api));
+}
+
+function bindLogSearch(dialog) {
+  const search = dialog.querySelector('input[type="search"]');
+  const count = dialog.querySelector('[data-log-matches]');
+  const output = dialog.querySelector('pre');
+  const arrows = [...dialog.querySelectorAll('[data-log-move]')];
+  let positions = [];
+  let active = 0;
+  const showMatch = () => {
+    globalThis.CSS.highlights.delete('startup-match');
+    count.hidden = !search.value;
+    count.textContent = !search.value
+      ? ''
+      : positions.length
+        ? `${active + 1} / ${positions.length}`
+        : count.dataset.noMatch;
+    for (const arrow of arrows) arrow.disabled = positions.length < 2;
+    if (!positions.length) return;
+    const range = globalThis.document.createRange();
+    range.setStart(output.firstChild, positions[active]);
+    range.setEnd(output.firstChild, positions[active] + search.value.length);
+    globalThis.CSS.highlights.set('startup-match', new globalThis.Highlight(range));
+    const hit = range.getBoundingClientRect();
+    const viewport = output.getBoundingClientRect();
+    if (hit.top < viewport.top || hit.bottom > viewport.bottom)
+      output.scrollTop += hit.top - viewport.top - output.clientHeight / 2;
+  };
+  const find = () => {
+    const pattern = search.value ? new RegExp(RegExp.escape(search.value), 'giu') : null;
+    positions = pattern
+      ? Array.from(output.textContent.matchAll(pattern), (match) => match.index)
+      : [];
+    active = 0;
+    showMatch();
+  };
+  const move = (direction) => {
+    if (!positions.length) return;
+    active = (active + direction + positions.length) % positions.length;
+    showMatch();
+  };
+  search.addEventListener('input', find);
+  for (const arrow of arrows)
+    arrow.addEventListener('click', () => move(Number(arrow.dataset.logMove)));
+  dialog.addEventListener('keydown', (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') {
+      event.preventDefault();
+      search.focus();
+      search.select();
+    } else if (event.target === search && event.key === 'Enter') {
+      event.preventDefault();
+      move(event.shiftKey ? -1 : 1);
+    }
+  });
+  dialog.addEventListener('close', () => {
+    search.value = '';
+    find();
+    output.textContent = '';
+  });
+}
+
+if (process.isMainFrame && globalThis.location.protocol === 'data:') {
+  globalThis.addEventListener(
+    'DOMContentLoaded',
+    () => {
+      const stage = globalThis.document.querySelector('[data-startup-stage]');
+      const track = globalThis.document.querySelector('[data-startup-track]');
+      if (stage && track)
+        ipcRenderer.on(CHANNELS.startupProgress, (_event, progress) => {
+          stage.textContent = progress.label;
+          Array.from(track.children).forEach((row, index) => {
+            const state =
+              index < progress.index ? 'done' : index > progress.index ? 'pending' : 'working';
+            row.dataset.state = state;
+            if (index === progress.index) row.setAttribute('aria-current', 'step');
+            else row.removeAttribute('aria-current');
+            row.querySelector('[data-step-state]').textContent = track.dataset[state];
+            row.querySelector('[data-step-detail]').textContent =
+              index === progress.index ? progress.detail : '';
+            row.querySelector('[data-step-time]').textContent = progress.times[index];
+          });
+        });
+      const page = globalThis.document.querySelector('[data-startup-recovery]');
+      if (!page) return;
+      page.querySelector('h1').focus();
+      const dialog = page.querySelector('dialog');
+      bindLogSearch(dialog);
+      page.addEventListener('click', async (event) => {
+        const button = event.target.closest('button[data-startup-action]');
+        if (!event.isTrusted || !button || button.hasAttribute('aria-busy')) return;
+        const action = button.dataset.startupAction;
+        const feedback = button.closest('dialog, main').querySelector('.feedback');
+        button.setAttribute('aria-busy', 'true');
+        const result = await ipcRenderer.invoke(CHANNELS.startupAction, action).catch(() => false);
+        const ok = action === 'log' ? typeof result?.text === 'string' : result === true;
+        button.removeAttribute('aria-busy');
+        if (action === 'log' && ok) {
+          const output = dialog.querySelector('pre');
+          output.textContent = result.text;
+          dialog.querySelector('[data-log-truncated]').hidden = !result.truncated;
+          dialog.querySelector('.feedback').textContent = '';
+          button.focus();
+          dialog.showModal();
+          output.scrollTop = output.scrollHeight;
+        }
+        if (!ok && action === 'copy') page.querySelector('details').open = true;
+        feedback.textContent = ok ? button.dataset.success : button.dataset.failure;
+      });
+    },
+    { once: true }
+  );
 }

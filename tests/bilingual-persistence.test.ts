@@ -68,10 +68,28 @@ it('provides actionable English startup diagnostics without echoing unsafe input
   expect(startupDiagnostic('desktop_data_root_unwritable', 'en-US').action).toContain(
     'permissions'
   );
-  expect(startupDiagnostic('backend_start_timeout', 'en-US').action).toContain(
-    'Keep the database and keychain'
-  );
+  expect(startupDiagnostic('backend_start_timeout', 'en-US').action).toContain('try again');
   expect(JSON.stringify(startupDiagnostic('secret=/private/key', 'en-US'))).not.toContain(
     '/private/key'
   );
+  const { fatalPageUrl } = await import('../apps/desktop/src/startup-page.js');
+  const url = fatalPageUrl(
+    {
+      diagnostic: startupDiagnostic('backend_exited', 'en-US', 'development', 'local-data'),
+      stage: 'local-data',
+      started: { environment: 0, service: 1000 },
+      time: new Date(1500),
+      attempt: 1,
+      system: 'Windows',
+      version: '1.0'
+    },
+    'en-US',
+    { logo: '', controls: '', recoveryStyles: '' },
+    false,
+    12
+  );
+  const html = decodeURIComponent(url);
+  expect(html).toContain('KeeCo stopped while opening your local data.');
+  expect(html).toContain('Find in log');
+  expect(html).not.toMatch(/\p{Script=Han}/u);
 });

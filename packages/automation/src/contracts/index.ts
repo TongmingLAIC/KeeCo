@@ -42,6 +42,8 @@ export const definitionSchema = z.strictObject({
   deliveryPolicy: z.literal('owner_review').optional(),
   reviewMode: z.enum(['remind', 'draft']).optional(),
   reviewSources: z.array(z.string().trim().min(1).max(256)).min(1).max(8).optional(),
+  /** Tools an owner-review run asks for; the host grants only those it offers for content the owner wrote. */
+  reviewTools: z.array(z.string().trim().min(1).max(120)).min(1).max(8).optional(),
   targetSessionId: z
     .uuidv7()
     .regex(/^[0-9a-f-]+$/)
@@ -79,6 +81,7 @@ export const fields = [
   'deliveryPolicy',
   'reviewMode',
   'reviewSources',
+  'reviewTools',
   'name',
   'prompt',
   'agentId',

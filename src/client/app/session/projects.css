@@ -58,10 +58,37 @@
   min-width: 0;
   flex: 1;
 }
-.sess-history-line > span {
+.sess-history-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+}
+.sess-history-title > span {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.sess-history-run {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.sess-history-title > time {
+  flex: none;
+  color: var(--sess-muted, var(--keeco-color-text-secondary));
+  font-size: var(--keeco-font-caption);
+  font-variant-numeric: tabular-nums;
+}
+/* The row menu overlays the trailing edge; keep the run time clear of it. */
+@media (hover: hover) and (pointer: fine) {
+  .sess-history-row:is(:hover, :focus-within, :has([aria-expanded='true']))
+    .sess-history-title:has(> time) {
+    padding-right: 24px;
+  }
 }
 .sess-history-line > small {
   color: var(--sess-muted, var(--keeco-color-text-secondary));
@@ -316,7 +343,7 @@
 }
 /* Keep sidebar commands available on hover and keyboard focus. */
 @media (hover: hover) and (pointer: fine) {
-  .sess-history .sess-project-heading .sess-section-toggle > svg,
+  .sess-history .sess-project-heading .sess-section-toggle[aria-expanded='true'] > svg,
   .sess-history .sess-project-row-actions {
     opacity: 0;
     pointer-events: none;
@@ -458,10 +485,6 @@
 .sess-project-folder-panel {
   display: grid;
   gap: var(--keeco-space-3);
-  padding: var(--keeco-space-4);
-  border: 1px solid var(--ant-color-border-secondary, var(--ant-color-split));
-  border-radius: var(--keeco-radius-lg);
-  background: var(--ant-color-bg-container, transparent);
 }
 .sess-project-folder-panel p {
   margin: 0;

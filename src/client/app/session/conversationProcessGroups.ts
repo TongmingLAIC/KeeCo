@@ -96,7 +96,7 @@ export class ConversationProcessGroups {
                     (entry.item.kind === 'plan' && !foldReplies)) ||
                 (item?.kind === 'call' && hasPendingApproval(item.payload)) ||
                 (item?.process?.kind === 'decision' && item.process.role === 'control') ||
-                ['model', 'plugin', 'skill'].includes(item?.process?.kind ?? '') ||
+                ['model', 'plugin', 'skill', 'context'].includes(item?.process?.kind ?? '') ||
                 (item?.process?.role === 'result' && item.process.kind !== 'decision')));
         const args = record(call?.input) ?? {};
         const invocation = call

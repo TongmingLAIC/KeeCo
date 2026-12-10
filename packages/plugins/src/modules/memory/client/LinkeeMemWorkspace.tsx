@@ -23,6 +23,7 @@ import { MemoryLibraries } from './MemoryLibraries';
 import { MemoryManagementDialog } from './MemoryManagementDialog';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 import { HostCapabilityUnavailable } from '@keeco/components/advanced/HostCapabilityUnavailable';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 
 export default function LinkeeMemWorkspace({ librariesOnly }: { librariesOnly: boolean }) {
   const { user, status } = useAuth();
@@ -86,6 +87,7 @@ function MemoryWorkspaceHome({ librariesOnly }: { librariesOnly: boolean }) {
   const { user } = useAuth();
   const location = useLocation();
   const materials = location.pathname === '/memory/personal';
+  const mobile = useMobileForm();
   const owner = authSubjectId(user);
   const scopes = useQuery({
     queryKey: ['memory-scopes', user?.tenantId, owner],
@@ -149,33 +151,35 @@ function MemoryWorkspaceHome({ librariesOnly }: { librariesOnly: boolean }) {
   return (
     <section className="memory-catalog memory-catalog-section">
       <header className="memory-heading">
-        <nav className="memory-library-path" aria-label={copy('记忆库路径')}>
-          <ol>
-            <li>
-              <Link
-                to={
-                  materials
-                    ? '/files'
-                    : { pathname: '/market/plugins', search: location.state?.pluginCatalogSearch }
-                }
-              >
-                {copy(materials ? '资料' : '插件')}
-              </Link>
-            </li>
-            {!materials && (
+        {(!materials || !mobile) && (
+          <nav className="memory-library-path" aria-label={copy('记忆库路径')}>
+            <ol>
               <li>
-                <ChevronRight size={14} aria-hidden />
-                <Link to="/market/plugins?plugin=linkeemem" state={location.state}>
-                  LinkeeMem
+                <Link
+                  to={
+                    materials
+                      ? '/files'
+                      : { pathname: '/market/plugins', search: location.state?.pluginCatalogSearch }
+                  }
+                >
+                  {copy(materials ? '资料' : '插件')}
                 </Link>
               </li>
-            )}
-            <li>
-              <ChevronRight size={14} aria-hidden />
-              <h1 aria-current="page">{copy('记忆库')}</h1>
-            </li>
-          </ol>
-        </nav>
+              {!materials && (
+                <li>
+                  <ChevronRight size={14} aria-hidden />
+                  <Link to="/market/plugins?plugin=linkeemem" state={location.state}>
+                    LinkeeMem
+                  </Link>
+                </li>
+              )}
+              <li>
+                <ChevronRight size={14} aria-hidden />
+                <h1 aria-current="page">{copy('记忆库')}</h1>
+              </li>
+            </ol>
+          </nav>
+        )}
         {selected === 'memories' && connections.some((row) => !row.hostedMemory) && (
           <Link
             to={pluginMemoryLibraryHref(undefined, undefined, materials)}

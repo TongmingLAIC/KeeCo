@@ -1,6 +1,12 @@
 import { z } from 'zod';
 export * from './context-statistics.js';
-export type { AutomationSignalReader, OwnerAutomationSignal } from './automation-signals.js';
+export type {
+  AutomationSignalReader,
+  ContentTrust,
+  OwnerAutomationSignal,
+  OwnerSignalSource
+} from './automation-signals.js';
+export { lowestTrust, recordTrust } from './automation-signals.js';
 export * from './mcp-profile.js';
 export * from './plugin-resources.js';
 export * from './retired-application.js';
@@ -567,6 +573,9 @@ export * from './project-environments.js';
 export * from './host-network.js';
 export * from './device-discovery.js';
 export * from './peer-connections.js';
+export * from './peer-session-fragments.js';
+export * from './peer-session-resource.js';
+export * from './starmap-agent-groups.js';
 export * from './peer-session-attachments.js';
 
 export * from './system-calendar.js';
@@ -578,6 +587,7 @@ export * from './user-terminal.js';
 export * from './peer-files.js';
 export * from './memory-call-record.js';
 export * from './personal-todos.js';
+export * from './owner-items.js';
 
 export * from './running-agents.js';
 

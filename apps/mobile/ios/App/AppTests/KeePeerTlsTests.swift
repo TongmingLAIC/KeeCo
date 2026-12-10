@@ -4,6 +4,23 @@ import XCTest
 @testable import App
 
 final class KeePeerTlsTests: XCTestCase {
+  func testChunkedResponseReportsItsDecodedBudget() throws {
+    let transport = KeePeerTls()
+    defer { transport.close() }
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n"
+    func parse(_ chunks: String) throws -> Data? {
+      try transport.parse(Data((head + chunks).utf8), limit: 3, incoming: false)?.body
+    }
+    XCTAssertEqual(try parse("2\r\nab\r\n1\r\nc\r\n0\r\n\r\n"), Data("abc".utf8))
+    XCTAssertNil(try parse("2\r\nab"))
+    XCTAssertThrowsError(try parse("2\r\nab\r\n2\r\n")) {
+      XCTAssertEqual(($0 as? KeePeerTls.Refusal)?.status, 413)
+    }
+    XCTAssertThrowsError(try parse("q\r\n")) {
+      XCTAssertEqual(($0 as? KeePeerTls.Refusal)?.status, 502)
+    }
+  }
+
   func testDiscoveryPressurePreservesTransportAndScanCompletions() {
     var events = KeePeerEvents()
     XCTAssertTrue(events.appendTransport(["kind": "result", "id": 7]))

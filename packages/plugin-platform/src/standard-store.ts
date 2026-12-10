@@ -189,7 +189,15 @@ const COMPANIONS = [
 const text = (value: EngineValue | undefined) => (value === null ? null : String(value));
 const json = <T>(value: EngineValue | undefined): T => JSON.parse(String(value)) as T;
 
-function toPackage(row: Row): PluginPackageRecord {
+type PackageDocuments = Pick<PluginPackageRecord, 'manifest' | 'dependencies'>;
+
+function toPackage(
+  row: Row,
+  documents: PackageDocuments = {
+    manifest: json(row['manifest']),
+    dependencies: json(row['dependencies'])
+  }
+): PluginPackageRecord {
   return {
     id: String(row['id']),
     tenantId: String(row['tenant_id']),
@@ -200,8 +208,8 @@ function toPackage(row: Row): PluginPackageRecord {
     ...(typeof row['content_digest'] === 'string' ? { contentDigest: row['content_digest'] } : {}),
     kind: String(row['kind']),
     trust: String(row['trust']) as PluginPackageRecord['trust'],
-    manifest: json(row['manifest']),
-    dependencies: json(row['dependencies']),
+    manifest: documents.manifest,
+    dependencies: documents.dependencies,
     status: String(row['status']) as PluginPackageRecord['status'],
     createdAt: String(row['created_at'])
   };
@@ -276,33 +284,65 @@ function freeze<T>(value: T): T {
   return value;
 }
 
-function validateState(state: StandardState, tenantId: string, ownerKey: string): void {
-  for (const values of Object.values(state)) {
-    if (values.some((value: { tenantId: string }) => value.tenantId !== tenantId))
+/** A field that is the very array `checked` holds passed these checks for this tenant and owner. */
+function validateState(
+  state: StandardState,
+  tenantId: string,
+  ownerKey: string,
+  checked?: Partial<StandardState>
+): void {
+  for (const field of Object.keys(state) as (keyof StandardState)[]) {
+    const rows: readonly StandardState[keyof StandardState][number][] = state[field];
+    if (rows === checked?.[field]) continue;
+    if (rows.some((row) => row.tenantId !== tenantId))
       throw new StandardPluginError('conflict', 'Cross-partition standard state');
-  }
-  for (const field of ['packages', 'installations', 'revisions'] as const)
-    if (state[field].some((record) => !record.owner || pluginOwnerKey(record.owner) !== ownerKey))
+    if (
+      field !== 'imports' &&
+      field !== 'controls' &&
+      field !== 'audits' &&
+      state[field].some((row) => !row.owner || pluginOwnerKey(row.owner) !== ownerKey)
+    )
       throw new StandardPluginError('conflict', 'Cross-owner plugin record');
-  for (const ids of [
-    ...(['packages', 'installations', 'imports', 'audits'] as const).map((field) =>
-      state[field].map((row) => row.id)
-    ),
-    state.revisions.map((row) => row.packageId),
-    state.controls.map((row) => row.installationId)
-  ])
-    if (new Set(ids).size !== ids.length)
+    if (new Set(rows.map(recordId)).size !== rows.length)
       throw new StandardPluginError('conflict', 'Duplicate standard identity');
-  for (const field of ['installations', 'imports'] as const) {
-    if (new Set(state[field].map((r) => r.idempotencyKey)).size !== state[field].length)
+    if (
+      (field === 'installations' || field === 'imports') &&
+      new Set(state[field].map((row) => row.idempotencyKey)).size !== rows.length
+    )
       throw new StandardPluginError('conflict', 'Duplicate idempotency key');
   }
 }
 
-type Companion = StandardState['revisions' | 'imports' | 'controls' | 'audits'][number];
+type Companions = Pick<StandardState, 'revisions' | 'imports' | 'controls' | 'audits'>;
+type Companion = Companions[keyof Companions][number];
 
 function recordId(row: StandardState[keyof StandardState][number]): string {
   return 'id' in row ? row.id : 'packageId' in row ? row.packageId : row.installationId;
+}
+
+/** The order every host reads companion rows in, whatever its database collates by. */
+function byRecordId(a: Companion, b: Companion): number {
+  const left = recordId(a);
+  const right = recordId(b);
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+const FIELDS = ['packages', 'installations', 'revisions', 'imports', 'controls', 'audits'] as const;
+
+/**
+ * The state a mutation works on: a field is copied when the mutation first
+ * reaches for it, so `after` holds the committed array of every field it left alone.
+ */
+function draft(before: StandardState): { state: StandardState; after(): StandardState } {
+  const copies: Partial<StandardState> = {};
+  const state = {} as StandardState;
+  for (const field of FIELDS)
+    Object.defineProperty(state, field, {
+      enumerable: true,
+      get: () => (copies[field] ??= structuredClone(before[field]) as never),
+      set: (rows: StandardState[typeof field]) => Object.assign(copies, { [field]: rows })
+    });
+  return { state, after: () => ({ ...before, ...copies }) };
 }
 
 /** One tenant's standard plugin state as rows, on every host. The serving projection
@@ -311,6 +351,16 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
   readonly standardDurability = 'durable' as const;
   private readonly engine: StorageEngine;
   private readonly coordinator: StorageEngine;
+  /**
+   * The companion rows of the partition last read, as committed at `revision`.
+   * Only `write` changes a companion row and it raises the revision in the same
+   * commit, so rows remembered under a revision are that revision's rows. A
+   * reader must take the revision from a partition row it holds.
+   */
+  private remembered:
+    { tenantId: string; ownerKey: string; revision: number; companions: Companions } | undefined;
+  /** A package row's manifest and dependencies never change once it is inserted. */
+  private documents: { tenantId: string; byId: Map<string, PackageDocuments> } | undefined;
 
   constructor(private readonly options: SqlStandardPluginStoreOptions) {
     this.engine = options.engine;
@@ -341,37 +391,98 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
     return row && { ownerKey: text(row['owner_key']), revision: Number(row['revision']) };
   }
 
-  private async load(tx: Reader, tenantId: string, ownerKey: string): Promise<StandardState> {
-    const state = emptyStandardState();
+  private remember(
+    tenantId: string,
+    ownerKey: string,
+    revision: number,
+    companions: Companions
+  ): void {
+    const current = this.remembered;
+    if (current?.tenantId === tenantId && current.revision > revision) return;
+    this.remembered = { tenantId, ownerKey, revision, companions };
+  }
+
+  private async companions(
+    tx: Reader,
+    tenantId: string,
+    ownerKey: string,
+    revision: number
+  ): Promise<Companions> {
+    const current = this.remembered;
+    if (
+      current?.tenantId === tenantId &&
+      current.ownerKey === ownerKey &&
+      current.revision === revision
+    )
+      return current.companions;
+    const companions = emptyStandardState();
     for (const [table, field] of COMPANIONS) {
       const rows = await pages(tx, tenantId, {
         select: 'record',
         from: table,
         size: 'length(CAST(record AS TEXT))'
       });
-      Object.assign(state, { [field]: rows.map((row) => json(row['record'])) });
+      Object.assign(companions, {
+        [field]: rows.map((row) => json<Companion>(row['record'])).sort(byRecordId)
+      });
     }
+    validateState(companions, tenantId, ownerKey);
+    freeze(companions);
+    this.remember(tenantId, ownerKey, revision, companions);
+    return companions;
+  }
+
+  private async packages(tx: Reader, tenantId: string): Promise<PluginPackageRecord[]> {
+    if (this.documents?.tenantId !== tenantId) this.documents = { tenantId, byId: new Map() };
+    const known = this.documents.byId;
+    const facts = `id, tenant_id, source_namespace, package_key, version, digest, kind, trust,
+      status, created_at`;
+    const filter = `source_namespace IN ${STANDARD_NAMESPACES}`;
+    let rows = await pages(tx, tenantId, { select: facts, from: 'plugin_packages', filter });
+    if (rows.some((row) => !known.has(String(row['id'])))) {
+      rows = await pages(tx, tenantId, {
+        select: `${facts}, manifest, dependencies`,
+        from: 'plugin_packages',
+        filter,
+        size: 'length(CAST(manifest AS TEXT)) + length(CAST(dependencies AS TEXT))'
+      });
+      for (const row of rows)
+        if (!known.has(String(row['id'])))
+          known.set(
+            String(row['id']),
+            freeze({ manifest: json(row['manifest']), dependencies: json(row['dependencies']) })
+          );
+    }
+    return rows.map((row) => toPackage(row, known.get(String(row['id']))));
+  }
+
+  /** `revision` is the partition row's, read while this transaction holds that row. */
+  private async load(
+    tx: Reader,
+    tenantId: string,
+    ownerKey: string,
+    revision: number
+  ): Promise<StandardState> {
+    const companions = await this.companions(tx, tenantId, ownerKey, revision);
+    const { revisions, imports, controls, audits } = companions;
+    const state: StandardState = { ...emptyStandardState(), revisions, imports, controls, audits };
     const owners = new Map(state.revisions.map((row) => [row.packageId, row.owner]));
     const ownerFor = (packageId: string): PluginOwner => {
       const owner = owners.get(packageId);
       if (!owner || pluginOwnerKey(owner) !== ownerKey)
         throw new StandardPluginError('conflict', 'Plugin owner partition changed');
-      return structuredClone(owner);
+      return owner;
     };
     const created = (a: Row, b: Row) =>
       String(a['created_at']).localeCompare(String(b['created_at'])) ||
       String(a['id']).localeCompare(String(b['id']));
-    const packages = await pages(tx, tenantId, {
-      select: `id, tenant_id, source_namespace, package_key, version, digest, kind, trust,
-        manifest, dependencies, status, created_at`,
-      from: 'plugin_packages',
-      filter: `source_namespace IN ${STANDARD_NAMESPACES}`,
-      size: 'length(CAST(manifest AS TEXT)) + length(CAST(dependencies AS TEXT))'
-    });
-    state.packages = packages.sort(created).map((row) => ({
-      owner: ownerFor(String(row['id'])),
-      ...toPackage(row)
-    }));
+    const createdAt = (
+      a: { createdAt: string; id: string },
+      b: { createdAt: string; id: string }
+    ) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
+    state.packages = (await this.packages(tx, tenantId))
+      .sort(createdAt)
+      .map((row) => ({ owner: ownerFor(row.id), ...row }));
     const installations = await pages(tx, tenantId, {
       select: `i.id, i.tenant_id, i.package_id, i.scope_kind, i.scope_id, i.desired_state,
         i.observed_state, i.control_version, i.idempotency_key, i.activated_at, i.revoked_at,
@@ -399,7 +510,7 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
       createdAt: String(row['created_at']),
       updatedAt: String(row['updated_at'])
     }));
-    validateState(state, tenantId, ownerKey);
+    validateState(state, tenantId, ownerKey, companions);
     return state;
   }
 
@@ -408,14 +519,14 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
     return this.engine.transact(async (tx) => {
       if (!(await this.partition(tx, tenantId, ownerKey))) return emptyStandardState();
       // Every writer of the partition first writes this row, so the tables read below are one commit.
-      await tx.guard([
+      const [held] = await tx.guard([
         {
-          sql: 'SELECT tenant_id FROM plugin_standard_tenants WHERE tenant_id = ?',
+          sql: 'SELECT revision FROM plugin_standard_tenants WHERE tenant_id = ?',
           params: [tenantId],
           expectRows: 1
         }
       ]);
-      return this.load(tx, tenantId, ownerKey);
+      return this.load(tx, tenantId, ownerKey, Number(held!.rows[0]!['revision']));
     });
   }
 
@@ -425,7 +536,7 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
 
   async transactStandard<T>(tenantId: string, mutate: (state: StandardState) => T): Promise<T> {
     const ownerKey = pluginOwnerKey(await this.ownerOf(tenantId));
-    return this.engine.transact(async (tx) => {
+    const committed = await this.engine.transact(async (tx) => {
       if (!(await this.partition(tx, tenantId, ownerKey)))
         await tx.query(
           `INSERT INTO plugin_standard_tenants (tenant_id, owner_key, revision) VALUES (?, ?, 0)
@@ -443,27 +554,36 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
           'UPDATE plugin_standard_tenants SET owner_key = ? WHERE tenant_id = ? AND owner_key IS NULL',
           [ownerKey, tenantId]
         );
-      const before = await this.load(tx, tenantId, ownerKey);
-      const state = structuredClone(before);
-      const output = structuredClone(mutate(state));
-      validateState(state, tenantId, ownerKey);
-      if (await this.write(tx, tenantId, before, state))
-        await tx.query(
-          'UPDATE plugin_standard_tenants SET revision = revision + 1 WHERE tenant_id = ?',
-          [tenantId]
-        );
-      return output;
+      const before = await this.load(tx, tenantId, ownerKey, partition.revision);
+      const working = draft(before);
+      const output = structuredClone(mutate(working.state));
+      const state = working.after();
+      validateState(state, tenantId, ownerKey, before);
+      const companions = await this.write(tx, tenantId, before, state);
+      if (!companions) return { output };
+      await tx.query(
+        'UPDATE plugin_standard_tenants SET revision = revision + 1 WHERE tenant_id = ?',
+        [tenantId]
+      );
+      return { output, companions, revision: partition.revision + 1 };
     });
+    if (committed.companions)
+      this.remember(tenantId, ownerKey, committed.revision, committed.companions);
+    return committed.output;
   }
 
-  /** Writes what `mutate` changed; true when anything was. Records are never removed. */
+  /**
+   * Writes what `mutate` changed and returns the companion rows as this commit
+   * leaves them, or nothing when it changed nothing. Records are never removed.
+   */
   private async write(
     tx: StorageTransaction,
     tenantId: string,
     before: StandardState,
     after: StandardState
-  ): Promise<boolean> {
-    for (const field of Object.keys(before) as (keyof StandardState)[]) {
+  ): Promise<Companions | undefined> {
+    for (const field of FIELDS) {
+      if (after[field] === before[field]) continue;
       const ids = new Set(after[field].map(recordId));
       if (before[field].some((row) => !ids.has(recordId(row))))
         throw new StandardPluginError('conflict', 'Standard plugin records are never removed');
@@ -475,10 +595,13 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
       old: readonly R[],
       id: (row: R) => string
     ) => {
-      const previous = new Map(old.map((row) => [id(row), JSON.stringify(row)]));
+      if (rows === old) return [];
+      const previous = new Map(old.map((row) => [id(row), row]));
       return rows.flatMap((row) => {
         const was = previous.get(id(row));
-        return was === JSON.stringify(row) ? [] : [{ row, created: was === undefined }];
+        return was === row || (was && JSON.stringify(was) === JSON.stringify(row))
+          ? []
+          : [{ row, created: was === undefined }];
       });
     };
     for (const { row, created } of changes(after.packages, before.packages, (row) => row.id)) {
@@ -575,11 +698,20 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
           'Installation changed outside this transaction'
         );
     }
+    const companions: Companions = {
+      revisions: before.revisions,
+      imports: before.imports,
+      controls: before.controls,
+      audits: before.audits
+    };
     for (const [table, field] of COMPANIONS) {
+      const stored = new Map<string, Companion>();
       for (const { row } of changes<Companion>(after[field], before[field], recordId)) {
         changed = true;
         if (field !== 'imports') admissions = true;
         const phase = field === 'controls';
+        const record = JSON.stringify(row);
+        stored.set(recordId(row), json<Companion>(record));
         const written = await tx.query(
           `INSERT INTO ${table} (id, tenant_id, record${phase ? ', phase' : ''})
            VALUES (?, ?, ?${phase ? ', ?' : ''})
@@ -588,16 +720,26 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
           [
             recordId(row),
             tenantId,
-            JSON.stringify(row),
+            record,
             ...(phase ? [(row as StandardState['controls'][number]).phase] : [])
           ]
         );
         if (written.changes !== 1)
           throw new StandardPluginError('conflict', 'Companion row belongs to another tenant');
       }
+      if (!stored.size) continue;
+      // What a reader of this commit gets: the stored JSON, in companion order.
+      const rows = (before[field] as readonly Companion[]).map((row) => {
+        const id = recordId(row);
+        const replaced = stored.get(id);
+        stored.delete(id);
+        return replaced ?? row;
+      });
+      rows.push(...stored.values());
+      Object.assign(companions, { [field]: freeze(rows.sort(byRecordId)) });
     }
     if (admissions) await tx.transaction(componentAdmissions(tenantId, after));
-    return changed;
+    return changed ? freeze(companions) : undefined;
   }
 
   async contextRevision(tenantId: string): Promise<string> {
@@ -891,7 +1033,7 @@ export class SqlStandardPluginStore implements StandardPluginStore, PluginPlatfo
       `SELECT ${PACKAGE_COLUMNS} FROM plugin_packages WHERE tenant_id = ? ORDER BY id`,
       [tenantId]
     );
-    return rows.map(toPackage);
+    return rows.map((row) => toPackage(row));
   }
 
   async insertInstallation(record: PluginInstallationRecord): Promise<void> {

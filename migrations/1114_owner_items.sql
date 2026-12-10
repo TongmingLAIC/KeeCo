@@ -1,0 +1,5 @@
+CREATE TABLE owner_items (id text PRIMARY KEY, tenant_id text NOT NULL, owner_id text NOT NULL, kind text NOT NULL, title text NOT NULL, outcome text, state text NOT NULL, next_actor text NOT NULL, counterpart_contact_id text, review_at timestamptz, due_at timestamptz, trust text NOT NULL, created_by text NOT NULL, dedupe_key text NOT NULL, ignored bigint NOT NULL, reminded_at timestamptz, remind_reason text, revision bigint NOT NULL, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL, closed_at timestamptz);
+CREATE INDEX owner_items_owner_state_idx ON owner_items (tenant_id, owner_id, state, id);
+CREATE INDEX owner_items_owner_dedupe_idx ON owner_items (tenant_id, owner_id, dedupe_key);
+CREATE TABLE owner_item_events (item_id text NOT NULL, seq bigint NOT NULL, at timestamptz NOT NULL, actor text NOT NULL, kind text NOT NULL, run_id text, detail jsonb NOT NULL, UNIQUE (item_id, seq));
+CREATE TABLE owner_item_links (item_id text NOT NULL, target_kind text NOT NULL, target_id text NOT NULL, role text NOT NULL, UNIQUE (item_id, target_kind, target_id, role));

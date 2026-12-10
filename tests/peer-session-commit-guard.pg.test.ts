@@ -2,7 +2,10 @@ import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { CloudPeerSessionAuthorization } from '../packages/identity/src/peer-session-authorization.js';
+import {
+  CloudPeerSessionAuthorization,
+  type CloudPeerSessionBinding
+} from '../packages/identity/src/peer-session-authorization.js';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
 it('holds the authorizing rows across a remote commit so revocation and a device block wait, then refuses the next operation', async () => {
@@ -33,7 +36,11 @@ it('holds the authorizing rows across a remote commit so revocation and a device
     await pool.query(`CREATE SCHEMA "${schema}"`);
     // Storage-only boundary test; no model execution. Minimal authoritative rows.
     await pool.query(`CREATE TABLE identity_trust_clock(singleton integer PRIMARY KEY,floor timestamptz);
-      CREATE TABLE identity_accounts(id text PRIMARY KEY,status text,authentication_mode text);
+      CREATE TABLE identity_accounts(id text PRIMARY KEY,status text,authentication_mode text,owner_user_id text);
+      CREATE TABLE identity_users(id text PRIMARY KEY,tenant_id text,status text);
+      CREATE TABLE identity_account_memberships(account_id text,user_id text,tenant_id text,status text);
+      CREATE TABLE identity_tenants(id text PRIMARY KEY,status text,sso_required boolean);
+      CREATE TABLE identity_system_instances(id text PRIMARY KEY,slot text UNIQUE);
       CREATE TABLE identity_account_credentials(account_id text PRIMARY KEY,email text,display_name text,version integer);
       CREATE TABLE identity_account_sessions(id text PRIMARY KEY,account_id text,credential_version integer,device_id text,revoked_at timestamptz,expires_at timestamptz);
       CREATE TABLE identity_login_devices(id text PRIMARY KEY,account_id text,blocked_at timestamptz);
@@ -42,8 +49,21 @@ it('holds the authorizing rows across a remote commit so revocation and a device
       CREATE TABLE identity_device_session_grants(id text PRIMARY KEY,account_id text,device_id text,pairing_id text,resource_id text,revision integer,revoked_at timestamptz,expires_at timestamptz,scope_json jsonb);
       CREATE TABLE identity_audit_log(tenant_id text,actor_user_id text,actor_kind text CHECK(actor_kind IN ('user','service','account','host')),actor_subject_id text,action text,resource_type text,resource_id text,payload jsonb,created_at timestamptz);
       CREATE TABLE committed_effects(id text PRIMARY KEY);`);
-    await pool.query("INSERT INTO identity_accounts VALUES($1,'active','account')", [
-      binding.accountId
+    const ownerId = newEntityId();
+    const tenantId = newEntityId();
+    await pool.query("INSERT INTO identity_accounts VALUES($1,'active','account',$2)", [
+      binding.accountId,
+      ownerId
+    ]);
+    await pool.query("INSERT INTO identity_users VALUES($1,$2,'active')", [ownerId, tenantId]);
+    await pool.query("INSERT INTO identity_account_memberships VALUES($1,$2,$3,'linked')", [
+      binding.accountId,
+      ownerId,
+      tenantId
+    ]);
+    await pool.query("INSERT INTO identity_tenants VALUES($1,'active',false)", [tenantId]);
+    await pool.query("INSERT INTO identity_system_instances VALUES($1,'local')", [
+      binding.instanceId
     ]);
     await pool.query("INSERT INTO identity_account_credentials VALUES($1,'a@example.test','A',1)", [
       binding.accountId
@@ -78,6 +98,33 @@ it('holds the authorizing rows across a remote commit so revocation and a device
       ]
     );
     const authorization = new CloudPeerSessionAuthorization(postgresIsolatedEngine(pool));
+    const device = {
+      kind: 'device-resource' as const,
+      accountId: binding.accountId,
+      deviceId: binding.deviceId,
+      generation: 1
+    };
+    const create = (pairingId = binding.pairingId) =>
+      authorization.withSessionCreation(
+        device,
+        binding.instanceId,
+        pairingId,
+        async (actor) => actor
+      );
+    await expect(create(binding.grantId)).rejects.toThrow('peer_resource_denied');
+    expect(await create()).toEqual({ userId: ownerId, tenantId });
+    await pool.query("UPDATE identity_account_memberships SET status='unlinked'");
+    await expect(create()).rejects.toThrow('peer_resource_denied');
+    await pool.query("UPDATE identity_account_memberships SET status='linked'");
+    const guardInput = (target: CloudPeerSessionBinding) =>
+      postgresEngine(pool).transact((tx) => authorization.guardInputCommit(tx, target));
+    const accountInput = {
+      ...binding,
+      grantId: binding.pairingId,
+      authorization: 'account-device' as const
+    };
+    await guardInput(accountInput);
+    await expect(guardInput(binding)).rejects.toThrow('peer_resource_denied');
     let entered!: () => void;
     const ready = new Promise<void>((resolve) => {
       entered = resolve;
@@ -111,6 +158,8 @@ it('holds the authorizing rows across a remote commit so revocation and a device
     await Promise.all([revoking, blocking]);
     expect(settled.sort()).toEqual(['block', 'revoke']);
     expect((await pool.query('SELECT * FROM committed_effects')).rowCount).toBe(1);
+    await expect(create()).rejects.toThrow('peer_not_authorized');
+    await expect(guardInput(accountInput)).rejects.toThrow('peer_not_authorized');
     await expect(
       authorization.guard(binding, 'control.stop', async () => {
         throw new Error('must not dispatch');

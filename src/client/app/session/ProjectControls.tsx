@@ -264,6 +264,7 @@ export function CreateProjectDialog({
             prefix={
               <ProjectAppearancePicker
                 value={appearance}
+                triggerVariant="text"
                 disabled={busy}
                 onChange={(value) => {
                   setAppearance(value);
@@ -346,8 +347,14 @@ export function CreateProjectDialog({
                     <ControlButton
                       ref={folderAction}
                       htmlType="button"
-                      variant="outlined"
-                      icon={folder ? undefined : <FolderPlus size={16} aria-hidden="true" />}
+                      variant="text"
+                      icon={
+                        folder ? (
+                          <FolderOpen size={16} aria-hidden="true" />
+                        ) : (
+                          <FolderPlus size={16} aria-hidden="true" />
+                        )
+                      }
                       disabled={busy}
                       loading={choosing}
                       onClick={() => void chooseFolder()}

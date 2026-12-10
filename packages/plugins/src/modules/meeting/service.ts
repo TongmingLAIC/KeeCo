@@ -21,6 +21,15 @@ import { effectiveRole, type SessionStore } from '@keeco/session/portable';
 import { newEntityId } from '@keeco/ids';
 import {
   emptyMeetingDraft,
+  DEFAULT_MEETING_LIVE,
+  MEETING_ANSWER_LIMITS,
+  MEETING_WHISPER_LIMITS,
+  meetingAnswerPrompt,
+  MEETING_WHISPER_POLICY,
+  meetingLiveSchema,
+  meetingWhisperDue,
+  meetingWhisperPrompt,
+  parseMeetingWhispers,
   meetingActionChangeSchema,
   type MeetingActionSelection,
   type MeetingDigest,
@@ -32,7 +41,7 @@ import {
 import { z } from 'zod';
 import { validateMeetingActionChanges } from './action-changes.js';
 
-function waitForTranscript(signal: AbortSignal): Promise<void> {
+function waitForTranscript(signal: AbortSignal, ms = 1000): Promise<void> {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const abort = () => {
@@ -43,7 +52,7 @@ function waitForTranscript(signal: AbortSignal): Promise<void> {
     const timer = globalThis.setTimeout(() => {
       signal.removeEventListener('abort', abort);
       resolve();
-    }, 1000);
+    }, ms);
     signal.addEventListener('abort', abort, { once: true });
   });
 }
@@ -55,7 +64,16 @@ export type MeetingActor = PersonalDataOwner & {
 };
 const mutation = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('heartbeat'), captureId: z.uuidv7() }),
-  z.object({ action: z.literal('start') }),
+  z.object({ action: z.literal('start'), live: meetingLiveSchema.optional() }),
+  z.strictObject({ action: z.literal('live'), live: meetingLiveSchema }),
+  z.strictObject({
+    action: z.literal('mark'),
+    elapsedMs: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)
+  }),
+  z.strictObject({
+    action: z.literal('ask'),
+    question: z.string().trim().min(1).max(MEETING_ANSWER_LIMITS.question)
+  }),
   z.strictObject({
     action: z.literal('research'),
     enabled: z.boolean(),
@@ -66,6 +84,7 @@ const mutation = z.discriminatedUnion('action', [
     position: z.number().int().positive(),
     elapsedMs: z.number().int().nonnegative(),
     captureId: z.string().uuid().optional(),
+    speaker: z.enum(['me', 'others']).optional(),
     text: z.string().trim().min(1).max(20000)
   }),
   z.object({
@@ -132,6 +151,18 @@ export interface MeetingServiceOptions {
   ) => Promise<Record<string, string>>;
   validateActor?: (actor: MeetingActor) => Promise<void>;
   verifyAudio: (actor: MeetingActor, id: string) => Promise<unknown>;
+  /** One short governed model call. The host runs `revalidate` at its final dispatch seam. */
+  whisper?: (
+    actor: MeetingActor,
+    request: {
+      modelId: string;
+      prompt: string;
+      signal: AbortSignal;
+      revalidate: () => Promise<void>;
+    }
+  ) => Promise<{ text: string; tokens?: number }>;
+  /** How long the organizer lets new speech gather before another model turn. */
+  organizeBatchMs?: number;
   tasks?: {
     prepare(actor: MeetingActor): Promise<string>;
     prepareResearch?(actor: MeetingActor): Promise<string>;
@@ -449,6 +480,131 @@ export async function createMeetingService(options: MeetingServiceOptions) {
     }
     return record;
   };
+  const whisperRounds = new Map<string, { again: boolean; work: Promise<void> }>();
+  const whisperedAt = new Map<string, number>();
+  /** Returns how long to wait before unread speech may be sent, or nothing when the round is settled. */
+  const whisperRound = async (actor: MeetingActor, sessionId: string): Promise<number | void> => {
+    const meeting = await read(sessionId, personalDataOwnerId(actor));
+    const after = meeting?.whisperThrough ?? 0;
+    const live = meeting?.live ?? DEFAULT_MEETING_LIVE;
+    // Remarks start with organizing, which is where the person chose to spend model calls.
+    const modelId = meeting?.task && (live.modelId ?? meeting.task.modelId);
+    if (
+      !meeting ||
+      !modelId ||
+      live.level === 'off' ||
+      meeting.status !== 'recording' ||
+      meeting.sources.length <= after
+    )
+      return;
+    const policy = MEETING_WHISPER_POLICY[live.level];
+    if ((meeting.whisperUsage?.tokens ?? 0) >= policy.tokens) return;
+    const unread = meeting.sources
+      .slice(after)
+      .map((source) => source.text)
+      .join('');
+    if (!meetingWhisperDue(live, unread)) return;
+    const wait = (whisperedAt.get(sessionId) ?? 0) + policy.spacingMs - Date.now();
+    if (wait > 0) return wait;
+    whisperedAt.set(sessionId, Date.now());
+    const through = meeting.sources.length;
+    const prompt = meetingWhisperPrompt(meeting, after, live);
+    // The request that appended this speech has returned; the transcript reaches the
+    // model, and the remark reaches the record, only under a fresh authorization.
+    const revalidate = () =>
+      application(actor, 'meeting.organize', () => authorize(actor, sessionId, true));
+    const reply = await options.whisper!(actor, {
+      modelId,
+      prompt,
+      signal: lifetime.signal,
+      revalidate
+    });
+    const remarks = parseMeetingWhispers(reply.text, after, through, live);
+    await application(actor, 'meeting.organize', () =>
+      store.coordinate(sessionId, async (tx) => {
+        const latest = await read(sessionId, personalDataOwnerId(actor), tx);
+        if (!latest || latest.id !== meeting.id || (latest.whisperThrough ?? 0) >= through) return;
+        latest.whisperThrough = through;
+        latest.whisperUsage = {
+          rounds: (latest.whisperUsage?.rounds ?? 0) + 1,
+          tokens:
+            (latest.whisperUsage?.tokens ?? 0) + (reply.tokens ?? prompt.length + reply.text.length)
+        };
+        latest.whispers = [
+          ...(latest.whispers ?? []),
+          ...remarks.map((remark) => ({
+            id: newEntityId(),
+            ...remark,
+            at: new Date().toISOString()
+          }))
+        ].slice(-MEETING_WHISPER_LIMITS.kept);
+        await save(actor, latest, tx);
+      })
+    );
+  };
+  const ask = async (actor: MeetingActor, sessionId: string, question: string) => {
+    const meeting = await read(sessionId, personalDataOwnerId(actor));
+    if (!meeting) throw fail(404, '会议记录不存在。');
+    const modelId = meeting.live?.modelId ?? meeting.task?.modelId;
+    if (!options.whisper || !modelId) throw fail(409, '请先在输入框选择整理模型，再向友声提问。');
+    const prompt = meetingAnswerPrompt(meeting, question);
+    // The transcript reaches the model only under an authorization taken at dispatch.
+    const reply = await options.whisper(actor, {
+      modelId,
+      prompt,
+      signal: lifetime.signal,
+      revalidate: () =>
+        application(actor, 'meeting.organize', () => authorize(actor, sessionId, true))
+    });
+    const text = reply.text.trim().slice(0, 1000);
+    if (!text) throw fail(502, '友声没有给出回答，请重试。');
+    await store.coordinate(sessionId, async (tx) => {
+      const latest = await read(sessionId, personalDataOwnerId(actor), tx);
+      if (!latest || latest.id !== meeting.id) return;
+      latest.whisperUsage = {
+        rounds: (latest.whisperUsage?.rounds ?? 0) + 1,
+        tokens: (latest.whisperUsage?.tokens ?? 0) + (reply.tokens ?? prompt.length + text.length)
+      };
+      latest.answers = [
+        ...(latest.answers ?? []),
+        {
+          id: newEntityId(),
+          question,
+          text,
+          through: meeting.sources.length,
+          at: new Date().toISOString()
+        }
+      ].slice(-MEETING_ANSWER_LIMITS.kept);
+      await save(actor, latest, tx);
+    });
+  };
+  /** At most one round per session; speech arriving meanwhile is read by the next round. */
+  const whisper = (actor: MeetingActor, sessionId: string) => {
+    if (!options.whisper || closing) return;
+    const running = whisperRounds.get(sessionId);
+    if (running) {
+      running.again = true;
+      return;
+    }
+    const round = { again: false, work: Promise.resolve() };
+    whisperRounds.set(sessionId, round);
+    round.work = (async () => {
+      try {
+        for (;;) {
+          round.again = false;
+          const wait = await whisperRound(actor, sessionId);
+          if (wait) await waitForTranscript(lifetime.signal, wait);
+          else if (!round.again) break;
+        }
+      } catch {
+        // A remark is optional; the transcript and the notes never depend on it.
+      } finally {
+        whisperRounds.delete(sessionId);
+        // Speech saved while the round was unwinding still gets its turn.
+        if (round.again) whisper(actor, sessionId);
+      }
+    })();
+  };
   const validateContext = createMeetingContextValidator({
     store,
     authorize: (actor, sessionId) =>
@@ -715,8 +871,13 @@ export async function createMeetingService(options: MeetingServiceOptions) {
     if (!parsed.success) throw fail(400, '会议参数无效。');
     const input = parsed.data;
     if (input.action === 'audio') await options.verifyAudio(owner, input.id);
+    if (input.action === 'ask') {
+      await ask(owner, sessionId, input.question);
+      return get(owner, sessionId);
+    }
     let taskToSubmit: SessionMeeting['task'];
     let automaticContinuation = false;
+    let heard = false;
     await store.coordinate(sessionId, async (tx) => {
       assertActive();
       let record = await read(sessionId, personalDataOwnerId(owner), tx);
@@ -767,10 +928,22 @@ export async function createMeetingService(options: MeetingServiceOptions) {
           record.error = '';
         }
         record.status = 'recording';
+        if (input.live) record.live = input.live;
         record.captureHeartbeatAt = new Date().toISOString();
         record.finalized = false;
         record.captureId = newEntityId();
         (record.captureIds ??= []).push(record.captureId);
+      } else if (input.action === 'live') {
+        record.live = input.live;
+      } else if (input.action === 'mark') {
+        record.marks = [
+          ...(record.marks ?? []),
+          {
+            position: record.sources.length,
+            elapsedMs: input.elapsedMs,
+            at: new Date().toISOString()
+          }
+        ].slice(-200);
       } else if (input.action === 'heartbeat') {
         if (
           record.captureId !== input.captureId ||
@@ -796,11 +969,13 @@ export async function createMeetingService(options: MeetingServiceOptions) {
             position: input.position,
             elapsedMs: input.elapsedMs,
             ...(record.captureId ? { captureId: record.captureId } : {}),
+            ...(input.speaker ? { speaker: input.speaker } : {}),
             text: input.text
           });
           record.durationMs = Math.max(record.durationMs, input.elapsedMs);
           record.finalized = false;
           continuationBoundary = true;
+          heard = true;
         }
       } else if (input.action === 'state') {
         if (input.captureId !== undefined && input.captureId !== record.captureId)
@@ -951,6 +1126,7 @@ export async function createMeetingService(options: MeetingServiceOptions) {
     if (input.action === 'research' && input.enabled) {
       await research(owner, sessionId, input.modelId);
     }
+    if (heard) whisper(owner, sessionId);
     // Mutation replies must project the same task state as GET. Otherwise a
     // new transcript/audio receipt briefly resurrects a failed analysis as running.
     return get(owner, sessionId);
@@ -958,6 +1134,7 @@ export async function createMeetingService(options: MeetingServiceOptions) {
   const dispose = async () => {
     closing = true;
     lifetime.abort();
+    await Promise.all([...whisperRounds.values()].map((round) => round.work));
     await recovery;
   };
   const update = async (
@@ -1065,6 +1242,7 @@ export async function createMeetingService(options: MeetingServiceOptions) {
     const combined = AbortSignal.any([signal, lifetime.signal]);
     const waitUntil = Date.now() + 55 * 60_000;
     const modelBoundary = runId ? await options.tasks?.modelBoundary?.(runId) : undefined;
+    let gatheringSince: number | undefined;
     for (;;) {
       combined.throwIfAborted();
       await revalidate();
@@ -1078,12 +1256,16 @@ export async function createMeetingService(options: MeetingServiceOptions) {
       // the durable checkpoint while unprocessed evidence is already available.
       const pendingUpdate = after > meeting.processedThrough;
       const effectiveAfter = Math.min(after, meeting.processedThrough);
-      if (
-        meeting.sources.length > effectiveAfter ||
-        meeting.status === 'ended' ||
-        meeting.status === 'paused' ||
-        meeting.status === 'interrupted'
-      ) {
+      const unread = meeting.sources.slice(effectiveAfter);
+      if (unread.length) gatheringSince ??= Date.now();
+      // Every return costs a model turn over the whole task history, so live speech
+      // is handed over in batches. The first notes and any stop are not held back.
+      const gathered =
+        pendingUpdate ||
+        unread.reduce((size, source) => size + source.text.length, 0) >= 800 ||
+        Date.now() - (gatheringSince ?? Date.now()) >=
+          (meeting.digest ? (options.organizeBatchMs ?? 45_000) : 0);
+      if ((unread.length > 0 && gathered) || meeting.status !== 'recording') {
         const page = await evidence(actor, sessionId, { after: effectiveAfter });
         return {
           ...page,
@@ -1262,7 +1444,7 @@ export async function createMeetingService(options: MeetingServiceOptions) {
       const parsed = mutation.safeParse(body);
       if (!parsed.success) throw fail(400, '会议参数无效。');
       const permission =
-        parsed.data.action === 'analyze'
+        parsed.data.action === 'analyze' || parsed.data.action === 'ask'
           ? 'meeting.organize'
           : parsed.data.action === 'research'
             ? 'meeting.research'

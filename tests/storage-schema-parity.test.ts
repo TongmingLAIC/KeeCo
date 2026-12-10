@@ -8,7 +8,6 @@ import { loadConfig } from '@keeco/config';
 import {
   SqliteDatabase,
   createPool,
-  migrate,
   postgresEngine,
   schemaMismatches,
   sqliteEngine,
@@ -348,6 +347,8 @@ import {
   skillUpgradeRequestsTable
 } from '../packages/plugins/src/modules/skills/service/src/optimization/store.js';
 import { openSqliteAkoStore } from '../apps/api/src/local-ako-store.js';
+import { openLocalOwnerItems } from '../apps/api/src/local-owner-items.js';
+import { ownerItemTables } from '../packages/execution-plane/src/owner-items.js';
 import { openSqliteCreatorStore } from '../apps/api/src/local-creator-store.js';
 import { openSqliteOptimizationStore } from '../apps/api/src/local-optimization-store.js';
 import {
@@ -365,7 +366,11 @@ import {
   fileDirectoriesTable,
   filePlacementsTable
 } from '@keeco/files';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { testDocumentContent } from './helpers/document-content.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
@@ -650,6 +655,7 @@ export const declaredStores: readonly {
     open: (db) => openSqliteAutomationStore(db)
   },
   { tables: [automationExecutionsTable], open: openSqliteAutomationExecutionRecords },
+  { tables: ownerItemTables, open: (db) => openLocalOwnerItems(db) },
   {
     tables: [loginEventsTable, billingProviderBillsTable],
     open: async (db) => openSqliteAdminDirectory(db, await openSqliteMonthlyBudget(db))
@@ -827,7 +833,7 @@ describe.skipIf(!existsSync(databaseConfig))('PostgreSQL', () => {
         await pool.end();
       }
     });
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     expect(await mismatches(postgresEngine(pool))).toEqual([]);
   });
 });

@@ -12,6 +12,8 @@ export const HOST_PROTOCOL_VERSION = 1 as const;
 
 /** IPC channels the renderer is allowed to use. Nothing else is registered. */
 export const HOST_IPC = {
+  startupAction: 'keeco-host:startup-action',
+  startupProgress: 'keeco-host:startup-progress',
   nativeBrowserPages: 'keeco-host:native-browser-pages',
   nativeBrowserPagesChanged: 'keeco-host:native-browser-pages-changed',
   nativeBrowserPresent: 'keeco-host:native-browser-present',
@@ -28,6 +30,8 @@ export const HOST_IPC = {
   getPerformance: 'keeco-host:get-performance',
   getWindowActivity: 'keeco-host:get-window-activity',
   focusWindow: 'keeco-host:focus-window',
+  setCompanion: 'keeco-host:set-companion',
+  companionIntent: 'keeco-host:companion-intent',
   windowActivityChanged: 'keeco-host:window-activity-changed',
   getCacheStorage: 'keeco-host:get-cache-storage',
   clearCaches: 'keeco-host:clear-caches',
@@ -146,8 +150,34 @@ export interface PickFilesOptions {
   accept?: string[];
 }
 
+/** Display data for the listening companion shown above other applications. */
+export interface CompanionSnapshot {
+  state: string;
+  clock: string;
+  topic: string;
+  live: boolean;
+  quiet: boolean;
+  listening: boolean;
+  card: { id: string; kind: string; label: string; text: string; mutable: boolean } | null;
+  trail: { topic: string; summary: string; time: string; current: boolean }[];
+  entries: { id: string; label: string; question: string; text: string }[];
+  note: string;
+  allowance: string;
+  share: number;
+  asking: boolean;
+  askError: string;
+}
+export type CompanionIntent =
+  | { type: 'quiet'; value: boolean }
+  | { type: 'mute'; kind: string }
+  | { type: 'ask'; question: string }
+  | { type: 'mark' | 'end' | 'open' };
+
 /** The whole renderer-facing host API. Everything else is denied. */
 export interface DesktopHostBridge {
+  /** `null` withdraws the companion. */
+  setCompanion?(snapshot: CompanionSnapshot | null): Promise<void>;
+  onCompanionIntent?(listener: (intent: CompanionIntent) => void): () => void;
   readonly nativeBrowser?: import('@keeco/contracts').NativeBrowserDisplay;
   readonly localFiles?: DesktopLocalFiles;
   getWindowActivity?(): Promise<{ visible: boolean; capturing: boolean }>;

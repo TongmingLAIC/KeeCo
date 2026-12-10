@@ -36,7 +36,7 @@ export async function hydratePgSessionItems(
   pool: Pool,
   scope: SessionTenantScope,
   items: SessionItemView[],
-  sources: Pick<HydrationSources, 'admission' | 'resources' | 'questions'>
+  sources: Pick<HydrationSources, 'admission' | 'resources' | 'questions' | 'senderDevice'>
 ): Promise<SessionItemView[]> {
   const requested = items.flatMap((item) => {
     const payload = item.payload as Record<string, unknown> | null;

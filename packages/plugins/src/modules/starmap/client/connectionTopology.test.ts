@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PeerConnectionsStatus, PeerConnectionView, PeerGrantView } from '@keeco/contracts';
 import type { AccountConnectionView } from '@keeco/shared/hooks/useAccountConnection';
-import { connectionTopology } from './connectionTopology';
+import { addTopologyAgentGroups, connectionTopology } from './connectionTopology';
 import { peerGrantPresentation } from './PeerSharing';
 
 const pair: PeerConnectionView = {
@@ -36,6 +36,68 @@ const link: AccountConnectionView['connections'][number] = {
 };
 
 describe('KeeCo connection topology', () => {
+  it('keeps group membership scoped to each entity and group across shared agent IDs', () => {
+    const base = connectionTopology({ local: true, account: undefined, peer });
+    const group = { id: 'team', name: 'Research', members: [{ id: 'analyst', name: 'Analyst' }] };
+    const review = { ...group, id: 'review', name: 'Review' };
+    const view = addTopologyAgentGroups(
+      base,
+      new Map([
+        [base.current.id, [group, review]],
+        ['device:remote', [group]],
+        ['device:absent', [group]]
+      ])
+    );
+    expect(base.current.childCount).toBeUndefined();
+    expect(view.current).toMatchObject({ expandable: true, childCount: 2 });
+    expect(view.neighbors.find(({ node }) => node.id === 'device:remote')?.node).toMatchObject({
+      expandable: true,
+      childCount: 1
+    });
+    const groups = view.neighbors.filter(({ node }) => node.kind === 'agent-group');
+    expect(groups.map(({ node }) => [node.parentId, node.groupId])).toEqual([
+      [base.current.id, group.id],
+      [base.current.id, review.id],
+      ['device:remote', group.id]
+    ]);
+    const members = view.neighbors.filter(({ node }) => node.kind === 'agent-member');
+    expect(members).toHaveLength(3);
+    expect(new Set(members.map(({ node }) => node.id)).size).toBe(3);
+    for (const { node, edges } of groups) {
+      expect(node.childCount).toBe(1);
+      expect(edges).toMatchObject([{ source: node.parentId, target: node.id, kind: 'group' }]);
+      expect(members.find(({ node: member }) => member.parentId === node.id)).toMatchObject({
+        node: { name: 'Analyst' },
+        edges: [{ source: node.id, kind: 'member' }]
+      });
+    }
+    expect(
+      addTopologyAgentGroups(base, new Map([[base.current.id, undefined]])).current
+    ).toMatchObject({ expandable: true });
+    expect(addTopologyAgentGroups(base, new Map([[base.current.id, []]])).current.childCount).toBe(
+      0
+    );
+  });
+
+  it('keeps a known group with no visible members expandable on its entity', () => {
+    const group = { id: 'empty', name: '空组', version: 1, members: [] };
+    const { neighbors } = connectionTopology({
+      local: true,
+      account: undefined,
+      peer,
+      groupDirectories: new Map([['device:local', [group]]])
+    });
+    const empty = neighbors.find(({ node }) => node.kind === 'agent-group');
+    expect(empty?.node).toMatchObject({
+      parentId: 'device:local',
+      groupId: group.id,
+      expandable: true,
+      childCount: 0
+    });
+    expect(empty?.edges).toMatchObject([{ kind: 'group', source: 'device:local' }]);
+    expect(neighbors.some(({ node }) => node.kind === 'agent-member')).toBe(false);
+  });
+
   it('projects registrations through the local Agent Client without treating registration as reachability', () => {
     const registrations = [{ id: 'acp', name: 'Local Agent', protocol: 'ACP' }] as const;
     const view = connectionTopology({ local: true, account: undefined, peer, registrations });

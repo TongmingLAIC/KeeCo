@@ -1,4 +1,5 @@
 /** Presentation groups retain the store's order and use settlement facts, never a timer, to finish. */
+import type { TimelineFile } from './sessionTimelineFiles';
 import { externalAgentProfile } from '../../shared/assets/logos/coding-agents';
 import type { ConnectionInteractionView, SessionModelRetry } from '@keeco/contracts';
 import { record } from './callPresentation';
@@ -65,6 +66,7 @@ export interface TurnEntry {
   surfaces: TimelineEntry[];
   /** Latest version of each file produced in the turn, then file notices. */
   files: TimelineEntry[];
+  linkedFiles?: readonly TimelineFile[];
   projectFiles?: readonly SavedProjectFile[];
   notices: TimelineEntry[];
   /** Public work already performed, in recorded order, with its settlement. */
@@ -564,7 +566,7 @@ export function presentationEntries(
       if (p.visibility === 'trajectory') continue;
       if (retry && p.kind === 'model' && p.runId === currentRunId) continue;
       if (item?.kind === 'call') {
-        const file = savedProjectFile(item.payload);
+        const file = savedProjectFile(item);
         if (file && file.version >= (projectFiles.get(file.path)?.version ?? 0))
           projectFiles.set(file.path, file);
       }

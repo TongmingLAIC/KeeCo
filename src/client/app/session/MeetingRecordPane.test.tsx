@@ -19,6 +19,11 @@ function meeting(): UnifiedMeeting {
   return {
     elapsed: 5000,
     speechModels: [],
+    live: { scene: 'meeting', level: 'balanced' },
+    models: [],
+    followUp: vi.fn(),
+    gateSilence: true,
+    recognizedAudio: null,
     unsavedTranscript: [],
     unsavedAudio: [],
     interim: '',
@@ -465,7 +470,7 @@ it('keeps full transcript opt-in while the recording strip updates its short cap
       <MeetingControls meeting={m} />
     </>
   );
-  const transcript = await screen.findByRole('region', { name: '会议实时转写' });
+  const transcript = await screen.findByRole('region', { name: '实时转写与友声' });
   expect(within(transcript).queryByText(m.record!.sources[0].text)).toBeNull();
   expect(within(transcript).getByText(m.record!.sources.at(-1)!.text)).toBeTruthy();
   expect(screen.getByLabelText('当前转写').textContent).toContain(m.interim);

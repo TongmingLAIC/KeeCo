@@ -326,7 +326,7 @@ const PROVIDER_FAILURES: readonly {
     message: /connected_model_request_too_large/,
     get text() {
       return interfaceCopy(
-        '当前消息与工具说明超出了企业服务的接收限额，请减少附件或工具后重新发送。'
+        '会话内容超出了企业服务单次请求的接收上限。请使用 /compact 整理上下文，或减少附件与工具后重新发送。'
       );
     }
   },

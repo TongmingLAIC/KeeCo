@@ -3,7 +3,33 @@ export interface SpeechAudioSource {
   stream: MediaStream;
   tracks: MediaStreamTrack[];
   context?: AudioContext;
+  /** Who was heard since the last call. Only a source with separate inputs can tell. */
+  takeSpeaker?(): 'me' | 'others' | undefined;
   dispose(): void;
+}
+
+/**
+ * Attributes a sentence to the input that was active while it was spoken, at no
+ * recognition cost. System audio wins: loudspeakers echo into the microphone, while
+ * the user's own voice never reaches the system track.
+ */
+export class SpeakerActivity {
+  private system = 0;
+  private microphone = 0;
+  sample(systemLevel: number, microphoneLevel: number) {
+    if (systemLevel > 0.003) this.system++;
+    else if (microphoneLevel > 0.012) this.microphone++;
+  }
+  take(): 'me' | 'others' | undefined {
+    const speaker =
+      !this.system && !this.microphone
+        ? undefined
+        : this.system >= this.microphone
+          ? ('others' as const)
+          : ('me' as const);
+    this.system = this.microphone = 0;
+    return speaker;
+  }
 }
 
 /** Call directly from the user's click, before awaiting server requests. */
@@ -16,9 +42,11 @@ export async function acquireSpeechAudio(
   let context: AudioContext | undefined;
   let disposed = false;
   let cancelPending: (() => void) | undefined;
+  let sampling: ReturnType<typeof setInterval> | undefined;
   const dispose = () => {
     if (disposed) return;
     disposed = true;
+    clearInterval(sampling);
     cancelPending?.();
     signal.removeEventListener('abort', dispose);
     for (const stream of streams) stream.getTracks().forEach((track) => track.stop());
@@ -100,16 +128,33 @@ export async function acquireSpeechAudio(
     const destination = context.createMediaStreamDestination();
     streams.push(destination.stream);
     nodes.push(destination);
-    for (const stream of inputs) {
-      const source = context.createMediaStreamSource(stream);
-      const gain = context.createGain();
+    const meters = inputs.map((stream) => {
+      const source = context!.createMediaStreamSource(stream);
+      const gain = context!.createGain();
       gain.gain.value = 1 / inputs.length;
       source.connect(gain).connect(destination);
-      nodes.push(source, gain);
-    }
+      const analyser = context!.createAnalyser();
+      source.connect(analyser);
+      nodes.push(source, gain, analyser);
+      const samples = new Float32Array(analyser.fftSize);
+      return () => {
+        analyser.getFloatTimeDomainData(samples);
+        let sum = 0;
+        for (const sample of samples) sum += sample * sample;
+        return Math.sqrt(sum / samples.length);
+      };
+    });
+    const activity = new SpeakerActivity();
+    sampling = setInterval(() => activity.sample(meters[0]!(), meters[1]!()), 100);
     await waitFor(context.resume(), '音频设备启动超时，请检查设备后重试');
     if (disposed || signal.aborted) throw new Error('录音启动已取消');
-    return { stream: destination.stream, tracks, context, dispose };
+    return {
+      stream: destination.stream,
+      tracks,
+      context,
+      takeSpeaker: () => activity.take(),
+      dispose
+    };
   } catch (cause) {
     dispose();
     throw cause;

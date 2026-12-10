@@ -2,13 +2,18 @@ import { automationQuietHoursSchema } from '@keeco/automation/contracts';
 import type { AutomationRunSettled } from '@keeco/automation';
 import { createHash } from 'node:crypto';
 import type { Plugin } from '@keeco/cordis';
-import type { BudgetReservationStore } from '@keeco/quota';
 import {
   AutomationAdmissionRefused,
   type AutomationActor,
   type AutomationWork
 } from '@keeco/automation';
-import type { AutomationSignalReader } from '@keeco/contracts';
+import {
+  lowestTrust,
+  recordTrust,
+  type AutomationSignalReader,
+  type ContentTrust,
+  type OwnerSignalSource
+} from '@keeco/contracts';
 import { highlightAutomationSignals } from '@keeco/highlights';
 import { agendaAutomationSignals } from '@keeco/plugins/agenda/automation-signals';
 import { sessionAutomationSignals } from '@keeco/plugins/sessions';
@@ -55,20 +60,24 @@ export async function pgAutomationOwner(
   return rows.length === 1 ? { tenantId, userId, ownerId: rows[0]!.id } : null;
 }
 
-const day = 24 * 60 * 60 * 1000;
-const dailyCallLimit = 24;
-
 export function automationSignals(
   read: AutomationSignalReader,
   dialect: 'pg' | 'sqlite',
-  resolve: (actor: AutomationActor) => Promise<ResidentAgentOwner | null>
+  resolve: (actor: AutomationActor) => Promise<ResidentAgentOwner | null>,
+  extra: Record<string, OwnerSignalSource> = {}
 ) {
-  const signals = {
-    ...sessionAutomationSignals(read, dialect),
-    ...highlightAutomationSignals(read, dialect),
-    ...todoAutomationSignals(read, dialect),
-    ...agendaAutomationSignals(read)
-  };
+  const groups = [
+    sessionAutomationSignals(read, dialect),
+    highlightAutomationSignals(read, dialect),
+    todoAutomationSignals(read, dialect),
+    agendaAutomationSignals(read),
+    extra
+  ];
+  const signals: Record<string, OwnerSignalSource> = {};
+  for (const [key, source] of groups.flatMap((group) => Object.entries(group))) {
+    if (Object.hasOwn(signals, key)) throw new Error('Duplicate owner signal ' + key);
+    signals[key] = source;
+  }
   const snapshot = async (
     actor: AutomationActor,
     key: string,
@@ -78,7 +87,14 @@ export function automationSignals(
     const source = Object.hasOwn(signals, key) ? signals[key] : undefined;
     const owner = resource === 'owner' && source ? await resolve(actor) : null;
     if (!owner || !source) throw new Error('automation_source_scope_unavailable');
-    return source(owner, new Date(), view);
+    return source.read(owner, new Date(), view);
+  };
+  /** The least trusted author among the records; an unknown source is external. */
+  const trust = (key: string, records: readonly Record<string, unknown>[]): ContentTrust => {
+    const source = Object.hasOwn(signals, key) ? signals[key] : undefined;
+    return source
+      ? lowestTrust([source.trust, ...records.map((record) => recordTrust(source.trust, record))])
+      : 'external';
   };
   const plugin: Plugin.Object = {
     name: 'owner-automation-signals',
@@ -99,31 +115,29 @@ export function automationSignals(
       }
     }
   };
-  return { plugin, snapshot };
-}
-
-const dailyBucket = (residentId: string, now: Date) =>
-  `resident-automation:${residentId}:${now.toISOString().slice(0, 10)}`;
-
-export async function residentAutomationLimitReached(
-  budget: Required<Pick<BudgetReservationStore, 'usage'>>,
-  resident: { id: string; tenantId: string },
-  now = new Date()
-) {
-  const { charged, reserved } = await budget.usage(
-    resident.tenantId,
-    dailyBucket(resident.id, now)
-  );
-  return charged + reserved >= dailyCallLimit;
+  return { plugin, snapshot, trust };
 }
 
 export function ownerReviewAutomation(
   read: AutomationSignalReader,
   signals: ReturnType<typeof automationSignals>,
-  budget: BudgetReservationStore
+  hostTools: readonly string[] = []
 ) {
   return {
-    async validateDelivery(work: AutomationWork, phase: 'prepare' | 'start') {
+    /**
+     * Tools go only to a run whose whole context the owner wrote: text from
+     * anyone else must never reach a run that can act.
+     */
+    reviewTools(work: AutomationWork, context: string): readonly string[] {
+      const asked = (work.input.reviewTools ?? []).filter((tool) => hostTools.includes(tool));
+      if (!asked.length) return [];
+      const rows = JSON.parse(context) as {
+        source: string;
+        records: Record<string, unknown>[];
+      }[];
+      return rows.every((row) => signals.trust(row.source, row.records) === 'owner') ? asked : [];
+    },
+    async validateDelivery(work: AutomationWork) {
       const target = work.input.targetSessionId;
       if (!target) return;
       const actor = { tenantId: work.run.tenantId, userId: work.run.ownerUserId };
@@ -143,23 +157,6 @@ export function ownerReviewAutomation(
         throw new AutomationAdmissionRefused('automation_delivery_scope_changed', true);
       if (binding.status !== 'active')
         throw new AutomationAdmissionRefused('resident_agent_paused', true);
-      if (phase === 'start') {
-        const amount = work.input.budget?.maxCalls;
-        if (!amount || amount > dailyCallLimit)
-          throw new AutomationAdmissionRefused('automation_budget_invalid', true);
-        const bucket = dailyBucket(String(binding.id), new Date());
-        const id = `${bucket}:${work.run.id}`;
-        const reserved = await budget.reserve({
-          id,
-          tenantId: actor.tenantId,
-          bucket,
-          amount,
-          limit: dailyCallLimit,
-          windowMs: day
-        });
-        if (!reserved) throw new AutomationAdmissionRefused('resident_agent_daily_limit', true);
-        await budget.settle(id, amount);
-      }
     },
     async allowNotification(settled: AutomationRunSettled, now = new Date()) {
       if (settled.input.deliveryPolicy !== 'owner_review') return true;

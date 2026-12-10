@@ -1,3 +1,4 @@
+import { ownerItemSessionOwnedTools } from '../owner-item-tools.js';
 import { openSqliteEgressAuditStore } from '@keeco/connections';
 import { openSqliteAuthorizationAuditStore } from '@keeco/identity';
 import {
@@ -155,7 +156,10 @@ export async function composeRuntime(d: BootScope) {
               return createSessionToolApprovalPolicy({
                 runs: runs.store,
                 officeUse: createSqliteOfficeUseAuthorizer(database),
-                sessionOwnedTools: () => d.localAuthoring?.sessionOwnedTools() ?? [],
+                sessionOwnedTools: () => [
+                  ...(d.localAuthoring?.sessionOwnedTools() ?? []),
+                  ...ownerItemSessionOwnedTools
+                ],
                 permissions: d.localPermissions
               }).waiver(input);
             }

@@ -1,5 +1,5 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { ConnectionQRCode } from './ConnectionQRCode';
+import { ConnectionInvitation } from './ConnectionInvitation';
 import { useEffect, useRef, useState } from 'react';
 import { enterpriseInvitationUrl } from '@keeco/contracts';
 import { Alert, Button, Modal, copyTextToClipboard } from '@keeco/components/basic';
@@ -103,7 +103,7 @@ export function EnterpriseInviteDialog({ open, onCancel }: { open: boolean; onCa
       : '';
   return (
     <Modal
-      title={interfaceCopy('邀请加入企业')}
+      title={<span className="connection-flow-title">{interfaceCopy('邀请加入企业')}</span>}
       open={open}
       overlaySize="compact"
       footer={null}
@@ -118,25 +118,29 @@ export function EnterpriseInviteDialog({ open, onCancel }: { open: boolean; onCa
         ) : invitation && !expired ? (
           <>
             {link ? (
-              <ConnectionQRCode value={link} size={224} />
+              <ConnectionInvitation
+                kind="enterprise"
+                name={window.location.origin}
+                value={link}
+                expiresAt={invitation.expiresAt}
+                instruction={interfaceCopy('对方申请加入后，由企业审核。')}
+              />
             ) : (
               <p>{interfaceCopy('请使用 HTTPS 地址打开企业邀请。')}</p>
             )}
-            <p>{interfaceCopy('对方申请加入后，由企业审核。')}</p>
-            <p>
-              {interfaceCopy('有效至')} {new Date(invitation.expiresAt).toLocaleString()}
-            </p>
-            <Button
-              variant="outlined"
-              disabled={!link}
-              onClick={async () => {
-                const ok = await copyTextToClipboard(link);
-                setCopied(ok);
-                if (!ok) setError('复制失败，请重试。');
-              }}
-            >
-              {interfaceCopy(copied ? '已复制' : '复制邀请链接')}
-            </Button>
+            <div className="connection-scan-actions">
+              <Button
+                type="primary"
+                disabled={!link}
+                onClick={async () => {
+                  const ok = await copyTextToClipboard(link);
+                  setCopied(ok);
+                  if (!ok) setError('复制失败，请重试。');
+                }}
+              >
+                {interfaceCopy(copied ? '已复制' : '复制邀请链接')}
+              </Button>
+            </div>
           </>
         ) : (
           <>

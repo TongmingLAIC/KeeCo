@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { StarmapAgentGroup } from './starmap-agent-groups.js';
 import type { AssetPresentation, AssetText } from './asset-localization.js';
 
 export const enterpriseCapabilityKinds = [
@@ -22,6 +23,7 @@ export interface AccountResourceCatalog {
   models: AccountResourceCatalogEntry[];
   speechModels?: AccountResourceCatalogEntry[];
   agents: AccountResourceCatalogEntry[];
+  agentGroups?: (StarmapAgentGroup & { source: AccountResourceCatalogEntry['source'] })[];
   skills?: AccountResourceCatalogEntry[];
   plugins?: AccountResourceCatalogEntry[];
   workflows?: AccountResourceCatalogEntry[];
@@ -29,7 +31,7 @@ export interface AccountResourceCatalog {
   directories?: AccountResourceCatalogEntry[];
   enterpriseCatalog?: Partial<
     Record<
-      EnterpriseCapabilityKind,
+      EnterpriseCapabilityKind | 'agentGroups',
       {
         denied?: string[];
         unavailable?: string[];

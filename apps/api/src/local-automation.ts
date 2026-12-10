@@ -1,5 +1,4 @@
 import type { Composition, RuntimePluginControls } from '@keeco/plugins/composition';
-import { openSqliteBudgetReservations } from '@keeco/quota';
 import {
   ownerReviewAutomation,
   sqliteAutomationSignalReader,
@@ -66,6 +65,8 @@ export async function openLocalAutomation(options: {
   >;
   workspaceId: string;
   signals?: ReturnType<typeof automationSignals>;
+  /** Host tools an owner-review run may be granted. */
+  reviewTools?: readonly string[];
   kick(): void;
   route(id: string): Promise<'bridge' | 'legacy' | 'unrouted'>;
   notify?: AutomationNotifySink;
@@ -154,11 +155,13 @@ export async function openLocalAutomation(options: {
       );
     return result.binding;
   };
-  const budgets = options.signals ? await openSqliteBudgetReservations(options.db) : null;
-  const review =
-    options.signals && budgets
-      ? ownerReviewAutomation(sqliteAutomationSignalReader(options.db), options.signals, budgets)
-      : null;
+  const review = options.signals
+    ? ownerReviewAutomation(
+        sqliteAutomationSignalReader(options.db),
+        options.signals,
+        options.reviewTools
+      )
+    : null;
   const engine = async () => {
     const runs = await options.agent();
     if (!runs) throw new Error('automation_execution_unavailable');

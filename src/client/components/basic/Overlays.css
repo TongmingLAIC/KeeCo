@@ -245,9 +245,18 @@
   .keeco-sectioned-overlay .ant-modal.keeco-overlay-form .ant-modal-container {
     border-radius: 0;
   }
-  .keeco-sectioned-overlay :is(.ant-modal-close, .ant-drawer-close) {
+  .keeco-overlay-modal .ant-modal-close,
+  .keeco-overlay-drawer .ant-drawer-close {
     min-height: 44px;
     min-width: 44px;
+  }
+  .keeco-overlay-sheet:has(.ant-modal-close) .ant-modal-header {
+    min-height: 32px;
+    padding-inline-end: 44px;
+  }
+  .keeco-overlay-sheet.ant-modal .ant-modal-close {
+    top: var(--keeco-space-2);
+    inset-inline-end: max(var(--keeco-space-2), var(--keeco-safe-right));
   }
 }
 
@@ -362,9 +371,10 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  /* The dialog leaves its transparent opening state when the animation completes. */
   .keeco-overlay-sheet.ant-modal,
   .ant-modal-wrap:has(> .keeco-overlay-sheet) {
-    animation: none;
-    transition: none;
+    animation-duration: 1ms;
+    transition-duration: 1ms;
   }
 }

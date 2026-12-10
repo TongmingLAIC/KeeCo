@@ -13,6 +13,7 @@ import {
 import type { CallCorrelationRecord } from '@keeco/harness';
 import type {
   SessionAdmissionStore,
+  SessionSenderDeviceLookup,
   SessionDelegationStore,
   SessionTenantScope
 } from '@keeco/plugins/sessions';
@@ -33,6 +34,7 @@ type NativeMessageCall = Pick<
 >;
 
 export interface HydrationSources {
+  senderDevice?: SessionSenderDeviceLookup;
   runs: {
     getRun(id: string): Promise<MessageRun | null>;
     /** Creation order, including the run's last call when hydrating an old settlement. */
@@ -331,22 +333,32 @@ export async function hydrateSessionItems(
     if (item.kind === 'user_message' && item.itemId.startsWith('input:')) {
       const input = await sources.admission.getInput(scope, item.sessionId, item.itemId.slice(6));
       if (!input) return item;
+      const humanInput =
+        input.actorType === 'human' &&
+        input.tenantId === scope.tenantId &&
+        input.sessionId === item.sessionId &&
+        item.itemId === 'input:' + input.id;
+      const senderDevice =
+        humanInput && !payload.senderDevice
+          ? await sources.senderDevice?.(
+              { tenantId: scope.tenantId, userId: input.actorId },
+              input.authorityCeiling
+            )
+          : undefined;
       const content = input.content as { text?: string } | string | null;
       const claim = input.claim as { claimedByRun?: unknown; requestRef?: unknown } | null;
       return {
         ...item,
-        ...(input.tenantId === scope.tenantId &&
-        input.sessionId === item.sessionId &&
-        input.actorType === 'human' &&
+        ...(humanInput &&
         (input.kind === 'advance' || input.kind === 'queue') &&
         typeof claim?.claimedByRun === 'string' &&
         claim.claimedByRun &&
-        claim.requestRef === 'session-input:' + input.id &&
-        item.itemId === 'input:' + input.id
+        claim.requestRef === 'session-input:' + input.id
           ? { requestedExecution: { runId: claim.claimedByRun, actorId: input.actorId } }
           : {}),
         payload: {
           ...payload,
+          ...(senderDevice ? { senderDevice } : {}),
           ...(input.actorType === 'service' && input.actorId === 'goal-continuation'
             ? { origin: 'goal-continuation' }
             : {}),

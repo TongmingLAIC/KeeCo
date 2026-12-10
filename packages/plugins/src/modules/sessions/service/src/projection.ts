@@ -130,6 +130,11 @@ export interface SessionProjectionStore {
     fold: ItemFoldInput
   ): Promise<FoldOutcome>;
 
+  listProjectFileReceipts(
+    scope: SessionTenantScope,
+    sessionId: string
+  ): Promise<Array<{ item: SessionItemView; updatedAt: string }>>;
+
   listItems(
     scope: SessionTenantScope,
     sessionId: string,
@@ -187,6 +192,8 @@ const ITEM_EVENT_KIND: Record<string, SessionItemKind> = {
   'run.settled': 'agent_message',
   'model.routing.applied': 'notice',
   'context.compacted': 'notice',
+  // One row per reduction; its later phases update the row in place.
+  'context.compaction': 'call',
   // US07 DC03: a question IS timeline-visible (one stable item per question;
   // the answer event merges into the same notice row). Delegation lifecycle
   // events carry no itemId — child work never writes main history.

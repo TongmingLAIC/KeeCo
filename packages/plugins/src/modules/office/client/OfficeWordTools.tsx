@@ -55,7 +55,7 @@ import {
   type WordMenuItem
 } from './OfficeWordInsertMenu';
 
-export function officeWordPages(blocks: DocxBlock[]): DocxBlock[][] {
+export function officeWordPages(blocks: readonly DocxBlock[]): DocxBlock[][] {
   const pages: DocxBlock[][] = [[]];
   for (const block of blocks) {
     if (block.pageBreakBefore && pages.at(-1)!.length) pages.push([]);

@@ -359,36 +359,41 @@ export async function openPeerTlsListener(input: {
           const peer = readPeerCertificate(certificate.toString());
           const remote = socket.remoteAddress ?? '';
           const paired = (await input.isPaired?.(peer)) ?? false;
-          const sessionRequest = req.url === '/v1/sessions/request';
+          const sessionRequest =
+            req.url === '/v1/sessions/request' || req.url === '/v1/sessions/owner/create';
           const directoryRequest =
-            req.url === '/v1/sessions/directory' || req.url === '/v1/sessions/owner/directory';
+            req.url === '/v1/resources/groups' ||
+            req.url === '/v1/sessions/directory' ||
+            req.url === '/v1/sessions/owner/directory' ||
+            req.url === '/v1/sessions/owner/overview';
           const attachmentRequest = req.url === '/v1/sessions/attachments';
+          const resourceChunk = req.url === '/v1/sessions/resources';
           // Unpaired certificate rotation must not evade the per-source limit
           // or consume the map/call slots reserved for paired devices.
           const buckets = paired ? rates : unknownRates;
-          const rateKey = paired
-            ? peer.fingerprint +
-              (wantsData || attachmentRequest
-                ? ':data'
-                : sessionRequest
-                  ? ':session'
-                  : directoryRequest
-                    ? ':directory'
-                    : ':control')
-            : remote;
+          const traffic = resourceChunk
+            ? { lane: 'resource', limit: 1200 }
+            : wantsData || attachmentRequest
+              ? { lane: 'data', limit: 512 }
+              : sessionRequest
+                ? { lane: 'session', limit: 180 }
+                : { lane: directoryRequest ? 'directory' : 'control', limit: 60 };
+          const rateKey = paired ? peer.fingerprint + ':' + traffic.lane : remote;
           const now = Date.now();
           for (const [key, rate] of buckets) if (rate.since + 60_000 <= now) buckets.delete(key);
           const rate = buckets.get(rateKey) ?? { since: now, count: 0 };
           if (
-            ++rate.count >
-              (paired ? (wantsData || attachmentRequest ? 512 : sessionRequest ? 180 : 60) : 30) ||
+            ++rate.count > (paired ? traffic.limit : 30) ||
             (!buckets.has(rateKey) && buckets.size >= 128)
           )
             throw new PeerTrustError('peer_rate_limited', 429);
           buckets.set(rateKey, rate);
-          if (!paired && (wantsData || attachmentRequest || sessionRequest || directoryRequest))
+          if (
+            !paired &&
+            (resourceChunk || wantsData || attachmentRequest || sessionRequest || directoryRequest)
+          )
             throw new PeerTrustError('peer_not_authorized');
-          if (wantsData) {
+          if (wantsData || resourceChunk) {
             if (dataRequests >= 2) throw new PeerTrustError('peer_rate_limited', 429);
             dataRequests++;
             dataRequest = true;

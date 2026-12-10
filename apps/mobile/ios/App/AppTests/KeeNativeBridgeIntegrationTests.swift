@@ -3631,7 +3631,7 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
       _ = evaluateJSONObject(web, "history.pushState({},'',\(jsLiteral(route))); window.dispatchEvent(new PopStateEvent('popstate')); document.querySelector('.ant-modal-close')?.click(); JSON.stringify({ok:true})")
     }
     guard spinMainLoop(until: { facts()["ready"] as? Bool == true }, timeout: 30) else { XCTFail("Remote page did not load"); throw PreparationError.observationTimedOut }
-    try waitForUI("document.querySelector('.sess-conversation-name small')?.textContent.includes('desktop · 可发消息')")
+    try waitForUI("document.querySelector('.sess-conversation-name small')?.textContent === 'desktop'")
     let task = attachments ? try control("/attachment-fixture") : execution ? try control("/execution-state") : [:]
     let prompt = execution ? try XCTUnwrap(task["taskText"] as? String) : "请写一篇约 800 字的中文短文，解释海洋潮汐的成因和影响，不要调用工具。"
     if attachments {

@@ -101,7 +101,15 @@ export class SqliteRunStore extends SqlRunStore implements RunStore {
         },
         { version: 8, statements: [{ sql: RUN_EVIDENCE_COLUMNS_SQL, script: true }] },
         { version: 9, statements: [{ sql: RUN_PRINCIPAL_COLUMNS_SQL, script: true }] },
-        { version: 10, statements: [{ sql: RUN_STORE_COLUMNS_SQL, script: true }] }
+        { version: 10, statements: [{ sql: RUN_STORE_COLUMNS_SQL, script: true }] },
+        {
+          version: 11,
+          statements: [
+            {
+              sql: 'CREATE INDEX IF NOT EXISTS agent_runs_closure_idx ON agent_runs(tenant_id, workspace_id, closure_digest)'
+            }
+          ]
+        }
       ]);
     });
     return new SqliteRunStore(database, options.composition, options.sessions);

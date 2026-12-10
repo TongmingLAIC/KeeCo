@@ -143,6 +143,7 @@ import {
   type TrustedChatServices
 } from './trusted-chat-entries.js';
 import { buildTrustedModelEntries } from './trusted-model-entries.js';
+import { openTrustedStarmapGroups } from './trusted-starmap-groups.js';
 import { buildTrustedNavigationEntries } from './trusted-navigation-entries.js';
 import {
   buildTrustedAccountConnectionEntries,
@@ -1056,6 +1057,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                 probe: async () => {},
                 destination: starmapPath
               });
+              entries.set('starmap.groups', await openTrustedStarmapGroups(opened, resolveCurrent));
               if (connectionServices)
                 await plugins.register('enterprise-link', {
                   active: () => !!connectionServices,
@@ -1096,23 +1098,30 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                 const domain =
                   name.startsWith('account.connection.') || name === 'account.resources'
                     ? 'enterprise-link'
-                    : name === 'peer.command'
-                      ? 'device-link'
-                      : name.startsWith('session.')
-                        ? 'sessions'
-                        : name.startsWith('project.')
-                          ? 'projects'
-                          : name.startsWith('meeting.')
-                            ? 'meeting'
-                            : name === 'office.read'
-                              ? 'documents'
-                              : null;
+                    : name === 'starmap.groups'
+                      ? 'starmap'
+                      : name === 'peer.command'
+                        ? 'device-link'
+                        : name.startsWith('session.')
+                          ? 'sessions'
+                          : name.startsWith('project.')
+                            ? 'projects'
+                            : name.startsWith('meeting.')
+                              ? 'meeting'
+                              : name === 'office.read'
+                                ? 'documents'
+                                : null;
                 if (!domain) continue;
                 entries.set(name, async (raw) => {
                   // Preserve each entry's original unauthenticated response contract.
                   if (!(await resolveCurrent())) return handler(raw);
                   const use = await plugins.retain(domain).catch((error: unknown) => {
-                    if (domain !== 'enterprise-link' && domain !== 'device-link') throw error;
+                    if (
+                      domain !== 'enterprise-link' &&
+                      domain !== 'device-link' &&
+                      domain !== 'starmap'
+                    )
+                      throw error;
                     return null;
                   });
                   if (!use)

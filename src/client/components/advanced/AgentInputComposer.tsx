@@ -3074,7 +3074,7 @@ export function AgentInputComposer({
       };
     }
 
-    if (actionLayout === 'single' && modelUnavailableReason) {
+    if (enabled.model && actionLayout === 'single' && modelUnavailableReason) {
       return {
         key: `unavailable:${modelUnavailableReason}`,
         message: modelUnavailableReason,
@@ -3083,7 +3083,7 @@ export function AgentInputComposer({
       };
     }
 
-    if (actionLayout === 'single' && modelsError) {
+    if (enabled.model && actionLayout === 'single' && modelsError) {
       return {
         key: `models:${modelsError}`,
         message: modelsError,

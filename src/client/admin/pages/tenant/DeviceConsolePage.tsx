@@ -5,6 +5,8 @@ import { Button, InlineTabs } from '@keeco/components/basic';
 import { PageHeader } from '@keeco/components/advanced/PageSkeletons';
 import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
 import { AuthContext } from '../../../shared/auth/AuthContext';
+import { ManagementScopeContext } from '../../../shared/auth/ManagementScopeContext';
+import { isLocalOwner } from '../../../shared/auth/subject';
 import { hasPermission } from '../../../shared/auth/rbac';
 import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '../../routing';
 import './DeviceConsolePage.css';
@@ -14,7 +16,8 @@ const pages = [
   { key: 'computer', label: '电脑操作权限', route: 'computer-use-guide', protected: true },
   { key: 'endpoints', label: '企业浏览器端点', route: 'interaction-endpoints' },
   { key: 'devices', label: '企业共享设备', route: 'interaction-devices' },
-  { key: 'pairing', label: '节点配对', route: 'node-pairing' }
+  { key: 'pairing', label: '节点配对', route: 'node-pairing' },
+  { key: 'starmap', label: '织星', route: 'starmap' }
 ] as const;
 
 export function DeviceConsolePage({
@@ -35,6 +38,11 @@ export function DeviceConsolePage({
   children: ReactNode;
 }) {
   const auth = useContext(AuthContext);
+  const management = useContext(ManagementScopeContext);
+  const showStarmap =
+    Boolean(management?.tenantId) &&
+    !isLocalOwner(auth?.user) &&
+    hasPermission(auth?.user?.roles ?? [], 'agent.manage');
   const { tid } = useAdminRouteQuery();
   const location = useLocation();
   const navigate = useNavigate();
@@ -68,7 +76,11 @@ export function DeviceConsolePage({
             aria-label="设备与交互"
             activeKey={active}
             items={pages
-              .filter((page) => !('protected' in page) || canInspect || page.key === active)
+              .filter((page) =>
+                page.key === 'starmap'
+                  ? showStarmap
+                  : !('protected' in page) || canInspect || page.key === active
+              )
               .map(({ key, label }) => ({ key, label }))}
             onChange={(key) => {
               const target = pages.find((page) => page.key === key);

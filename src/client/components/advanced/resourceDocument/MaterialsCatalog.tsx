@@ -5,13 +5,14 @@ import { Button, ContentState, IconButton } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { createContext, useContext, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { useMobilePageChrome } from '../../mobile/MobileShell';
 import './MaterialsCatalog.css';
 
-/** The shell heading tools slot; pages portal into it and fall back to an inline row without the shell. */
-export const HeadingToolsContext = createContext<HTMLElement | null>(null);
+/** Inside a materials page the heading tools use its desktop slot, or render inline on mobile. */
+export const MaterialsPageContext = createContext<HTMLElement | null | undefined>(undefined);
 
 export function MaterialsHeadingTools({ children }: { children: ReactNode }) {
-  const target = useContext(HeadingToolsContext);
+  const target = useContext(MaterialsPageContext);
   if (target) return createPortal(children, target);
   return <div className="materials-section-tools">{children}</div>;
 }
@@ -46,21 +47,33 @@ export function MaterialDetailHeader({
   meta?: ReactNode;
   actions?: ReactNode;
 }) {
+  const inMaterialsPage = useContext(MaterialsPageContext) !== undefined;
+  const label = backLabel ?? interfaceCopy('返回文件列表');
+  const { hoisted, chrome } = useMobilePageChrome(
+    { title, back: onBack ? { onBack, label } : undefined },
+    inMaterialsPage && Boolean(onBack) && !backDisabled
+  );
+  if (hoisted && !meta && !actions) return chrome;
   return (
     <header className="materials-detail-header">
-      {onBack && (
+      {chrome}
+      {!hoisted && onBack && (
         <IconButton
-          label={backLabel ?? interfaceCopy('返回文件列表')}
+          label={label}
           icon={<ChevronLeft size={18} />}
           disabled={backDisabled}
           onClick={onBack}
         />
       )}
       {icon ?? <FileTypeIcon name={title} size={24} />}
-      <div className="materials-detail-heading">
-        <h2 title={typeof meta === 'string' && meta ? `${title} · ${meta}` : title}>{title}</h2>
-        {meta && <div className="materials-detail-meta">{meta}</div>}
-      </div>
+      {(!hoisted || meta) && (
+        <div className="materials-detail-heading">
+          {!hoisted && (
+            <h2 title={typeof meta === 'string' && meta ? `${title} · ${meta}` : title}>{title}</h2>
+          )}
+          {meta && <div className="materials-detail-meta">{meta}</div>}
+        </div>
+      )}
       {actions}
     </header>
   );

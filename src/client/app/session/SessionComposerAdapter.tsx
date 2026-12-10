@@ -204,6 +204,7 @@ export interface SessionComposerSurface {
 }
 
 interface SessionComposerAdapterProps {
+  modelSelectionActive?: boolean;
   loadPluginMentions?: boolean;
   workspaceCommands?: readonly import('@keeco/components/advanced/AgentInputComposer').AgentInputComposerCommand[];
   workspaceCommandError?: string;
@@ -291,6 +292,7 @@ export default function SessionComposerAdapter({
   prefill,
   showStart,
   promptForModelSetup = true,
+  modelSelectionActive = true,
   focusRequest,
   freshStartKey,
   attachedTop,
@@ -339,7 +341,11 @@ export default function SessionComposerAdapter({
     listSessionGoals,
     controlSessionGoal
   } = useSessionApi();
-  const defaultModel = useUserDefaultModel();
+  const externalProvider = agentId?.startsWith('external:')
+    ? externalAgentSelectionSchema.safeParse(agentId.slice('external:'.length)).data
+    : undefined;
+  const readLocalModels = modelSelectionActive && signedIn && !remoteSession && !externalProvider;
+  const defaultModel = useUserDefaultModel({ enabled: readLocalModels });
   const userId = user?.id;
   const operationScope = (userId ?? 'guest') + ':' + scope;
   // The parent remounts on the server-issued recovery ID. The local marker
@@ -752,7 +758,7 @@ export default function SessionComposerAdapter({
     }
   }, [focusRequest, locked]);
   const models = useSelfExecutionModels({
-    enabled: signedIn,
+    enabled: readLocalModels,
     includePersonalProviders: true,
     selectedModelId:
       modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId,
@@ -760,9 +766,10 @@ export default function SessionComposerAdapter({
   });
   const draftAdvice = Boolean(session.state.session?.agentDraftTarget);
   const automaticModel = useAutomaticModelChoice(
-    signedIn && !remoteSession && !agentId && !draftAdvice ? authSubjectId(user) : undefined
+    readLocalModels && !agentId && !draftAdvice ? authSubjectId(user) : undefined
   );
   const draftModelUnavailable =
+    readLocalModels &&
     draftAdvice &&
     (modelId === 'auto'
       ? !defaultModel.data?.available
@@ -790,11 +797,8 @@ export default function SessionComposerAdapter({
   );
   const registered = useProtocolAgents(needsAgents);
   const externalAgents = useExternalAgents(needsAgents);
-  const externalProvider = agentId?.startsWith('external:')
-    ? externalAgentSelectionSchema.safeParse(agentId.slice('external:'.length)).data
-    : undefined;
   const fixedModelExpired =
-    !remoteSession && !agentId && modelId !== 'auto' && models.selectedModelUnavailable;
+    readLocalModels && !agentId && modelId !== 'auto' && models.selectedModelUnavailable;
   const nativeHistory = session.state.session?.externalAgent;
 
   const selectableAgents: AgentInputComposerAgent[] = [
@@ -852,6 +856,32 @@ export default function SessionComposerAdapter({
     },
     [scope]
   );
+  const modelChoices = useMemo(
+    () =>
+      (models.data ?? [])
+        .filter((model) => !model.unavailableReason)
+        .map((model) => ({
+          id: model.modelCatalogId || model.modelId,
+          label: model.displayName || model.modelId
+        })),
+    [models.data]
+  );
+  useEffect(() => {
+    for (const contribution of contributions) contribution.onModelsChange?.(modelChoices);
+  }, [contributions, modelChoices]);
+  const addToDraft = useCallback(
+    (text: string) => {
+      const next = valueRef.current.trim() ? `${valueRef.current}\n${text}` : text;
+      valueRef.current = next;
+      setValue(next);
+      persist(next);
+      composerInput.current?.focus();
+    },
+    [persist]
+  );
+  useEffect(() => {
+    for (const contribution of contributions) contribution.onDraft?.(addToDraft);
+  }, [contributions, addToDraft]);
 
   function editDraftSettings(next?: MaterialDraft) {
     if (materialDraft && valueRef.current === materialDraftPrompt(materialDraft)) {
@@ -1359,9 +1389,7 @@ export default function SessionComposerAdapter({
   const [modelSetupOpen, setModelSetupOpen, automaticModelSetup] = useModelSetupPrompt(
     authSubjectId(user),
     promptForModelSetup &&
-      signedIn &&
-      !remoteSession &&
-      !externalProvider &&
+      readLocalModels &&
       !preparingFresh &&
       !locked &&
       !session.state.session &&
@@ -3336,10 +3364,14 @@ export default function SessionComposerAdapter({
             }
             models={models.data ?? []}
             modelsLoading={models.isFetching}
-            modelsError={models.error ? interfaceCopy('模型目录读取失败，请重试。') : undefined}
+            modelsError={
+              readLocalModels && models.error
+                ? interfaceCopy('模型目录读取失败，请重试。')
+                : undefined
+            }
             modelExpired={fixedModelExpired}
             modelUnavailableReason={
-              !externalProvider && modelId === 'auto' ? defaultModel.errorMessage : undefined
+              readLocalModels && modelId === 'auto' ? defaultModel.errorMessage : undefined
             }
             onModelsConfigure={() => navigate('/settings/models?tab=services')}
             onModelsReload={() => {

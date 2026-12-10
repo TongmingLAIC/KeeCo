@@ -95,6 +95,7 @@ export * from './office-run-evidence.js';
 export * from './office-working-context.js';
 export * from './session-artifacts.js';
 export * from './session-auto-compaction.js';
+export * from './context-compaction-progress.js';
 export * from './session-capability-gate.js';
 export * from './session-evidence.js';
 export * from './session-exit-facts.js';
@@ -211,3 +212,4 @@ export { createGovernedVideoGateway } from './model-video-governance.js';
 export { webTodoRuntime } from './web-todos.js';
 
 export * from './automation-signals.js';
+export * from './owner-items.js';

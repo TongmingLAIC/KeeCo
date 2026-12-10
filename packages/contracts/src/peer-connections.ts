@@ -1,10 +1,13 @@
 import { z } from 'zod';
+import { peerReadFragmentSchema } from './peer-session-fragments.js';
+import type { StarmapAgentGroup } from './starmap-agent-groups.js';
 
 const id = z.uuidv7().regex(/^[a-f0-9-]+$/);
 const certificate = z.string().min(200).max(8192);
 const secret = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const fileAction = z.enum([
   'device.status.read',
+  'agent-groups.read',
   'project.files.read',
   'task.execute',
   'resource.sync',
@@ -55,17 +58,20 @@ export const PeerSessionBindingSchema = z.strictObject({
   deviceId: id,
   sessionId: id
 });
-export const PeerSessionRequestSchema = z.strictObject({
-  version: z.literal(1),
-  pairingId: id,
-  grantId: id,
-  targetDeviceId: id,
-  sessionId: id,
-  method: z.enum(['GET', 'POST']),
-  path: z.string().min(1).max(500),
-  query: z.record(z.string(), z.string()).default({}),
-  body: z.unknown().optional()
-});
+export const PeerSessionRequestSchema = z
+  .strictObject({
+    version: z.literal(1),
+    pairingId: id,
+    grantId: id,
+    targetDeviceId: id,
+    sessionId: id,
+    method: z.enum(['GET', 'POST']),
+    path: z.string().min(1).max(500),
+    query: z.record(z.string(), z.string()).default({}),
+    readFragment: peerReadFragmentSchema.optional(),
+    body: z.unknown().optional()
+  })
+  .refine((request) => !request.readFragment || request.method === 'GET');
 export const PeerSessionResponseSchema = z.strictObject({
   status: z.number().int().min(200).max(599),
   body: z.unknown()
@@ -246,10 +252,34 @@ export const PeerSessionDirectoryInputSchema = z
   })
   .refine((input) => !input.cursor || (input.deviceId && !input.devicesOnly));
 
+export const PeerSessionCreateInputSchema = z.strictObject({
+  deviceId: id,
+  pairingId: id,
+  commandKey: z.string().min(8).max(200)
+});
+export const PeerSessionCreateResultSchema = z.strictObject({ sessionId: id });
+
+export const peerSessionLiveRunSchema = z.strictObject({
+  status: z.enum(['running', 'queued', 'waiting'])
+});
+export const peerSessionProjectSchema = z.strictObject({ id: z.uuidv7(), name: z.string() });
+
+export function peerSessionActivity(run: unknown): {
+  liveRun?: z.infer<typeof peerSessionLiveRunSchema>;
+} {
+  if (!run || typeof run !== 'object' || !('status' in run)) return {};
+  const status = run.status === 'pending' ? 'queued' : run.status;
+  return status === 'running' || status === 'waiting' || status === 'queued'
+    ? { liveRun: { status } }
+    : {};
+}
+
 export interface PeerSessionDirectoryGroup {
   deviceId: string;
   pairingId: string;
   label: string;
+  canCreateSession?: boolean | undefined;
+  createPairingId?: string | undefined;
   state: 'checking' | 'available' | 'unavailable' | 'blocked';
   sessionsState?: 'ready' | 'not-shared' | 'empty' | 'partial' | 'unavailable' | undefined;
   nextCursor?: string | undefined;
@@ -258,6 +288,8 @@ export interface PeerSessionDirectoryGroup {
     title: string;
     lifecycle?: string | undefined;
     updatedAt?: string | undefined;
+    project?: z.infer<typeof peerSessionProjectSchema> | undefined;
+    liveRun?: z.infer<typeof peerSessionLiveRunSchema> | undefined;
     pairingId?: string | undefined;
     grantId: string;
     actions: string[];
@@ -299,6 +331,7 @@ export interface PeerConnectionView {
 }
 export interface PeerConnectionsStatus {
   /** Grant scopes this host can serve. Older desktop hosts expose the full set. */
+  agentGroupDirectoryAvailable?: true;
   grantActions?: readonly PeerGrantView['action'][];
   sessionGrantActions?: readonly z.infer<typeof PeerSessionScopeSchema>['actions'][number][];
   defaultDeviceLabel?: string;
@@ -326,6 +359,7 @@ export const PeerHelloRequestSchema = z.strictObject({
   capabilities: z
     .array(
       z.enum([
+        'agent-groups.read',
         'project.files.read',
         'material.transfer',
         'task.execute',
@@ -339,7 +373,7 @@ export const PeerHelloRequestSchema = z.strictObject({
         'session.attachments'
       ])
     )
-    .max(12)
+    .max(13)
     .optional()
 });
 export const PeerHelloSchema = z.strictObject({
@@ -350,6 +384,7 @@ export const PeerHelloSchema = z.strictObject({
     .array(
       z.enum([
         'device.status.read',
+        'agent-groups.read',
         'project.files.read',
         'material.transfer',
         'task.execute',
@@ -363,7 +398,7 @@ export const PeerHelloSchema = z.strictObject({
         'session.attachments'
       ])
     )
-    .max(12),
+    .max(13),
   limits: z.strictObject({
     requestBytes: z.number().int().positive().max(32768),
     responseBytes: z.number().int().positive().max(65536),
@@ -374,6 +409,11 @@ export const PeerHelloSchema = z.strictObject({
 });
 
 export type PeerGrantView = z.infer<typeof PeerGrantViewSchema>;
+
+export interface PeerAgentGroupsView {
+  state: 'ready' | 'unsupported' | 'not-shared';
+  groups: StarmapAgentGroup[];
+}
 
 export interface PeerResourceGrantsView {
   grants: PeerGrantView[];

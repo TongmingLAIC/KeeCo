@@ -344,6 +344,7 @@ import {
 } from './session-resource-authority.js';
 import { createAgentRunSessionExecutionPort } from './session-run-port.js';
 import { createSessionAutoCompaction } from './session-auto-compaction.js';
+import { sessionCompactionEvents } from './context-compaction-progress.js';
 import { createNativeRunCompaction } from './harness/run-compaction.js';
 import { assembleModelClient } from './model-governance.js';
 
@@ -2275,7 +2276,9 @@ async function composeExecutionWorkerWithPool(
           autoCompaction: createSessionAutoCompaction(
             sessionModelCall,
             createAssemblyModelCapacity({ store: catalogStore, policy: modelPolicy }),
-            pool
+            pool,
+            undefined,
+            sessionCompactionEvents(nativeSessionStore)
           )
         }
       : {}),
@@ -2632,7 +2635,8 @@ async function composeExecutionWorkerWithPool(
       ? createNativeRunCompaction(
           runStore,
           sessionModelCall,
-          createAssemblyModelCapacity({ store: catalogStore, policy: modelPolicy })
+          createAssemblyModelCapacity({ store: catalogStore, policy: modelPolicy }),
+          sessionCompactionEvents(nativeSessionStore)
         )
       : undefined
   );
@@ -2640,11 +2644,7 @@ async function composeExecutionWorkerWithPool(
   const signals = automationSignals(signalReader, 'pg', ({ tenantId, userId }) =>
     pgAutomationOwner(pool, tenantId, userId)
   );
-  const ownerReview = ownerReviewAutomation(
-    signalReader,
-    signals,
-    new SqlBudgetReservations(postgresEngine(pool, { detached: true }))
-  );
+  const ownerReview = ownerReviewAutomation(signalReader, signals);
   const automation =
     options.mountAutomation && resolver && lifecycle
       ? await options.mountAutomation(
