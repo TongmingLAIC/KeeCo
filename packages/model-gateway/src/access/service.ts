@@ -289,11 +289,13 @@ export class GatewayKeyService {
         ...record,
         tokenHash: hashGatewayToken(token),
         tokenPreview: previewOf(token),
+        hashScheme: CURRENT_HASH_SCHEME,
         updatedAt: now
       };
       await this.store.update(tenantId, id, {
         tokenHash: next.tokenHash,
         tokenPreview: next.tokenPreview,
+        hashScheme: CURRENT_HASH_SCHEME,
         updatedAt: now
       });
       return { key: toGatewayKeyView(next), token };
