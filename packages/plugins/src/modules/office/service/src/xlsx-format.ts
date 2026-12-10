@@ -367,8 +367,22 @@ type CellEdit =
       type: 'setDataValidation';
       sheetId: string;
       range: string;
-      kind: 'list' | 'none';
+      kind: 'list' | 'none' | 'whole' | 'decimal';
       values?: string[];
+      /** Numeric rule comparison; present for whole/decimal. */
+      operator?:
+        | 'between'
+        | 'notBetween'
+        | 'greaterThan'
+        | 'lessThan'
+        | 'greaterThanOrEqual'
+        | 'lessThanOrEqual'
+        | 'equal'
+        | 'notEqual';
+      /** First bound of a numeric rule. */
+      value1?: number;
+      /** Second bound; present for between/notBetween. */
+      value2?: number;
     }
   | {
       type: 'setConditionalFormat';
@@ -807,7 +821,9 @@ function parseCellEdits(raw: unknown): CellEdit[] {
               'range',
               ...(command['type'] === 'reorderRangeRows' ? ['sourceRows'] : []),
               ...(command['type'] === 'setAutoFilter' ? ['enabled'] : []),
-              ...(command['type'] === 'setDataValidation' ? ['kind', 'values'] : []),
+              ...(command['type'] === 'setDataValidation'
+                ? ['kind', 'values', 'operator', 'value1', 'value2']
+                : []),
               ...(command['type'] === 'setConditionalFormat' ? ['rule'] : []),
               ...(command['type'] === 'setRangeValues' ? ['values', 'parseFormulas'] : []),
               ...(command['type'] === 'insertCells' ? ['shift'] : [])
@@ -847,7 +863,9 @@ function parseCellEdits(raw: unknown): CellEdit[] {
                   [...item].length <= 255 &&
                   validCellText(item) &&
                   !item.includes(',')
-              ))
+              )) ||
+            ((command['kind'] === 'whole' || command['kind'] === 'decimal') &&
+              validValidationRule(command))
           )) ||
         (!bounds && !(command['type'] === 'setPrintArea' && command['range'] === ''))
       )
@@ -1506,6 +1524,31 @@ function validCellText(value: string): boolean {
       code !== 0xffff
     );
   });
+}
+
+/** The comparison operators a numeric (whole/decimal) data validation accepts,
+ *  matching the `operator` attribute Excel writes on `<dataValidation>`. */
+const VALIDATION_OPERATORS = new Set([
+  'between',
+  'notBetween',
+  'greaterThan',
+  'lessThan',
+  'greaterThanOrEqual',
+  'lessThanOrEqual',
+  'equal',
+  'notEqual'
+]);
+
+/** A whole/decimal validation rule: a known operator, a finite value1, and for
+ *  the two-between operators a finite value2 as well. */
+function validValidationRule(command: Record<string, unknown>): boolean {
+  const operator = command['operator'];
+  if (typeof operator !== 'string' || !VALIDATION_OPERATORS.has(operator)) return false;
+  const value1 = command['value1'];
+  if (typeof value1 !== 'number' || !Number.isFinite(value1)) return false;
+  if (operator !== 'between' && operator !== 'notBetween') return command['value2'] === undefined;
+  const value2 = command['value2'];
+  return typeof value2 === 'number' && Number.isFinite(value2);
 }
 
 /** A hyperlink target: an http(s)/mailto URL, a `#`-prefixed internal jump, or
@@ -5479,8 +5522,9 @@ function patchAutoFilter(source: Uint8Array, range: RangeBounds, enabled: boolea
 function patchDataValidation(
   source: Uint8Array,
   range: RangeBounds,
-  kind: 'list' | 'none',
-  values: string[]
+  kind: 'list' | 'none' | 'whole' | 'decimal',
+  values: string[],
+  rule?: { operator: string; value1: number; value2?: number }
 ): Uint8Array {
   const root = parseXml(source);
   const ref = `${cellName(range.top, range.left)}:${cellName(range.bottom, range.right)}`;
@@ -5518,11 +5562,18 @@ function patchDataValidation(
       ...removals
     ]);
   }
-  const escaped = `"${values.join(',').replaceAll('"', '""')}"`;
   const validation =
-    `<${name('dataValidation')} type="list" allowBlank="1" sqref="${ref}">` +
-    `<${name('formula1')}>${escapeXmlText(escaped)}</${name('formula1')}>` +
-    `</${name('dataValidation')}>`;
+    kind === 'list'
+      ? `<${name('dataValidation')} type="list" allowBlank="1" sqref="${ref}">` +
+        `<${name('formula1')}>${escapeXmlText(`"${values.join(',').replaceAll('"', '""')}"`)}</${name('formula1')}>` +
+        `</${name('dataValidation')}>`
+      : // whole/decimal: a cellIs rule with the numeric bounds in formula1/2.
+        `<${name('dataValidation')} type="${kind}" operator="${rule!.operator}" allowBlank="1" sqref="${ref}">` +
+        `<${name('formula1')}>${escapeXmlText(String(rule!.value1))}</${name('formula1')}>` +
+        (rule!.value2 === undefined
+          ? ''
+          : `<${name('formula2')}>${escapeXmlText(String(rule!.value2))}</${name('formula2')}>`) +
+        `</${name('dataValidation')}>`;
   if (entries.length)
     return applyBytePatches(
       source,
@@ -11854,13 +11905,28 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
     required: ['type', 'sheetId', 'range', 'kind'],
     additionalProperties: false,
     description:
-      'Add a dropdown (list) data validation over a range, or clear the validations on it with kind "none". values lists 1–32 dropdown options, each up to 255 characters and without a comma (the list is comma-joined inline). Re-applying to the same range replaces the entry.',
+      'Add a data validation over a range, or clear the validations on it with kind "none". kind "list" takes values (1–32 dropdown options, each up to 255 characters and without a comma; the list is comma-joined inline). kind "whole" or "decimal" takes a numeric rule: operator (between, notBetween, greaterThan, lessThan, greaterThanOrEqual, lessThanOrEqual, equal, notEqual), value1, and value2 for the two between operators. Re-applying to the same range replaces the entry.',
     properties: {
       type: { const: 'setDataValidation' },
       sheetId: { type: 'string' },
       range: { type: 'string' },
-      kind: { type: 'string', enum: ['list', 'none'] },
-      values: { type: 'array', items: { type: 'string' } }
+      kind: { type: 'string', enum: ['list', 'none', 'whole', 'decimal'] },
+      values: { type: 'array', items: { type: 'string' } },
+      operator: {
+        type: 'string',
+        enum: [
+          'between',
+          'notBetween',
+          'greaterThan',
+          'lessThan',
+          'greaterThanOrEqual',
+          'lessThanOrEqual',
+          'equal',
+          'notEqual'
+        ]
+      },
+      value1: { type: 'number' },
+      value2: { type: 'number' }
     }
   },
   setConditionalFormat: {
@@ -13791,12 +13857,21 @@ export class XlsxFormatEngine {
         continue;
       } else if (command.type === 'setDataValidation') {
         const bounds = rangeBounds(command.range)!;
+        const rule =
+          command.operator !== undefined
+            ? {
+                operator: command.operator,
+                value1: command.value1!,
+                ...(command.value2 !== undefined ? { value2: command.value2 } : {})
+              }
+            : undefined;
         updated = archive.replaceParts({
           [entry.part]: patchDataValidation(
             archive.part(entry.part),
             bounds,
             command.kind,
-            command.values ?? []
+            command.values ?? [],
+            rule
           )
         });
         continue;

@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { selectOption } from '@keeco/shared/test/selectOption';
 import { OfficeSheetDataValidationDialog } from './OfficeSheetDataValidationDialog';
 import type { OfficeSession } from './useOfficeSession';
 
@@ -56,7 +57,7 @@ it('clears the dropdown with kind none', () => {
       onClose={vi.fn()}
     />
   );
-  fireEvent.click(screen.getByRole('button', { name: '清除下拉' }));
+  fireEvent.click(screen.getByRole('button', { name: '清除验证' }));
   expect(run).toHaveBeenCalledWith('transact', {
     commands: [{ type: 'setDataValidation', sheetId: 's1', range: 'B2:B5', kind: 'none' }]
   });
@@ -94,6 +95,85 @@ it('refuses to submit while the session is busy', () => {
   );
   fireEvent.change(screen.getByRole('textbox', { name: '下拉选项' }), { target: { value: '一' } });
   expect((screen.getByRole('button', { name: '确定' }) as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.click(screen.getByRole('button', { name: '清除下拉' }));
+  fireEvent.click(screen.getByRole('button', { name: '清除验证' }));
   expect(run).not.toHaveBeenCalled();
+});
+
+it('sends a between whole-number rule with both bounds', async () => {
+  const run = vi.fn();
+  render(
+    <OfficeSheetDataValidationDialog
+      sheetId="s1"
+      range={range}
+      session={session(run)}
+      onClose={vi.fn()}
+    />
+  );
+  await selectOption(screen.getByRole('combobox', { name: '类型' }), '整数');
+  fireEvent.change(screen.getByRole('textbox', { name: '数值' }), { target: { value: '1' } });
+  fireEvent.change(screen.getByRole('textbox', { name: '最大值' }), { target: { value: '100' } });
+  fireEvent.click(screen.getByRole('button', { name: '确定' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [
+      {
+        type: 'setDataValidation',
+        sheetId: 's1',
+        range: 'B2:B5',
+        kind: 'whole',
+        operator: 'between',
+        value1: 1,
+        value2: 100
+      }
+    ]
+  });
+});
+
+it('omits value2 for a single-bound comparison', async () => {
+  const run = vi.fn();
+  render(
+    <OfficeSheetDataValidationDialog
+      sheetId="s1"
+      range={range}
+      session={session(run)}
+      onClose={vi.fn()}
+    />
+  );
+  await selectOption(screen.getByRole('combobox', { name: '类型' }), '小数');
+  await selectOption(screen.getByRole('combobox', { name: '条件' }), '大于');
+  fireEvent.change(screen.getByRole('textbox', { name: '数值' }), { target: { value: '2.5' } });
+  fireEvent.click(screen.getByRole('button', { name: '确定' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [
+      {
+        type: 'setDataValidation',
+        sheetId: 's1',
+        range: 'B2:B5',
+        kind: 'decimal',
+        operator: 'greaterThan',
+        value1: 2.5
+      }
+    ]
+  });
+});
+
+it('keeps confirm disabled for a numeric rule without a bound', async () => {
+  const run = vi.fn();
+  render(
+    <OfficeSheetDataValidationDialog
+      sheetId="s1"
+      range={range}
+      session={session(run)}
+      onClose={vi.fn()}
+    />
+  );
+  await selectOption(screen.getByRole('combobox', { name: '类型' }), '整数');
+  const confirm = () => screen.getByRole('button', { name: '确定' }) as HTMLButtonElement;
+  expect(confirm().disabled).toBe(true);
+  fireEvent.change(screen.getByRole('textbox', { name: '数值' }), { target: { value: 'abc' } });
+  expect(confirm().disabled).toBe(true);
+  fireEvent.change(screen.getByRole('textbox', { name: '数值' }), { target: { value: '5' } });
+  // between still needs the upper bound.
+  expect(confirm().disabled).toBe(true);
+  fireEvent.change(screen.getByRole('textbox', { name: '最大值' }), { target: { value: '9' } });
+  expect(confirm().disabled).toBe(false);
 });
