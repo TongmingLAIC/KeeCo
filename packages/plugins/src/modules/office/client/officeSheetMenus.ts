@@ -66,7 +66,8 @@ export function officeSheetInsertItems(
   chartOptions?: { showValues: boolean; onToggleShowValues: (next: boolean) => void },
   insertRows?: (edit: { at: number; count: number }) => void,
   insertColumns?: (edit: { at: number; count: number }) => void,
-  link?: { edit: (cell: string) => void; cell?: string; current?: string }
+  link?: { edit: (cell: string) => void; cell?: string; current?: string },
+  insertCells?: (shift: 'right' | 'down') => void
 ): Items {
   const selected = sheetRange(range);
   const rows = selected ? selected.bottom - selected.top + 1 : 1;
@@ -160,13 +161,29 @@ export function officeSheetInsertItems(
     label: quick ? interfaceCopy('行列') : interfaceCopy('插入行列'),
     children: rowChildren
   };
+  const cellShifts: Items = insertCells
+    ? [
+        {
+          key: 'insert-cells:right',
+          label: interfaceCopy('插入单元格，现有单元格右移'),
+          disabled: !selected,
+          onClick: () => selected && insertCells('right')
+        },
+        {
+          key: 'insert-cells:down',
+          label: interfaceCopy('插入单元格，现有单元格下移'),
+          disabled: !selected,
+          onClick: () => selected && insertCells('down')
+        }
+      ]
+    : pendingItems('insert-cells', [
+        interfaceCopy('插入单元格，现有单元格右移'),
+        interfaceCopy('插入单元格，现有单元格下移')
+      ]);
   const cells = {
     key: 'insert-cells',
     label: interfaceCopy('单元格'),
-    children: pendingItems('insert-cells', [
-      interfaceCopy('插入单元格，现有单元格右移'),
-      interfaceCopy('插入单元格，现有单元格下移')
-    ])
+    children: cellShifts
   };
   const linkItem = link?.cell
     ? {

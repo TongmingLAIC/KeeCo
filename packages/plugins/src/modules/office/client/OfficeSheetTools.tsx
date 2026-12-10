@@ -365,6 +365,13 @@ export function OfficeSheetTools({
       commands: [{ type: 'insertColumns', sheetId: sheet.sheetId, atCol: at, count }]
     });
   };
+  const insertCellsDisabled = locked || !selected || !commands.includes('insertCells');
+  const insertCells = (shift: 'right' | 'down') => {
+    if (insertCellsDisabled || !selected) return;
+    void session.run('transact', {
+      commands: [{ type: 'insertCells', sheetId: sheet.sheetId, range: selected.address, shift }]
+    });
+  };
   // A link lands on the active cell (the cell the menu was opened for); the
   // command is available whenever the engine can write one and the cell is not
   // locked. The menu shows 编辑链接 when that cell already carries one.
@@ -860,7 +867,8 @@ export function OfficeSheetTools({
                     : { showValues: chartShowValues, onToggleShowValues: setChartShowValues },
                   insertRowsDisabled ? undefined : insertRows,
                   insertColumnsDisabled ? undefined : insertColumns,
-                  linkOption
+                  linkOption,
+                  insertCellsDisabled ? undefined : insertCells
                 )
               },
               {
@@ -1616,6 +1624,7 @@ export function OfficeSheetTools({
           insertRows={insertRowsDisabled ? undefined : insertRows}
           insertColumns={insertColumnsDisabled ? undefined : insertColumns}
           link={linkOption}
+          insertCells={insertCellsDisabled ? undefined : insertCells}
         />
         {formatActions}
         {showExtended ? extended : null}
@@ -1766,7 +1775,8 @@ function OfficeSheetInsertMenu({
   chartOptions,
   insertRows,
   insertColumns,
-  link
+  link,
+  insertCells
 }: {
   range: string;
   insertChart?: (chartType: SheetChartType, showValues: boolean) => void;
@@ -1774,6 +1784,7 @@ function OfficeSheetInsertMenu({
   insertRows?: (edit: { at: number; count: number }) => void;
   insertColumns?: (edit: { at: number; count: number }) => void;
   link?: { edit: (cell: string) => void; cell?: string; current?: string };
+  insertCells?: (shift: 'right' | 'down') => void;
 }) {
   useInterfaceLanguage();
   const [open, setOpen] = useState(false);
@@ -1792,7 +1803,8 @@ function OfficeSheetInsertMenu({
           chartOptions,
           insertRows,
           insertColumns,
-          link
+          link,
+          insertCells
         ),
         triggerSubMenuAction: 'click',
         expandIcon: <ChevronRight size={12} aria-hidden />
