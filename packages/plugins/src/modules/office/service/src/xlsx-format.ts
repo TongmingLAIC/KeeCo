@@ -390,7 +390,7 @@ type CellEdit =
       range: string;
       rule:
         | {
-            operator: 'greaterThan' | 'lessThan' | 'between';
+            operator: ConditionalOperator;
             value1: string;
             value2?: string;
             fill: string;
@@ -838,11 +838,13 @@ function parseCellEdits(raw: unknown): CellEdit[] {
             command['rule'] === 'none' ||
             (typeof command['rule'] === 'object' &&
               command['rule'] !== null &&
-              ['greaterThan', 'lessThan', 'between'].includes(
+              CONDITIONAL_OPERATORS.has(
                 (command['rule'] as Record<string, unknown>)['operator'] as string
               ) &&
               typeof (command['rule'] as Record<string, unknown>)['value1'] === 'string' &&
-              ((command['rule'] as Record<string, unknown>)['operator'] !== 'between' ||
+              (!CONDITIONAL_TWO_BOUND.has(
+                (command['rule'] as Record<string, unknown>)['operator'] as string
+              ) ||
                 typeof (command['rule'] as Record<string, unknown>)['value2'] === 'string') &&
               typeof (command['rule'] as Record<string, unknown>)['fill'] === 'string' &&
               /^#[0-9A-Fa-f]{6}$/.test(
@@ -5581,10 +5583,35 @@ function patchDataValidation(
   );
 }
 
+/** The cellIs comparison operators a conditional-format rule accepts, matching
+ *  the `operator` attribute Excel writes on `<cfRule>`. */
+type ConditionalOperator =
+  | 'greaterThan'
+  | 'lessThan'
+  | 'between'
+  | 'notBetween'
+  | 'greaterThanOrEqual'
+  | 'lessThanOrEqual'
+  | 'equal'
+  | 'notEqual';
+
+const CONDITIONAL_OPERATORS = new Set<string>([
+  'greaterThan',
+  'lessThan',
+  'between',
+  'notBetween',
+  'greaterThanOrEqual',
+  'lessThanOrEqual',
+  'equal',
+  'notEqual'
+]);
+/** Operators that compare against two formulas (lower and upper bounds). */
+const CONDITIONAL_TWO_BOUND = new Set<string>(['between', 'notBetween']);
+
 /** A cellIs conditional-format rule: the fill applies when the cell value
- *  compares as `operator` against `value1` (and `value2` for between). */
+ *  compares as `operator` against `value1` (and `value2` for between/notBetween). */
 type ConditionalFormatRule = {
-  operator: 'greaterThan' | 'lessThan' | 'between';
+  operator: ConditionalOperator;
   value1: string;
   value2?: string;
   fill: string;
@@ -5718,11 +5745,10 @@ function patchConditionalFormat(
     existingPriority !== undefined && priorityCounts.get(existingPriority) === 1
       ? existingPriority
       : maxPriority + 1;
-  const formulas =
-    rule.operator === 'between'
-      ? `<${name('formula')}>${escapeXmlText(rule.value1)}</${name('formula')}>` +
-        `<${name('formula')}>${escapeXmlText(rule.value2 ?? rule.value1)}</${name('formula')}>`
-      : `<${name('formula')}>${escapeXmlText(rule.value1)}</${name('formula')}>`;
+  const formulas = CONDITIONAL_TWO_BOUND.has(rule.operator)
+    ? `<${name('formula')}>${escapeXmlText(rule.value1)}</${name('formula')}>` +
+      `<${name('formula')}>${escapeXmlText(rule.value2 ?? rule.value1)}</${name('formula')}>`
+    : `<${name('formula')}>${escapeXmlText(rule.value1)}</${name('formula')}>`;
   const markup =
     `<${name('conditionalFormatting')} sqref="${ref}">` +
     `<${name('cfRule')} type="cellIs" dxfId="${dxfId}" priority="${priority}" operator="${rule.operator}">` +
@@ -11866,7 +11892,7 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
     required: ['type', 'sheetId', 'range', 'rule'],
     additionalProperties: false,
     description:
-      'Add a cellIs conditional-format rule over a range, or clear the rules on it with rule "none". The rule compares the cell value (greaterThan, lessThan or between) and paints the fill "#RRGGBB" when it matches. Re-applying to the same range replaces its rule.',
+      'Add a cellIs conditional-format rule over a range, or clear the rules on it with rule "none". The rule compares the cell value with operator (greaterThan, lessThan, between, notBetween, greaterThanOrEqual, lessThanOrEqual, equal, notEqual) against value1 (and value2 for between/notBetween) and paints the fill "#RRGGBB" when it matches. Re-applying to the same range replaces its rule.',
     properties: {
       type: { const: 'setConditionalFormat' },
       sheetId: { type: 'string' },
@@ -11879,7 +11905,19 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
             required: ['operator', 'value1', 'fill'],
             additionalProperties: false,
             properties: {
-              operator: { type: 'string', enum: ['greaterThan', 'lessThan', 'between'] },
+              operator: {
+                type: 'string',
+                enum: [
+                  'greaterThan',
+                  'lessThan',
+                  'between',
+                  'notBetween',
+                  'greaterThanOrEqual',
+                  'lessThanOrEqual',
+                  'equal',
+                  'notEqual'
+                ]
+              },
               value1: { type: 'string' },
               value2: { type: 'string' },
               fill: { type: 'string', pattern: '^#[0-9A-Fa-f]{6}$' }

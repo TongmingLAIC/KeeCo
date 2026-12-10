@@ -5,11 +5,19 @@ import type { OfficeSession } from './useOfficeSession';
 
 const OPERATORS = [
   ['greaterThan', '大于'],
+  ['greaterThanOrEqual', '大于或等于'],
   ['lessThan', '小于'],
-  ['between', '介于']
+  ['lessThanOrEqual', '小于或等于'],
+  ['between', '介于'],
+  ['notBetween', '不介于'],
+  ['equal', '等于'],
+  ['notEqual', '不等于']
 ] as const;
 
 type Operator = (typeof OPERATORS)[number][0];
+
+/** Operators that compare against two values (lower and upper bounds). */
+const twoBounds = (operator: Operator) => operator === 'between' || operator === 'notBetween';
 
 /** A cellIs conditional-format rule over the selected range; also clears one. */
 export function OfficeSheetConditionalFormatDialog({
@@ -35,7 +43,7 @@ export function OfficeSheetConditionalFormatDialog({
   );
   const invalid =
     value1.trim() === '' ||
-    (operator === 'between' && value2.trim() === '') ||
+    (twoBounds(operator) && value2.trim() === '') ||
     !/^#[0-9A-Fa-f]{6}$/.test(fill);
   const apply = (
     rule: 'none' | { operator: Operator; value1: string; value2?: string; fill: string }
@@ -75,7 +83,7 @@ export function OfficeSheetConditionalFormatDialog({
               apply({
                 operator,
                 value1: value1.trim(),
-                ...(operator === 'between' ? { value2: value2.trim() } : {}),
+                ...(twoBounds(operator) ? { value2: value2.trim() } : {}),
                 fill
               })
             }
@@ -96,7 +104,7 @@ export function OfficeSheetConditionalFormatDialog({
           />
         </label>
         <label className="office-sheet-size-field">
-          <span>{operator === 'between' ? interfaceCopy('下限') : interfaceCopy('值')}</span>
+          <span>{twoBounds(operator) ? interfaceCopy('下限') : interfaceCopy('值')}</span>
           <Input
             aria-label={interfaceCopy('值')}
             value={value1}
@@ -104,7 +112,7 @@ export function OfficeSheetConditionalFormatDialog({
             onChange={(event) => setValue1(event.target.value)}
           />
         </label>
-        {operator === 'between' ? (
+        {twoBounds(operator) ? (
           <label className="office-sheet-size-field">
             <span>{interfaceCopy('上限')}</span>
             <Input
