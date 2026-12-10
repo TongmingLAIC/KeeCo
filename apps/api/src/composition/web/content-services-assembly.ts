@@ -1,11 +1,15 @@
-import { AsrService, PgAsrStore } from '@keeco/asr';
+import { AsrService, SqlAsrStore, asrAccountDirectory } from '@keeco/asr';
 import type { AppConfig } from '@keeco/config';
-import { PgDocumentStore, createDocumentContentStore, createDocumentPlugin } from '@keeco/document';
+import {
+  SqlDocumentStore,
+  createDocumentContentStore,
+  createDocumentPlugin
+} from '@keeco/document';
 import { PgCoreMemoryProvider } from '@keeco/execution-plane';
 import { createKnowledgeService } from '@keeco/plugins/knowledge';
-import { NotificationService, PgNotificationStore } from '@keeco/plugins/notifications';
+import { NotificationService, SqlNotificationStore } from '@keeco/plugins/notifications';
 import type { createGatewayTraceSink } from '@keeco/traces';
-import type { createPool } from '@keeco/storage';
+import { postgresEngine, type createPool } from '@keeco/storage';
 import { EnterpriseSpeechBinding } from '../../enterprise-speech-binding.js';
 import type { PlatformRuntime } from '../../runtime.js';
 import { CatalogSpeechModels } from '../../speech-models.js';
@@ -63,7 +67,7 @@ export async function assembleContentServices(
     ? await runtime.composition.mount({
         name: '@keeco/document',
         plugin: createDocumentPlugin(
-          new PgDocumentStore(pool, createDocumentContentStore(deps.artifacts))
+          new SqlDocumentStore(postgresEngine(pool), createDocumentContentStore(deps.artifacts))
         )
       })
     : null;
@@ -71,22 +75,31 @@ export async function assembleContentServices(
   if (documentPluginHost) startupCleanup.borrow('document', () => documentPluginHost.close());
   const documentStore = documentPluginHost?.store ?? null;
   // Notifications: database-backed only, owner-scoped self reads.
-  const notifications = pool ? new NotificationService(new PgNotificationStore(pool)) : null;
+  const notifications = pool
+    ? new NotificationService(new SqlNotificationStore(postgresEngine(pool)))
+    : null;
   // Core memory: the memory Cordis plugins mount after collaboration access
   // exists; the fibers are disposed on shutdown before the pool ends.
   const coreMemory = pool ? new PgCoreMemoryProvider(pool) : null;
   // Knowledge bases: the builtin module owns construction — the engine
   // assembles from configuration (unset = degraded mode; an unknown type
   // fails configuration parsing rather than silently degrading).
-  const knowledge = pool ? createKnowledgeService(pool, deps.knowledge) : null;
+  const knowledge = pool
+    ? createKnowledgeService(postgresEngine(pool, { detached: true }), deps.knowledge)
+    : null;
   // ASR bridging: settings/preferences persist sealed provider credentials,
   // so the surface needs both the database and the secrets box.
   const asr =
     pool && secretsBox
       ? new AsrService(
-          new PgAsrStore(pool, {
-            seal: (plaintext) => secretsBox.encrypt(plaintext),
-            open: (ciphertext) => secretsBox.decrypt(ciphertext)
+          new SqlAsrStore({
+            engine: postgresEngine(pool, { detached: true }),
+            directory: asrAccountDirectory(postgresEngine(pool, { detached: true })),
+            cipher: {
+              seal: async (plaintext, aad) => secretsBox.encrypt(plaintext, aad),
+              unseal: async (ciphertext, aad) => secretsBox.decrypt(ciphertext, aad)
+            },
+            openLegacyField: (ciphertext) => secretsBox.decrypt(ciphertext)
           })
         )
       : null;
