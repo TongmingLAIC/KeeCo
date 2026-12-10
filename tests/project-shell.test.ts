@@ -208,3 +208,20 @@ it('returns incremental output at stable offsets across split Unicode and trunca
     truncated: true
   });
 });
+
+it('reports the shell family as unavailable where the platform sandbox is missing', async () => {
+  const { hasProjectShellSandbox, projectShellSandboxAvailability } =
+    await import('../packages/execution-plane/src/project-shell-sandbox.js');
+  const available = hasProjectShellSandbox();
+  const expected = available
+    ? {}
+    : {
+        registered: false,
+        unavailableReason: expect.stringContaining('project.process.run')
+      };
+  for (const id of ['project.shell.run', 'project.shell.wait', 'project.shell.stop'])
+    expect(projectShellSandboxAvailability(id)).toEqual(expected);
+  // Non-shell capabilities are never marked by the sandbox gate.
+  expect(projectShellSandboxAvailability('project.process.run')).toEqual({});
+  expect(projectShellSandboxAvailability('project.files.read')).toEqual({});
+});

@@ -204,3 +204,22 @@
 .file-source-preview .codeBlockLines {
   padding: 0;
 }
+
+/* Shiki renders both theme palettes as CSS variables; the app theme picks one.
+   Markdown fences keep the dark canvas, so they always read the dark palette. */
+.resource-document .codeBlockLines span {
+  color: var(--shiki-dark);
+}
+.file-source-preview .codeBlockLines span {
+  color: var(--shiki-light);
+}
+.theme-dark .file-source-preview .codeBlockLines span {
+  color: var(--shiki-dark);
+}
+
+.file-preview-hint {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  margin: 0;
+  padding: var(--keeco-space-2) var(--keeco-space-4) 0;
+}

@@ -34,12 +34,14 @@ export class WorkBuddyNativeLibrary {
     if (!source?.projectPath) throw new Error('native_session_not_found');
     const installed = await desktopAgentInstallation('workbuddy');
     if (!installed.verified) throw new Error('native_workbuddy_version_unsupported');
+    if (!installed.resourceRoot) throw new Error('native_workbuddy_resource_root_missing');
+    const resourceRoot: string = installed.resourceRoot;
     const home = userInfo().homedir;
     const password = randomBytes(32).toString('hex');
     const owner = spawnProtocolProcess({
-      command: join(installed.resourceRoot, '../MacOS/Electron'),
+      command: join(resourceRoot, '../MacOS/Electron'),
       args: [
-        join(installed.resourceRoot, 'app.asar/cli/bin/codebuddy'),
+        join(resourceRoot, 'app.asar/cli/bin/codebuddy'),
         '--serve',
         '--acp',
         '--acp-transport',

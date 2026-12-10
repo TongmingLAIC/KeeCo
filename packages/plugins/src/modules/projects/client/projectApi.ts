@@ -138,6 +138,23 @@ export const listProjectSessions = (id: string) =>
       updatedAt: string;
     }[];
   }>('/api/v1/projects/' + encodeURIComponent(id) + '/sessions');
+export interface ProjectDeletePreviewView {
+  sessions: number;
+  attachments: number;
+  workspaceFolder: string | null;
+}
+export interface ProjectDeletionReceipt {
+  removed: boolean;
+  workspaceDirectory: { path: string; removed: boolean; error?: string } | null;
+}
+export const getProjectDeletePreview = (id: string) =>
+  apiGet<ProjectDeletePreviewView>(
+    '/api/v1/projects/' + encodeURIComponent(id) + '/delete-preview'
+  );
+export const deleteProject = (id: string, expectedRevision: number) =>
+  apiCommand<ProjectDeletionReceipt>('/api/v1/projects/' + encodeURIComponent(id) + '/delete', {
+    expectedRevision
+  });
 /** Version-pinned materials explicitly added to an owned project. */
 export const listProjectMaterials = (id: string, signal?: AbortSignal) =>
   apiGet<{ materials: ProjectMaterialView[] }>(

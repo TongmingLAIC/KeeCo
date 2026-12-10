@@ -592,7 +592,9 @@ export class BrowserUseService {
   > {
     const parsed = observeRequestSchema.safeParse(input.request ?? { modes: ['dom'] });
     if (!parsed.success) return invalidRequest('invalid observe request', parsed.error);
-    const claimed = await this.requireLease(input.resourceId);
+    const claimed = await this.requireLease(input.resourceId, {
+      runId: input.context.runId
+    });
     if ('error' in claimed) return { error: claimed.error };
     const guarded = await this.resourceUseGuard({
       subjectId: input.context.subjectId,
@@ -663,7 +665,10 @@ export class BrowserUseService {
   > {
     const parsedAction = semanticActionSchema.safeParse(input.action);
     if (!parsedAction.success) return invalidRequest('invalid action', parsedAction.error);
-    const claimed = await this.requireLease(input.resourceId, { input: true });
+    const claimed = await this.requireLease(input.resourceId, {
+      input: true,
+      runId: input.context.runId
+    });
     if ('error' in claimed) return { error: claimed.error };
     const capabilities = await this.capabilitiesOf(claimed.binding.providerId);
     // Enterprise use-boundary at the call stage: a revoked endpoint refuses
@@ -816,7 +821,7 @@ export class BrowserUseService {
   > {
     const parsed = waitRequestSchema.safeParse(input.request);
     if (!parsed.success) return invalidRequest('invalid wait request', parsed.error);
-    const claimed = await this.requireLease(input.resourceId);
+    const claimed = await this.requireLease(input.resourceId, { runId: input.context.runId });
     if ('error' in claimed) return { error: claimed.error };
     const guard = await this.resourceUseGuard({
       subjectId: input.context.subjectId,
@@ -865,7 +870,7 @@ export class BrowserUseService {
    * decision for this surface.
    */
   async tabs(input: { context: RunContext; resourceId: string }) {
-    const claimed = await this.requireLease(input.resourceId);
+    const claimed = await this.requireLease(input.resourceId, { runId: input.context.runId });
     if ('error' in claimed) return claimed;
     const guarded = await this.resourceUseGuard({
       subjectId: input.context.subjectId,
@@ -876,7 +881,7 @@ export class BrowserUseService {
   }
 
   async read(input: { context: RunContext; resourceId: string; budgetChars?: number }) {
-    const claimed = await this.requireLease(input.resourceId);
+    const claimed = await this.requireLease(input.resourceId, { runId: input.context.runId });
     if ('error' in claimed) return claimed;
     const guarded = await this.resourceUseGuard({
       subjectId: input.context.subjectId,
@@ -891,7 +896,7 @@ export class BrowserUseService {
   }
 
   async files(input: { context: RunContext; resourceId: string }) {
-    const claimed = await this.requireLease(input.resourceId);
+    const claimed = await this.requireLease(input.resourceId, { runId: input.context.runId });
     if ('error' in claimed) return claimed;
     const guarded = await this.resourceUseGuard({
       subjectId: input.context.subjectId,
@@ -909,7 +914,10 @@ export class BrowserUseService {
     targetRef: string;
     observationRevision: number;
   }) {
-    const claimed = await this.requireLease(input.resourceId, { input: true });
+    const claimed = await this.requireLease(input.resourceId, {
+      input: true,
+      runId: input.context.runId
+    });
     if ('error' in claimed) return claimed;
     const guarded = await this.resourceUseGuard({
       subjectId: input.context.subjectId,
@@ -933,7 +941,7 @@ export class BrowserUseService {
   }
 
   async diagnostics(input: { context: RunContext; resourceId: string }) {
-    const claimed = await this.requireLease(input.resourceId);
+    const claimed = await this.requireLease(input.resourceId, { runId: input.context.runId });
     if ('error' in claimed) return claimed;
     const guard = await this.resourceUseGuard({
       subjectId: input.context.subjectId,
@@ -1041,9 +1049,57 @@ export class BrowserUseService {
     return { binding: initial.binding, fence: initial.fence, assertCurrent };
   }
 
+  /** The honest refusal for a lease that cannot be restored in place. */
+  private static leaseRestoreError(): {
+    code: string;
+    message: string;
+    recovery: string;
+  } {
+    return {
+      code: 'resource_busy',
+      message:
+        'This browser connection has no active lease. Restore the connection to the current tab, or open a fresh resource if the task can use a different tab. Do not repeat the same call until the connection changes.',
+      recovery: 'restore_browser_connection'
+    };
+  }
+
+  /**
+   * Self-heal: re-grant a dead run lease for the SAME run on a resource that
+   * is still alive. Allowed only when the newest lease on the resource is
+   * (a) this run's own terminated lease (TTL expiry, sweep), or (b) a
+   * controller lease that ended through a clean handback (the UI's 交还给智能体
+   * path) — so a takeover the human has not handed back, or one that died
+   * abnormally, is never auto-revived by the agent. Returns null when the
+   * preconditions fail; the caller falls back to the manual-restore refusal.
+   */
+  private async reacquireRunLease(resourceId: string, runId: string) {
+    const resource = await this.deps.store.getResource(resourceId);
+    if (!resource || resource.quiescentPending) return null;
+    if (resource.status !== 'ready' && resource.status !== 'active') return null;
+    if (!(await this.deps.store.currentActivation(resourceId))) return null;
+    const leases = await this.deps.store.listResourceLeases(resourceId);
+    const latest = leases[0];
+    if (!latest) return null;
+    const resumable =
+      (latest.holder.kind === 'run' &&
+        latest.holder.runId === runId &&
+        latest.status !== 'active' &&
+        !latest.callScoped) ||
+      (latest.holder.kind === 'controller' &&
+        latest.status !== 'active' &&
+        latest.revokedReason === 'handback');
+    if (!resumable) return null;
+    const granted = await this.leases.acquire({
+      resourceId,
+      holder: { kind: 'run', runId },
+      ttlMs: this.leaseTtlMs
+    });
+    return 'refused' in granted ? null : granted;
+  }
+
   private async requireLease(
     resourceId: string,
-    options?: { readonly input?: boolean }
+    options?: { readonly input?: boolean; readonly runId?: string }
   ): Promise<
     | { binding: ResourceBinding; leaseId: string; fence: number }
     | { error: { code: string; message: string; recovery: string } }
@@ -1053,18 +1109,48 @@ export class BrowserUseService {
       return {
         error: { code: 'target_changed', message: 'unknown resource', recovery: 'reobserve' }
       };
-    const active = (await this.deps.store.listActiveLeases()).find(
+    let active = (await this.deps.store.listActiveLeases()).find(
       (lease) => lease.resourceId === resourceId && lease.mode !== 'paused'
     );
-    if (!active)
-      return {
-        error: {
-          code: 'resource_busy',
-          message:
-            'This browser connection has no active lease. Restore the connection to the current tab, or open a fresh resource if the task can use a different tab. Do not repeat the same call until the connection changes.',
-          recovery: 'restore_browser_connection'
-        }
-      };
+    if (!active) {
+      // Connection-loss self-heal: the run's lease died (TTL expiry, or a
+      // human handback after the interrupted lease had already expired) while
+      // the resource itself is still alive. Re-acquire for the SAME run
+      // instead of demanding a manual reconnect. A controller-held past (a
+      // takeover the human has not handed back, or one that died abnormally)
+      // never auto-revives — control transfer stays exclusive by holder kind.
+      const healed =
+        options?.runId !== undefined
+          ? await this.reacquireRunLease(resourceId, options.runId)
+          : null;
+      if (healed === null) return { error: BrowserUseService.leaseRestoreError() };
+      active = healed;
+    } else if (
+      options?.runId !== undefined &&
+      active.holder.kind === 'run' &&
+      active.holder.runId === options.runId
+    ) {
+      // Heartbeat: every run-side tool use extends the lease to the full TTL,
+      // so continuous multi-tool work never ages out mid-task. A renew that
+      // races an expiry loses its CAS; the next call takes the self-heal path.
+      await this.leases
+        .renew({ leaseId: active.id, expectedFence: active.fence, ttlMs: this.leaseTtlMs })
+        .catch(() => false);
+    }
+    if (Date.parse(active.deadlineAt) <= Date.now()) {
+      // Past-deadline but not yet swept: expire it here and self-heal the same
+      // way, instead of driving the provider with a dead lease envelope. A
+      // foreign or controller-held dead lease refuses honestly.
+      const sameRun =
+        options?.runId !== undefined &&
+        active.holder.kind === 'run' &&
+        active.holder.runId === options.runId;
+      if (!sameRun) return { error: BrowserUseService.leaseRestoreError() };
+      await this.leases.expirePastDeadline({ leaseId: active.id });
+      const healed = await this.reacquireRunLease(resourceId, options.runId!);
+      if (healed === null) return { error: BrowserUseService.leaseRestoreError() };
+      active = healed;
+    }
     // A07 no-interleaving: while a human controller holds the resource, the
     // agent's INPUT-like calls queue (retry) instead of riding the controller
     // lease — control transfer is exclusive by holder kind, not by good

@@ -6,7 +6,12 @@ import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Search, Monitor } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { interactionsApi, type InteractionResourceSummary } from '@keeco/shared/api/interactions';
+import {
+  computerUseApi,
+  interactionsApi,
+  type ComputerUseStatus,
+  type InteractionResourceSummary
+} from '@keeco/shared/api/interactions';
 import './InteractionView.css';
 
 /** Computer entry lists authorized applications and existing application windows. */
@@ -28,18 +33,31 @@ export function ComputerTabStart({
   const [apps, setApps] = useState<Array<{ appRef: string; name: string }>>([]);
   const [appSearch, setAppSearch] = useState('');
   const [launching, setLaunching] = useState(false);
+  // The status guidance face classifies an applications refusal: a driver pin
+  // failure or a non-macOS host is a platform fact, not a transient error.
+  const [status, setStatus] = useState<ComputerUseStatus | null>(null);
   const scope = useRef(0);
   useEffect(() => {
     let cancelled = false;
     setAppsLoading(true);
     setAppsError(null);
+    setStatus(null);
     void interactionsApi
       .applications()
       .then((result) => {
         if (!cancelled) setApps(result.apps);
       })
       .catch((cause) => {
-        if (!cancelled) setAppsError(cause instanceof Error ? cause.message : String(cause));
+        if (cancelled) return;
+        setAppsError(cause instanceof Error ? cause.message : String(cause));
+        void computerUseApi
+          .status()
+          .then((result) => {
+            if (!cancelled) setStatus(result);
+          })
+          .catch(() => {
+            if (!cancelled) setStatus(null);
+          });
       })
       .finally(() => {
         if (!cancelled) setAppsLoading(false);
@@ -99,15 +117,31 @@ export function ComputerTabStart({
     };
   }, [refresh]);
 
+  const driverUnavailable =
+    status?.gates?.driver !== undefined && status.gates.driver !== 'verified';
+  const capabilities = status?.capabilities ?? null;
+  const nonDarwinHost = capabilities !== null && capabilities.platform.os !== 'macos';
+  const platformUnsupported = status !== null && (driverUnavailable || nonDarwinHost);
+
   return (
     <div className="sess-side-content" aria-label={interfaceCopy('打开应用')}>
       <div className="ix-computer-start">
         <h2>{interfaceCopy('打开应用')}</h2>
         {appsLoading ? <ContentState busy title={interfaceCopy('正在检查电脑操作…')} /> : null}
         {appsError ? (
-          <StatusNotice as="div" tone="error" role="alert">
-            <p>{interfaceCopy('电脑操作暂不可用')}</p>
-            <p>{appsError}</p>
+          <StatusNotice
+            as="div"
+            tone={platformUnsupported ? 'info' : 'error'}
+            role={platformUnsupported ? 'status' : 'alert'}
+          >
+            <p>
+              {interfaceCopy(
+                platformUnsupported
+                  ? '当前平台暂不支持电脑操作（驱动仅支持 macOS）'
+                  : '电脑操作暂不可用'
+              )}
+            </p>
+            {!platformUnsupported ? <p>{appsError}</p> : null}
             <ControlButton variant="text" onClick={() => setAppRetry((value) => value + 1)}>
               {interfaceCopy('重新检查')}
             </ControlButton>

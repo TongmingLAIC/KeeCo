@@ -1,6 +1,17 @@
 import { constants } from 'node:fs';
-import { copyFile, lstat, mkdir, readdir, readlink, realpath, rm, symlink } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import {
+  copyFile,
+  lstat,
+  mkdir,
+  readdir,
+  readlink,
+  realpath,
+  rm,
+  stat,
+  symlink,
+  writeFile
+} from 'node:fs/promises';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import {
   prepareRepositoryCloneTransport,
   type RepositoryCloneRunner,
@@ -16,21 +27,71 @@ const targetChanged = () =>
 
 /** Exclusive creation avoids a check-then-rename overwriting a concurrent file.
  * Keep the complete staged copy until every entry has been published. */
-async function copyExclusive(source: string, target: string, signal: AbortSignal): Promise<void> {
+export async function copyExclusive(
+  source: string,
+  target: string,
+  root: string,
+  signal: AbortSignal,
+  host: string = process.platform
+): Promise<void> {
   signal.throwIfAborted();
   const info = await lstat(source);
   try {
-    if (info.isSymbolicLink()) await symlink(await readlink(source), target);
+    if (info.isSymbolicLink()) await publishLink(source, target, root, host);
     else if (info.isDirectory()) {
       await mkdir(target, { mode: info.mode & 0o777 });
       for (const name of await readdir(source))
-        await copyExclusive(join(source, name), join(target, name), signal);
+        await copyExclusive(join(source, name), join(target, name), root, signal, host);
     } else if (info.isFile()) {
       await copyFile(source, target, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
     } else throw new ProjectError('project_unavailable', '克隆目录包含不支持的文件类型。');
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw targetChanged();
     throw error;
+  }
+}
+
+/**
+ * Windows hosts without the symlink privilege still get a usable workspace:
+ * directory links become junctions (no privilege), file links fall back to the
+ * dereferenced copy, and a link that cannot be materialized keeps the
+ * git-on-Windows plain-text representation instead of failing preparation.
+ */
+async function publishLink(
+  source: string,
+  target: string,
+  root: string,
+  host: string
+): Promise<void> {
+  const link = await readlink(source);
+  if (host !== 'win32') {
+    await symlink(link, target);
+    return;
+  }
+  const resolved = resolve(dirname(source), link);
+  const escapes = relative(root, resolved).startsWith('..');
+  const resolvedStat = await stat(resolved).catch(() => null);
+  if (resolvedStat?.isDirectory()) {
+    if (escapes)
+      throw new ProjectError(
+        'project_unavailable',
+        `仓库包含指向目录外的链接 ${link}，无法在无符号链接权限的本机发布；请修正该链接或开启 Windows 开发者模式后重试。`
+      );
+    await symlink(resolved, target, 'junction');
+    return;
+  }
+  try {
+    await symlink(link, target, 'file');
+  } catch (error) {
+    if (!['EPERM', 'EACCES', 'ENOSYS'].includes((error as NodeJS.ErrnoException).code ?? ''))
+      throw error;
+    if (!escapes && resolvedStat?.isFile()) {
+      await copyFile(resolved, target, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
+      return;
+    }
+    // Git without core.symlinks checks links out as plain files carrying the
+    // stored target; the workspace keeps that representation and stays valid.
+    await writeFile(target, link, { flag: 'wx' });
   }
 }
 export interface RepositoryCloneContainer extends Pick<RepositoryGitRuntime, 'temporaryDirectory'> {
@@ -148,7 +209,7 @@ export class ContainerRepositoryCloneRunner implements RepositoryCloneRunner {
         throw targetChanged();
       for (const name of await readdir(staging)) {
         await guard();
-        await copyExclusive(join(staging, name), join(destination, name), input.signal);
+        await copyExclusive(join(staging, name), join(destination, name), staging, input.signal);
       }
       await guard();
       published = true;

@@ -4,6 +4,7 @@ import {
   mergeWebOpsPin,
   webOpsActionCopy,
   webOpsAuthorized,
+  webOpsComputerDriverBlocked,
   webOpsContributionDescription,
   webOpsNodeState,
   webOpsPrefill,
@@ -142,6 +143,55 @@ describe('webOpsNodeState', () => {
       runtimeControl: { key: 'appweave', revision: 1, active: false, status: 'disabled' }
     } as PluginPackage;
     expect(webOpsNodeState('installed_disabled', disabled, undefined)).toBe('needs-activation');
+  });
+
+  it('never calls a platform tool absent: a missing row still means not enabled', () => {
+    const browser = { ...appweave, builtin: 'browser' } as unknown as PluginPackage;
+    expect(
+      webOpsNodeState('not-installed', { ...browser, ...installable }, undefined, 'browser')
+    ).toBe('needs-activation');
+    expect(webOpsNodeState('not-installed', { ...browser, ...installable }, undefined)).toBe(
+      'absent'
+    );
+  });
+
+  it('reads platform facts over the catalog status for platform tools', () => {
+    const computer = {
+      platformState: undefined,
+      runtimeControl: { key: 'computer', revision: 3, active: true, status: 'enabled' }
+    } as unknown as PluginPackage;
+    expect(webOpsNodeState('not-installed', computer, undefined, 'computer')).toBe('ready');
+  });
+});
+
+describe('webOpsComputerDriverBlocked', () => {
+  const gates = (driver: 'verified' | 'failed' | 'unconfigured') =>
+    ({
+      driver,
+      reachability: 'unknown',
+      keecoAuthorization: 'unknown',
+      osAuthorization: 'unknown'
+    }) as const;
+
+  it('blocks on a failed driver pin or a non-macOS host', () => {
+    expect(webOpsComputerDriverBlocked({ gates: gates('failed'), capabilities: null })).toBe(true);
+    expect(
+      webOpsComputerDriverBlocked({
+        gates: undefined,
+        capabilities: { platform: { os: 'windows' } } as never
+      })
+    ).toBe(true);
+  });
+
+  it('stays unblocked for a verified driver on macOS and without any status', () => {
+    expect(
+      webOpsComputerDriverBlocked({
+        gates: gates('verified'),
+        capabilities: { platform: { os: 'macos' } } as never
+      })
+    ).toBe(false);
+    expect(webOpsComputerDriverBlocked(undefined)).toBe(false);
+    expect(webOpsComputerDriverBlocked({ gates: undefined, capabilities: null })).toBe(false);
   });
 });
 

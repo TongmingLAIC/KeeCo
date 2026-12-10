@@ -165,6 +165,24 @@ it('browses without management controls, opens a detail, and uses the shared ses
   expect(mocks.library).not.toHaveBeenCalled();
   expect(mocks.setSwitch).not.toHaveBeenCalled();
 });
+it('labels catalog states with the external agent vocabulary and per-state tags', () => {
+  mocks.execution.data = undefined;
+  mocks.inventory.data = {
+    agents: [
+      { ...codex, provider: 'zcode', name: 'ZCode', state: 'disabled' as const },
+      {
+        ...codex,
+        provider: 'workbuddy',
+        name: 'WorkBuddy',
+        installed: false,
+        state: 'not-installed' as const
+      }
+    ]
+  };
+  mount();
+  expect(screen.getByText('未启动').getAttribute('data-state')).toBe('disabled');
+  expect(screen.getByText('未安装').getAttribute('data-state')).toBe('not-installed');
+});
 it('links to specific agent settings and preserves the detail return path', () => {
   mount({ path: '/market/agents?section=installed&search=Codex&external=codex' });
   expect(screen.getByRole('heading', { name: 'Codex' })).toBeTruthy();

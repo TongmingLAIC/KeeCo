@@ -19,7 +19,27 @@ export function taskModeAllowsTool(
   if (!pin || pin.operation !== undefined) return false;
   // These native bookkeeping capabilities affect this conversation only.
   if (facts.sessionRole === 'humanInput' && facts.sideEffect === 'idempotent') return true;
-  return ['agent.finish', ...(mode === 'plan' ? ['agent.plan'] : [])].includes(pin.capability);
+  // browser.open is the web-read primitive: it provisions an isolated
+  // headless instance (no user profile, URL checked at the exit policy) whose
+  // only external footprint is the page visit itself. Ask and plan sessions
+  // must be able to open pages to answer web questions; the approval layer
+  // still gates every call, and the page-interaction family (act, upload,
+  // files, close) stays gated below.
+  // The next five are pure conversation/UI bookkeeping on this session only:
+  // the question card, the intent suggestion, the compatibility title write,
+  // marking one owned notification read and saving a whiteboard note. They
+  // carry no resource write surface outside the conversation, so the blanket
+  // idempotent gate would only block asking questions in ask/plan sessions.
+  return [
+    'agent.finish',
+    'browser.open',
+    'session.prompt',
+    'intent.suggest',
+    'session.title',
+    'notifications.markRead',
+    'whiteboard.note',
+    ...(mode === 'plan' ? ['agent.plan'] : [])
+  ].includes(pin.capability);
 }
 
 export function inheritedTaskMode(

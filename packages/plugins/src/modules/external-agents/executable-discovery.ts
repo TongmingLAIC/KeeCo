@@ -16,6 +16,10 @@
  *   — fixed key, fixed value name, no candidate input; installers update the
  *   registry without notifying long-lived processes, so the inherited process
  *   PATH alone misses directories added after the host started.
+ * - `reg query <Uninstall hive> /s /f <app>` (Windows, System32 registry
+ *   utility) — fixed uninstall hives and a fixed app-name filter, no candidate
+ *   input; desktop-app installers register per-user/per-machine entries the
+ *   filesystem conventions alone never cover.
  *
  * Everything user-specific (PATH entries, PATHEXT, homedir, cwd, npm prefix)
  * arrives through the injected {@link DiscoveryPlatform} and {@link DiscoveryIo}
@@ -26,7 +30,8 @@ import { spawn } from 'node:child_process';
 import { constants } from 'node:fs';
 import { access, open, stat } from 'node:fs/promises';
 import { userInfo } from 'node:os';
-import { isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { meetsMinimumVersion } from './compatibility.js';
 
 /** Windows creates these extensions via PATHEXT; npm shims are .cmd files. */
 export const WIN32_PATHEXT_DEFAULT = ['.com', '.exe', '.cmd', '.bat'];
@@ -214,8 +219,7 @@ export function parseRegistryPathValue(stdout: string): RegistryPathValue | null
     const matched = line.match(/^\s*Path\s+(REG_SZ|REG_EXPAND_SZ)\s+(.+?)\s*$/i);
     const type = matched?.[1];
     const value = matched?.[2];
-    if (type && value)
-      return { value, expandable: type.toUpperCase() === 'REG_EXPAND_SZ' };
+    if (type && value) return { value, expandable: type.toUpperCase() === 'REG_EXPAND_SZ' };
   }
   return null;
 }
@@ -234,7 +238,10 @@ export function expandRegistryEnvStrings(
   for (const [name, value] of Object.entries(env)) {
     if (value !== undefined) lowered.set(name.toLowerCase(), value);
   }
-  return raw.replace(/%([^%]+)%/g, (whole, name: string) => lowered.get(name.toLowerCase()) ?? whole);
+  return raw.replace(
+    /%([^%]+)%/g,
+    (whole, name: string) => lowered.get(name.toLowerCase()) ?? whole
+  );
 }
 
 /**
@@ -255,7 +262,9 @@ async function registryUserPathDirectories(
   if (!stdout) return [];
   const value = parseRegistryPathValue(stdout);
   if (!value?.value) return [];
-  const expanded = value.expandable ? expandRegistryEnvStrings(value.value, system.env) : value.value;
+  const expanded = value.expandable
+    ? expandRegistryEnvStrings(value.value, system.env)
+    : value.value;
   return parsePathDirectories(expanded, system);
 }
 
@@ -532,7 +541,7 @@ export async function desktopSearchDirectories(options: SearchPathOptions): Prom
 }
 
 /** `npm config get prefix --json`; tolerant of JSON-quoted and bare output. */
-async function npmPrefix(io: DiscoveryIo, windows: boolean): Promise<string | null> {
+async function npmPrefix(io: DiscoveryIo, _windows: boolean): Promise<string | null> {
   const stdout = await io.runTool('npm', ['config', 'get', 'prefix', '--json'], TOOL_TIMEOUT_MS);
   if (!stdout) return null;
   const line = stdout
@@ -547,4 +556,96 @@ async function npmPrefix(io: DiscoveryIo, windows: boolean): Promise<string | nu
     prefix = line.replace(/^"(.*)"$/, '$1');
   }
   return typeof prefix === 'string' && prefix && isAbsolute(prefix) ? prefix : null;
+}
+
+/** One search path string shared by every consumer of the desktop conventions. */
+export async function desktopSearchPath(options: SearchPathOptions): Promise<string> {
+  const separator = options.system.platform === 'win32' ? ';' : ':';
+  return (await desktopSearchDirectories(options)).join(separator);
+}
+
+/** Values of one uninstall registry entry parsed from `reg query /s /f` output. */
+export interface WindowsUninstallEntry {
+  displayName: string;
+  version: string | null;
+  icon: string | null;
+}
+
+/**
+ * Parse the block format `reg query <hive> /s /f <name> /d` prints: a key line
+ * followed by indented `Name    Type    Value` rows, blocks separated by blank
+ * lines. Returns the first entry whose DisplayName begins with the app name;
+ * rows never leak across key boundaries.
+ */
+export function parseWindowsUninstallEntry(
+  stdout: string,
+  name: string
+): WindowsUninstallEntry | null {
+  const entryFrom = (rows: Map<string, string>): WindowsUninstallEntry | null => {
+    const displayName = rows.get('DisplayName');
+    if (!displayName || !displayName.toLowerCase().startsWith(name.toLowerCase())) return null;
+    const explicit = rows.get('DisplayVersion') ?? null;
+    return {
+      displayName,
+      version: explicit ?? (displayName.slice(name.length).trim() || null),
+      icon: rows.get('DisplayIcon')?.split(',')[0]?.trim().replaceAll('"', '') || null
+    };
+  };
+  let rows = new Map<string, string>();
+  for (const line of stdout.split(/\r?\n/)) {
+    if (/^HKEY_/i.test(line.trim())) {
+      const entry = entryFrom(rows);
+      if (entry) return entry;
+      rows = new Map();
+      continue;
+    }
+    const matched = line.match(/^\s{4}(\S+)\s+REG_(?:SZ|EXPAND_SZ|BINARY|DWORD|QWORD)\s+(.*)$/i);
+    if (matched) rows.set(matched[1]!, matched[2]!.trim());
+  }
+  return entryFrom(rows);
+}
+
+/**
+ * Windows desktop-app installation probe through the uninstall registry
+ * (per-user first, then per-machine). Read-only fixed commands; the exe path
+ * comes from the installer's own DisplayIcon and is only stat-ed, never run.
+ * Returns null when no entry matches — callers fall back to their own probe.
+ */
+export async function windowsDesktopAppInstallation(
+  name: string,
+  expected: string,
+  io: DiscoveryIo = nodeDiscoveryIo(),
+  system: DiscoveryPlatform = nodeDiscoverySystem()
+): Promise<{
+  installed: boolean;
+  verified: boolean;
+  version: string | null;
+  expected: string;
+  resourceRoot: string | null;
+} | null> {
+  if (system.platform !== 'win32') return null;
+  const hives = [
+    'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
+    'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
+    'HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall'
+  ];
+  for (const hive of hives) {
+    const stdout = await io.runTool(
+      'reg',
+      ['query', hive, '/s', '/f', name, '/d'],
+      TOOL_TIMEOUT_MS
+    );
+    const entry = stdout ? parseWindowsUninstallEntry(stdout, name) : null;
+    const executable = entry?.icon;
+    if (!entry || !executable || !(await io.isReadableFile(executable))) continue;
+    const version = entry.version;
+    return {
+      installed: true,
+      verified: meetsMinimumVersion(version, expected),
+      version,
+      expected,
+      resourceRoot: dirname(executable)
+    };
+  }
+  return null;
 }

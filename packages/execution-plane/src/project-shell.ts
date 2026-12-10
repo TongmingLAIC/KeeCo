@@ -16,7 +16,10 @@ import {
 import { ShellOutput, shellOutputAfter, type ShellOutputSnapshot } from './project-shell-output.js';
 import { runProjectShell, type ShellExit } from './project-shell-sandbox.js';
 import type { ShellNetworkOptions } from './project-shell-network.js';
-export { hasProjectShellSandbox } from './project-shell-sandbox.js';
+export {
+  hasProjectShellSandbox,
+  projectShellSandboxAvailability
+} from './project-shell-sandbox.js';
 
 interface LiveShell {
   controller: AbortController;

@@ -135,6 +135,38 @@ describe('admin theme packages', () => {
   });
 });
 
+describe('lifecycle state palette', () => {
+  const states = ['running', 'idle', 'absent', 'degraded'] as const;
+
+  it('exposes the four state tokens in both modes', () => {
+    for (const mode of ['light', 'dark'] as const) {
+      const vars = createThemeCssVars(defaultThemePackageId, mode);
+      for (const state of states) {
+        for (const slot of ['', '-soft', '-border', '-on']) {
+          // -border may be an rgba() alpha result; soft/on are color-mix derivations.
+          expect(vars[`--keeco-state-${state}${slot}`]).toMatch(/^(#|rgba?\(|color-mix\()/);
+        }
+      }
+      expect(vars['--keeco-state-running']).toBe(vars['--keeco-color-success']);
+      expect(vars['--keeco-state-degraded']).toBe(vars['--keeco-color-warning']);
+    }
+  });
+
+  it('keeps state badge text readable on its soft background in both modes', () => {
+    for (const mode of ['light', 'dark'] as const) {
+      const vars = createThemeCssVars(defaultThemePackageId, mode);
+      for (const state of states) {
+        const foreground = resolveColorMix(vars[`--keeco-state-${state}-on`]);
+        const background = resolveColorMix(vars[`--keeco-state-${state}-soft`]);
+        expect(
+          contrastRatio(foreground, background),
+          `${mode}.${state} should meet WCAG AA contrast`
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+});
+
 describe('custom theme color', () => {
   it('normalizes supported hex colors and safely falls back for invalid values', () => {
     expect(normalizeCustomThemeColor('#ABC')).toBe('#aabbcc');

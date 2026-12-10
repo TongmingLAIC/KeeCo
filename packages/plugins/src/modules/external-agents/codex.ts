@@ -248,6 +248,9 @@ export class CodexConnection {
       pluginVersion: CODEX_PLUGIN_VERSION,
       installed,
       runtimeSupported: installed && process.platform !== 'win32',
+      ...(installed && process.platform === 'win32'
+        ? { runtimeNote: '本平台暂不支持受控委托执行；请使用其他接入方式或等待平台支持。' }
+        : {}),
       platform: process.platform,
       authenticated: 'not_checked',
       writable: this.config.writable,
@@ -401,7 +404,10 @@ export class CodexConnection {
       if (!input.executionScope || !input.approveFile) throw new Error('project_grant_unavailable');
     }
     if (this.closed) throw new Error('external_agent_plugin_closed');
-    if (process.platform === 'win32') throw new Error('external_agent_process_cleanup_unavailable');
+    if (process.platform === 'win32')
+      throw new Error(
+        'external_agent_process_cleanup_unavailable: 本平台暂不支持受控委托执行；先调 external.codex.status 查看 runtimeSupported。'
+      );
     const signal = AbortSignal.any([
       input.signal,
       revoked.signal,

@@ -1,3 +1,5 @@
+import { useRef } from 'react';
+
 /** Shared by agent, Harness and plugin process cards. Missing totals stay indeterminate. */
 export function CollaborationActivityProgress({
   label,
@@ -14,6 +16,13 @@ export function CollaborationActivityProgress({
     total! > 0 &&
     completed! >= 0 &&
     completed! <= total!;
+  // Progress only moves forward: a lower reported ratio holds the previous
+  // bar until the source catches back up, so the fill never slides backward.
+  const peakRef = useRef(0);
+  if (known) {
+    const ratio = completed! / total!;
+    if (ratio > peakRef.current) peakRef.current = ratio;
+  }
   return (
     <div
       className={`collaboration-activity-progress${known ? '' : ' is-indeterminate'}`}
@@ -23,7 +32,7 @@ export function CollaborationActivityProgress({
       aria-valuemax={known ? total : undefined}
       aria-valuenow={known ? completed : undefined}
     >
-      <i style={known ? { width: `${(completed! / total!) * 100}%` } : undefined} />
+      <i style={known ? { width: `${peakRef.current * 100}%` } : undefined} />
     </div>
   );
 }

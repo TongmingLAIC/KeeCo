@@ -1,4 +1,5 @@
 import type { ExternalAgentMemoryFactory } from './memory-port.js';
+import { externalAgentDelegationPlatformSupported } from './delegation-platform.js';
 import { isNativeAcpProvider } from './native-acp-config.js';
 import { DesktopAgentConnection, type DesktopAgentConnectionConfig } from './desktop-connection.js';
 import type { ExternalFileApproval } from './file-permission.js';
@@ -193,17 +194,24 @@ export function createConnectionPlugin(
       display: { provider: input.provider, operation: '委托任务' }
     }
   } satisfies Record<string, Omit<BuiltinToolContribution, 'run'>>;
+  // run is only bindable where the platform delegation rule passes; status
+  // stays bound everywhere as the self-diagnosis entry.
+  const runBindable = externalAgentDelegationPlatformSupported(
+    input.capabilities.run.replace(/^external\./, '').replace(/\.run$/, '')
+  );
   return {
     name: input.name,
     sessionTools(ctx) {
-      return Object.values(definitions).map((definition) => ({
-        ...definition,
-        run(...args) {
-          const active = ctx.get(input.service)?.tools.find((tool) => tool.id === definition.id);
-          if (!active) throw new Error('external_agent_plugin_disabled');
-          return active.run(...args);
-        }
-      }));
+      return Object.values(definitions)
+        .filter((definition) => definition.id !== input.capabilities.run || runBindable)
+        .map((definition) => ({
+          ...definition,
+          run(...args) {
+            const active = ctx.get(input.service)?.tools.find((tool) => tool.id === definition.id);
+            if (!active) throw new Error('external_agent_plugin_disabled');
+            return active.run(...args);
+          }
+        }));
     },
     provide: [input.service],
     apply(ctx: Context) {
@@ -302,6 +310,12 @@ export function createConnectionPlugin(
         {
           ...definitions.run,
           async run(args, run, signal, dispatch) {
+            // Bindings created before the platform gate removed run must fail
+            // with a directed next step instead of a raw runtime error.
+            if (!runBindable)
+              throw new Error(
+                `external_agent_unsupported_platform: 本平台暂不支持 ${input.provider} 委托执行；先调 ${input.capabilities.status} 查看 runtimeSupported。`
+              );
             const context = sessionToolContext(run, dispatch);
             const ownerId = await authorize(run, input.capabilities.run, args, context.callId);
             const result = await use(ownerId, async (connection) => {

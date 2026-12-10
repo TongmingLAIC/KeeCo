@@ -1,5 +1,4 @@
-import { access, stat } from 'node:fs/promises';
-import { constants } from 'node:fs';
+import { access } from 'node:fs/promises';
 import { discoverNativeAcp, isNativeAcpProvider, nativeAcpCommands } from './native-acp-config.js';
 import { externalAgentPlugins } from './plugin-catalog.js';
 import {
@@ -229,3 +228,5 @@ export class DesktopExternalAgentDiscovery {
     return config;
   }
 }
+
+export { externalAgentDelegationPlatformSupported } from './delegation-platform.js';

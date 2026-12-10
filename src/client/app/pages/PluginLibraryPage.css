@@ -282,6 +282,44 @@
   background: var(--keeco-color-warning-soft);
   color: var(--keeco-color-warning-on-soft);
 }
+/* External agent states use the product-wide lifecycle palette
+ * (--keeco-state-*): running=green, not-started/idle=blue-gray,
+ * not-installed=neutral dashed, blocked=amber with a square marker. */
+.plugin-catalog-status[data-state='local:available'] {
+  background: var(--keeco-state-running-soft);
+  border: 1px solid var(--keeco-state-running-border);
+  color: var(--keeco-state-running-on);
+}
+.plugin-catalog-status:is([data-state='disabled'], [data-state='local:disabled']) {
+  border: 1px solid var(--keeco-state-idle-border);
+  background: var(--keeco-state-idle-soft);
+  color: var(--keeco-state-idle-on);
+}
+.plugin-catalog-status[data-state='not-installed'] {
+  border: 1px dashed var(--keeco-state-absent-border);
+  background: var(--keeco-state-absent-soft);
+  color: var(--keeco-state-absent-on);
+}
+.plugin-catalog-status:is(
+  [data-state='local:unsupported'],
+  [data-state='local:connection-required'],
+  [data-state='local:configuration-required'],
+  [data-state='local:login-required'],
+  [data-state='local:authorization-required']
+) {
+  background: var(--keeco-state-degraded-soft);
+  border: 1px solid var(--keeco-state-degraded-border);
+  color: var(--keeco-state-degraded-on);
+}
+.plugin-catalog-status:is(
+    [data-state='local:unsupported'],
+    [data-state='local:connection-required'],
+    [data-state='local:configuration-required'],
+    [data-state='local:login-required'],
+    [data-state='local:authorization-required']
+  )::before {
+  border-radius: 0;
+}
 .plugin-record .plugin-detail-metadata .plugin-detail-facts,
 .plugin-library-page .plugin-scenario-examples {
   grid-template-columns: minmax(0, 1fr);
@@ -529,11 +567,5 @@
   margin-top: var(--keeco-space-1);
 }
 .plugin-record .plugin-detail-facts > div:has(.plugin-detail-references) {
-  grid-column: 1 / -1;
-}
-
-/* Web 操作能力路径卡横跨整个货架（列表栅格中的一整行）。 */
-li.webops-path-slot {
-  list-style: none;
   grid-column: 1 / -1;
 }

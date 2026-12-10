@@ -1,5 +1,5 @@
 import type { LocalProjectFolders, ProjectApplicationGuard } from '@keeco/plugins/projects';
-import type { ProjectContextSource } from '@keeco/execution-plane';
+import { hasProjectShellSandbox, type ProjectContextSource } from '@keeco/execution-plane';
 import type {
   SqliteProjects,
   SqliteProjectFiles,
@@ -72,7 +72,12 @@ export function localProjectContextSource(options: {
           ...(historicalOperations === undefined
             ? []
             : [
-                'When the task requires tests, discover project.process.run for an isolated snapshot of the saved files. Inspect the actual results, fix failures and rerun the relevant tests on the final saved files. On continuation, check historical operations against the current files.'
+                'When the task requires tests, discover project.process.run for an isolated snapshot of the saved files. Inspect the actual results, fix failures and rerun the relevant tests on the final saved files. On continuation, check historical operations against the current files.',
+                ...(hasProjectShellSandbox()
+                  ? []
+                  : [
+                      '本平台没有本机 shell 沙箱，project.shell 工具族不可用；需要运行命令或测试时改用 project.process.run。'
+                    ])
               ])
         ].join(' ')
       };

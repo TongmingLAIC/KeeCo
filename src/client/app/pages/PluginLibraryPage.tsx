@@ -130,7 +130,6 @@ import { installPersonalPlugin, refreshPluginInstallations } from './pluginInsta
 import { PluginMark } from './PluginLibraryMark';
 import './PluginLibraryPage.css';
 import { loadAuthoredAgents } from './authoredAgents';
-import { WebOpsCapabilityMap } from './WebOpsCapabilityMap';
 import { capabilityOriginLabel, presentOriginOptions } from './capabilityOrigin';
 import {
   localText,
@@ -1979,18 +1978,6 @@ export function PluginLibraryPage({
                 {/* One group needs no heading of its own. */}
                 {sections.map(({ key, label, rows }) => (
                   <CapabilityList key={key} title={copy(label)} heading={sections.length > 1}>
-                    {key === 'linkee' && (
-                      <li className="webops-path-slot" aria-hidden={false}>
-                        <WebOpsCapabilityMap
-                          catalog={catalog}
-                          language={language}
-                          statusOf={packageStatus}
-                          href={(plugin) => href(plugin)}
-                          go={go}
-                          contextOf={context}
-                        />
-                      </li>
-                    )}
                     {rows.map(({ name, pkg }) => {
                       const keywords =
                         isPluginDirectory && !pkg.localizedTags

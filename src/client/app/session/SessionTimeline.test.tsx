@@ -17,6 +17,8 @@ import { UISurfaceProvider } from '@keeco/shared/pluginUI/index';
  * plain links/unlinks.
  */
 
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
@@ -2540,28 +2542,52 @@ describe('SessionTimeline', () => {
     ).toBeTruthy();
   });
   it('renders a plan as a checklist with readable step states', () => {
-    render(
-      <SessionTimeline
-        state={stateWith([
-          item('plan:r1', 'plan', {
-            runId: 'r1',
-            status: 'active',
-            steps: [
-              { text: '收集资料', status: 'completed' },
-              { text: '撰写初稿', status: 'in_progress' },
-              { text: '校对', status: 'pending' }
-            ]
-          })
-        ])}
-        draft={false}
-        onSurfaceApplied={vi.fn()}
-      />
-    );
+    const items = [
+      item('plan:r1', 'plan', {
+        runId: 'r1',
+        status: 'active',
+        steps: [
+          { text: '收集资料', status: 'completed' },
+          { text: '撰写初稿', status: 'in_progress' },
+          { text: '校对', status: 'pending' }
+        ]
+      })
+    ];
+    const props = { draft: false, onSurfaceApplied: vi.fn() };
+    const view = render(<SessionTimeline {...props} state={stateWith(items)} />);
     const plan = screen.getByRole('region', { name: '计划' });
     expect(plan.textContent).toContain('1/3');
     fireEvent.click(within(plan).getByRole('button', { name: '计划' }));
     const steps = screen.getAllByRole('listitem').map((step) => step.textContent);
     expect(steps).toEqual(['已完成收集资料', '进行中撰写初稿', '待处理校对']);
+    const bar = plan.querySelector('.sess-plan-summary-bar > i') as HTMLElement;
+    expect(bar.style.width).toBe(`${(1 / 3) * 100}%`);
+    // Appending steps lowers the done/total ratio, yet the fill holds its width.
+    items[0] = item('plan:r1', 'plan', {
+      runId: 'r1',
+      status: 'active',
+      steps: [
+        { text: '收集资料', status: 'completed' },
+        { text: '撰写初稿', status: 'in_progress' },
+        { text: '校对', status: 'pending' },
+        { text: '归档', status: 'pending' }
+      ]
+    });
+    view.rerender(<SessionTimeline {...props} state={stateWith(items)} />);
+    expect(screen.getByRole('region', { name: '计划' }).textContent).toContain('1/4');
+    expect(
+      (
+        screen
+          .getByRole('region', { name: '计划' })
+          .querySelector('.sess-plan-summary-bar > i') as HTMLElement
+      ).style.width
+    ).toBe(`${(1 / 3) * 100}%`);
+    // The fill slides through CSS and stands still under reduced motion.
+    const css = readFileSync(resolve(process.cwd(), 'app/session/session.css'), 'utf8');
+    expect(css).toMatch(/\.sess-plan-summary-bar > i \{[^}]*transition: width 300ms ease-out/s);
+    expect(css).toMatch(
+      /@media \(prefers-reduced-motion: reduce\) \{\s*\.sess-plan-summary-bar > i \{[^}]*transition: none/s
+    );
   });
   it('shows the latest checklist while working and keeps its record when the turn ends incomplete', () => {
     const items = [

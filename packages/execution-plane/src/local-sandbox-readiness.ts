@@ -28,9 +28,12 @@ const unavailable = (
   message: {
     native_unavailable: '原生代码沙箱不可用。',
     checking: '正在检查项目命令运行环境。',
-    docker_missing: '未找到 Docker，项目命令暂不可用。',
-    docker_unavailable: '无法连接 Docker，请启动 Docker 后重试。',
-    image_unavailable: '项目运行时镜像尚未准备好，项目命令暂不可用。',
+    docker_missing:
+      '未找到 Docker，项目命令暂不可用。补救：安装并启动 Docker Desktop（https://www.docker.com/products/docker-desktop/），或确认 docker 命令在 PATH 中，然后重试。',
+    docker_unavailable:
+      '无法连接 Docker，请启动 Docker Desktop 后重试；守护进程未就绪时（docker version 仍报错）等待其就绪后再试。',
+    image_unavailable:
+      '项目运行时镜像尚未准备好，项目命令暂不可用。补救：在本机执行 docker build -t keeco-project-runtime:local - < deploy/project-runtime.Dockerfile 准备镜像；配置了其他 sandboxImage 时构建对应镜像。系统不会自动拉取或构建镜像。',
     closed: '项目命令运行环境已关闭。'
   }[code]
 });

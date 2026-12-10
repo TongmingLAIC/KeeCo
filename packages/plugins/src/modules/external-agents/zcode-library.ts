@@ -17,18 +17,20 @@ export class ZCodeNativeLibrary {
   async read(): Promise<ExternalAgentLibrary> {
     const installed = await desktopAgentInstallation('zcode');
     if (!installed.verified) throw new Error('native_zcode_version_unsupported');
+    if (!installed.resourceRoot) throw new Error('native_zcode_resource_root_missing');
+    const resourceRoot: string = installed.resourceRoot;
     if (this.closed) throw new Error('native_catalog_plugin_closed');
     const home = userInfo().homedir;
     const rpc = new AgentRpc(
       {
         command: process.execPath,
-        args: [join(installed.resourceRoot, 'glm/zcode.cjs'), 'app-server', '--stdio'],
+        args: [join(resourceRoot, 'glm/zcode.cjs'), 'app-server', '--stdio'],
         cwd: home,
         env: {
           HOME: home,
           PATH: process.env.PATH,
           ZCODE_BUILTIN_PROVIDER_CONFIG_FILE: join(
-            installed.resourceRoot,
+            resourceRoot,
             'config/provider/zcode-builtin.json'
           ),
           ZCODE_MODEL_TELEMETRY_ENABLED: '0'

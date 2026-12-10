@@ -3,6 +3,7 @@ import {
   type SessionPluginSelection,
   storedBuiltinPackageName
 } from '@keeco/contracts';
+import type { ComputerUseStatus } from '@keeco/shared/api/interactions';
 import type { ExecutionPluginCatalogItemView } from '../../shared/api/types';
 import type { Localized, PluginPackage } from '../pages/pluginLibraryPresentation';
 
@@ -75,6 +76,12 @@ export const webOpsCatalogKeys: Readonly<Record<WebOpsProductKey, string>> = {
   klein: 'klein'
 };
 
+/**
+ * Host platform tools: they ship with the host and their lifecycle is
+ * activation, not installation, so 未装 vocabulary never applies to them.
+ */
+export const webOpsPlatformTools: ReadonlySet<WebOpsProductKey> = new Set(['browser', 'computer']);
+
 /** The one action each dock button drives, in dock order. */
 export const webOpsDockActions = ['appweave.capture', 'klein.draft'] as const;
 
@@ -126,22 +133,42 @@ export function webOpsAuthorized(item: ExecutionPluginCatalogItemView | undefine
 /**
  * 未装 / 未授权 / 已装 from catalog facts only. `status` is the catalogStatus
  * result; platform products without a session row count as ready when active.
+ * `product` marks platform tools (browser, computer): a missing catalog row or
+ * missing platform facts still means 未启用, never 未装 — there is nothing to
+ * install, only the host capability to activate.
  */
 export function webOpsNodeState(
   status: string,
   pkg: PluginPackage,
-  item: ExecutionPluginCatalogItemView | undefined
+  item: ExecutionPluginCatalogItemView | undefined,
+  product?: WebOpsProductKey
 ): WebOpsNodeState {
   const platform = pkg.platformState ?? pkg.runtimeControl;
-  if (!platform && status !== 'active') {
-    return 'absent';
-  }
   if (platform) {
     // Platform tools (browser, computer) have no session catalog row of their own.
     if (pkg.platformState === 'active' || pkg.runtimeControl?.active) return 'ready';
     return 'needs-activation';
   }
+  if (product && webOpsPlatformTools.has(product)) return 'needs-activation';
+  if (status !== 'active') {
+    return 'absent';
+  }
   return webOpsAuthorized(item) ? 'ready' : 'needs-activation';
+}
+
+/**
+ * Whether Computer Use can actually drive this host once activated: a driver
+ * pin failure or a non-macOS host is a platform fact, not a transient error.
+ * Mirrors the session start face's classification of the same status payload.
+ */
+export function webOpsComputerDriverBlocked(
+  status: Pick<ComputerUseStatus, 'gates' | 'capabilities'> | undefined
+): boolean {
+  if (!status) return false;
+  const driverUnavailable =
+    status.gates?.driver !== undefined && status.gates.driver !== 'verified';
+  const nonDarwinHost = status.capabilities != null && status.capabilities.platform.os !== 'macos';
+  return driverUnavailable || nonDarwinHost;
 }
 
 /**

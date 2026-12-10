@@ -27,6 +27,7 @@ import { cp, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'no
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { ModuleResolver, PackageStore, resolvePackageEntry } from '@keeco/harness';
+import { directoryLinkType, linkSetupGuidance } from '../platform-links.js';
 import {
   decodeCodeArchive,
   deploymentPinPackages,
@@ -264,7 +265,15 @@ export class PublishedCodeRecovery {
           );
         const link = join(nodeModules, ...dependency.split('/'));
         await mkdir(dirname(link), { recursive: true });
-        await symlink(hostDir, link, 'dir');
+        try {
+          // Junctions need no privilege on Windows; staging the app's own
+          // recovery tree must never require one from the user.
+          await symlink(hostDir, link, directoryLinkType());
+        } catch (error) {
+          const guidance = linkSetupGuidance(error, directoryLinkType());
+          if (!guidance) throw error;
+          throw new Error(`宿主依赖链接创建失败：${guidance}`, { cause: error });
+        }
       }
       await writeFile(join(building, 'stage.json'), markerText, 'utf8');
       try {

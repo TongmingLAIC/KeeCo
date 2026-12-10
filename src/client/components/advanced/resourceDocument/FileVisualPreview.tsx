@@ -6,6 +6,7 @@ import { useContext, Suspense, useEffect, useMemo, useRef, useState } from 'reac
 import { applyEdits, format as formatJson } from 'jsonc-parser';
 import { Button, IconButton, StatusNotice } from '@keeco/components/basic';
 import { Maximize, Minus, Plus } from 'lucide-react';
+import { codeHighlightMaxChars, shikiLanguageFromName } from './codeHighlight';
 import { ResourceCodeBlock } from './ResourceCodeBlock';
 import { ResourceDocument } from './ResourceDocument';
 import { artifactImageType, artifactKind } from '../../../shared/domain/artifactPayload';
@@ -328,8 +329,10 @@ export function FileTextPreview({
       /* Preserve invalid source verbatim. */
     }
   }
-  const extension = name.split('.').at(-1)?.toLowerCase() ?? '';
-  const code = kind === 'text' && /^(xml|json|css|js|ts|py|ya?ml|sh|bash)$/.test(extension);
+  const language =
+    shikiLanguageFromName(name) ?? shikiLanguageFromName(name.split('.').at(-1) ?? '');
+  const oversize = text.length > codeHighlightMaxChars;
+  const code = kind === 'text' && language !== null;
   if (mode === 'source' || kind === 'svg' || code) {
     return (
       <div
@@ -337,10 +340,10 @@ export function FileTextPreview({
         role="region"
         aria-label={name + interfaceCopy(' 源码')}
       >
-        <ResourceCodeBlock
-          code={shown}
-          language={extension === 'svg' || extension === 'xml' ? 'markup' : extension}
-        />
+        {oversize && (
+          <p className="file-preview-hint">{interfaceCopy('文件过大，未启用语法高亮')}</p>
+        )}
+        <ResourceCodeBlock code={shown} language={language ?? ''} />
       </div>
     );
   }

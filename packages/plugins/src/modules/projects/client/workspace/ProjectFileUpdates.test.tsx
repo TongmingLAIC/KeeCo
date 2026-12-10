@@ -21,7 +21,7 @@ it('coalesces invalidation and reconciles after reconnect without treating failu
   let revision = 'epoch:0';
   vi.mocked(observeProjectFiles).mockImplementation(async () => ({ state: 'watching', revision }));
   try {
-    render(<ProjectFileUpdates projectId="p" />);
+    render(<ProjectFileUpdates projectId="p1" />);
     await flush();
     expect(listener).not.toHaveBeenCalled();
     revision = 'epoch:2';
@@ -29,7 +29,7 @@ it('coalesces invalidation and reconciles after reconnect without treating failu
       await vi.advanceTimersByTimeAsync(2000);
     });
     expect(listener).toHaveBeenCalledTimes(1);
-    expect((listener.mock.calls[0]![0] as CustomEvent).detail).toBe('p');
+    expect((listener.mock.calls[0]![0] as CustomEvent).detail).toBe('p1');
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000);
     });
@@ -42,8 +42,10 @@ it('coalesces invalidation and reconciles after reconnect without treating failu
       await vi.advanceTimersByTimeAsync(4000);
     });
     expect(listener).toHaveBeenCalledTimes(2);
+    // Unchanged observations back off (2s -> 4s -> 8s -> 15s), so the periodic
+    // reconcile lands at the first poll past the 30s window rather than exactly at it.
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(30000);
+      await vi.advanceTimersByTimeAsync(45000);
     });
     expect(listener).toHaveBeenCalledTimes(3);
   } finally {
@@ -84,7 +86,7 @@ it('pauses file-update polling while hidden and immediately reconciles when visi
   window.addEventListener('keeco-project-files-changed', listener);
   vi.mocked(observeProjectFiles).mockResolvedValue({ state: 'watching', revision: 'epoch:0' });
   try {
-    render(<ProjectFileUpdates projectId="p" />);
+    render(<ProjectFileUpdates projectId="p3" />);
     await flush();
     expect(observeProjectFiles).toHaveBeenCalledTimes(1);
 
@@ -128,7 +130,7 @@ it('defers a change observed while hidden until a fresh observation on visibilit
   const listener = vi.fn();
   window.addEventListener('keeco-project-files-changed', listener);
   try {
-    render(<ProjectFileUpdates projectId="p" />);
+    render(<ProjectFileUpdates projectId="p4" />);
     await flush();
     await act(async () => vi.advanceTimersByTimeAsync(2000));
     expect(observe).toHaveBeenCalledTimes(2);
@@ -159,7 +161,7 @@ it('uses one forced observation for visibility return followed by focus', async 
   const listener = vi.fn();
   window.addEventListener('keeco-project-files-changed', listener);
   try {
-    render(<ProjectFileUpdates projectId="p" />);
+    render(<ProjectFileUpdates projectId="p5" />);
     await flush();
     Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
     fireEvent(document, new Event('visibilitychange'));
@@ -216,7 +218,7 @@ it.each([
     const listener = vi.fn();
     window.addEventListener('keeco-project-files-changed', listener);
     try {
-      render(<ProjectFileUpdates projectId="p" />);
+      render(<ProjectFileUpdates projectId={`p6-${revision}-${staleRevision}-${forced}`} />);
       await flush();
       if (forced) fireEvent.focus(window);
       else await act(async () => vi.advanceTimersByTimeAsync(2000));
@@ -242,3 +244,66 @@ it.each([
     }
   }
 );
+
+it('backs off while observations repeat and returns to the fast cadence on a change', async () => {
+  vi.useFakeTimers();
+  let revision = 'epoch:0';
+  vi.mocked(observeProjectFiles).mockClear();
+  vi.mocked(observeProjectFiles).mockImplementation(async () => ({ state: 'watching', revision }));
+  try {
+    render(<ProjectFileUpdates projectId="p7" />);
+    await flush();
+    expect(observeProjectFiles).toHaveBeenCalledTimes(1);
+    // Unchanged passes double the delay: polls land at 2s, 6s, 14s, 29s...
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(observeProjectFiles).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(observeProjectFiles).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(observeProjectFiles).toHaveBeenCalledTimes(3);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8000);
+    });
+    expect(observeProjectFiles).toHaveBeenCalledTimes(4);
+    // A change returns to the fast 2s poll.
+    revision = 'epoch:1';
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15000);
+    });
+    expect(observeProjectFiles).toHaveBeenCalledTimes(5);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(observeProjectFiles).toHaveBeenCalledTimes(6);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('skips the immediate first poll after a fresh remount of the same project', async () => {
+  vi.useFakeTimers();
+  vi.mocked(observeProjectFiles).mockClear();
+  vi.mocked(observeProjectFiles).mockResolvedValue({ state: 'watching', revision: 'epoch:0' });
+  try {
+    const view = render(<ProjectFileUpdates projectId="p8" />);
+    await flush();
+    expect(observeProjectFiles).toHaveBeenCalledTimes(1);
+    view.unmount();
+    render(<ProjectFileUpdates projectId="p8" />);
+    await flush();
+    expect(observeProjectFiles).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15000);
+    });
+    expect(observeProjectFiles).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -64,6 +64,19 @@ export class LeaseManager {
     return this.store.renewLease({ ...input, now: new Date() });
   }
 
+  /**
+   * Expire an ACTIVE lease whose deadline has already passed — the same
+   * outcome the recovery sweep produces, callable inline at a use boundary so
+   * the caller can immediately re-acquire instead of failing with "no active
+   * lease" while the dead row still reads active. Never touches a live lease.
+   */
+  async expirePastDeadline(input: { leaseId: string }): Promise<boolean> {
+    const lease = await this.store.getLease(input.leaseId);
+    if (!lease || lease.status !== 'active') return false;
+    if (Date.parse(lease.deadlineAt) > Date.now()) return false;
+    return (await this.store.expireLease({ leaseId: lease.id, now: new Date() })) !== null;
+  }
+
   /** Voluntary give-up by the current holder (end of turn). No fence bump. */
   async release(input: { leaseId: string; expectedFence: bigint }): Promise<boolean> {
     const released = await this.store.releaseLease({ ...input, now: new Date() });

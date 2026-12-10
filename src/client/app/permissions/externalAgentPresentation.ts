@@ -11,7 +11,7 @@ export function externalAgentDisplay(agent: ExternalAgentAvailability) {
 
 export const agentStateLabels: Record<ExternalAgentAvailability['state'], string> = {
   'not-installed': '未安装',
-  disabled: '已停用',
+  disabled: '未启动',
   unsupported: '暂不支持',
   'connection-required': '待连接',
   'configuration-required': '已检测到（待配置）',

@@ -8,7 +8,6 @@ import { apiGet } from '../../shared/api/client';
 import type { SurfaceProps } from '../../shared/pluginUI/index';
 import { useSessionPluginCatalog } from '../plugins/catalog/useSessionPlugins';
 import { pluginCatalog } from '../pages/pluginLibraryPresentation';
-import type { BuiltinOffer, PluginPackage } from '../pages/pluginLibraryPresentation';
 import { pluginCatalogKey } from '../pages/pluginDirectory';
 import { catalogStatus } from '../pages/PluginCatalogStatus';
 import type { CatalogInstall } from '../pages/capabilityInventory';
@@ -21,13 +20,6 @@ import {
   type WebOpsNodeState
 } from './webOpsModel';
 import './WebOpsDock.css';
-
-/** Catalog and install facts the dock buttons are gated on; no new backend surface. */
-interface WebOpsDirectory {
-  packages: PluginPackage[];
-  offers: BuiltinOffer[];
-  installations: CatalogInstall[];
-}
 
 const dockActions = [
   {
@@ -54,36 +46,39 @@ export default function WebOpsDock(props: SurfaceProps) {
   const { user, status } = useAuth();
   const subject = authSubjectId(user);
   const authenticated = status === 'authenticated' && !!subject;
+  // The packages key must stay identical to HomeWelcome's so the large catalog
+  // payload is fetched once for the whole app; the dock only adds installations.
   const directory = useQuery({
-    queryKey: ['plugin-installations', subject, user?.tenantId, 'webops'],
+    queryKey: ['plugin-installations', subject, user?.tenantId, 'home-packages'],
+    queryFn: ({ signal }) => loadStandardPluginPackages(signal),
     enabled: authenticated,
     retry: false,
-    staleTime: 60_000,
-    queryFn: async ({ signal }): Promise<WebOpsDirectory> => {
-      const [packages, installations] = await Promise.all([
-        loadStandardPluginPackages(signal),
-        apiGet<CatalogInstall[]>('/api/v1/standard-plugins/installations', { signal })
-      ]);
-      return {
-        packages: pluginCatalog(packages.packages, packages.offers),
-        offers: packages.offers,
-        installations: installations.filter(
-          (row) => row.installation.observedState !== 'tombstoned'
-        )
-      };
-    }
+    staleTime: 300_000
+  });
+  const installations = useQuery({
+    queryKey: ['plugin-installations', subject, user?.tenantId, 'webops-installations'],
+    queryFn: ({ signal }) =>
+      apiGet<CatalogInstall[]>('/api/v1/standard-plugins/installations', { signal }),
+    enabled: authenticated,
+    retry: false,
+    staleTime: 120_000
   });
   const catalog = useSessionPluginCatalog(authenticated);
-  if (!authenticated || directory.isPending || catalog.isPending) return null;
+  if (!authenticated || directory.isPending || installations.isPending || catalog.isPending)
+    return null;
   const items = catalog.data?.items;
+  const packages = directory.data
+    ? pluginCatalog(directory.data.packages, directory.data.offers)
+    : [];
+  const activeInstallations = (installations.data ?? []).filter(
+    (row) => row.installation.observedState !== 'tombstoned'
+  );
   const buttons = dockActions.flatMap((action) => {
-    const pkg = directory.data?.packages.find(
-      (entry) => pluginCatalogKey(entry) === action.product
-    );
+    const pkg = packages.find((entry) => pluginCatalogKey(entry) === action.product);
     if (!pkg || !props.composerPrefill) return [];
     const item = webOpsSessionItem(pkg, items);
     const state: WebOpsNodeState = webOpsNodeState(
-      catalogStatus(directory.data!.installations, pkg),
+      catalogStatus(activeInstallations, pkg),
       pkg,
       item
     );

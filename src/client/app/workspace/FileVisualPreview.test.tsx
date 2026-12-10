@@ -23,6 +23,14 @@ vi.mock('@keeco/plugins/documents/client/OfficePreview', () => ({
 }));
 const readBlob = vi.hoisted(() => vi.fn());
 vi.mock('../../shared/api/agentAttachments', () => ({ readAgentAttachmentBlob: readBlob }));
+// Shiki stays out of these suites: previews assert the plain-text contract, and
+// the grammar chunks must never load inside vitest.
+vi.mock('shiki', () => ({
+  createHighlighter: vi.fn(() => {
+    throw new Error('shiki is mocked out in FileVisualPreview tests');
+  }),
+  createJavaScriptRegexEngine: vi.fn(() => ({}))
+}));
 beforeEach(() => {
   Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:preview'), revokeObjectURL: vi.fn() });
 });

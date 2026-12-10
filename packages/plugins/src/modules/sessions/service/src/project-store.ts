@@ -12,6 +12,14 @@ import type {
 
 export type ProjectActor = { tenantId: string; userId: string };
 
+/** What a hard delete would remove; callers render this as the confirmation content. */
+export interface ProjectDeletePreview {
+  sessions: number;
+  attachments: number;
+  /** Present only when the trusted host created this workspace folder for the project. */
+  workspaceFolder: string | null;
+}
+
 export interface ProjectRepository {
   list(actor: ProjectActor): Promise<ProjectCatalogView>;
   get(actor: ProjectActor, id: string): Promise<ProjectView>;
@@ -47,6 +55,19 @@ export interface ProjectRepository {
     projectId: string | null,
     expectedRevision: number
   ): Promise<void>;
+  /** Optional: PostgreSQL deployments answer deletion through a separate composition. */
+  deletePreview?(actor: ProjectActor, id: string): Promise<ProjectDeletePreview>;
+  /**
+   * Hard delete: the project record, every linked session with its messages and
+   * attachment references, and the project-scoped file stores. Returns the
+   * ladder-created workspace folder for the host to remove from disk after the
+   * records are gone; user-selected folders are never returned.
+   */
+  remove?(
+    actor: ProjectActor,
+    id: string,
+    input: { expectedRevision: number }
+  ): Promise<{ workspaceFolder: string | null }>;
 }
 
 /** Document facts resolved through the caller's document authority; never client input. */

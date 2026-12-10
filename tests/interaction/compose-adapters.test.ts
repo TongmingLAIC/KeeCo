@@ -4,6 +4,7 @@ import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@
 import { newEntityId } from '@keeco/ids';
 import { searchToolCatalog } from '@keeco/plugins/sessions';
 import type { RunRecord, RunStore, ExecutionBinding } from '@keeco/agent-runtime';
+import { taskModeAllowsTool } from '../../packages/execution-plane/src/harness/task-mode.js';
 import {
   BROWSER_TOOL_WHITELIST,
   type BrowserToolContext,
@@ -402,6 +403,31 @@ describe('browserNativeToolSpecs', () => {
     );
     for (const spec of specs)
       expect(spec.sideEffect).toBe(reads.has(spec.id) ? 'none' : 'external-unknown');
+  });
+  // The default (execute-mode) session seals the whole browser family, and an
+  // ask/plan session keeps browser.open visible — the headless open path is
+  // the web-read primitive — while act/upload/files/close stay mode-gated.
+  // Facts mirror the ToolRuntime shape the harness filter consumes.
+  it.each(['execute', 'plan', 'ask'] as const)('composes the %s-mode browser tool list', (mode) => {
+    const listed = (id: string) => {
+      const spec = browserNativeToolSpecs().find((tool) => tool.id === id)!;
+      return taskModeAllowsTool(mode, {
+        sideEffect: spec.sideEffect,
+        executionPin: { capability: spec.id }
+      });
+    };
+    const expected =
+      mode === 'execute'
+        ? [...BROWSER_TOOL_WHITELIST.map((tool) => tool.id)]
+        : [
+            'browser.open',
+            'browser.tabs',
+            'browser.observe',
+            'browser.wait',
+            'browser.read',
+            'browser.diagnostics'
+          ];
+    expect(BROWSER_TOOL_WHITELIST.map((tool) => tool.id).filter(listed)).toEqual(expected);
   });
 });
 

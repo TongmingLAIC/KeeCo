@@ -109,6 +109,9 @@ export function FileAudioPlayer({
   const [muted, setMuted] = useState(false);
   const [rateOpen, setRateOpen] = useState(false);
   const [volumeOpen, setVolumeOpen] = useState(false);
+  // While the user drags the seek slider the fill tracks the thumb instantly;
+  // only background playback progress uses the 300ms slide.
+  const [seeking, setSeeking] = useState(false);
   useEffect(() => {
     if (disabled) {
       setRateOpen(false);
@@ -182,7 +185,7 @@ export function FileAudioPlayer({
       />
       <div className="file-audio-timeline">
         <RangeInput
-          className="file-audio-seek"
+          className={seeking ? 'file-audio-seek is-seeking' : 'file-audio-seek'}
           aria-label={copy('播放进度')}
           aria-valuetext={`${mediaTime(position)} / ${duration ? mediaTime(duration) : '—'}`}
           disabled={disabled || !duration}
@@ -190,6 +193,9 @@ export function FileAudioPlayer({
           max={duration || 1}
           step="any"
           value={duration ? position : 0}
+          onPointerDown={() => setSeeking(true)}
+          onPointerUp={() => setSeeking(false)}
+          onPointerCancel={() => setSeeking(false)}
           style={{ '--played': `${duration ? (position / duration) * 100 : 0}%` } as CSSProperties}
           onChange={({ currentTarget }) => {
             if (!audio.current || !duration) return;

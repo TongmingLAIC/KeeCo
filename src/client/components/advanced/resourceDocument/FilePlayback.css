@@ -191,3 +191,19 @@
     appearance: auto;
   }
 }
+
+/* Register --played so the played fill slides between timeupdate jumps
+   instead of snapping; unregistered custom properties cannot transition. */
+@property --played {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 0%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .file-audio-timeline .file-audio-seek {
+    transition: --played 300ms ease-out;
+  }
+  .file-audio-timeline .file-audio-seek.is-seeking {
+    transition: none;
+  }
+}

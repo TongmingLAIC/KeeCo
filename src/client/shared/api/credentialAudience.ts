@@ -73,6 +73,10 @@ export function credentialAudienceFor(path: string, enterpriseId?: unknown): 'us
   if (!managementActive) return 'use';
   if (/^\/api\/(?:center\/)?v1\/(?:auth|me)(?:\/|$)/.test(path)) return 'use';
   if (/(?:\/available|\/invoke|\/call|\/execute|\/runs|\/hub)(?:\/|$)/.test(path)) return 'use';
+  // Session-facing computer-use reads mirror the server's management-gate
+  // carve-out: sessionPrincipal-keyed and read-only, so the use credential
+  // reaches them; the enabled toggle and ops stay on the management audience.
+  if (/^\/api\/v1\/interactions\/computer-use\/(?:apps|status)$/.test(path)) return 'use';
   if (connectionSetupOperation(path)) return 'management';
   if (enterpriseId && enterpriseAuthoringOperation(path)) return 'management';
   return path.startsWith('/api/center/v1/') ||

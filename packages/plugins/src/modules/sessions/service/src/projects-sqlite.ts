@@ -15,11 +15,11 @@ import {
 } from './project-session-pages.js';
 import type { SessionAdmissionProjectPort } from './admission-sqlite.js';
 import { ProjectError } from './project-errors.js';
-import type { ProjectRepository, ProjectActor } from './project-store.js';
+import type { ProjectRepository, ProjectActor, ProjectDeletePreview } from './project-store.js';
 import { listedSessionSql } from './catalog-listing-sqlite.js';
 import type { SessionSqliteDatabase, SessionSqlStatement, SessionSqlValue } from './sqlite.js';
 
-export type { ProjectRepository } from './project-store.js';
+export type { ProjectRepository, ProjectDeletePreview } from './project-store.js';
 type Row = Record<string, SessionSqlValue>;
 const view = (r: Row): ProjectView => ({
   id: String(r.id),
@@ -530,6 +530,177 @@ export class SqliteProjects implements ProjectRepository {
     if (!result.rows.length)
       throw new ProjectError('project_conflict', '项目已变化，请刷新后重试。');
     return this.get(actor, id);
+  }
+  /** Workspace folders the trusted host created through the default ladder (feat/project-default-workspace). */
+  private static readonly ladderWorkspaceSources = new Set([
+    'configured-root',
+    'd-drive',
+    'largest-drive',
+    'data-root-fallback'
+  ]);
+  /** A folder is host-created only for ladder sources; 'user-selected' and legacy NULL rows keep their disk folder. */
+  private deletableWorkspaceFolder(row: Row): string | null {
+    if (!row.local_path || !row.workspace_source) return null;
+    if (!SqliteProjects.ladderWorkspaceSources.has(String(row.workspace_source))) return null;
+    return String(row.local_path);
+  }
+  async deletePreview(actor: ProjectActor, id: string): Promise<ProjectDeletePreview> {
+    // Existence and authorization gate; the preview builds from the row below.
+    await this.get(actor, id);
+    const row = (await this.rows(actor, id))[0]!;
+    const sessions = Number(
+      (
+        await this.database.query(
+          `SELECT count(*) AS total FROM project_sessions ps JOIN sessions s ON s.id=ps.session_id AND s.tenant_id=ps.tenant_id
+        WHERE ps.project_id=? AND ps.tenant_id=? AND s.lifecycle<>'tombstoned'`,
+          [id, actor.tenantId]
+        )
+      ).rows[0]?.total ?? 0
+    );
+    const attachments = Number(
+      (
+        await this.database.query(
+          `SELECT COALESCE(SUM(json_array_length(i.attachment_version_ids)),0) AS total
+        FROM session_inputs i
+        WHERE i.tenant_id=? AND i.session_id IN
+          (SELECT ps.session_id FROM project_sessions ps WHERE ps.project_id=? AND ps.tenant_id=?)`,
+          [actor.tenantId, id, actor.tenantId]
+        )
+      ).rows[0]?.total ?? 0
+    );
+    return { sessions, attachments, workspaceFolder: this.deletableWorkspaceFolder(row) };
+  }
+  async remove(
+    actor: ProjectActor,
+    id: string,
+    input: { expectedRevision: number }
+  ): Promise<{ workspaceFolder: string | null }> {
+    const project = await this.get(actor, id);
+    if (project.revision !== input.expectedRevision)
+      throw new ProjectError('project_conflict', '项目已变化，请刷新后重试。');
+    if (!this.database.withCommitGuard)
+      throw new ProjectError('project_unavailable', '项目写入服务暂不可用。');
+    const tables = new Set(
+      (await this.database.query("SELECT name FROM sqlite_master WHERE type='table'")).rows.map(
+        (row) => String(row.name)
+      )
+    );
+    const linked =
+      'SELECT ps.session_id FROM project_sessions ps WHERE ps.project_id=? AND ps.tenant_id=?';
+    const linkedParams = [id, actor.tenantId];
+    // Session-scoped facts of the project's conversations. session_events and
+    // session_projection_offsets predate the tenant column; every other table carries it.
+    const sessionTables: [string, boolean][] = [
+      ['session_items', true],
+      ['session_events', false],
+      ['session_inputs', true],
+      ['session_memberships', true],
+      ['session_controls', true],
+      ['session_aliases', true],
+      ['session_goals', true],
+      ['session_questions', true],
+      ['session_delegations', true],
+      ['session_delegation_resources', true],
+      ['session_submissions', true],
+      ['session_management_creations', true],
+      ['session_memory', true],
+      ['session_projection_offsets', false]
+    ];
+    const projectTables: [string, boolean][] = [
+      ['project_commands', true],
+      ['project_files', true],
+      ['project_directories', true],
+      ['project_file_path_revisions', true],
+      ['project_materials', true],
+      // Local file stores key by project only; they predate the tenant column.
+      ['local_code_files', false],
+      ['local_code_executions', false],
+      ['local_project_environments', true],
+      ['local_project_environments_next', true],
+      // Legacy local projects keep their storage key here without a tenant column.
+      ['local_coding_roots', false]
+    ];
+    const row = (await this.rows(actor, id))[0]!;
+    const workspaceFolder = this.deletableWorkspaceFolder(row);
+    try {
+      await this.database.transaction([
+        // Ownership and revision re-asserted in the committing batch; archived projects may be deleted too.
+        await this.accessGuard(actor, id, input.expectedRevision, false),
+        // Same still-busy fence as setLocalFolder: no active run, queued input,
+        // goal, question or delegation may survive into the deleted sessions.
+        {
+          sql: `SELECT 1 WHERE NOT EXISTS (
+            SELECT 1 FROM project_sessions ps WHERE ps.project_id=? AND ps.tenant_id=? AND (
+              EXISTS(SELECT 1 FROM agent_runs r WHERE r.session_id=ps.session_id AND r.tenant_id=ps.tenant_id AND r.status IN ('pending','running','canceling'))
+              OR EXISTS(SELECT 1 FROM session_inputs i WHERE i.session_id=ps.session_id AND i.tenant_id=ps.tenant_id AND i.kind<>'context' AND i.status IN ('accepted','queued','steer_pending','attached','runtime_received','applied') AND NOT EXISTS(SELECT 1 FROM agent_runs r WHERE r.id IN (json_extract(i.claim,'$.claimedByRun'),json_extract(i.claim,'$.adoptedByRun')) AND r.status IN ('succeeded','failed','canceled')))
+              OR EXISTS(SELECT 1 FROM session_goals g WHERE g.session_id=ps.session_id AND g.tenant_id=ps.tenant_id AND g.status IN ('active','paused'))
+              OR EXISTS(SELECT 1 FROM session_questions q WHERE q.session_id=ps.session_id AND q.tenant_id=ps.tenant_id AND q.status='asked')
+              OR EXISTS(SELECT 1 FROM session_delegations d WHERE d.session_id=ps.session_id AND d.tenant_id=ps.tenant_id AND d.state IN ('pending','dispatched'))
+            ))`,
+          params: [id, actor.tenantId],
+          expectRows: 1
+        },
+        ...sessionTables
+          .filter(([table]) => tables.has(table))
+          .map(([table, tenant]) => ({
+            sql: tenant
+              ? `DELETE FROM ${table} WHERE tenant_id=? AND session_id IN (${linked})`
+              : `DELETE FROM ${table} WHERE session_id IN (${linked})`,
+            params: tenant ? [actor.tenantId, ...linkedParams] : [...linkedParams]
+          })),
+        // Rows bound to the project's legacy storage root, if any session folders point at it.
+        ...(tables.has('local_coding_roots')
+          ? [
+              {
+                sql: `DELETE FROM session_coding_folders WHERE root_id IN (SELECT r.id FROM local_coding_roots r WHERE r.project_id=?)`,
+                params: [id]
+              }
+            ]
+          : []),
+        // project_sessions holds the id list the sessions delete subqueries
+        // against, so its own delete must run first: FKs stay deferred until
+        // the commit, after every referencing row is gone (identity migrations
+        // use the same pragma for batched drops).
+        { sql: 'PRAGMA defer_foreign_keys=ON' },
+        {
+          sql: `DELETE FROM sessions WHERE id IN (${linked})`,
+          params: [...linkedParams]
+        },
+        {
+          sql: 'DELETE FROM project_sessions WHERE project_id=? AND tenant_id=?',
+          params: [...linkedParams]
+        },
+        // Material commands reference the project's material rows, not the project.
+        ...(tables.has('project_material_commands')
+          ? [
+              {
+                sql: `DELETE FROM project_material_commands WHERE material_id IN
+                  (SELECT m.id FROM project_materials m WHERE m.project_id=? AND m.tenant_id=?)`,
+                params: [id, actor.tenantId]
+              }
+            ]
+          : []),
+        ...projectTables
+          .filter(([table]) => tables.has(table))
+          .map(([table, tenant]) => ({
+            sql: tenant
+              ? `DELETE FROM ${table} WHERE tenant_id=? AND project_id=?`
+              : `DELETE FROM ${table} WHERE project_id=?`,
+            params: tenant ? [actor.tenantId, id] : [id]
+          })),
+        {
+          sql: 'DELETE FROM projects WHERE id=? AND tenant_id=? AND revision=? RETURNING id',
+          params: [id, actor.tenantId, input.expectedRevision],
+          expectRows: 1
+        }
+      ]);
+    } catch (error) {
+      await this.get(actor, id).catch(() => undefined);
+      if ((error as { code?: string }).code === 'sqlite_compare_and_swap_failed')
+        throw new ProjectError('project_busy', '项目已变化或仍有未完成任务，请刷新后重试。');
+      throw error;
+    }
+    return { workspaceFolder };
   }
   async sessionProjects(actor: ProjectActor, ids: readonly string[]) {
     if (!ids.length) return {};

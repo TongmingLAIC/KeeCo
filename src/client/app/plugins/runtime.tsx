@@ -10,6 +10,7 @@ import * as jsxRuntime from 'react/jsx-runtime';
 import { useContext, useEffect, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { readHostBridge } from '@keeco/shared/host/hostBridge';
+import { adaptiveRefetchInterval } from '@keeco/shared/hooks/adaptiveRefetchInterval';
 import { listenForUIPluginChanges } from './uiPluginRefresh';
 import { z } from 'zod';
 import { apiQuery } from '@keeco/shared/api/client';
@@ -438,7 +439,13 @@ function SynchronizedUI({ children }: { children: ReactNode }) {
     retry: false,
     staleTime: 0,
     // Local changes invalidate immediately. Reconcile out-of-process changes while visible.
-    refetchInterval: !activity || activity.visible || activity.capturing ? 2_000 : false,
+    // The browser host has no activity signal; without it the fixed poll ran forever, so
+    // that path backs off while the snapshot stays unchanged.
+    refetchInterval: activity
+      ? activity.visible || activity.capturing
+        ? 2_000
+        : false
+      : adaptiveRefetchInterval<UIPluginSnapshot>({ activeMs: 2_000, maxMs: 15_000 }),
     refetchIntervalInBackground: activity?.capturing ?? false,
     refetchOnWindowFocus: 'always',
     queryFn: async ({ signal }) => {

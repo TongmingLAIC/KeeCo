@@ -6,6 +6,7 @@ import { parseAgentSkill } from '@keeco/imports';
 import type { StandardActor, StandardPluginService } from '@keeco/plugin-platform';
 import type { FrameworkSkill, SkillFramework } from '@keeco/plugins/external-agents';
 import type { SkillService } from '@keeco/plugins/skills';
+import { directoryLinkType, linkSetupGuidance } from '@keeco/plugins/platform-links';
 import {
   fingerprint,
   IntegrationFailure,
@@ -636,8 +637,10 @@ export class FrameworkSkills {
           [owner.ownerId, framework, path, target, sourceKey, revisionId]
         );
         try {
-          await symlink(target, path, 'dir');
+          await symlink(target, path, directoryLinkType());
         } catch (e) {
+          const guidance = linkSetupGuidance(e, directoryLinkType());
+          if (guidance) throw new IntegrationFailure(guidance);
           if (
             (e as NodeJS.ErrnoException).code !== 'EEXIST' ||
             (await readlink(path).catch(() => null)) !== target

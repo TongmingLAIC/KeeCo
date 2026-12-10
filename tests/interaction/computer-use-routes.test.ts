@@ -7,6 +7,7 @@ import {
   registerInteractionComputerUseStatusRoute,
   type ComputerUseStatusPlugin
 } from '../../apps/api/src/interaction-computer-use.js';
+import { managementOperation } from '../../apps/api/src/management-credentials.js';
 
 /**
  * Computer-use guidance face (2026-10-17 slice ①) — HTTP reachability and
@@ -292,5 +293,20 @@ describe('computer-use status route (slice ① guidance face)', () => {
     expect(body.probeError).toBe('driver transport failure');
     expect(body.probedAt).toBeNull();
     await server.close();
+  });
+});
+
+describe('management credential gate classification for the computer-use family', () => {
+  it('keeps the session-facing reads (apps, status) out of the management gate', () => {
+    expect(managementOperation('/api/v1/interactions/computer-use/apps')).toBe(false);
+    expect(managementOperation('/api/v1/interactions/computer-use/status')).toBe(false);
+  });
+  it('still gates the enabled toggle, the family root and the ops family', () => {
+    expect(managementOperation('/api/v1/interactions/computer-use/enabled')).toBe(true);
+    expect(managementOperation('/api/v1/interactions/computer-use')).toBe(true);
+    expect(managementOperation('/api/v1/interactions/computer-use/other')).toBe(true);
+    expect(managementOperation('/api/v1/interactions/ops/status')).toBe(true);
+    expect(managementOperation('/api/v1/interactions/enterprise-attach-endpoints')).toBe(true);
+    expect(managementOperation('/api/v1/interactions/enterprise-devices')).toBe(true);
   });
 });

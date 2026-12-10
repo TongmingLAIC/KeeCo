@@ -141,6 +141,9 @@ export class ClaudeConnection {
       pluginVersion: CLAUDE_PLUGIN_VERSION,
       installed,
       runtimeSupported: installed && process.platform !== 'win32',
+      ...(installed && process.platform === 'win32'
+        ? { runtimeNote: '本平台暂不支持受控委托执行；请使用其他接入方式或等待平台支持。' }
+        : {}),
       compatibility: 'checked-before-dispatch',
       minimumVersion: '2.1.302',
       authenticated: 'not_checked',
@@ -189,7 +192,10 @@ export class ClaudeConnection {
 
   private async perform(input: ClaudeInvocation): Promise<Record<string, unknown>> {
     if (this.closed) throw new Error('external_agent_plugin_closed');
-    if (process.platform === 'win32') throw new Error('external_agent_process_cleanup_unavailable');
+    if (process.platform === 'win32')
+      throw new Error(
+        'external_agent_process_cleanup_unavailable: 本平台暂不支持受控委托执行；先调 external.claude-code.status 查看 runtimeSupported。'
+      );
     if (![input.ownerId, input.sessionId, input.runId].every(entityId) || !input.callId)
       throw new Error('external_agent_identity_required');
     if (!input.prompt.trim() || Buffer.byteLength(input.prompt) > 128 * 1024)

@@ -10,6 +10,15 @@ import type { ProjectShellRequest } from '@keeco/plugins/project-files';
 export const hasProjectShellSandbox = () =>
   process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec');
 
+/** Surface the platform gate as capability availability instead of silently dropping the tool family. */
+export const projectShellSandboxAvailability = (id: string) =>
+  id.startsWith('project.shell.') && !hasProjectShellSandbox()
+    ? {
+        registered: false as const,
+        unavailableReason: '本平台暂不支持本机 shell 执行，请使用 project.process.run。'
+      }
+    : {};
+
 export interface ShellExit {
   exitCode: number | null;
   signal: string | null;

@@ -41,6 +41,10 @@ const modelDescriptorManagementOperation = (path: string, method: string): boole
  * Permission-backed operations also enforce cloudOperationProfile. */
 export function managementOperation(path: string): boolean {
   if (/^\/api\/(?:center\/)?v1\/(?:auth|me)(?:\/|$)/.test(path)) return false;
+  // The session page's computer-use reads (launcher apps, guidance status) are
+  // keyed by request.sessionPrincipal and read-only, so they ride the use
+  // credential; the enabled toggle and the ops family stay gated below.
+  if (/^\/api\/v1\/interactions\/computer-use\/(?:apps|status)$/.test(path)) return false;
   return (
     path.startsWith('/api/center/v1/') ||
     path.startsWith('/prometheus/') ||

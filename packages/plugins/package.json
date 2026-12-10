@@ -13,6 +13,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./platform-links": {
+      "types": "./dist/platform-links.d.ts",
+      "import": "./dist/platform-links.js"
+    },
     "./composition": {
       "types": "./dist/composition/index.d.ts",
       "import": "./dist/composition/index.js"

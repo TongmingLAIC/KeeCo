@@ -144,6 +144,21 @@ export const fixedDangerBase: Record<ResolvedThemeMode, string> = {
   dark: '#f87171'
 };
 
+/**
+ * Lifecycle state palette bases (product-wide functional colors, never
+ * page-private): blue-gray for 未启动/未授权, neutral for 未安装. Running
+ * reuses the shared success floor and degraded the shared warning floor, so
+ * every mode derives soft/border/on values through the same AA-checked scale.
+ */
+export const stateIdleBase: Record<ResolvedThemeMode, string> = {
+  light: '#64748b',
+  dark: '#8fa3bd'
+};
+export const stateAbsentBase: Record<ResolvedThemeMode, string> = {
+  light: '#71717a',
+  dark: '#a1a1aa'
+};
+
 /** @deprecated Use fixedErrorBase / fixedDangerBase; kept for older imports. */
 export const fixedDangerRed = fixedDangerBase;
 
@@ -739,6 +754,13 @@ function buildCssVars(
     roles.map((role) => [role, deriveSemanticScale(lockedBases[role], resolvedMode, surfaces)])
   ) as Record<ThemeSemanticRole, ThemeSemanticScale>;
   const dangerScale = deriveSemanticScale(fixedDangerBase[resolvedMode], resolvedMode, surfaces);
+  const idleScale = deriveSemanticScale(stateIdleBase[resolvedMode], resolvedMode, surfaces);
+  const absentScale = deriveSemanticScale(stateAbsentBase[resolvedMode], resolvedMode, surfaces);
+  // Light-mode scale.onSoft (an 88% base mix) misses WCAG AA on the pale soft
+  // background for mid-luminance bases; state badge text uses a deeper mix.
+  // Dark onSoft already passes through the shared AA-tested derivation.
+  const stateOn = (scale: ThemeSemanticScale) =>
+    resolvedMode === 'dark' ? scale.onSoft : `color-mix(in srgb, ${scale.base} 52%, #000000)`;
   const tagScale = grayscaleHex.test(normalizeCustomThemeColor(scales.primary.base))
     ? deriveSemanticScale(monochromeTagBase[resolvedMode], resolvedMode, surfaces)
     : scales.primary;
@@ -794,6 +816,24 @@ function buildCssVars(
     '--keeco-color-danger-border': dangerScale.border,
     '--keeco-color-danger-on-soft': dangerScale.onSoft,
     '--keeco-color-danger-muted': dangerScale.muted,
+    // Lifecycle state badges: one vocabulary for every surface
+    // (running=green, idle=blue-gray, absent=neutral, degraded=amber).
+    '--keeco-state-running': scales.success.base,
+    '--keeco-state-running-soft': scales.success.soft,
+    '--keeco-state-running-border': scales.success.border,
+    '--keeco-state-running-on': stateOn(scales.success),
+    '--keeco-state-idle': idleScale.base,
+    '--keeco-state-idle-soft': idleScale.soft,
+    '--keeco-state-idle-border': idleScale.border,
+    '--keeco-state-idle-on': stateOn(idleScale),
+    '--keeco-state-absent': absentScale.base,
+    '--keeco-state-absent-soft': absentScale.soft,
+    '--keeco-state-absent-border': absentScale.border,
+    '--keeco-state-absent-on': stateOn(absentScale),
+    '--keeco-state-degraded': scales.warning.base,
+    '--keeco-state-degraded-soft': scales.warning.soft,
+    '--keeco-state-degraded-border': scales.warning.border,
+    '--keeco-state-degraded-on': stateOn(scales.warning),
     '--keeco-color-model': scales.model.base,
     '--keeco-color-model-hover': scales.model.hover,
     '--keeco-color-model-active': scales.model.active,
