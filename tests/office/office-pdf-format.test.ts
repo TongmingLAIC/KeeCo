@@ -135,7 +135,13 @@ describe('PDF format groundwork', () => {
       expect(parsePdfInspectTarget(target)).toBeUndefined();
     expect(reviewScopeValid({ ...scope, page: 0 })).toBe(false);
     expect(reviewScopeValid({ ...scope, annotationId: '1R' })).toBe(false);
-    for (const type of ['addPdfNote', 'setPdfNote', 'removePdfNote', 'rotatePdfPage']) {
+    for (const type of [
+      'addPdfNote',
+      'setPdfNote',
+      'removePdfNote',
+      'rotatePdfPage',
+      'deletePdfPage'
+    ]) {
       for (const operation of ['transact', 'propose'])
         expect(scopesAuthorize([scope], 'pdf', operation, [{ type, page: 2 }])).toBe(false);
     }
@@ -327,6 +333,25 @@ describe('PDF format groundwork', () => {
     ).rejects.toMatchObject({ code: 'targetMissing' });
   });
 
+  test('deletes a PDF page while keeping the remaining page streams intact and refusing the last page', async () => {
+    const engine = new PdfFormatEngine(),
+      source = pdfFixture(2);
+    const deleted = await engine.apply(source, [{ type: 'deletePdfPage', page: 1 }]);
+    expect(deleted.metadata).toMatchObject({ pageCount: 1, pageStructureEditable: false });
+    expect((deleted.metadata['pages'] as unknown[]).length).toBe(1);
+    // The surviving page is the former second page; its content stream is untouched.
+    expect(deleted.metadata['text']).toContain('Secret page');
+    expect(deleted.metadata['text']).not.toContain('Hello PDF');
+    const native = await PDFDocument.load(deleted.document, { updateMetadata: false });
+    expect(native.getPageCount()).toBe(1);
+    await expect(
+      engine.apply(deleted.document, [{ type: 'deletePdfPage', page: 1 }])
+    ).rejects.toMatchObject({ code: 'operationUnsupported' });
+    await expect(engine.apply(source, [{ type: 'deletePdfPage', page: 3 }])).rejects.toMatchObject({
+      code: 'targetMissing'
+    });
+  });
+
   test('keeps signature-bearing and locked note dictionaries read-only', async () => {
     const doc = await PDFDocument.load(pdfFixture(), { updateMetadata: false });
     doc.context.register(
@@ -415,7 +440,7 @@ describe('PDF format groundwork', () => {
     });
     expect(engine.capabilities()).toMatchObject({
       editable: true,
-      commands: ['addPdfNote', 'setPdfNote', 'removePdfNote', 'rotatePdfPage']
+      commands: ['addPdfNote', 'setPdfNote', 'removePdfNote', 'rotatePdfPage', 'deletePdfPage']
     });
   });
 
@@ -518,7 +543,7 @@ describe('PDF format groundwork', () => {
             baseDigest: saved.digest,
             commands: JSON.stringify([
               { type: 'addPdfNote', page: 1, xPt: 10, yPt: 10, text: 'must not commit' },
-              { type: 'deletePdfPage', page: 2 }
+              { type: 'deletePdfPage', page: 99 }
             ])
           }),
           'edit-pdf'

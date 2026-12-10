@@ -22,7 +22,8 @@ export const PDF_NOTE_COMMANDS = [
   'addPdfNote',
   'setPdfNote',
   'removePdfNote',
-  'rotatePdfPage'
+  'rotatePdfPage',
+  'deletePdfPage'
 ] as const;
 
 export type PdfWriteState = { editable: boolean; readOnlyCode?: string; readOnlyReason?: string };
@@ -179,7 +180,9 @@ export async function applyPdfEdits(
           ? ['type', 'page', 'annotationId', 'text']
           : type === 'removePdfNote'
             ? ['type', 'page', 'annotationId']
-            : ['type', 'page', 'degrees'];
+            : type === 'deletePdfPage'
+              ? ['type', 'page']
+              : ['type', 'page', 'degrees'];
     if (Object.keys(value).some((key) => !fields.includes(key)))
       invalid('Unknown PDF command field.');
     const number = value['page'];
@@ -190,6 +193,11 @@ export async function applyPdfEdits(
       number > pdf.getPageCount()
     )
       throw new OfficeError('targetMissing', 'PDF page not found.');
+    if (type === 'deletePdfPage') {
+      if (pdf.getPageCount() <= 1) unsupported('A PDF must keep at least one page.');
+      pdf.removePage(number - 1);
+      continue;
+    }
     const page = pdf.getPage(number - 1);
     if (type === 'addPdfNote') {
       const contents = text(value['text']);
