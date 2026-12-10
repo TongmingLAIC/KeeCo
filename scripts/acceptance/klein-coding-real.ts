@@ -18,7 +18,7 @@ import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 import { openConnectedCodingModel } from './connected-coding-model.js';
 
 const workflowRoot = process.env.KLEIN_WORKFLOW_ROOT;
-assert(workflowRoot, 'pass KLEIN_WORKFLOW_ROOT pointing at the clean MCPWorkflow checkout');
+assert(workflowRoot, 'pass KLEIN_WORKFLOW_ROOT pointing at the clean Klein upstream checkout');
 const connected = process.env.ACCEPTANCE_CONNECTED_DATA_ROOT;
 assert(connected, 'pass ACCEPTANCE_CONNECTED_DATA_ROOT');
 const output = resolve(process.argv[2] ?? '.local/klein-coding');

@@ -63,7 +63,7 @@ async function findWorkflowDirectory(source) {
   };
 }
 
-async function adapt(adaptation, host, workflow, catalog, evidence, identityTool, attempt) {
+async function adapt(instructions, host, workflow, catalog, evidence, identityTool, attempt) {
   const context = JSON.stringify({
     run_id: attempt.id,
     resume_revision: 0,
@@ -81,11 +81,9 @@ async function adapt(adaptation, host, workflow, catalog, evidence, identityTool
       {
         role: 'system',
         content: [
-          adaptation.graphInstructions,
-          adaptation.widgetInstructions,
-          adaptation.formStateInstructions,
+          instructions,
           'A form that dispatches its native submit event still uses native-form when a submit handler intercepts that event and sends an AJAX request. Use ajax-button only when the request starts in a separate click handler without a native form submit event. The Runtime requires native-form and the string codec for every field with an observed widget. Preserve the observed widget and omit the optional submitter for a native form when ordinary form submission suffices.',
-          'Use exactly one native decision tool and its declared argument schema. Pass run_id, resume_revision, context_revision and the decision fields directly as named tool arguments. For read nodes bind only page.path. For each identity pointer return a JSON Pointer string such as /username, never a selector object. Omit unneeded optional properties. For a navigation to a readback detail page, replace the observed record identifier with the corresponding {nodeArgument} when the graph supplies it.'
+          'The request is the next message and the response is one native decision tool call, so request_id, request_sha256, provenance and the response file do not apply. Use exactly one native decision tool and its declared argument schema. Pass run_id, resume_revision, context_revision and the decision fields directly as named tool arguments. For read nodes bind only page.path. For each identity pointer return a JSON Pointer string such as /username, never a selector object. Omit unneeded optional properties. For a navigation to a readback detail page, replace the observed record identifier with the corresponding {nodeArgument} when the graph supplies it.'
         ].join('\n')
       },
       { role: 'user', content: context }
@@ -423,7 +421,7 @@ export async function compileWorkflow({
   if (!proposal) {
     await assertCurrent();
     const decision = await adapt(
-      adaptation,
+      await readFile(join(root, lock.instructions), 'utf8'),
       host,
       workflow,
       catalog,

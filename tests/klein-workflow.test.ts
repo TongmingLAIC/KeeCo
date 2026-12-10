@@ -39,7 +39,7 @@ it('ships the unified workflow inventory and rejects a retired or incomplete can
   const asset = (path: string) =>
     JSON.parse(Buffer.from(producer.supply.files.find((f) => f.path === path)!.content).toString());
   expect(asset('compiler/upstream.lock.json').repository).toBe(
-    'https://github.com/TongmingLAIC/MCPWorkflow'
+    'https://github.com/TongmingLAIC/Klein'
   );
   expect(asset('contracts/catalog.json').tools.map((t: { name: string }) => t.name)).toEqual([
     'klein.inspect',
