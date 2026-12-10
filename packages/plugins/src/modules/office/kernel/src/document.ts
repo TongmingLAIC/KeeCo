@@ -64,6 +64,7 @@ import {
   applySetTableColumnWidth,
   applySetTableRowHeight,
   applySetTableCellFill,
+  applySetTableStyle,
   applySetTableCellAnchor,
   applySetTransform,
   tableCell,
@@ -205,6 +206,17 @@ export interface InspectView {
             headerRows: number;
             rowHeights: number[];
             columnWidths: number[];
+          }
+        | undefined;
+      tableStyle?:
+        | {
+            styleId?: string | undefined;
+            firstRow: boolean;
+            lastRow: boolean;
+            firstColumn: boolean;
+            lastColumn: boolean;
+            bandColumn: boolean;
+            bandRow: boolean;
           }
         | undefined;
       rowCount?: number | undefined;
@@ -610,6 +622,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           })),
           cells,
           tableGeometry: table?.geometry,
+          tableStyle: table?.tableStyle,
           rowCount: cells ? Math.max(0, ...cells.map((cell) => cell.row + 1)) : undefined,
           columnCount: cells ? Math.max(0, ...cells.map((cell) => cell.column + 1)) : undefined,
           chart
@@ -655,12 +668,31 @@ function inspectTable(parts: Map<string, Uint8Array>, element: ElementModel) {
   const rows = directChildren(table, NS.drawing, 'tr');
   const grid = directChildren(table, NS.drawing, 'tblGrid')[0];
   const props = directChildren(table, NS.drawing, 'tblPr')[0];
+  const on = (name: string): boolean =>
+    Boolean(props && ['1', 'true'].includes(attr(props, name) ?? ''));
   const geometry = {
-    headerRows: props && ['1', 'true'].includes(attr(props, 'firstRow') ?? '') ? 1 : 0,
+    headerRows: on('firstRow') ? 1 : 0,
     rowHeights: rows.map((row) => Number(attr(row, 'h'))),
     columnWidths: grid
       ? directChildren(grid, NS.drawing, 'gridCol').map((col) => Number(attr(col, 'w')))
       : []
+  };
+  const styleId = props && directChildren(props, NS.drawing, 'tableStyleId')[0];
+  const styleIdText = styleId
+    ? styleId.children
+        .filter((child) => child.kind === 'text')
+        .map((child) => (child.kind === 'text' ? child.text : ''))
+        .join('')
+        .trim()
+    : '';
+  const tableStyle = {
+    styleId: styleIdText || undefined,
+    firstRow: on('firstRow'),
+    lastRow: on('lastRow'),
+    firstColumn: on('firstCol'),
+    lastColumn: on('lastCol'),
+    bandColumn: on('bandCol'),
+    bandRow: on('bandRow')
   };
   const cellFill = (cell: XmlElement): string | undefined => {
     const props = directChildren(cell, NS.drawing, 'tcPr')[0];
@@ -695,7 +727,7 @@ function inspectTable(parts: Map<string, Uint8Array>, element: ElementModel) {
         ['gridSpan', 'rowSpan'].every((name) => Number(attr(cell, name) ?? '1') === 1)
     }))
   );
-  return { cells, geometry };
+  return { cells, geometry, tableStyle };
 }
 
 export function exportUnmodified(opened: OpenedDocument): Uint8Array {
@@ -1509,6 +1541,8 @@ export function applyCommands(
       applySetTableRowHeight(parts, model, command);
     } else if (command.type === 'setTableCellFill') {
       applySetTableCellFill(parts, model, command);
+    } else if (command.type === 'setTableStyle') {
+      applySetTableStyle(parts, model, command);
     } else if (command.type === 'setTableCellAnchor') {
       applySetTableCellAnchor(parts, model, command);
     } else if (command.type === 'setElementStyle') {
@@ -1968,6 +2002,38 @@ function assertF2(
       const value = props && attr(props, 'anchor');
       const expected = { top: 't', center: 'ctr', bottom: 'b' }[command.anchor];
       if (value !== expected) return 'fail';
+    }
+    if (command.type === 'setTableStyle') {
+      const table = elementsByNs(
+        nativeElement(parts, findElement(model, command.elementId).element),
+        NS.drawing,
+        'tbl'
+      )[0];
+      const props = table && directChildren(table, NS.drawing, 'tblPr')[0];
+      for (const [field, name] of [
+        ['firstRow', 'firstRow'],
+        ['lastRow', 'lastRow'],
+        ['firstColumn', 'firstCol'],
+        ['lastColumn', 'lastCol'],
+        ['bandColumn', 'bandCol'],
+        ['bandRow', 'bandRow']
+      ] as const) {
+        const value = command[field];
+        if (value === undefined) continue;
+        const actual = props && ['1', 'true'].includes(attr(props, name) ?? '');
+        if (actual !== value) return 'fail';
+      }
+      if (command.styleId !== undefined) {
+        const node = props && directChildren(props, NS.drawing, 'tableStyleId')[0];
+        const actual = node
+          ? node.children
+              .filter((child) => child.kind === 'text')
+              .map((child) => (child.kind === 'text' ? child.text : ''))
+              .join('')
+              .trim()
+          : '';
+        if (actual !== command.styleId) return 'fail';
+      }
     }
     if (command.type === 'setTableColumnWidth') {
       const table = elementsByNs(

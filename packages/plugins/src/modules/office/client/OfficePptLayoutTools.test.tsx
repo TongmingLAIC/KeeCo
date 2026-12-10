@@ -364,3 +364,66 @@ it('opens the outline after the layout control and navigates to a slide', async 
   expect(onSelectSlide).toHaveBeenCalledWith(1);
   expect(outline.getAttribute('aria-expanded')).toBe('false');
 });
+
+it('restyles a table from the style gallery and banding toggles', () => {
+  const apply = vi.fn();
+  const table: OfficeElement = {
+    elementId: 'table-1',
+    name: 'Table',
+    text: '',
+    kind: 'table',
+    capability: 'editableVerified',
+    transformEditable: true,
+    xEmu: 0,
+    yEmu: 0,
+    cxEmu: 3_600_000,
+    cyEmu: 1_000_000,
+    paragraphs: [],
+    cells: [{ row: 0, column: 0, text: 'A', editable: true }],
+    tableGeometry: { headerRows: 1, rowHeights: [1_000_000], columnWidths: [1_800_000] },
+    tableStyle: {
+      styleId: '{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}',
+      firstRow: true,
+      lastRow: false,
+      firstColumn: false,
+      lastColumn: false,
+      bandColumn: false,
+      bandRow: true
+    }
+  };
+  render(
+    <OfficePptAdvancedTools
+      session={
+        { apply, values: {}, document: { result: { inspect: {} } } } as unknown as OfficeSession
+      }
+      slide={{ slideId: 'slide-1', elements: [table], layout: 'bullets' }}
+      element={table}
+      pageWidth={9144000}
+      pageHeight={5143500}
+    />
+  );
+  fireEvent.click(screen.getByText('编辑表格内容'));
+  const gallery = screen.getByRole('group', { name: '表格样式' });
+  // The table's current style is pressed; choosing another dispatches setTableStyle.
+  expect(
+    within(gallery)
+      .getByRole('button', { name: '中等样式 2 - 强调 1' })
+      .getAttribute('aria-pressed')
+  ).toBe('true');
+  fireEvent.click(within(gallery).getByRole('button', { name: '主题表格样式' }));
+  expect(apply).toHaveBeenLastCalledWith(
+    'table-style:table-1:{A7C3E1B2-4D55-4F10-9B6E-0C8F2A91D4E7}',
+    [
+      {
+        type: 'setTableStyle',
+        elementId: 'table-1',
+        styleId: '{A7C3E1B2-4D55-4F10-9B6E-0C8F2A91D4E7}'
+      }
+    ]
+  );
+  // Toggling a banding flag sends only that boolean, letting the rest persist.
+  fireEvent.click(within(gallery).getByRole('checkbox', { name: '标题行' }));
+  expect(apply).toHaveBeenLastCalledWith('table-style:table-1:firstRow', [
+    { type: 'setTableStyle', elementId: 'table-1', firstRow: false }
+  ]);
+});
