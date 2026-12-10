@@ -102,6 +102,7 @@ export function OfficeSheetTools({
   onDataValidation,
   onConditionalFormat,
   onHyperlink,
+  onNameManager,
   onPrint
 }: {
   format?: XlsxCellFormat;
@@ -144,6 +145,8 @@ export function OfficeSheetTools({
   onConditionalFormat?: () => void;
   /** Open the hyperlink dialog for one cell; absent keeps 链接 as a placeholder. */
   onHyperlink?: (cell: string) => void;
+  /** Open the workbook name-manager dialog (公式 → 名称管理). */
+  onNameManager?: () => void;
   /** Open the print preview; absent keeps 打印 as a roadmap placeholder. */
   onPrint?: () => void;
   session: OfficeSession;
@@ -932,7 +935,16 @@ export function OfficeSheetTools({
               {
                 key: 'formula',
                 label: interfaceCopy('公式'),
-                children: officeSheetFormulaItems(insertFunction, formulaDisabled)
+                children: officeSheetFormulaItems(
+                  insertFunction,
+                  formulaDisabled,
+                  onNameManager
+                    ? {
+                        open: onNameManager,
+                        disabled: locked || !commands.includes('setDefinedName')
+                      }
+                    : undefined
+                )
               },
               {
                 key: 'view',
