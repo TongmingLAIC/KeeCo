@@ -183,3 +183,92 @@ if (existsSync(databaseConfig)) {
     return new PgGatewayApiKeyStore(pool!);
   });
 }
+
+describe('gateway key service fail-closed guards (in-memory)', () => {
+  it('fails closed when expiresAt or rotationDueAt is unparseable', async () => {
+    const store = new InMemoryGatewayApiKeyStore();
+    const service = new GatewayKeyService(store);
+    const badExpiry = await service.create({
+      tenantId: 't1',
+      name: 'corrupt-expiry',
+      expiresAt: 'not-a-timestamp'
+    });
+    await expect(service.verify(badExpiry.token)).rejects.toSatisfy(
+      (e: unknown) => e instanceof GatewayKeyError && e.code === 'gateway_key_expired'
+    );
+    await expect(service.inspect('t1', badExpiry.key.id)).rejects.toSatisfy(
+      (e: unknown) => e instanceof GatewayKeyError && e.code === 'gateway_key_expired'
+    );
+
+    const badRotation = await service.create({ tenantId: 't1', name: 'corrupt-rotation' });
+    await store.update('t1', badRotation.key.id, {
+      rotationDueAt: 'not-a-timestamp',
+      updatedAt: '2026-01-01T00:00:00.000Z'
+    });
+    await expect(service.verify(badRotation.token)).rejects.toSatisfy(
+      (e: unknown) => e instanceof GatewayKeyError && e.code === 'gateway_key_rotation_due'
+    );
+    await expect(service.inspect('t1', badRotation.key.id)).rejects.toSatisfy(
+      (e: unknown) => e instanceof GatewayKeyError && e.code === 'gateway_key_rotation_due'
+    );
+  });
+
+  it('fails closed in verifyRotationLink when held or proposed scopes are malformed', async () => {
+    const store = new InMemoryGatewayApiKeyStore();
+    const service = new GatewayKeyService(store);
+    const now = '2026-01-01T00:00:00.000Z';
+    await store.insert({
+      id: 'proposed-unrestricted',
+      tenantId: 't1',
+      userId: null,
+      name: 'proposed',
+      tokenPreview: 'lkdg_prop…0002',
+      tokenHash: hashGatewayToken('lkdg_prop_token_00000000000000000002'),
+      scopes: {},
+      status: 'active',
+      expiresAt: null,
+      lastUsedAt: null,
+      revokedAt: null,
+      createdAt: now,
+      updatedAt: now,
+      serviceAccountId: 'sa-1',
+      purpose: 'general',
+      appKind: 'api_key',
+      rotationDueAt: null,
+      replacementKeyId: null,
+      hashScheme: CURRENT_HASH_SCHEME
+    });
+    await store.insert({
+      id: 'held-malformed',
+      tenantId: 't1',
+      userId: null,
+      name: 'held',
+      tokenPreview: 'lkdg_held…0001',
+      tokenHash: hashGatewayToken('lkdg_held_token_00000000000000000001'),
+      scopes: { endpoints: 'chat' },
+      status: 'active',
+      expiresAt: null,
+      lastUsedAt: null,
+      revokedAt: null,
+      createdAt: now,
+      updatedAt: now,
+      serviceAccountId: 'sa-1',
+      purpose: 'general',
+      appKind: 'api_key',
+      rotationDueAt: null,
+      replacementKeyId: 'proposed-unrestricted',
+      hashScheme: CURRENT_HASH_SCHEME
+    });
+    const verdict = await service.verifyRotationLink({
+      tenantId: 't1',
+      subjectId: 'sa-1',
+      heldCredentialId: 'held-malformed',
+      proposedCredentialId: 'proposed-unrestricted'
+    });
+    expect(verdict).toEqual({
+      ok: false,
+      reason: 'scope_expansion',
+      proposedCredentialId: 'proposed-unrestricted'
+    });
+  });
+});

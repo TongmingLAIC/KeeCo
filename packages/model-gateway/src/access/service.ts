@@ -222,18 +222,20 @@ export class GatewayKeyService {
     if (record.status !== 'active') {
       throw new GatewayKeyError('gateway_key_revoked', 'gateway API key has been revoked');
     }
-    if (record.expiresAt !== null && new Date(record.expiresAt).getTime() <= now.getTime()) {
-      throw new GatewayKeyError('gateway_key_expired', 'gateway API key has expired');
+    if (record.expiresAt !== null) {
+      const expiresAtMs = Date.parse(record.expiresAt);
+      if (!Number.isFinite(expiresAtMs) || expiresAtMs <= now.getTime()) {
+        throw new GatewayKeyError('gateway_key_expired', 'gateway API key has expired');
+      }
     }
-    if (
-      record.rotationDueAt !== null &&
-      record.rotationDueAt !== undefined &&
-      new Date(record.rotationDueAt).getTime() <= now.getTime()
-    ) {
-      throw new GatewayKeyError(
-        'gateway_key_rotation_due',
-        'gateway API key rotation overlap window has closed'
-      );
+    if (record.rotationDueAt !== null && record.rotationDueAt !== undefined) {
+      const rotationDueAtMs = Date.parse(record.rotationDueAt);
+      if (!Number.isFinite(rotationDueAtMs) || rotationDueAtMs <= now.getTime()) {
+        throw new GatewayKeyError(
+          'gateway_key_rotation_due',
+          'gateway API key rotation overlap window has closed'
+        );
+      }
     }
   }
 
@@ -351,7 +353,7 @@ export class GatewayKeyService {
       // HELD dimension is "no restriction recorded" (nothing to widen); a
       // non-empty held dimension demands a non-empty, subset proposed one —
       // dropping to empty would mean unrestricted, i.e. WIDER.
-      const dims: Array<[readonly string[], readonly string[]]> = [
+      const dims: Array<[readonly string[] | null, readonly string[] | null]> = [
         [keyArray(held.scopes, 'names'), keyArray(proposed.scopes, 'names')],
         [keyArray(held.scopes, 'endpoints'), keyArray(proposed.scopes, 'endpoints')],
         [keyArray(held.scopes, 'models'), keyArray(proposed.scopes, 'models')],
@@ -359,6 +361,9 @@ export class GatewayKeyService {
         [keyArray(held.scopes, 'ipAllowlist'), keyArray(proposed.scopes, 'ipAllowlist')]
       ];
       for (const [heldDim, proposedDim] of dims) {
+        if (heldDim === null || proposedDim === null) {
+          return { ok: false, reason: 'scope_expansion', proposedCredentialId: proposedId };
+        }
         if (heldDim.length === 0) continue;
         if (proposedDim.length === 0) {
           return { ok: false, reason: 'scope_expansion', proposedCredentialId: proposedId };
@@ -397,9 +402,11 @@ export class GatewayKeyService {
 }
 
 /** Scope-array reader over the 0010 scopes jsonb convention. */
-function keyArray(scopes: Record<string, unknown>, key: string): string[] {
+function keyArray(scopes: Record<string, unknown>, key: string): string[] | null {
   const value = scopes[key];
-  return Array.isArray(value) ? value.map((entry) => String(entry)) : [];
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || !value.every((entry) => typeof entry === 'string')) return null;
+  return value;
 }
 
 export type GatewayRotationLinkReason =
