@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { agentAuthoringPrincipal } from './agent-store-publication.js';
 import type { SqlHighlights } from '@keeco/highlights';
 import { KNOWLEDGE_PERM_CONTENT_MANAGE, type KnowledgeService } from '@keeco/plugins/knowledge';
 import type { SkillsAdmin, SkillsHost } from '@keeco/plugins/skills';
@@ -43,6 +44,9 @@ import { registerSessionPluginRoutes } from './session-plugins.js';
 import { registerSessionSurfaceRoutes } from './session-surfaces.js';
 import { registerSessionRecommendationRoutes } from './session-recommendations.js';
 import { registerSessionSkillRoutes } from './session-skills.js';
+import { registerSkillRoutes } from './skill.js';
+import { registerSkillHubRoutes } from './skill-hub.js';
+import { registerSkillStorePublication } from './skill-store-publication.js';
 import { registerTelemetryRoutes } from './telemetry.js';
 import { registerUIPluginState } from './ui-plugin-state.js';
 import { registerWorkspaceSearchRoutes } from './workspace-search.js';
@@ -153,6 +157,49 @@ const domains = {
       workspaceId: host.workspaceId,
       actor: host.principal
     }),
+  /**
+   * The skill catalog, the skill hub and store publication. The host supplies
+   * its own judgment of a skill permission: tenant permission is not ownership.
+   */
+  skills: (
+    app: FastifyInstance,
+    host: Host,
+    options: {
+      authorize: Options<typeof registerSkillRoutes>['authorize'];
+      catalog: Omit<
+        Options<typeof registerSkillRoutes>,
+        'authorize' | 'resolveActor' | 'authoringPrincipal'
+      >;
+      hub: Omit<Options<typeof registerSkillHubRoutes>, 'authorize' | 'resolveActor'>;
+      publication: {
+        skills: Parameters<typeof registerSkillStorePublication>[1];
+        source: Parameters<typeof registerSkillStorePublication>[2];
+        services: Parameters<typeof registerSkillStorePublication>[3];
+        current: Parameters<typeof registerSkillStorePublication>[4];
+      } | null;
+    }
+  ) => {
+    const { authorize, publication } = options;
+    if (publication)
+      registerSkillStorePublication(
+        app,
+        publication.skills,
+        publication.source,
+        publication.services,
+        publication.current
+      );
+    registerSkillRoutes(app, {
+      ...options.catalog,
+      authoringPrincipal: agentAuthoringPrincipal,
+      authorize,
+      resolveActor: host.actor
+    });
+    registerSkillHubRoutes(app, {
+      ...options.hub,
+      authorize,
+      resolveActor: (request) => host.principal(request) ?? host.actor(request)
+    });
+  },
   skillUpgrades: (
     app: FastifyInstance,
     host: Host,
