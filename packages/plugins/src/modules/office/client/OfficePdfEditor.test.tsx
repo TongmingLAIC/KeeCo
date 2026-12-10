@@ -461,6 +461,33 @@ it('keeps note drafts across page navigation and saves the captured PDF coordina
   );
 });
 
+it('rotates the current PDF page both clockwise and counter-clockwise', async () => {
+  documentView.result!.inspect!.pageRotationEditable = true;
+  await openPDF();
+  fireEvent.click(screen.getByRole('button', { name: '逆时针旋转页面' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        documentId: 'pdf',
+        commands: [{ type: 'rotatePdfPage', page: 1, degrees: -90 }]
+      }),
+      expect.any(String)
+    )
+  );
+  fireEvent.click(screen.getByRole('button', { name: '旋转页面' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        documentId: 'pdf',
+        commands: [{ type: 'rotatePdfPage', page: 1, degrees: 90 }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('continues typing into the same native note after a save instead of creating a duplicate', async () => {
   const writes: Record<string, unknown>[] = [];
   vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {

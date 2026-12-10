@@ -801,6 +801,11 @@
   pointer-events: auto;
   flex: 0 0 auto;
 }
+.office-pdf-rotate-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
 @container workspace (max-width: 560px) {
   .office-pdf-editor .office-pdf-command-label {
     display: none;
