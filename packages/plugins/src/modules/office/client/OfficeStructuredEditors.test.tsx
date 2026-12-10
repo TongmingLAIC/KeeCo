@@ -20,6 +20,17 @@ import { wordFontFamily } from './OfficeWordText';
 import { EditorDraftScope } from './editorDraftStorage';
 import { OfficeViewActive } from './officeViewState';
 
+vi.mock('@keeco/shared/interfaceCopy', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/interfaceCopy')>();
+  return {
+    ...actual,
+    interfaceCopy: (
+      message: string,
+      values: Record<string, string | number | null | undefined> = {}
+    ) => message.replace(/{{(\w+)}}/g, (match, key: string) => String(values[key] ?? match))
+  };
+});
+
 vi.mock('@keeco/plugins/documents/client/api/office', async (importOriginal) => {
   const actual =
     await importOriginal<typeof import('@keeco/plugins/documents/client/api/office')>();
@@ -5958,6 +5969,31 @@ it('opens the read-only slideshow from the ribbon View menu and pages through it
   expect(within(dialog).getByText('2 / 2')).toBeTruthy();
   fireEvent.keyDown(document, { key: 'Escape' });
   await waitFor(() => expect(screen.queryByRole('dialog', { name: '文档演示' })).toBeNull());
+});
+
+it('shows live word, paragraph and table counts from the ribbon View menu', async () => {
+  view.result!.inspect = {
+    ...view.result!.inspect,
+    blocks: [
+      { blockId: 'p1', type: 'paragraph', text: '第一段文字', editable: true },
+      { blockId: 'p2', type: 'paragraph', text: '第二段 ab', editable: true },
+      { blockId: 't1', type: 'table', editable: false },
+      { blockId: 'c1', type: 'cell', text: '单元格', editable: true }
+    ]
+  };
+  render(<OfficeDocumentEditor documentId="word" name="字数.docx" onClose={() => {}} />);
+  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  await chooseWordToolbar('专业工具栏');
+  fireEvent.click(screen.getByRole('tab', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('button', { name: '字数统计' }));
+  const dialog = await screen.findByRole('dialog');
+  // Paragraph and table-cell text is included; whitespace is removed for the second count.
+  expect(within(dialog).getByText('14')).toBeTruthy();
+  expect(within(dialog).getByText('13')).toBeTruthy();
+  expect(within(dialog).getByText('段落数')).toBeTruthy();
+  expect(within(dialog).getByText('3')).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 });
 
 it('keeps the Insert menu 目录 entry inactive when the document has no headings', async () => {

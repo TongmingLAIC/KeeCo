@@ -1,7 +1,7 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { TextInput } from '@keeco/components/basic/TextFields';
-import { Button as TextButton, OutlineButton, Dropdown } from '@keeco/components/basic';
+import { Button as TextButton, OutlineButton, Dropdown, Modal } from '@keeco/components/basic';
 import {
   Menu,
   ChevronDown,
@@ -34,7 +34,8 @@ import {
   FileText,
   ZoomIn,
   Percent,
-  Play
+  Play,
+  Sigma
 } from 'lucide-react';
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -231,6 +232,7 @@ export function OfficeWordTools({
   const [ribbonTab, setRibbonTab] = useState('开始');
   const [menuOpen, setMenuOpen] = useState(false);
   const [pageSettingsOpen, setPageSettingsOpen] = useState(false);
+  const [wordCountOpen, setWordCountOpen] = useState(false);
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const pageSettingsTrigger = useRef<HTMLButtonElement>(null);
   useEffect(
@@ -751,6 +753,12 @@ export function OfficeWordTools({
           },
           { key: 'scale-100', label: interfaceCopy('显示100%'), icon: Percent, disabled: !onZoom },
           {
+            key: 'word-count',
+            label: interfaceCopy('字数统计'),
+            icon: Sigma,
+            groupStart: true
+          },
+          {
             key: 'presentation',
             label: interfaceCopy('开始演示'),
             icon: Play,
@@ -795,6 +803,11 @@ export function OfficeWordTools({
       // Zoom is a view action, so it stays available while the document is locked.
       if (key === 'scale-100') {
         onZoom?.(100);
+        return;
+      }
+      // Word count only reads the live draft, so it works while the document is locked.
+      if (key === 'word-count') {
+        setWordCountOpen(true);
         return;
       }
       if (key.startsWith('scale:')) {
@@ -1359,6 +1372,16 @@ export function OfficeWordTools({
           }}
         />
       ) : null}
+      {wordCountOpen && active ? (
+        <WordCountDialog
+          blocks={blocks}
+          textOf={textOf}
+          onClose={() => {
+            setWordCountOpen(false);
+            requestAnimationFrame(() => menuTrigger.current?.focus());
+          }}
+        />
+      ) : null}
       {toolbarNotice}
       <div className="office-word-workspace">
         {stylePane?.open ? (
@@ -1517,5 +1540,64 @@ export function OfficeWordTools({
         {children}
       </div>
     </>
+  );
+}
+
+/** A read-only word count over the live draft: characters, non-space
+ *  characters, paragraphs and tables, mirroring Word's 字数统计 dialog. */
+function WordCountDialog({
+  blocks,
+  textOf,
+  onClose
+}: {
+  blocks: DocxBlock[];
+  textOf: (block: DocxBlock) => string;
+  onClose: () => void;
+}) {
+  useInterfaceLanguage();
+  let characters = 0;
+  let charactersNoSpaces = 0;
+  let paragraphs = 0;
+  let tables = 0;
+  for (const block of blocks) {
+    if (block.type === 'table') {
+      tables += 1;
+      continue;
+    }
+    if (block.type !== 'paragraph' && block.type !== 'cell') continue;
+    paragraphs += 1;
+    const text = textOf(block);
+    characters += text.length;
+    charactersNoSpaces += text.replace(/\s/g, '').length;
+  }
+  const rows: [string, number][] = [
+    ['字数', characters],
+    ['字符数（不计空格）', charactersNoSpaces],
+    ['段落数', paragraphs],
+    ['表格数', tables]
+  ];
+  return (
+    <Modal
+      title={interfaceCopy('字数统计')}
+      open
+      centered
+      overlaySize="compact"
+      onCancel={onClose}
+      destroyOnHidden
+      footer={
+        <TextButton type="primary" onClick={onClose}>
+          {interfaceCopy('关闭')}
+        </TextButton>
+      }
+    >
+      <dl className="office-word-word-count" aria-label={interfaceCopy('字数统计')}>
+        {rows.map(([label, value]) => (
+          <div key={label} className="office-word-word-count-row">
+            <dt>{interfaceCopy(label)}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </Modal>
   );
 }
