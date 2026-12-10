@@ -15,6 +15,8 @@ import { newEntityId } from '@keeco/ids';
 import { sessionRunner } from './fixtures/data-plugin/session.js';
 import { openLocalPluginHost } from '../apps/api/src/local-plugin-platform.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
+import { registerPluginMarketRoutes } from '../apps/api/src/plugin-market.js';
+import { registerStandardPluginRoutes } from '../apps/api/src/standard-plugin-import.js';
 const keys = generateKeyPairSync('ed25519');
 const actor = { tenantId: newEntityId(), subjectId: newEntityId(), subjectKind: 'user' as const };
 let artifacts: ArtifactService;
@@ -31,6 +33,10 @@ async function open(sealedContext?: () => Promise<StandardResourceContext | null
   app = Fastify();
   const meta = await openSqliteArtifactMetaStore(db);
   host = await openLocalPluginHost({
+    product: {
+      standardPlugins: (options) => registerStandardPluginRoutes(app, options),
+      pluginMarket: (options) => registerPluginMarketRoutes(app, options)
+    },
     app,
     database: db,
     artifacts: (references) =>

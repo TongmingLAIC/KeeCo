@@ -1,3 +1,27 @@
+import { registerAgentAttachmentRoutes } from './agent-attachments.js';
+import { registerAsrRoutes } from './asr.js';
+import { registerInteractionViewRoute } from './interaction-ws.js';
+import { registerFileRoutes } from './files.js';
+import { registerDocumentCollaborationRoutes } from './document-collaboration.js';
+import { registerPluginMarketRoutes } from './plugin-market.js';
+import { registerStandardPluginRoutes } from './standard-plugin-import.js';
+import { registerMcpAdminRoutes } from './mcp-admin.js';
+import { registerMemoryLibraryContent } from './memory-library-content.js';
+import { registerAgentPluginRoutes } from './agent-plugins.js';
+import { registerWorkflowRoutes } from './workflows.js';
+import { registerWorkflowPluginResolutionRoutes } from './workflow-plugin-resolutions.js';
+import { registerAgentPlatformRoutes } from './agent-platform.js';
+import { registerAgentLifecycleRoutes } from './agent-lifecycle.js';
+import { registerAgentCenterRoutes } from './agent-center.js';
+import { registerAgentCandidateConfigurationRoutes } from './agent-candidate-configuration.js';
+import { registerAgentInstallationConfigurationRoutes } from './agent-installation-configuration.js';
+import { registerAgentNativeBuildRoutes } from './agent-native-build.js';
+import { registerAgentPluginResolutionRoutes } from './agent-plugin-resolutions.js';
+import { registerAgentSessionDebugRoutes } from './agent-session-debug.js';
+import { registerConnectionsV1Routes } from './connections-v1.js';
+import { registerDelegationTransportRoutes } from './delegation-transport.js';
+import { registerDelegationViewRoutes } from './delegation-view.js';
+import { registerInteractionRoutes } from './interaction-routes.js';
 import type { FastifyInstance } from 'fastify';
 import { agentAuthoringPrincipal } from './agent-store-publication.js';
 import type { SqlHighlights } from '@keeco/highlights';
@@ -11,6 +35,7 @@ import { registerConnectorRoutes } from './connectors.js';
 import { registerEnterpriseCodeRoutes } from './enterprise-codes.js';
 import { registerFeishuPermissionRoutes } from './feishu-plugin-permissions.js';
 import { registerGenuiRoutes } from './genui.js';
+import { registerAutomationRoutes } from './automations.js';
 import { registerHighlightsRoutes, type HighlightsRouteOptions } from './highlights.js';
 import { dataOwnerOf, requestOwner, type Host, type StoredHost } from './host.js';
 import { registerHumanDecisionRoutes } from './human-decisions.js';
@@ -19,10 +44,13 @@ import { registerManagementSessionMonitor } from './management-session-monitor.j
 import { registerModelCatalogRoutes } from './model-catalog.js';
 import { registerModelStorePublication } from './model-store-publication.js';
 import { registerNotificationRoutes } from './notifications.js';
+import { registerOfficeTemplateRoutes } from './office-template-routes.js';
+import { registerOfficeUseWriteRoutes } from './office-use-writes.js';
 import { registerOutboundEnrollmentRoutes } from './outbound-enrollment.js';
 import { registerPersonalTodoRoutes } from './personal-todos.js';
 import type { PluginClientAssets } from './plugin-client-assets.js';
 import { registerPluginResourceRoutes } from './plugin-resources.js';
+import { registerPluginToolRoutes } from './plugin-tools.js';
 import { registerProjectRoutes } from './projects.js';
 import { registerRepositoryCloneRoutes } from './repository-clones.js';
 import {
@@ -38,7 +66,9 @@ import { sessionApplicationFor } from './session-application-policy.js';
 import { registerSessionEventRoutes, type SessionEventRouteOptions } from './session-events.js';
 import { registerSessionFeedbackRoutes } from './session-feedback.js';
 import type { SessionMeetings } from './session-meetings.js';
+import { registerSessionCreatorRoutes } from './session-creators.js';
 import { registerSessionGoalRoutes } from './session-goals.js';
+import { registerSessionOptimizationRoutes } from './session-optimizations.js';
 import { registerSessionMemberRoutes } from './session-members.js';
 import { registerSessionPluginRoutes } from './session-plugins.js';
 import { registerSessionSurfaceRoutes } from './session-surfaces.js';
@@ -66,6 +96,21 @@ const plain =
   <A extends unknown[]>(register: (app: FastifyInstance, ...args: A) => unknown) =>
   (app: FastifyInstance, _host: Host, ...args: A) =>
     register(app, ...args);
+
+/** A domain a host may mount inside its own encapsulated scope, where it adds its transport hooks. */
+const scoped =
+  <O>(register: (app: FastifyInstance, options: O) => unknown) =>
+  (
+    app: FastifyInstance,
+    _host: Host,
+    options: O,
+    within?: (mount: (routes: FastifyInstance) => void) => unknown
+  ) =>
+    within
+      ? within((routes) => {
+          register(routes, options);
+        })
+      : register(app, options);
 
 /**
  * Every product domain both hosts serve, mounted in this order by one
@@ -247,6 +292,35 @@ const domains = {
     options: Omit<Options<typeof registerNotificationRoutes>, 'resolveActor'>
   ) => registerNotificationRoutes(app, { ...options, resolveActor: host.actor }),
   runtimeModes: plain(registerRuntimeModeRoutes),
+  sessionCreator: (
+    app: FastifyInstance,
+    host: Host,
+    options: Omit<Options<typeof registerSessionCreatorRoutes>, 'resolveActor'>
+  ) => registerSessionCreatorRoutes(app, { ...options, resolveActor: host.actor }),
+  sessionOptimization: (
+    app: FastifyInstance,
+    host: Host,
+    options: Omit<Options<typeof registerSessionOptimizationRoutes>, 'resolveActor'>
+  ) => registerSessionOptimizationRoutes(app, { ...options, resolveActor: host.actor }),
+  officeUseWrites: (
+    app: FastifyInstance,
+    host: Host,
+    options: Omit<Options<typeof registerOfficeUseWriteRoutes>, 'resolveActor'>
+  ) => registerOfficeUseWriteRoutes(app, { ...options, resolveActor: host.actor }),
+  officeTemplates: plain(registerOfficeTemplateRoutes),
+  pluginTools: plain(registerPluginToolRoutes),
+  automation: (
+    app: FastifyInstance,
+    host: Host,
+    options: Omit<Options<typeof registerAutomationRoutes>, 'resolveActor'>
+  ) =>
+    registerAutomationRoutes(app, {
+      ...options,
+      resolveActor: (request) => {
+        const actor = host.actor(request);
+        return actor ? { tenantId: actor.tenantId, userId: actor.userId } : null;
+      }
+    }),
   /** Session members, surfaces and goals, and the generated interfaces they share. */
   sessionCapabilities: (
     app: FastifyInstance,
@@ -341,7 +415,31 @@ const domains = {
       codes,
       authorize: host.manages,
       resolveActor: host.manager
-    })
+    }),
+  agentAttachments: scoped(registerAgentAttachmentRoutes),
+  asr: scoped(registerAsrRoutes),
+  interactionView: scoped(registerInteractionViewRoute),
+  files: plain(registerFileRoutes),
+  documentCollaboration: plain(registerDocumentCollaborationRoutes),
+  pluginMarket: plain(registerPluginMarketRoutes),
+  standardPlugins: plain(registerStandardPluginRoutes),
+  mcpAdmin: plain(registerMcpAdminRoutes),
+  memoryLibraryContent: plain(registerMemoryLibraryContent),
+  agentPlugins: plain(registerAgentPluginRoutes),
+  workflows: plain(registerWorkflowRoutes),
+  workflowPluginResolution: plain(registerWorkflowPluginResolutionRoutes),
+  agentPlatform: plain(registerAgentPlatformRoutes),
+  agentLifecycle: plain(registerAgentLifecycleRoutes),
+  agentCenter: plain(registerAgentCenterRoutes),
+  agentCandidateConfiguration: plain(registerAgentCandidateConfigurationRoutes),
+  agentInstallationConfiguration: plain(registerAgentInstallationConfigurationRoutes),
+  agentNativeBuild: plain(registerAgentNativeBuildRoutes),
+  agentPluginResolution: plain(registerAgentPluginResolutionRoutes),
+  agentSessionDebug: plain(registerAgentSessionDebugRoutes),
+  connections: plain(registerConnectionsV1Routes),
+  delegationTransport: plain(registerDelegationTransportRoutes),
+  delegationViews: plain(registerDelegationViewRoutes),
+  interaction: plain(registerInteractionRoutes)
 } satisfies Record<string, (app: FastifyInstance, host: Host, ...args: never[]) => unknown>;
 
 type Supply<E> = E extends (app: FastifyInstance, host: Host, ...args: infer A) => unknown

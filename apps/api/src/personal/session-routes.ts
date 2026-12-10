@@ -1088,6 +1088,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
     );
     if (d.localAgents)
       d.localAutomation = await openLocalAutomation({
+        routes: d.product.automation,
         ...(residentAgentStore ? { signals: localAutomationSignals } : {}),
         projects,
         composition: d.runtime.composition,

@@ -1,14 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import type { ArtifactService, ArtifactMetaStore } from '@keeco/artifacts';
 import { DocumentHostAttachments } from './document-attachments.js';
-import {
-  registerAgentAttachmentRoutes,
-  type AgentAttachmentRouteOptions
-} from './agent-attachments.js';
+import { type AgentAttachmentRouteOptions } from './agent-attachments.js';
+import type { ProductDomains } from './shared-domains.js';
 
 /** The personal byte owner serves the same authenticated attachment contract. */
 export function mountLocalAgentAttachments(
   app: FastifyInstance,
+  routes: ProductDomains['agentAttachments'],
   service: ArtifactService,
   meta: ArtifactMetaStore,
   extractAttachmentText?: AgentAttachmentRouteOptions['extractAttachmentText'],
@@ -21,19 +20,8 @@ export function mountLocalAgentAttachments(
     meta,
     admission ? 'retire-on-interruption' : undefined
   );
-  app.register(async (routes) => {
-    routes.addContentTypeParser(
-      /^multipart\/form-data/i,
-      { parseAs: 'buffer', bodyLimit: 30 * 1024 * 1024 },
-      (_request, body, done) => done(null, body)
-    );
-    routes.addHook('onRequest', async (request, reply) => {
-      if (request.method === 'POST' && !request.headers.origin)
-        return reply
-          .code(403)
-          .send({ error: { code: 'local_origin_required', message: '需要本机应用来源。' } });
-    });
-    registerAgentAttachmentRoutes(routes, {
+  routes(
+    {
       ...(admission ? { admission } : {}),
       ...(publication ? { publication } : {}),
       ...(documentAccess ? { documentAccess } : {}),
@@ -47,6 +35,21 @@ export function mountLocalAgentAttachments(
           return { ...result, id: result.artifactId ?? result.id };
         }
       }
-    });
-  });
+    },
+    (mount) =>
+      app.register(async (routes) => {
+        routes.addContentTypeParser(
+          /^multipart\/form-data/i,
+          { parseAs: 'buffer', bodyLimit: 30 * 1024 * 1024 },
+          (_request, body, done) => done(null, body)
+        );
+        routes.addHook('onRequest', async (request, reply) => {
+          if (request.method === 'POST' && !request.headers.origin)
+            return reply
+              .code(403)
+              .send({ error: { code: 'local_origin_required', message: '需要本机应用来源。' } });
+        });
+        mount(routes);
+      })
+  );
 }

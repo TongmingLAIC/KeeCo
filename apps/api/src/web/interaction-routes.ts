@@ -11,7 +11,6 @@ import {
 import { registerInteractionComputerUseStatusRoute } from '../interaction-computer-use.js';
 import { withTakeoverNotification } from '../interaction-notify.js';
 import { registerInteractionOpsRoutes } from '../interaction-ops.js';
-import { registerInteractionRoutes } from '../interaction-routes.js';
 import { defineNativeToolDefinitions } from '@keeco/execution-plane';
 import { newEntityId } from '@keeco/ids';
 import type { InteractionServicesScope } from './interaction-services.js';
@@ -48,7 +47,7 @@ export async function mountInteractionRoutes(d: InteractionServicesScope) {
     runStore,
     runtime
   } = d;
-  registerInteractionRoutes(app, {
+  d.product.interaction({
     ...(humanLauncher ? { launch: humanLauncher } : {}),
     ...(computerUsePlugin ? { apps: () => computerUsePlugin.provider.applications() } : {}),
     portFor: (accountId) =>

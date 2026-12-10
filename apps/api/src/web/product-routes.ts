@@ -1,7 +1,6 @@
 import { CapabilityPermissions } from '@keeco/execution-plane';
-import { registerAgentSessionDebugRoutes } from '../agent-session-debug.js';
 import { agentAuthoringPrincipal, agentStorePublisher } from '../agent-store-publication.js';
-import { officeUseSessionReader, registerOfficeUseWriteRoutes } from '../office-use-writes.js';
+import { officeUseSessionReader } from '../office-use-writes.js';
 import {
   computerNativeToolSpecs,
   createComputerToolInvoker,
@@ -10,34 +9,23 @@ import {
 import { managementRequestContext, sameOrigin } from '../management-credentials.js';
 import { ChannelHostTokenSigner } from '@keeco/channels';
 import { defineNativeToolDefinitions } from '@keeco/execution-plane';
-import { registerAsrRoutes } from '../asr.js';
 import { registerChannelHostRoutes } from '../channel-host.js';
 import { registerChannelRoutes } from '../channels.js';
 import { registerDocumentHostRoutes } from '../document-host.js';
-import { PluginToolFailure, registerPluginToolRoutes } from '../plugin-tools.js';
+import { PluginToolFailure } from '../plugin-tools.js';
 import { WorkflowAuthorizationModeController } from '@keeco/plugins/agents';
-import { registerAgentAttachmentRoutes } from '../agent-attachments.js';
-import { registerAgentCandidateConfigurationRoutes } from '../agent-candidate-configuration.js';
 import { registerAgentCandidateEvidenceRoutes } from '../agent-candidate-evidence.js';
 import {
   coordinateReviewedAgentRelease,
   registerEnterpriseCreatorReviews
 } from '../enterprise-creator-reviews.js';
 import { registerAgentConstructionRoutes } from '../agent-construction.js';
-import { registerAgentInstallationConfigurationRoutes } from '../agent-installation-configuration.js';
-import { registerAgentLifecycleRoutes } from '../agent-lifecycle.js';
-import { registerAgentNativeBuildRoutes } from '../agent-native-build.js';
-import { registerAgentPlatformRoutes } from '../agent-platform.js';
-import { registerAgentPluginResolutionRoutes } from '../agent-plugin-resolutions.js';
 import { readAgentPublicationStatuses } from '../agent-release-grants.js';
 import { artifactsSkillAccess } from '../execution-binding.js';
 import { registerMatterHistoryRoutes } from '../matter-history.js';
 import { createOfficePluginToolInvoker } from '../office-invoker.js';
-import { registerOfficeTemplateRoutes } from '../office-template-routes.js';
 import { registerSessionMemoryRoutes } from '../session-memory.js';
 import { pgWorkflowHost } from '../workflow-host-pg.js';
-import { registerWorkflowPluginResolutionRoutes } from '../workflow-plugin-resolutions.js';
-import { registerWorkflowRoutes } from '../workflows.js';
 import { pgSessionStore } from '@keeco/plugins/sessions';
 import type { InteractionRoutesScope } from './interaction-routes.js';
 
@@ -75,7 +63,6 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
     enterpriseSpeechBinding,
     fileReadPolicy,
     hasTenantPermission,
-    host,
     installationConfiguration,
     interactionAccountDirectory,
     interactionActiveComputerResources,
@@ -162,7 +149,7 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
   // package") falls through to the first-party text tool so both owners
   // share one route. Every other failure (auth, validation, execution)
   // stays with its raising invoker — the fall-through is never a mask.
-  registerPluginToolRoutes(app, {
+  d.product.pluginTools({
     invoker:
       officeInvoker && textToolInvoker
         ? {
@@ -178,13 +165,12 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
           }
         : (textToolInvoker ?? officeInvoker)
   });
-  registerOfficeTemplateRoutes(app, {
+  d.product.officeTemplates({
     office: () => (d.officeHost && !d.officeHost.released ? d.officeHost : undefined)
   });
   if (pool && officeUseWrites && d.applicationPolicy)
-    registerOfficeUseWriteRoutes(app, {
+    d.product.officeUseWrites({
       writes: officeUseWrites,
-      resolveActor: host.actor,
       canReadSession: officeUseSessionReader(pgSessionStore(pool)),
       available: () => d.officeHost !== null && !d.officeHost.released,
       admit: (request, actor, read) =>
@@ -199,7 +185,7 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
   // Upload/detail/text and execution use the same owner-scoped Office
   // parser. Without this wire, binary uploads remain pending forever even
   // though the runtime can already extract their text.
-  registerAgentAttachmentRoutes(app, {
+  d.product.agentAttachments({
     ...(fileReadPolicy && d.applicationPolicy
       ? {
           admission: (request, actor, capability, args, action) =>
@@ -240,7 +226,7 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
   // reuses the interim catalog-admin role mapping until the identity task
   // publishes a resource-operation authorization port.
   if (asr) {
-    registerAsrRoutes(app, {
+    d.product.asr({
       ...(enterpriseSpeechBinding ? { enterpriseBinding: enterpriseSpeechBinding } : {}),
       service: asr,
       models: speechModels,
@@ -305,7 +291,7 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
   // Agent authoring (P12a): same member-capability rule — any authenticated
   // principal authors within their own tenant.
   if (agentPlatform) {
-    registerAgentPlatformRoutes(app, {
+    d.product.agentPlatform({
       ...(modelPins ? { modelPins } : {}),
       ...(pool
         ? {
@@ -342,7 +328,7 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
     });
   }
   if (agentLifecycle) {
-    registerAgentLifecycleRoutes(app, {
+    d.product.agentLifecycle({
       lifecycle: agentLifecycle,
       ...(residentAgentStore
         ? {
@@ -407,7 +393,7 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
     // `agent-debug.ts`) were retired with their consumer-free client chain in
     // the 2026-10 cycle (T9); debug conversations now enter exclusively
     // through the session-debug snapshot authority below.
-    registerAgentSessionDebugRoutes(app, agentSessionDebug, {
+    d.product.agentSessionDebug(agentSessionDebug, {
       // T8 调试历史: the PG session store's owner-scoped debug listing.
       // Same guard shape as the neighboring agent routes — the principal
       // is non-null because the route sits behind the session guard.
@@ -446,7 +432,7 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
     });
   }
   if (candidateConfigurations) {
-    registerAgentCandidateConfigurationRoutes(app, {
+    d.product.agentCandidateConfiguration({
       configurations: candidateConfigurations,
       resolveActor: async (request) => {
         const principal = request.sessionPrincipal;
@@ -466,7 +452,7 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
     });
   }
   if (candidatePluginResolutions) {
-    registerAgentPluginResolutionRoutes(app, {
+    d.product.agentPluginResolution({
       resolutions: candidatePluginResolutions,
       authorize: async (actor, permission, resource) => {
         if (await hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission))
@@ -494,7 +480,7 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
       }
     });
   }
-  if (nativeAgentBuild) registerAgentNativeBuildRoutes(app, nativeAgentBuild);
+  if (nativeAgentBuild) d.product.agentNativeBuild(nativeAgentBuild);
   if (candidateEvidence) {
     registerAgentCandidateEvidenceRoutes(app, {
       evidence: candidateEvidence,
@@ -515,7 +501,7 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
     });
   }
   if (installationConfiguration) {
-    registerAgentInstallationConfigurationRoutes(app, {
+    d.product.agentInstallationConfiguration({
       configuration: installationConfiguration,
       resolveActor: async (request) => {
         const principal = request.sessionPrincipal;
@@ -538,7 +524,7 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
   // bound-workflow pair lives here because a bind must prove the target
   // workflow exists in the same tenant.
   if (workflowAuthoring && workflowLifecycle && workflowDebug && pool) {
-    registerWorkflowRoutes(app, {
+    d.product.workflows({
       ...(modelPins ? { modelPins } : {}),
       authorize: async (actor, permission) =>
         hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
@@ -567,7 +553,7 @@ export async function mountProductRoutes(d: InteractionRoutesScope) {
     // resolution can never name an operation the live generation lacks.
     // The creator can configure their own candidate within their authorized workspace.
     if (candidatePluginResolutions) {
-      registerWorkflowPluginResolutionRoutes(app, {
+      d.product.workflowPluginResolution({
         resolutions: candidatePluginResolutions,
         liveCapabilityOf: livePluginCapabilityOf,
         resolveActor: async (request) => {

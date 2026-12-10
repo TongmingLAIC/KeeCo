@@ -877,6 +877,7 @@ export async function composeApplications(d: SessionResourcesScope) {
     resourceOwners: NonNullable<Parameters<typeof openLocalPluginHost>[0]['owners']> = {}
   ) => {
     d.pluginPlatform = await openLocalPluginHost({
+      product: d.product,
       ...(options.hostProfile !== 'mobile'
         ? { directory: { root: layout.pluginsDir, owner: resolveActor } }
         : {}),

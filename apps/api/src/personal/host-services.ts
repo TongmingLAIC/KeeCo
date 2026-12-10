@@ -65,7 +65,6 @@ import { delimiter, join, resolve as resolvePath } from 'node:path';
 import process from 'node:process';
 import { type LocalActor } from '../app-core.js';
 import { readHostBundle } from '../builtin-bundles.js';
-import { registerConnectionsV1Routes } from '../connections-v1.js';
 import { DocumentHostAttachments } from '../document-attachments.js';
 import { sqliteResidentAgentStore } from '../resident-agent-store.js';
 import { mountLocalAsr } from '../local-asr.js';
@@ -256,7 +255,7 @@ export async function composeHostServices(d: IdentityScope) {
         }
       });
     }
-    registerConnectionsV1Routes(app, {
+    d.product.connections({
       connections: d.runtime.context.connections,
       principalOf: keecoPrincipalOf,
       legacyList: async (scope) => {
@@ -373,6 +372,7 @@ export async function composeHostServices(d: IdentityScope) {
       );
     d.ttsSpeechList = ttsList;
     await mountLocalAsr(app, {
+      product: d.product,
       validateLegacyStream: async (actor) => {
         if (
           (await speechCatalog.getSecurityPolicy((actor.modelPrincipal ?? actor).tenantId))

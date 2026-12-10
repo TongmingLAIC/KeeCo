@@ -24,21 +24,22 @@ import type { SecretsBox } from '@keeco/secrets';
 import type { SqliteDatabase } from '@keeco/storage';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { join } from 'node:path';
-import { registerAgentPluginRoutes } from './agent-plugins.js';
 import type { CordisCatalogReader } from './cordis-plugin-views.js';
-import { McpInputDecisionRegistry, registerMcpAdminRoutes } from './mcp-admin.js';
+import { McpInputDecisionRegistry } from './mcp-admin.js';
 import { StandardMcpPluginCatalog } from './standard-mcp-catalog.js';
 import { StandardMcpSession } from './standard-mcp-session.js';
-import { libraryAccess, registerMemoryLibraryContent } from './memory-library-content.js';
+import { libraryAccess } from './memory-library-content.js';
 import { openExperienceIds } from './memory-library-experience-ids.js';
 import { customMcpSupply } from './custom-mcp-connector.js';
 import { MemoryStartError, hostedMemoryDeclaration } from '@keeco/plugins/memory/public';
 import { ownedMemoryLibraryComponent } from './memory-library-tools.js';
 import { localPluginOwner } from './local-plugin-owner.js';
+import type { ProductDomains } from './shared-domains.js';
 
 /** SQLite supplies durability and trusted identity; the lifecycle, MCP owner,
  * API routes, execution target and tool bridge are the shared implementations. */
 export async function openLocalStandardPlugins(options: {
+  product: Pick<ProductDomains, 'agentPlugins' | 'mcpAdmin' | 'memoryLibraryContent'>;
   stdioContributions?: readonly PluginStdioContribution[];
   app: FastifyInstance;
   database: SqliteDatabase;
@@ -338,7 +339,7 @@ export async function openLocalStandardPlugins(options: {
     async mount(cordisCatalog: CordisCatalogReader) {
       const standard = requireService();
       const resolveActor = (request: FastifyRequest) => request.localActor ?? null;
-      registerAgentPluginRoutes(app, {
+      options.product.agentPlugins({
         catalog,
         cordis: cordisCatalog,
         authorize: (actor) => options.authorize(actor),
@@ -350,8 +351,7 @@ export async function openLocalStandardPlugins(options: {
         }
       });
       if (session)
-        registerMemoryLibraryContent(
-          app,
+        options.product.memoryLibraryContent(
           session,
           async (request) => {
             const actor = resolveActor(request);
@@ -362,7 +362,7 @@ export async function openLocalStandardPlugins(options: {
           'trusted-local',
           await openExperienceIds(database)
         );
-      registerMcpAdminRoutes(app, {
+      options.product.mcpAdmin({
         owner,
         store,
         decisions,

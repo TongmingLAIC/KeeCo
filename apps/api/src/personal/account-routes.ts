@@ -87,6 +87,7 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
   });
   mountLocalAgentAttachments(
     app,
+    d.product.agentAttachments,
     artifacts,
     meta,
     d.attachmentParsing?.extractAttachmentText,
@@ -380,6 +381,7 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
   });
 
   await mountLocalDelegation({
+    product: d.product,
     app,
     config,
     database: d.database,

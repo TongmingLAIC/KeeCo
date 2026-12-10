@@ -39,14 +39,12 @@ import type {
   SessionDelegationStore
 } from '@keeco/plugins/sessions';
 import type { openLocalAgents } from './local-agents.js';
-import {
-  automationCreationSessions,
-  automationProjectGuard,
-  registerAutomationRoutes
-} from './automations.js';
+import { automationCreationSessions, automationProjectGuard } from './automations.js';
 import type { SessionApplicationGuard } from './session-application-policy.js';
+import type { ProductDomains } from './shared-domains.js';
 
 export async function openLocalAutomation(options: {
+  routes: ProductDomains['automation'];
   controls?: RuntimePluginControls;
   composition: Pick<Composition, 'mount'>;
   app: FastifyInstance;
@@ -218,7 +216,7 @@ export async function openLocalAutomation(options: {
   });
   const service = options.context.automation;
   options.app.addHook('onClose', () => fiber.dispose());
-  registerAutomationRoutes(options.app, {
+  options.routes({
     withActiveProject: automationProjectGuard(options.projects),
     creationSessions: automationCreationSessions({
       sessions: options.store,
@@ -237,11 +235,7 @@ export async function openLocalAutomation(options: {
         }));
       }
     }),
-    currentService: () => options.context.get('automation') ?? null,
-    resolveActor: (request) =>
-      request.localActor
-        ? { tenantId: request.localActor.tenantId, userId: request.localActor.userId }
-        : null
+    currentService: () => options.context.get('automation') ?? null
   });
   return {
     service,

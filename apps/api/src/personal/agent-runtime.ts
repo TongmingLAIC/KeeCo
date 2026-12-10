@@ -1196,6 +1196,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
     });
     d.localDocumentInput = documentsAuthority.input;
     const localDocuments = await mountLocalDocumentFiles({
+      product: d.product,
       ...(options.hostProfile !== 'mobile'
         ? {
             nativeFiles: {
@@ -1391,6 +1392,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
     });
     if (secrets)
       d.localMcp = await openLocalStandardPlugins({
+        product: d.product,
         onCatalogChange: () => sessionPluginContexts.invalidate(),
         stdioContributions: d.pluginContributions.map((contribution) => contribution.stdio),
         writeMedia: documentModelOutputWriter(d.sessionAttachments),
@@ -2070,6 +2072,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
     }
     if (secrets)
       d.localAgents = await openLocalAgents({
+        product: d.product,
         ...(options.hostProfile !== 'mobile' ? { directory: layout.agentsDir } : {}),
         pluginResources: d.runtime.context.pluginResources,
         pluginResourcesCurrent: () => d.runtime.context.pluginResources,
@@ -2196,6 +2199,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         canApproveSkillUpgrade
       );
       d.localAuthoring = await openLocalAuthoring({
+        product: d.product,
         composition: d.runtime.composition,
         controls: runtimePluginControls,
         publishCreationTools: (tools) => {
@@ -2382,6 +2386,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
     };
     mountLocalInteraction(
       app,
+      d.product,
       localBuiltins,
       config.runtime.workspaceId,
       async (token) => d.owners.resolve(token),

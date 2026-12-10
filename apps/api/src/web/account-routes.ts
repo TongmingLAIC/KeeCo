@@ -39,20 +39,15 @@ import { cordisInventory } from '../cordis-inventory.js';
 import { cordisPluginCatalog } from '../cordis-plugin-catalog.js';
 import { readFeishuLoginConfig, registerFeishuOAuthRoutes } from '../feishu-oauth.js';
 import { registerGatewayRoutes } from '../gateway.js';
-import {
-  browsableMemoryLibraries,
-  registerMemoryLibraryContent
-} from '../memory-library-content.js';
+import { browsableMemoryLibraries } from '../memory-library-content.js';
 import { openExperienceIds } from '../memory-library-experience-ids.js';
 import { SessionNativeExecutionProjection } from '../native-execution-session.js';
 import { registerOAuthAuthRoutes } from '../oauth-auth.js';
-import { registerPluginMarketRoutes } from '../plugin-market.js';
 import { registerResidualRoutes } from '../residual.js';
 import { registerRuntimeExecRoutes } from '../runtime-executions.js';
 import { nativeRuntimeModeReadiness } from '../runtime-modes.js';
 import { registerSandboxRoutes } from '../sandboxes.js';
 import { registerSelfGatewayRoutes } from '../self-gateway.js';
-import { registerStandardPluginRoutes } from '../standard-plugin-import.js';
 import { mountCloudSync } from '../cloud-sync.js';
 import { registerDeviceResources } from '../device-resources.js';
 import {
@@ -606,8 +601,7 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
   };
   if (standardPlugins) {
     if (d.standardMcpSession && pool)
-      registerMemoryLibraryContent(
-        app,
+      d.product.memoryLibraryContent(
         d.standardMcpSession,
         pluginActor,
         'http-session',
@@ -628,14 +622,14 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
       await standardPlugins.assertAction(actor, 'read');
       return { actor, service: runtime.context.linkeeCommunity };
     };
-    registerPluginMarketRoutes(app, {
+    d.product.pluginMarket({
       community: d.resolveCommunity,
       hostBundles: [...nativeBundles, ...accountBundles, feishuBundle],
       service: standardPlugins,
       hostPeers: bundlePeers,
       resolveActor: pluginActor
     });
-    registerStandardPluginRoutes(app, {
+    d.product.standardPlugins({
       platformEntries: (actor) =>
         actor.tenantId === config.runtime.tenantId ? composition.snapshot() : [],
       connections: () => runtime.context.connections,
