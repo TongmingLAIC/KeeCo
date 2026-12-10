@@ -31,6 +31,7 @@ export const STAGES = [
   'publicRoutes',
   'workspaceRoutes',
   'accountRoutes',
+  'modelCatalog',
   'platformRoutes',
   'interactionServices',
   'interactionRoutes',

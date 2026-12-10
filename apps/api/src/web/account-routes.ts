@@ -61,7 +61,7 @@ import {
   listEnterpriseDeviceSkills
 } from '../device-enterprise-capabilities.js';
 import type { WorkspaceRoutesScope } from './workspace-routes.js';
-import { catalogActorOf, modelCatalogPermission } from '../shared-domains.js';
+import type { HostModels } from '../model-catalog-host.js';
 
 /** @internal */
 export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
@@ -508,58 +508,58 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
   // and protocol checks, self/MaaS surface, runtime preferences. The actor
   // is resolved only from the session principal set by the auth hook —
   // every catalog path sits behind a PROTECTED_API_PREFIXES entry.
-  if (modelCatalog) {
-    if (modelStoreSource && modelDescriptors && modelSourceAuthority)
-      d.product.modelStorePublication({
-        source: modelStoreSource,
-        descriptors: modelDescriptors,
+  const models: HostModels | null = modelCatalog
+    ? {
         authority: modelSourceAuthority,
-        services: runtime.context.pluginResources,
-        current: () => runtime.context.pluginResources,
-        actor: catalogActorOf(host, async (_request, actor) =>
-          isCatalogAdmin({ id: actor.userId, tenantId: actor.tenantId })
-        )
-      });
-    d.product.modelCatalog({
-      service: modelCatalog,
-      videoGateway,
-      ...(managementStores ? { graphs: managementStores.modelGraphs } : {}),
-      ...(modelSourceAuthority ? { sourceAuthor: modelSourceAuthority.author } : {}),
-      ...(d.sessionModelCall
-        ? {
-            checkModel: async (actor: CatalogActor, identifier: string, signal: AbortSignal) => {
-              await d.sessionModelCall!({
-                tenantId: actor.tenantId,
-                userId: actor.userId!,
-                ...(actor.accountAuthentication
-                  ? { accountAuthentication: actor.accountAuthentication }
-                  : {}),
-                modelIdentifier: identifier,
-                ...modelCheckRequest(signal)
-              });
-            }
+        publication:
+          modelStoreSource && modelDescriptors
+            ? {
+                source: modelStoreSource,
+                descriptors: modelDescriptors,
+                admin: (actor) => isCatalogAdmin({ id: actor.userId, tenantId: actor.tenantId })
+              }
+            : null,
+        catalog: {
+          service: modelCatalog,
+          videoGateway,
+          ...(managementStores ? { graphs: managementStores.modelGraphs } : {}),
+          ...(d.sessionModelCall
+            ? {
+                checkModel: async (
+                  actor: CatalogActor,
+                  identifier: string,
+                  signal: AbortSignal
+                ) => {
+                  await d.sessionModelCall!({
+                    tenantId: actor.tenantId,
+                    userId: actor.userId!,
+                    ...(actor.accountAuthentication
+                      ? { accountAuthentication: actor.accountAuthentication }
+                      : {}),
+                    modelIdentifier: identifier,
+                    ...modelCheckRequest(signal)
+                  });
+                }
+              }
+            : {}),
+          revisions: modelPublicationRevisions,
+          canEnableProviderModels: async (actor, granting) => {
+            const scope = managementRequestContext.getStore()?.scope;
+            return (
+              !!scope &&
+              scope.tenantId === actor.tenantId &&
+              scope.userId === actor.userId &&
+              (await enterpriseSource(actor.tenantId)) &&
+              (!granting ||
+                (await hasTenantPermission(
+                  { id: scope.userId, tenantId: scope.tenantId },
+                  'model.grant'
+                )))
+            );
           }
-        : {}),
-      revisions: modelPublicationRevisions,
-      canEnableProviderModels: async (actor, granting) => {
-        const scope = managementRequestContext.getStore()?.scope;
-        return (
-          !!scope &&
-          scope.tenantId === actor.tenantId &&
-          scope.userId === actor.userId &&
-          (await enterpriseSource(actor.tenantId)) &&
-          (!granting ||
-            (await hasTenantPermission(
-              { id: scope.userId, tenantId: scope.tenantId },
-              'model.grant'
-            )))
-        );
-      },
-      resolveActor: catalogActorOf(host, (request, actor) =>
-        host.manages(actor, modelCatalogPermission(request))
-      )
-    });
-  }
+        }
+      }
+    : null;
   if (pool)
     await mountCloudSync(app, {
       pool,
@@ -726,7 +726,8 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
     });
   }
   return {
-    pluginActor
+    pluginActor,
+    models
   };
 }
 

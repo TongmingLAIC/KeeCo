@@ -24,6 +24,7 @@ import { mountProductRoutes } from './web/product-routes.js';
 import { mountRealtime, type RealtimeScope } from './web/realtime.js';
 import { startHost, type Stage } from './host-composition.js';
 import { composeManagement } from './management.js';
+import { mountModelCatalog } from './model-catalog-host.js';
 import { ApiStartupCleanup } from './startup-cleanup.js';
 // EC-06b/R24: the SAME quota ledger the initiator reserved against, wired as
 // the target-side budget verifier (structural DelegationBudgetLedgerPort).
@@ -87,6 +88,7 @@ const MOUNT_STAGES: ReadonlySet<Stage> = new Set([
   'publicRoutes',
   'workspaceRoutes',
   'accountRoutes',
+  'modelCatalog',
   'platformRoutes',
   'interactionServices',
   'interactionRoutes',
@@ -122,6 +124,7 @@ export async function buildApp(config: AppConfig, options: BuildAppOptions = {})
       publicRoutes: mountPublicRoutes,
       workspaceRoutes: mountWorkspaceRoutes,
       accountRoutes: mountAccountRoutes,
+      modelCatalog: mountModelCatalog,
       platformRoutes: mountPlatformRoutes,
       interactionServices: mountInteractionServices,
       interactionRoutes: mountInteractionRoutes,
