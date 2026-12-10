@@ -434,6 +434,22 @@ it('restores the last PDF page after closing and reopening, isolated by account 
   await screen.findByRole('region', { name: 'PDF 第 1 页文字，可选择复制' });
 });
 
+it('pages through the PDF with PageUp, PageDown, Home and End keys', async () => {
+  await openPDF();
+  const frame = screen.getByLabelText('PDF 第 1 页阅读区');
+  fireEvent.keyDown(frame, { key: 'PageDown' });
+  await screen.findByRole('region', { name: 'PDF 第 2 页文字，可选择复制' });
+  // Already on the last page, so PageDown does nothing.
+  fireEvent.keyDown(screen.getByLabelText('PDF 第 2 页阅读区'), { key: 'PageDown' });
+  await screen.findByRole('region', { name: 'PDF 第 2 页文字，可选择复制' });
+  fireEvent.keyDown(screen.getByLabelText('PDF 第 2 页阅读区'), { key: 'Home' });
+  await screen.findByRole('region', { name: 'PDF 第 1 页文字，可选择复制' });
+  fireEvent.keyDown(screen.getByLabelText('PDF 第 1 页阅读区'), { key: 'End' });
+  await screen.findByRole('region', { name: 'PDF 第 2 页文字，可选择复制' });
+  fireEvent.keyDown(screen.getByLabelText('PDF 第 2 页阅读区'), { key: 'PageUp' });
+  await screen.findByRole('region', { name: 'PDF 第 1 页文字，可选择复制' });
+});
+
 it('keeps note drafts across page navigation and saves the captured PDF coordinates on the same version', async () => {
   await openPDF();
   fireEvent.click(screen.getByRole('button', { name: '添加原件批注' }));
