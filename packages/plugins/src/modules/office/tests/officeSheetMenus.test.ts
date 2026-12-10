@@ -820,7 +820,6 @@ it('keeps 计算选项 pending without a setter and live with one', () => {
   expect(locked.find((item) => item.key === 'formula-tools:calc-mode')!.disabled).toBe(true);
 });
 
-
 it('inserts cells right or down with a handler and stays pending without one', () => {
   const insertCells = vi.fn();
   const live = officeSheetInsertItems(
@@ -849,8 +848,6 @@ it('inserts cells right or down with a handler and stays pending without one', (
   expect(pendingCells.children!.every((item) => item.disabled === true)).toBe(true);
   expect(pendingCells.children!.every((item) => item.onClick === undefined)).toBe(true);
 });
-||||||| parent of 225138ba5 (feat(office): name the selected xlsx range with 快速创建)
-
 
 it('keeps 快速创建 pending without a handler and live with one', () => {
   const pending = officeSheetFormulaItems(vi.fn(), false) as Array<
@@ -876,4 +873,3 @@ it('keeps 快速创建 pending without a handler and live with one', () => {
   }) as Array<Item & { key?: string }>;
   expect(locked.find((item) => item.key === 'formula-tools:quick-create')!.disabled).toBe(true);
 });
-
