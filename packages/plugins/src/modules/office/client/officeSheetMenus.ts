@@ -302,7 +302,8 @@ export function officeSheetFormulaItems(
     current: 'auto' | 'manual';
     set: (mode: 'auto' | 'manual') => void;
     disabled: boolean;
-  }
+  },
+  quickName?: { open: () => void; disabled: boolean }
 ): Items {
   return [
     {
@@ -335,7 +336,14 @@ export function officeSheetFormulaItems(
           onClick: nameManager.open
         }
       : pending('formula-tools:name-manager', interfaceCopy('名称管理')),
-    ...pendingItems('formula-tools', ['快速创建']),
+    quickName
+      ? {
+          key: 'formula-tools:quick-create',
+          label: interfaceCopy('快速创建'),
+          disabled: quickName.disabled,
+          onClick: quickName.open
+        }
+      : pending('formula-tools:quick-create', interfaceCopy('快速创建')),
     calcMode
       ? {
           key: 'formula-tools:calc-mode',
