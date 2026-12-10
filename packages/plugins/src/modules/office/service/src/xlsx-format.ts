@@ -3213,13 +3213,7 @@ function patchOutlineSummaryBelow(source: Uint8Array, summaryBelow: boolean): Ui
           )
         }
       ]);
-    return applyBytePatches(source, [
-      {
-        start: sheetProperties.openEnd,
-        end: sheetProperties.openEnd,
-        bytes: new TextEncoder().encode(markup)
-      }
-    ]);
+    return insertSheetPrChild(source, sheetProperties, 'outlinePr', markup);
   }
   const name = root.prefix ? `${root.prefix}:sheetPr` : 'sheetPr';
   return insertWorksheetChild(source, root, 'sheetPr', `<${name}>${markup}</${name}>`);
@@ -3254,13 +3248,7 @@ function patchOutlineSummaryRight(source: Uint8Array, summaryRight: boolean): Ui
           )
         }
       ]);
-    return applyBytePatches(source, [
-      {
-        start: sheetProperties.openEnd,
-        end: sheetProperties.openEnd,
-        bytes: new TextEncoder().encode(markup)
-      }
-    ]);
+    return insertSheetPrChild(source, sheetProperties, 'outlinePr', markup);
   }
   const name = root.prefix ? `${root.prefix}:sheetPr` : 'sheetPr';
   return insertWorksheetChild(source, root, 'sheetPr', `<${name}>${markup}</${name}>`);
@@ -4572,13 +4560,7 @@ function patchPageFit(source: Uint8Array, width: number, height: number): Uint8A
           )
         }
       ]);
-    return applyBytePatches(updated, [
-      {
-        start: sheetProperties.openEnd,
-        end: sheetProperties.openEnd,
-        bytes: new TextEncoder().encode(markup)
-      }
-    ]);
+    return insertSheetPrChild(updated, sheetProperties, 'pageSetUpPr', markup);
   }
   const name = fitRoot.prefix ? `${fitRoot.prefix}:sheetPr` : 'sheetPr';
   return insertWorksheetChild(updated, fitRoot, 'sheetPr', `<${name}>${markup}</${name}>`);
@@ -4613,13 +4595,7 @@ function patchSheetAutoPageBreaks(source: Uint8Array, autoPageBreaks: boolean): 
           )
         }
       ]);
-    return applyBytePatches(source, [
-      {
-        start: sheetProperties.openEnd,
-        end: sheetProperties.openEnd,
-        bytes: new TextEncoder().encode(markup)
-      }
-    ]);
+    return insertSheetPrChild(source, sheetProperties, 'pageSetUpPr', markup);
   }
   const name = root.prefix ? `${root.prefix}:sheetPr` : 'sheetPr';
   return insertWorksheetChild(source, root, 'sheetPr', `<${name}>${markup}</${name}>`);
@@ -4777,15 +4753,42 @@ function patchPrintHeaderFooter(
         (header !== '' || change.header !== undefined
           ? element(root.prefix, 'oddHeader', header)
           : '') + (footer !== '' ? element(root.prefix, 'oddFooter', footer) : '');
+      // Keep the element's own flags (differentFirst, scaleWithDoc, ...) while
+      // turning the self-closing tag into a container.
       return applyBytePatches(source, [
         {
           start: existing.start,
           end: existing.openEnd,
-          bytes: new TextEncoder().encode(`<${existing.rawName}>${body}</${existing.rawName}>`)
+          bytes: new TextEncoder().encode(
+            `${openMarkup(existing, {}).slice(0, -2)}>${body}</${existing.rawName}>`
+          )
         }
       ]);
     }
+    // CT_HeaderFooter sequence: oddHeader, oddFooter, evenHeader, evenFooter,
+    // firstHeader, firstFooter. A new oddHeader/oddFooter must land before any
+    // even/first sibling rather than at the container's close.
+    const order = [
+      'oddHeader',
+      'oddFooter',
+      'evenHeader',
+      'evenFooter',
+      'firstHeader',
+      'firstFooter'
+    ];
+    const insertOffset = (local: string): number => {
+      const position = order.indexOf(local);
+      for (const node of existing.children) {
+        if (node.kind !== 'element' || node.ns !== SHEET) continue;
+        const index = order.indexOf(node.localName);
+        if (index > position) return node.start;
+      }
+      return existing.closeStart;
+    };
     const patches: { start: number; end: number; bytes: Uint8Array }[] = [];
+    // Insertions at the same offset are concatenated in schema order so they
+    // never emit overlapping zero-width patches.
+    const insertions = new Map<number, string[]>();
     const replaceChild = (
       node: XmlElement | undefined,
       local: string,
@@ -4802,16 +4805,27 @@ function patchPrintHeaderFooter(
                 bytes: new TextEncoder().encode(element(root.prefix, local, value))
               }
         );
-      else if (value !== '')
-        patches.push({
-          start: existing.closeStart,
-          end: existing.closeStart,
-          bytes: new TextEncoder().encode(element(root.prefix, local, value))
-        });
+      else if (value !== '') {
+        const offset = insertOffset(local);
+        const values = insertions.get(offset) ?? [];
+        values.push(element(root.prefix, local, value));
+        insertions.set(offset, values);
+      }
     };
     replaceChild(headerNode, 'oddHeader', change.header);
     replaceChild(footerNode, 'oddFooter', change.footer);
-    return patches.length ? applyBytePatches(source, patches) : source;
+    for (const [offset, markup] of insertions)
+      patches.push({
+        start: offset,
+        end: offset,
+        bytes: new TextEncoder().encode(markup.join(''))
+      });
+    return patches.length
+      ? applyBytePatches(
+          source,
+          patches.sort((left, right) => left.start - right.start)
+        )
+      : source;
   }
   const inner =
     (change.header !== undefined ? element(root.prefix, 'oddHeader', change.header) : '') +
@@ -4919,6 +4933,38 @@ function insertWorksheetChild(
     const index = node.ns === SHEET ? WORKSHEET_CHILD_ORDER.indexOf(node.localName) : -1;
     if (index < 0)
       throw new OfficeError('operationUnsupported', 'Worksheet has an unknown direct extension.');
+    if (index > position) {
+      offset = node.start;
+      break;
+    }
+  }
+  return applyBytePatches(source, [
+    { start: offset, end: offset, bytes: new TextEncoder().encode(markup) }
+  ]);
+}
+
+/** Insert a child into `<sheetPr>` at its schema position. CT_SheetPr orders
+ *  tabColor before outlinePr before pageSetUpPr, so a plain append would put a
+ *  new outlinePr/pageSetUpPr ahead of an existing tabColor. */
+function insertSheetPrChild(
+  source: Uint8Array,
+  sheetPr: XmlElement,
+  local: string,
+  markup: string
+): Uint8Array {
+  const order = ['tabColor', 'outlinePr', 'pageSetUpPr'];
+  const position = order.indexOf(local);
+  if (position < 0 || sheetPr.end === sheetPr.openEnd)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Worksheet properties cannot be safely extended.'
+    );
+  let offset = sheetPr.closeStart;
+  for (const node of sheetPr.children) {
+    if (node.kind !== 'element') continue;
+    const index = node.ns === SHEET ? order.indexOf(node.localName) : -1;
+    if (index < 0)
+      throw new OfficeError('operationUnsupported', 'Worksheet properties carry an unknown child.');
     if (index > position) {
       offset = node.start;
       break;
