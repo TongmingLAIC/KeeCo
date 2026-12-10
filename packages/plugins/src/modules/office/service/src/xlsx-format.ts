@@ -4640,16 +4640,35 @@ function patchColumnPageBreak(source: Uint8Array, columns: number[], enabled: bo
       : [])
   );
   if (existing) {
-    const patches = [...target]
-      .filter((column) => !current.has(column))
-      .map((column) => ({
+    const added = [...target].filter((column) => !current.has(column));
+    if (!added.length) return source;
+    const markup = added
+      .map((column) => `<${name('brk')} id="${column}" max="${lastRow || 1_048_576}" man="1"/>`)
+      .join('');
+    // A self-closing <colBreaks/> cannot hold <brk> children; rebuild it as a
+    // container so the breaks stay inside it, and refresh the counts.
+    if (existing.end === existing.openEnd) {
+      const count = current.size + added.length;
+      return applyBytePatches(source, [
+        {
+          start: existing.start,
+          end: existing.end,
+          bytes: new TextEncoder().encode(
+            `${openMarkup(existing, {
+              count: String(count),
+              manualBreakCount: String(count)
+            }).slice(0, -2)}>${markup}</${existing.rawName}>`
+          )
+        }
+      ]);
+    }
+    return applyBytePatches(source, [
+      {
         start: existing.closeStart,
         end: existing.closeStart,
-        bytes: new TextEncoder().encode(
-          `<${name('brk')} id="${column}" max="${lastRow || 1_048_576}" man="1"/>`
-        )
-      }));
-    return patches.length ? applyBytePatches(source, patches) : source;
+        bytes: new TextEncoder().encode(markup)
+      }
+    ]);
   }
   const body = [...target]
     .sort((a, b) => a - b)
@@ -4702,16 +4721,35 @@ function patchRowPageBreak(source: Uint8Array, rows: number[], enabled: boolean)
       : [])
   );
   if (existing) {
-    const patches = [...target]
-      .filter((row) => !current.has(row))
-      .map((row) => ({
+    const added = [...target].filter((row) => !current.has(row));
+    if (!added.length) return source;
+    const markup = added
+      .map((row) => `<${name('brk')} id="${row}" max="${lastColumn || 16383}" man="1"/>`)
+      .join('');
+    // A self-closing <rowBreaks/> cannot hold <brk> children; rebuild it as a
+    // container so the breaks stay inside it, and refresh the counts.
+    if (existing.end === existing.openEnd) {
+      const count = current.size + added.length;
+      return applyBytePatches(source, [
+        {
+          start: existing.start,
+          end: existing.end,
+          bytes: new TextEncoder().encode(
+            `${openMarkup(existing, {
+              count: String(count),
+              manualBreakCount: String(count)
+            }).slice(0, -2)}>${markup}</${existing.rawName}>`
+          )
+        }
+      ]);
+    }
+    return applyBytePatches(source, [
+      {
         start: existing.closeStart,
         end: existing.closeStart,
-        bytes: new TextEncoder().encode(
-          `<${name('brk')} id="${row}" max="${lastColumn || 16383}" man="1"/>`
-        )
-      }));
-    return patches.length ? applyBytePatches(source, patches) : source;
+        bytes: new TextEncoder().encode(markup)
+      }
+    ]);
   }
   const body = [...target]
     .sort((a, b) => a - b)
