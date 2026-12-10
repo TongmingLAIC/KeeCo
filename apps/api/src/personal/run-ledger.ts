@@ -11,7 +11,7 @@ import {
   catalogRouteRegistration,
   createGoalModelBudgetResolver,
   createGovernedDispatchModelClient,
-  createPersonalLocalBridgedRunRouter,
+  createBridgedRunRouter,
   createPersonalLocalModelClient,
   createPersonalLocalSessionPreviewPort,
   documentModelMediaReader,
@@ -445,7 +445,7 @@ export async function composeRunRouting(
     }
 
     d.pluginLifecycle = d.runOrchestration.pluginLifecycle;
-    const router = createPersonalLocalBridgedRunRouter({
+    const router = createBridgedRunRouter({
       orchestrator,
       historyContext: nativeSessionHistoryContext(
         runs.store,

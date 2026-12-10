@@ -92,7 +92,7 @@ import {
   officeEvidenceAuthorizer,
   officeRunEvidenceAuthorizer,
   projectContextContributor,
-  type PersonalLocalBridgedRunRouter
+  type BridgedRunRouter
 } from '@keeco/execution-plane';
 import { activationBinding } from '@keeco/interaction-runtime';
 import {
@@ -230,7 +230,7 @@ type Later = {
   bridge:
     | {
         readonly orchestrator: AgentRunOrchestrator;
-        readonly router: PersonalLocalBridgedRunRouter;
+        readonly router: BridgedRunRouter;
         readonly previewHub: SessionPreviewHub;
       }
     | undefined;

@@ -10,7 +10,7 @@ import {
   createConnectorRunAuthorityPlugin,
   createGovernedAdHocModelCall,
   createNativeRunCompaction,
-  createPersonalLocalBridgedRunRouter,
+  createBridgedRunRouter,
   createSkillMetadataSource,
   nativeSessionHistoryContext,
   scanBridgeRecoverableRuns,
@@ -281,7 +281,7 @@ export function assembleRunRouting(
   const sessions = pool ? pgSessionStore(pool) : null;
   const router =
     apiRunOrchestrator && apiRunLedger && pool && sessions
-      ? createPersonalLocalBridgedRunRouter({
+      ? createBridgedRunRouter({
           prefix: 'api',
           orchestrator: apiRunOrchestrator,
           ledger: apiRunLedger,

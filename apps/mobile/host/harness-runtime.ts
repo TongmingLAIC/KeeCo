@@ -23,7 +23,7 @@ import {
 } from '@keeco/plugin-platform/harness-portable';
 import {
   AgentRunOrchestrator,
-  createPersonalLocalBridgedRunRouter,
+  createBridgedRunRouter,
   GovernedLlmAdapter,
   catalogInvocationResolver,
   boundModelToAgentOptions,
@@ -49,7 +49,7 @@ import type { TrustedSessionStores } from './trusted-session-entries.js';
 /** Same runtime and durable owners as desktop, with preinstalled contributions only. */
 export interface MobileHarnessRuntime {
   orchestrator: AgentRunOrchestrator;
-  router: ReturnType<typeof createPersonalLocalBridgedRunRouter>;
+  router: ReturnType<typeof createBridgedRunRouter>;
   approvals: SqlRunToolApprovalPort;
   decisions: HumanDecisions;
   memoryCalls?: MemoryCallReader | undefined;
@@ -209,7 +209,7 @@ export async function openMobileHarness(input: {
       runs: input.stores.runs
     })
   });
-  const router = createPersonalLocalBridgedRunRouter({
+  const router = createBridgedRunRouter({
     orchestrator,
     ledger: input.ledger,
     runs: input.stores.runs,

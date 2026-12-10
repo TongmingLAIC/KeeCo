@@ -25,7 +25,7 @@ import { type KleinToolchain } from '@keeco/plugins/klein/host/generated-plugins
 import { MaterialTransfer } from '@keeco/artifacts';
 import { configPath, loadConfig, type AppConfig } from '@keeco/config';
 import type { LocalRuntimeCapability } from '@keeco/contracts';
-import { AgentRunOrchestrator, type PersonalLocalBridgedRunRouter } from '@keeco/execution-plane';
+import { AgentRunOrchestrator, type BridgedRunRouter } from '@keeco/execution-plane';
 import { LocalOwnerStore } from '@keeco/identity';
 import {
   type SqlCompositionPublicationStore,
@@ -206,7 +206,7 @@ export interface PersonalLocalRuntime {
    */
   readonly bridge?: {
     readonly orchestrator: AgentRunOrchestrator;
-    readonly router: PersonalLocalBridgedRunRouter;
+    readonly router: BridgedRunRouter;
     readonly previewHub: SessionPreviewHub;
   };
   /**

@@ -68,7 +68,7 @@ export * from './model-media.js';
 export * from './model-operation-governance.js';
 export * from './model-routing.js';
 export * from './model-selection-port.js';
-export * from './personal-local-bridge.js';
+export * from './bridged-run-router.js';
 export * from './session-approval-policy.js';
 export * from './session-attachment-reader.js';
 

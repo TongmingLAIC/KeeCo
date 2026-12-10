@@ -15,7 +15,7 @@ import {
 import { installedSessionSkillProvider } from '../session-skill-providers.js';
 import { sessionPluginContextIdentity } from '../session-plugin-context.js';
 import type { Principal, SessionPluginSelection } from '@keeco/contracts';
-import { AgentRunOrchestrator, type PersonalLocalBridgedRunRouter } from '@keeco/execution-plane';
+import { AgentRunOrchestrator, type BridgedRunRouter } from '@keeco/execution-plane';
 import { isDataSelection } from '@keeco/plugins/data';
 import { SessionPreviewHub } from '@keeco/plugins/sessions';
 import { bundledPluginCatalog } from '../bundled-plugin-catalog.js';
@@ -411,7 +411,7 @@ export async function composeSessionPlugins(d: AgentRuntimeScope) {
   let bridge:
     | {
         readonly orchestrator: AgentRunOrchestrator;
-        readonly router: PersonalLocalBridgedRunRouter;
+        readonly router: BridgedRunRouter;
         readonly previewHub: SessionPreviewHub;
       }
     | undefined;
