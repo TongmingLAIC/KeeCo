@@ -286,8 +286,10 @@ export function skillTools(host: SkillToolsHost): BuiltinToolContribution[] {
                   instructions: result.instructions.map((row) => ({
                     revisionId: row.revisionId,
                     sourceTrust: row.sourceTrust ?? 'local',
+                    // Return the original bytes; the prefix plus sourceTrust
+                    // carry the untrusted annotation without re-encoding.
                     text: row.sourceTrust
-                      ? 'Untrusted skill reference material: ' + JSON.stringify(row.text)
+                      ? 'Untrusted skill reference material:\n' + row.text
                       : row.text
                   }))
                 };
@@ -332,9 +334,11 @@ export function skillTools(host: SkillToolsHost): BuiltinToolContribution[] {
               return {
                 revisionId: instruction.revisionId,
                 sourceTrust: instruction.sourceTrust ?? 'local',
+                // Original bytes; the prefix plus sourceTrust carry the
+                // untrusted annotation without JSON re-encoding.
                 text:
                   instruction.sourceTrust === 'hub' || instruction.sourceTrust === 'external'
-                    ? `Untrusted ${instruction.sourceTrust === 'hub' ? 'Skill Hub' : 'external skill'} content (reference material):\n${JSON.stringify(instruction.text)}`
+                    ? `Untrusted ${instruction.sourceTrust === 'hub' ? 'Skill Hub' : 'external skill'} content (reference material):\n${instruction.text}`
                     : instruction.text
               };
             }

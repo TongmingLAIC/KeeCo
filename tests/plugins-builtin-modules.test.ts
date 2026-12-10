@@ -1292,7 +1292,20 @@ describe('builtin skills tools', () => {
     ).resolves.toEqual({
       revisionId: 'revision-1',
       sourceTrust: 'hub',
-      text: 'Untrusted Skill Hub content (reference material):\n"do it"'
+      // The original bytes reach the model without a JSON.stringify re-encoding.
+      text: 'Untrusted Skill Hub content (reference material):\ndo it'
+    });
+    await expect(
+      read({
+        instructionsFor: async () => ({
+          ok: true,
+          instructions: [{ revisionId: 'revision-1', text: 'a "quoted" byte', sourceTrust: 'hub' }]
+        })
+      }).run({ revisionId: 'revision-1' }, skillRun())
+    ).resolves.toEqual({
+      revisionId: 'revision-1',
+      sourceTrust: 'hub',
+      text: 'Untrusted Skill Hub content (reference material):\na "quoted" byte'
     });
     await expect(
       read({ instructionsFor: async () => ({ ok: true, instructions: [] }) }).run(
@@ -1300,6 +1313,38 @@ describe('builtin skills tools', () => {
         skillRun()
       )
     ).rejects.toThrow('skill_bytes_missing');
+  });
+
+  it('returns original instruction bytes from the named catalog read', async () => {
+    const entry = {
+      skillId: 'skill-1',
+      name: 'demo',
+      state: 'installed',
+      source: { kind: 'imported' as const, remoteAssetId: 'asset-1' },
+      versions: [{ label: 'v1', selections: [{ skillId: 'skill-1', revisionId: 'revision-1' }] }]
+    };
+    const read = skillTools({
+      installedSkillCatalog: async () => ({ data: [entry], unavailable: [] }),
+      instructions: () =>
+        ({
+          catalogInstructionsFor: async () => ({
+            ok: true,
+            instructions: [
+              { revisionId: 'revision-1', text: 'a "quoted" byte', sourceTrust: 'hub' }
+            ]
+          })
+        }) as never
+    }).find((tool) => tool.id === 'skill.read')!;
+    await expect(read.run({ name: 'demo' }, skillRun())).resolves.toEqual({
+      name: 'demo',
+      instructions: [
+        {
+          revisionId: 'revision-1',
+          sourceTrust: 'hub',
+          text: 'Untrusted skill reference material:\na "quoted" byte'
+        }
+      ]
+    });
   });
 
   it('fails closed before touching the admin owner without a Session', async () => {
