@@ -37,7 +37,7 @@ import { assertGatewayKeyAddress, assertGatewayKeyScope } from '../../gateway-ke
 import type { PlatformRuntime } from '../../runtime.js';
 import type { assembleArtifactStorage } from './artifact-assembly.js';
 import type { ModelCatalogCore, assembleGatewayKeys } from './model-catalog-assembly.js';
-import type { RunOrchestrationAssembly } from './run-orchestration-assembly.js';
+import type { RunLedgerAssembly } from './run-orchestration-assembly.js';
 
 type Pool = ReturnType<typeof createPool>;
 
@@ -53,8 +53,8 @@ export interface ModelBindingAssemblyDeps {
   readonly assemblyModelCapacity: ModelCatalogCore['assemblyModelCapacity'];
   readonly catalogGovernedClient: ModelCatalogCore['catalogGovernedClient'];
   readonly runStore: Parameters<typeof nativeCurrentRunContext>[0];
-  readonly apiRunLedger: RunOrchestrationAssembly['apiRunLedger'];
-  readonly apiRunBindingReader: RunOrchestrationAssembly['apiRunBindingReader'];
+  readonly apiRunLedger: RunLedgerAssembly['apiRunLedger'];
+  readonly apiRunBindingReader: RunLedgerAssembly['apiRunBindingReader'];
   readonly documentAttachments: DocumentHostAttachments | null;
   readonly artifacts: ArtifactService | null;
   readonly videoJobs: ReturnType<typeof assembleArtifactStorage>['videoJobs'];

@@ -2,6 +2,7 @@
   "name": "@keeco/client",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-only AND Apache-2.0 AND MIT",
   "description": "KeeCo client application (app + admin + shared).",
   "type": "module",
   "engines": {

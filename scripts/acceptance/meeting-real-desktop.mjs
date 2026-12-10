@@ -810,7 +810,7 @@ acceptance: try {
     assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
     await page.keyboard.press('Enter');
     assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
-    const transcript = page.getByRole('region', { name: '会议实时转写', exact: true });
+    const transcript = page.getByRole('region', { name: '实时转写与友声', exact: true });
     assert.equal(
       await transcript.getByRole('button', { name: '展开原文' }).getAttribute('aria-expanded'),
       'false'
@@ -1372,9 +1372,9 @@ acceptance: try {
   await recordAction.focus();
   await page.keyboard.press('Enter');
   await pane.getByRole('heading').first().waitFor();
-  await strip.getByRole('button', { name: '会议设置', exact: true }).click();
+  await strip.getByRole('button', { name: '友声设置', exact: true }).click();
   await page
-    .getByRole('dialog', { name: '会议设置', exact: true })
+    .getByRole('dialog', { name: '友声设置', exact: true })
     .getByRole('button', { name: '会议语音设置', exact: true })
     .click();
   const speechSettings = page.getByRole('dialog', { name: '会议语音设置', exact: true });

@@ -62,6 +62,8 @@ vi.mock('./sessionApi', () => ({
             ...run,
             title: historyData.title,
             scheduledTask: true,
+            scheduledTaskId: 'task-1',
+            scheduledTaskName: historyData.title,
             updatedAt: '2026-11-18',
             lifecycle: 'open'
           }))
@@ -472,7 +474,11 @@ it('groups an unassigned scheduled run with its task icon and independent toggle
   render(<Fixture />);
   const link = await screen.findByRole('link', { name: '测试会话' });
   expect(link.closest('#scheduled-session-list')).not.toBeNull();
-  expect(link.querySelector('[title="定时任务"]')).not.toBeNull();
+  expect(
+    within(link.closest('#scheduled-session-list') as HTMLElement).getByRole('button', {
+      name: '测试会话'
+    })
+  ).not.toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '未归入项目' }));
   expect(screen.getByRole('link', { name: '测试会话' })).toBe(link);
   fireEvent.click(screen.getByRole('button', { name: '定时任务运行记录' }));
@@ -488,7 +494,8 @@ it('links each occurrence of a recurring task to its own dated conversation', as
   ];
   render(<Fixture />);
   const group = await screen.findByRole('region', { name: '定时任务运行记录' });
-  const links = within(group).getAllByRole('link', { name: /AI 工程周报/ });
+  const task = within(group).getByRole('button', { name: 'AI 工程周报' });
+  const links = within(group).getAllByRole('link');
   expect(links.map((link) => link.getAttribute('href'))).toEqual([
     '/session/newer',
     '/session/older'
@@ -497,6 +504,22 @@ it('links each occurrence of a recurring task to its own dated conversation', as
     historyData.occurrences.map((run) => run.scheduledAt)
   );
   expect(links[0]!.textContent).not.toBe(links[1]!.textContent);
+  fireEvent.click(task);
+  expect(within(group).queryAllByRole('link')).toHaveLength(0);
+});
+it('shows the five most recent scheduled runs until more are requested', async () => {
+  appearance.style = 'web';
+  appearance.compact = false;
+  historyData.occurrences = Array.from({ length: 7 }, (_, index) => ({
+    id: `run-${index}`,
+    scheduledAt: `2026-11-${String(17 - index).padStart(2, '0')}T11:30:00.000Z`
+  }));
+  render(<Fixture />);
+  const group = await screen.findByRole('region', { name: '定时任务运行记录' });
+  expect(within(group).getAllByRole('link')).toHaveLength(5);
+  fireEvent.click(within(group).getByRole('button', { name: '显示更多' }));
+  expect(within(group).getAllByRole('link')).toHaveLength(7);
+  expect(within(group).queryByRole('button', { name: '显示更多' })).toBeNull();
 });
 it('collapses unassigned history independently without a separate search entry', async () => {
   appearance.style = 'web';

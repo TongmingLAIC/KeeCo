@@ -40,7 +40,7 @@ export class ResidentAgents {
   constructor(
     private readonly options: {
       store: ResidentAgentStore;
-      sessions: Pick<SessionStore, 'getSession'>;
+      sessions: Pick<SessionStore, 'getSession' | 'renameSession'>;
       lookupOwner: LookupOwner;
       packages: readonly ResidentAgentPackage[];
       platform: {
@@ -52,7 +52,6 @@ export class ResidentAgents {
       };
       workspaceId: string;
       automation?: () => AutomationHost | null;
-      backgroundLimited?: (resident: ResidentAgent) => Promise<boolean>;
     }
   ) {}
 
@@ -176,6 +175,24 @@ export class ResidentAgents {
         })
       ).agent;
     if (agent.createdBy !== userId) throw new Error('resident_agent_installation_owner_mismatch');
+    if (agent.name !== pkg.name) {
+      // The home session follows the package name unless its owner chose another title.
+      const home = current
+        ? await this.options.sessions.getSession(current, current.homeSessionId)
+        : null;
+      if (current && home?.title === agent.name) {
+        const renamed = await this.options.sessions.renameSession(
+          current,
+          home.id,
+          pkg.name,
+          home.revision,
+          new Date(),
+          'auto'
+        );
+        if (renamed.outcome !== 'renamed') throw new Error('resident_agent_home_changed');
+      }
+      await authoring.renameAgent({ ...authored, agentId: agent.id, name: pkg.name });
+    }
 
     let draft = await authoring.getDraft(tenantId, agent.id);
     const digest = canonicalizeSpec(pkg.spec).digest;
@@ -288,9 +305,6 @@ export class ResidentAgents {
         agentId: resident.agentId,
         targetSessionId: resident.homeSessionId
       })) ?? [];
-    const dailyLimited = service
-      ? ((await this.options.backgroundLimited?.(resident)) ?? false)
-      : false;
     return {
       id: resident.id,
       homeSessionId: resident.homeSessionId,
@@ -298,7 +312,6 @@ export class ResidentAgents {
       installationId: resident.installationId,
       version: resident.packageVersion,
       status: resident.status,
-      dailyLimited,
       quietHours: resident.quietHours
         ? automationQuietHoursSchema.parse(JSON.parse(resident.quietHours))
         : null,
@@ -308,7 +321,8 @@ export class ResidentAgents {
         enabled: task.enabled,
         definitionDigest: task.definitionDigest,
         reviewMode: task.reviewMode,
-        budget: task.budget
+        budget: task.budget,
+        schedule: task.schedule
       })),
       greeting: spec.conversation?.greeting ?? '',
       instructions: spec.instructions.system,

@@ -48,13 +48,20 @@ export const deviceModelConversationSchema = resourceInput.extend({
     .optional()
 });
 
+/** The transport refused the whole envelope, so no inference started. */
+export class DeviceModelRequestTooLargeError extends Error {
+  constructor() {
+    super('connected_model_request_too_large');
+  }
+}
+
 /** One logical context may exceed a peer's per-string ceiling while still
  * fitting its aggregate envelope. Packetize only plain user context and
  * instructions; tool-result pairing and assistant messages remain indivisible.
  * No truncation, summary, permission upgrade or change to the sealed input. */
 export function packetizeDeviceModelConversation(input: unknown) {
   if (utf8ByteLength(JSON.stringify(input)) > DEVICE_MODEL_CONVERSATION_BYTES)
-    throw new Error('connected_model_request_too_large');
+    throw new DeviceModelRequestTooLargeError();
   const envelope = deviceModelConversationSchema
     .extend({
       transcript: z
@@ -104,6 +111,6 @@ export function packetizeDeviceModelConversation(input: unknown) {
     )
   });
   if (utf8ByteLength(JSON.stringify(output)) > DEVICE_MODEL_CONVERSATION_BYTES)
-    throw new Error('connected_model_request_too_large');
+    throw new DeviceModelRequestTooLargeError();
   return output;
 }

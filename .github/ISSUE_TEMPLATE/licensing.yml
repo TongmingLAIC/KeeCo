@@ -1,0 +1,24 @@
+name: Commercial licensing inquiry / 商业授权咨询
+description: Ask about terms for a use that cannot meet the AGPL / 咨询无法满足 AGPL 的用途所需的授权
+type: Task
+labels: ['needs:triage']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Using KeeCo under AGPL-3.0-only needs no inquiry; see [LICENSING.md](https://github.com/TongmingLAIC/KeeCo/blob/main/LICENSING.md). This issue is public: describe the need in nonconfidential terms and the maintainers arrange private follow-up.
+
+        按 AGPL-3.0-only 使用 KeeCo 无需咨询，见 LICENSING.md。本 Issue 公开可见：请用不涉密的方式说明需求，维护者会安排私下跟进。不要填写商业机密、个人联系方式或凭据。
+  - type: textarea
+    id: use
+    attributes:
+      label: Intended use / 计划用途
+      description: KeeCo version, how it is integrated, and how it reaches users (distribution, hosted service, embedded product). / KeeCo 版本、集成方式，以及交付给用户的方式（分发、托管服务、嵌入产品）。
+    validations:
+      required: true
+  - type: textarea
+    id: obligation
+    attributes:
+      label: AGPL obligation you need alternative terms for / 希望另行约定的 AGPL 义务
+    validations:
+      required: true

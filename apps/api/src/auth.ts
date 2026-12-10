@@ -553,6 +553,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
       : null;
     return {
       ...toMe(principal.user),
+      ...(principal.session.deviceId ? { deviceId: principal.session.deviceId } : {}),
       ...(accountId ? { accountId } : {}),
       ...(unified ? { principal: unified } : {}),
       ...(options.unavailableFeatures ? { unavailableFeatures: options.unavailableFeatures() } : {})

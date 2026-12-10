@@ -1141,6 +1141,22 @@ export class InMemorySessionStore
       .map((row) => sessionItemEvidence(this.toItemView(row)));
   }
 
+  async listProjectFileReceipts(scope: SessionTenantScope, sessionId: string) {
+    const session = this.require(scope, sessionId);
+    return (this.core.items.get(sessionId) ?? [])
+      .filter((row) => {
+        const payload = row.payload as { status?: string; tool?: string } | null;
+        return (
+          row.kind === 'call' &&
+          payload?.status === 'succeeded' &&
+          (payload.tool === 'project.files.write' || payload.tool === 'project.files.edit') &&
+          !itemInRecovery(session.conversationRecovery, row.payload, row.throughSeq)
+        );
+      })
+      .sort((left, right) => left.throughSeq - right.throughSeq)
+      .map((row) => ({ item: this.toItemView(row), updatedAt: row.updatedAt.toISOString() }));
+  }
+
   async listItems(
     scope: SessionTenantScope,
     sessionId: string,

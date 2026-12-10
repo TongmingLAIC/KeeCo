@@ -473,6 +473,59 @@ it('rejects corruption of the current schema receipt without resetting plugin da
   }
 });
 
+it('records the receipt of a restored component once across process starts', async () => {
+  const f = await fixture();
+  try {
+    const receipts = () =>
+      f.store.readStandard(
+        f.actor.tenantId,
+        (state) => state.audits.filter((audit) => audit.action === 'component_restored').length
+      );
+    expect(await f.service.restoreProcessResources(['agent-skill'])).toEqual({
+      restored: 1,
+      failed: 0
+    });
+    const recorded = await receipts();
+    const revision = await f.store.contextRevision(f.actor.tenantId);
+    await f.reopen();
+    expect(await f.service.restoreProcessResources(['agent-skill'])).toEqual({
+      restored: 1,
+      failed: 0
+    });
+    expect(await receipts()).toBe(recorded);
+    expect(await f.store.contextRevision(f.actor.tenantId)).toBe(revision);
+  } finally {
+    await f.close();
+  }
+});
+
+it('reads the history another store committed after its own read', async () => {
+  const f = await fixture();
+  try {
+    const whole = (state: object) => state;
+    const before = await f.store.readStandard(f.actor.tenantId, (state) => state.audits.length);
+    const other = await openSqliteStandardPluginStore(f.db, async () => f.identity);
+    await other.transactStandard(f.actor.tenantId, (state) => {
+      state.audits.push({ ...state.audits[0]!, id: newEntityId() });
+      state.controls[0]!.acquisitions = [];
+    });
+    const seen = await f.store.readStandard(f.actor.tenantId, whole);
+    expect(seen).toMatchObject({
+      audits: { length: before + 1 },
+      controls: [{ acquisitions: [] }]
+    });
+    await f.store.transactStandard(f.actor.tenantId, (state) => {
+      state.audits.push({ ...state.audits[0]!, id: newEntityId() });
+    });
+    const fresh = await openSqliteStandardPluginStore(f.db, async () => f.identity);
+    expect(await f.store.readStandard(f.actor.tenantId, whole)).toEqual(
+      await fresh.readStandard(f.actor.tenantId, whole)
+    );
+  } finally {
+    await f.close();
+  }
+});
+
 it('reopens and updates plugin history larger than one SQLite result', async () => {
   const f = await fixture();
   try {
@@ -487,6 +540,7 @@ it('reopens and updates plugin history larger than one SQLite result', async () 
        FROM n, (SELECT * FROM plugin_standard_audits WHERE tenant_id=? ORDER BY id LIMIT 1) a`,
       [copies, f.actor.tenantId]
     );
+    await f.reopen();
     const intact = (state: { audits: { action: string; detail: Record<string, unknown> }[] }) =>
       state.audits.filter((audit) => audit.action === 'history').length === 12000 &&
       state.audits.filter((audit) => audit.detail.text === '简报'.repeat(copies)).length === 3;

@@ -16,7 +16,6 @@ import { Link } from 'react-router-dom';
 import { CatalogMobileNavigation } from './CatalogMobileNavigation';
 
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { applicationCatalog } from '@keeco/shared/applications/catalog';
 import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import type { FileEntry } from './FileEntries';
 import type { WorkspaceSidebar } from './WorkspaceSidebarContext';
@@ -121,14 +120,12 @@ function visibleSections(area: MaterialArea) {
 export function MaterialsMobileHead({ area, current }: { area: MaterialArea; current: string }) {
   return (
     <CatalogMobileNavigation
-      title={<h1>{applicationCatalog[area].name}</h1>}
       label={interfaceCopy(area === 'files' ? '文件位置' : '知识分类')}
       current={current}
       className="materials-mobile-head"
     >
-      {visibleSections(area).map(({ key, label, href, icon }) => (
+      {visibleSections(area).map(({ key, label, href }) => (
         <Link key={key} to={href} aria-current={key === current ? 'page' : undefined}>
-          <NavigationIcon name={icon} active={key === current} size={20} />
           {interfaceCopy(label)}
         </Link>
       ))}

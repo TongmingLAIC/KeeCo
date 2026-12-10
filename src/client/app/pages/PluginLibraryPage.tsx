@@ -54,6 +54,7 @@ import { runtimePluginControlsKey, runtimePluginsApi } from '@keeco/shared/api/r
 import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import { externalAgentIcons } from '@keeco/shared/assets/logos/coding-agents';
 import { useAuth } from '@keeco/shared/auth';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { hasPermission } from '@keeco/shared/auth/rbac';
 import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
@@ -220,6 +221,7 @@ export function PluginLibraryPage({
   management?: boolean;
 }) {
   const labels = catalogCopy[category];
+  const mobile = useMobileForm();
   const label = labels.name;
   const [connectorOpen, setConnectorOpen] = useState<true | DiscoveredMcpService | null>(null);
   const language = useInterfaceLanguage();
@@ -1463,6 +1465,14 @@ export function PluginLibraryPage({
     go(viewHref(target, target === 'discover' ? discoverFilters : {}), {
       state: mcpPageTitle ? location.state : marketDetailOrigin(location)
     });
+  const searchInToolbar = mobile && !management && !mcpPageTitle;
+  const recentCalls = mcpDirectory && !mcpPageTitle && (
+    <IconButton
+      label={copy('最近调用来源')}
+      icon={<History size={18} aria-hidden />}
+      onClick={() => openMcpView('calls')}
+    />
+  );
   const mcpSource = group === 'client' || group === 'sources' ? group : '';
   const mcpDirection = group === 'in' || group === 'out' ? group : '';
   const filterMcpRegistry = (source: string, connected: boolean) =>
@@ -1487,6 +1497,12 @@ export function PluginLibraryPage({
         />
       }
     >
+      {searchInToolbar && (
+        <div className="plugin-directory-search">
+          {searchField}
+          {recentCalls}
+        </div>
+      )}
       <MarketplaceTagFilter
         ariaLabel={copy('来源')}
         value={mcpSource}
@@ -1727,16 +1743,10 @@ export function PluginLibraryPage({
                 <Button variant="outlined" onClick={() => go(href(null, false))}>
                   {copy('浏览目录')}
                 </Button>
-              ) : (
+              ) : searchInToolbar ? undefined : (
                 <>
                   {searchField}
-                  {mcpDirectory && !mcpPageTitle && (
-                    <IconButton
-                      label={copy('最近调用来源')}
-                      icon={<History size={18} aria-hidden />}
-                      onClick={() => openMcpView('calls')}
-                    />
-                  )}
+                  {recentCalls}
                 </>
               )
             }
@@ -1799,6 +1809,7 @@ export function PluginLibraryPage({
                 />
               }
             >
+              {searchInToolbar && searchField}
               <MarketplaceTagFilter
                 ariaLabel={copy('来源')}
                 value={community ? '' : sourceFilter}

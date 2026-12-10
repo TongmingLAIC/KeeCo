@@ -23,15 +23,10 @@ import {
 } from './session-advance.js';
 
 /**
- * E-phase personal-local harness bridge — the run ROUTER half (third
- * derivation of the API's inline `apiRouteRun` shape, collected into the
- * package the same way the pump was in 二十一轮). The loop half already
- * exists: SqliteRunLedgerPort implements claimQueuedRun/settleBridgedRun, so a
- * personal-local host that mounts a harness generation (with the SQLite
- * session-persistence backend F01.3 demands) routes runs through
- * AgentRunOrchestrator exactly as the API does.
+ * The bridged run router both hosts drive: it claims a durable run onto the
+ * harness bridge loop through the host's AgentRunOrchestrator and run ledger.
  *
- * What this router owns, mirrored decision-for-decision from the API lane:
+ * What this router owns:
  *
  *  - R09.2: a sealed/bridge run whose model binding resolves to nothing on
  *    this host is refused TERMINALLY at routing (refuseQueuedRun,
@@ -87,9 +82,9 @@ import {
  */
 
 /** One routing verdict — the same vocabulary the API's router returns. */
-export type PersonalLocalRunRoute = RunPathSelection['path'] | 'unrouted';
+export type BridgedRunRoute = RunPathSelection['path'] | 'unrouted';
 
-export interface PersonalLocalBridgedRunRouterOptions {
+export interface BridgedRunRouterOptions {
   /**
    * The orchestrator the composition built over the host's harness bootstrap
    * and SqliteRunLedgerPort (structural pick — the router drives exactly two
@@ -122,6 +117,11 @@ export interface PersonalLocalBridgedRunRouterOptions {
    * bridge-kind run that is the R09.2 terminal refusal.
    */
   readonly waitingForDecision?: (runId: string) => Promise<boolean>;
+  /**
+   * Whether the active generation can persist a bridged session. While it
+   * cannot, a bridge-sealed run waits for an owner that can.
+   */
+  readonly sessionPersistence?: () => boolean;
   readonly agentOptionsOf: (
     binding: ExecutionBinding
   ) => AgentOptions | null | Promise<AgentOptions | null>;
@@ -165,16 +165,12 @@ export interface PersonalLocalBridgedRunRouterOptions {
   readonly prefix?: string;
   /** Honest observability (this package owns no monitor): every routing
    *  decision and refusal is reported; the hook must not throw. */
-  readonly onRoute?: (
-    runId: string,
-    outcome: PersonalLocalRunRoute | 'refused',
-    note?: string
-  ) => void;
+  readonly onRoute?: (runId: string, outcome: BridgedRunRoute | 'refused', note?: string) => void;
 }
 
-export interface PersonalLocalBridgedRunRouter {
+export interface BridgedRunRouter {
   /** Route one run: claim it onto the bridge loop and deliver its prompt. */
-  route(runId: string): Promise<PersonalLocalRunRoute>;
+  route(runId: string): Promise<BridgedRunRoute>;
   /**
    * Restart/crash adoption: the bridge-side recovery scan's nominees —
    * active runs of executionKind 'harness' with no live mapping lease —
@@ -186,11 +182,9 @@ export interface PersonalLocalBridgedRunRouter {
   adopt(limit?: number): Promise<number>;
 }
 
-export function createPersonalLocalBridgedRunRouter(
-  options: PersonalLocalBridgedRunRouterOptions
-): PersonalLocalBridgedRunRouter {
+export function createBridgedRunRouter(options: BridgedRunRouterOptions): BridgedRunRouter {
   const prefix = options.prefix ?? 'personal-local';
-  const note = (runId: string, outcome: PersonalLocalRunRoute | 'refused', text?: string): void => {
+  const note = (runId: string, outcome: BridgedRunRoute | 'refused', text?: string): void => {
     try {
       options.onRoute?.(runId, outcome, text);
     } catch {
@@ -236,7 +230,7 @@ export function createPersonalLocalBridgedRunRouter(
   };
 
   return {
-    async route(runId): Promise<PersonalLocalRunRoute> {
+    async route(runId): Promise<BridgedRunRoute> {
       const run = await options.runs.getRun(runId);
       if (!run) {
         // The routing read names a row that is gone — an integrity problem,
@@ -264,6 +258,8 @@ export function createPersonalLocalBridgedRunRouter(
       }
       const driverRoute = routeBeforeHarness(run.executionKind, run.binding);
       if (driverRoute) return driverRoute;
+      if (bridgeSealed && options.sessionPersistence && !options.sessionPersistence())
+        return 'unrouted';
       const agentOptions = run.binding ? await options.agentOptionsOf(run.binding) : null;
       if (!agentOptions) {
         // R09.2: a durable condition, not a topology one — for a sealed or

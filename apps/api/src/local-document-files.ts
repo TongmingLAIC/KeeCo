@@ -27,14 +27,8 @@ import {
 } from '@keeco/plugins/documents';
 import { builtinTemplateManifest, parseInvocation, withThemeVariants } from '@keeco/office';
 import { createOfficePluginToolInvoker } from './office-invoker.js';
-import { registerOfficeUseWriteRoutes } from './office-use-writes.js';
-import { registerOfficeTemplateRoutes } from './office-template-routes.js';
-import { registerPluginToolRoutes } from './plugin-tools.js';
-import { registerFileRoutes, FileError } from './files.js';
-import {
-  registerDocumentCollaborationRoutes,
-  openSqliteDocumentCollaboration
-} from './document-collaboration.js';
+import { FileError } from './files.js';
+import { openSqliteDocumentCollaboration } from './document-collaboration.js';
 import { SqliteFileCatalog, PersonalFilesService, type FileAdmission } from '@keeco/files';
 import { createCoreFileService } from '@keeco/files';
 import type { ResourceEvaluator } from '@keeco/identity';
@@ -47,12 +41,17 @@ import { mountLocalTemplateDirectory } from './local-template-directory.js';
 import { join } from 'node:path';
 import { lstat, mkdir } from 'node:fs/promises';
 import type { LocalActor } from './app-core.js';
+import type { ProductDomains } from './shared-domains.js';
 
 type OfficeHost = Context['office'];
 
 /** User document import/create and project-picker discovery use the existing
  * Office plugin and File routes. This is persistence/attachment adaptation. */
 export async function mountLocalDocumentFiles(input: {
+  product: Pick<
+    ProductDomains,
+    'officeUseWrites' | 'officeTemplates' | 'pluginTools' | 'documentCollaboration' | 'files'
+  >;
   app: FastifyInstance;
   context: Context;
   composition: Composition;
@@ -164,22 +163,21 @@ export async function mountLocalDocumentFiles(input: {
       plugin: officePlugin
     }
   ]);
-  registerPluginToolRoutes(app, {
+  input.product.pluginTools({
     invoker: createOfficePluginToolInvoker({
       invokeWithContext: (actor, operation, body, key) =>
         requireOffice().invokeWithContext(actor, operation, body, key)
     })
   });
-  registerOfficeTemplateRoutes(app, { office: () => officeLive() });
+  input.product.officeTemplates({ office: () => officeLive() });
   if (officeUse && writes)
-    registerOfficeUseWriteRoutes(app, {
+    input.product.officeUseWrites({
       writes,
-      resolveActor: (request) => request.localActor,
       canReadSession: officeUse.canReadSession,
       available: () => officeLive() !== undefined
     });
   const reviewState = await openSqliteDocumentCollaboration(db, documents);
-  registerDocumentCollaborationRoutes(app, {
+  input.product.documentCollaboration({
     store: reviewState,
     resolveActor: (request) => {
       if (!request.localActor) throw new FileError(401, '本机访问会话不可用，请重新打开 KeeCo。');
@@ -266,7 +264,7 @@ export async function mountLocalDocumentFiles(input: {
     return files.forInvocation({ kind: 'human', principal });
   };
   const openNative = nativeFiles?.open;
-  registerFileRoutes(app, {
+  input.product.files({
     ...(working
       ? {
           localContent: async (request, actor, id, reply) => {

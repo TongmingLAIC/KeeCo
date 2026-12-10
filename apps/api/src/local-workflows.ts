@@ -7,7 +7,8 @@ import {
   WorkflowAuthorizationModeController,
   type AgentPlatformStore
 } from '@keeco/plugins/agents';
-import { registerWorkflowRoutes, type WorkflowRouteOptions } from './workflows.js';
+import { type WorkflowRouteOptions } from './workflows.js';
+import type { ProductDomains } from './shared-domains.js';
 
 type Actor = { tenantId: string; userId: string };
 
@@ -24,6 +25,7 @@ function requiredId(value: unknown): string {
 export function registerLocalWorkflowRoutes(
   app: FastifyInstance,
   options: {
+    routes: ProductDomains['workflows'];
     db: SqliteDatabase;
     store: AgentPlatformStore;
     service: WorkflowAuthoringService;
@@ -40,7 +42,7 @@ export function registerLocalWorkflowRoutes(
     const workflow = await store.getWorkflow(actor.tenantId, workflowId);
     if (!workflow || workflow.createdBy !== actor.userId) refuse(404, 'workflow_not_found');
   };
-  registerWorkflowRoutes(app, {
+  options.routes({
     ...(options.modelPins ? { modelPins: options.modelPins } : {}),
     service: options.service,
     lifecycle: options.lifecycle,

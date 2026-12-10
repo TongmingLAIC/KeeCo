@@ -462,13 +462,40 @@
     padding-top: 0;
   }
   .unified-workspace > .sess-history .sess-project-nav {
-    padding: var(--keeco-space-1) 0 var(--keeco-space-2);
+    padding: 0;
   }
+  .unified-workspace > .sess-history .sess-history-group:not([hidden]) {
+    margin-block-end: var(--keeco-space-2);
+  }
+  /* Section labels read as captions above their lists, one step quieter than the rows. */
   .unified-workspace > .sess-history .sess-project-heading {
+    min-height: 28px;
+    margin-block-start: var(--keeco-space-2);
     padding-inline: var(--keeco-space-2);
   }
   .unified-workspace > .sess-history .sess-project-heading h2 {
     margin: 0;
+  }
+  .unified-workspace > .sess-history .sess-project-heading h2,
+  .unified-workspace
+    > .sess-history
+    .sess-project-heading
+    .sess-section-toggle.keeco-button.ant-btn {
+    font-size: var(--keeco-font-caption);
+    font-weight: 500;
+    color: var(--ant-color-text-tertiary);
+  }
+  .unified-workspace
+    > .sess-history
+    .sess-project-heading
+    .sess-section-toggle.keeco-button.ant-btn {
+    min-height: 28px;
+  }
+  .unified-workspace
+    > .sess-history
+    .sess-project-heading
+    .sess-section-toggle.keeco-button.ant-btn:is(:hover, :focus-visible) {
+    color: var(--ant-color-text-secondary);
   }
   .unified-workspace > .sess-history .sess-project-tree-item {
     margin-block-end: var(--keeco-space-2);
@@ -488,7 +515,10 @@
     padding-inline: 0;
     margin-block: 0;
   }
-  .unified-workspace > .sess-history .sess-project-nav .sess-history-pagination {
+  .unified-workspace
+    > .sess-history
+    :is(.sess-project-nav, .sess-project-children)
+    .sess-history-pagination {
     margin-inline-start: calc(var(--keeco-sidebar-entry-indent) - var(--keeco-space-2));
   }
 }

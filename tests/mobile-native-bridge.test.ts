@@ -1793,7 +1793,7 @@ describe('v1.2 durable conversation operations carry strict payloads', () => {
     }
   });
 
-  it('session.list carries the v1.5 paging lane: null or bounded cursor/limit only', () => {
+  it('accepts bounded session list pagination and an optional running filter', () => {
     // v1.5 widened session.list from the v1.2 no-payload shape so the shared
     // listSessions client can follow nextCursor through the wire; both fields
     // stay optional (an absent field is the first page, exactly like null).
@@ -1803,6 +1803,12 @@ describe('v1.2 durable conversation operations carry strict payloads', () => {
       true
     );
     expect(validateMobileNativeOperationPayload('session.list', { limit: 25 }).ok).toBe(true);
+    expect(validateMobileNativeOperationPayload('session.list', { runningOnly: true }).ok).toBe(
+      true
+    );
+    expect(validateMobileNativeOperationPayload('session.list', { runningOnly: 'true' }).ok).toBe(
+      false
+    );
     expect(
       validateMobileNativeOperationPayload('session.list', { cursor: 'next-page', limit: 25 }).ok
     ).toBe(true);

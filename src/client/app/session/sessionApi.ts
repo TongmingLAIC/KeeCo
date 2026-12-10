@@ -13,7 +13,11 @@ import { type OfficeDocument } from '@keeco/shared/api/types/office';
  * generates a business id. Cursors are opaque strings passed back verbatim.
  */
 
-import type { SessionDocumentReference, SessionExecutionOptions } from '@keeco/contracts';
+import type {
+  SessionDocumentReference,
+  SessionExecutionOptions,
+  SessionResourceLink
+} from '@keeco/contracts';
 
 import {
   ApiError,
@@ -174,6 +178,16 @@ export interface SessionApiTransport {
   apiResponse: typeof apiResponse;
 }
 const localTransport: SessionApiTransport = { apiGet, apiCommand, apiRequest, apiResponse };
+
+export function decodeSessionResourceText(bytes: Uint8Array<ArrayBuffer>): string {
+  const encoding =
+    bytes[0] === 0xff && bytes[1] === 0xfe
+      ? 'utf-16le'
+      : bytes[0] === 0xfe && bytes[1] === 0xff
+        ? 'utf-16be'
+        : 'utf-8';
+  return new TextDecoder(encoding, { fatal: true }).decode(bytes);
+}
 
 export const CONNECTION_REQUESTS_CLOCK_ANCHORS = new WeakMap<
   object,
@@ -378,6 +392,16 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
     ).then((view) => (operation === 'render' ? loadOfficeRenderPreview(view) : view));
   }
 
+  function listSessionDeliveries(
+    sessionId: string,
+    signal?: AbortSignal
+  ): Promise<{ links: SessionResourceLink[] }> {
+    return apiGet(`${BASE}/sessions/${encodeURIComponent(sessionId)}/resource-links`, {
+      query: { relation: 'artifact_delivery', activeOnly: 'true' },
+      signal
+    });
+  }
+
   function describeSessionResource(
     sessionId: string,
     resourceId: string,
@@ -466,13 +490,7 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
     signal?: AbortSignal
   ): Promise<string> {
     const bytes = await readSessionResourceBytes(sessionId, resourceId, versionRef, 2, signal);
-    const encoding =
-      bytes[0] === 0xff && bytes[1] === 0xfe
-        ? 'utf-16le'
-        : bytes[0] === 0xfe && bytes[1] === 0xff
-          ? 'utf-16be'
-          : 'utf-8';
-    return new TextDecoder(encoding, { fatal: true }).decode(bytes);
+    return decodeSessionResourceText(bytes);
   }
 
   async function saveBlob(response: Response, name: string): Promise<void> {
@@ -919,6 +937,7 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
     listSessionBranches,
     adoptSessionBranch,
     readSessionOfficeSnapshot,
+    listSessionDeliveries,
     describeSessionResource,
     downloadSessionResource,
     readSessionResourceBlob,
@@ -964,6 +983,7 @@ export const {
   listSessionBranches,
   adoptSessionBranch,
   readSessionOfficeSnapshot,
+  listSessionDeliveries,
   describeSessionResource,
   downloadSessionResource,
   readSessionResourceBlob,

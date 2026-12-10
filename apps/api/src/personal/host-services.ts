@@ -65,9 +65,9 @@ import { delimiter, join, resolve as resolvePath } from 'node:path';
 import process from 'node:process';
 import { type LocalActor } from '../app-core.js';
 import { readHostBundle } from '../builtin-bundles.js';
-import { registerConnectionsV1Routes } from '../connections-v1.js';
 import { DocumentHostAttachments } from '../document-attachments.js';
 import { sqliteResidentAgentStore } from '../resident-agent-store.js';
+import { openLocalOwnerItems } from '../local-owner-items.js';
 import { mountLocalAsr } from '../local-asr.js';
 import { localModelGovernance } from '../local-data-models.js';
 import { localDirectoryAuthority } from '../local-directory-authority.js';
@@ -256,7 +256,7 @@ export async function composeHostServices(d: IdentityScope) {
         }
       });
     }
-    registerConnectionsV1Routes(app, {
+    d.product.connections({
       connections: d.runtime.context.connections,
       principalOf: keecoPrincipalOf,
       legacyList: async (scope) => {
@@ -339,9 +339,9 @@ export async function composeHostServices(d: IdentityScope) {
     }
   });
   if (config.modelHub) d.product.communityModelHub(new CommunityModelHub(config.modelHub));
+  d.product.telemetry({ monitor: d.runtime.monitor });
   registerLocalProductRoutes(app, {
     brandingAvailable: options.hostProfile !== 'mobile',
-    monitor: d.runtime.monitor,
     cookieName: config.identity.cookieName,
     asrAvailable: secrets !== null,
     creatorAvailable: secrets !== null && Boolean(d.runtime.context.personalLocalRuns),
@@ -373,6 +373,7 @@ export async function composeHostServices(d: IdentityScope) {
       );
     d.ttsSpeechList = ttsList;
     await mountLocalAsr(app, {
+      product: d.product,
       validateLegacyStream: async (actor) => {
         if (
           (await speechCatalog.getSecurityPolicy((actor.modelPrincipal ?? actor).tenantId))
@@ -450,6 +451,7 @@ export async function composeHostServices(d: IdentityScope) {
     options.hostProfile === 'mobile' || options.admissionRuns !== true
       ? null
       : await sqliteResidentAgentStore(d.database);
+  const ownerItems = residentAgentStore ? await openLocalOwnerItems(d.database) : null;
   await d.runtime.composition.mountAll([
     {
       name: '@keeco/plugins/projects',
@@ -1016,6 +1018,7 @@ export async function composeHostServices(d: IdentityScope) {
       executionPump = value;
     },
     projects,
+    ownerItems,
     residentAgentStore,
     notificationProducer,
     notifications,

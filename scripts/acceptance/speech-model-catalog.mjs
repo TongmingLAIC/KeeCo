@@ -241,9 +241,9 @@ try {
     .catch(() => undefined);
   await page.getByRole('button', { name: '语音与会议', exact: true }).click();
   await page.getByRole('menuitem', { name: '会议模式', exact: true }).click();
-  const settingsButton = page.getByRole('button', { name: '会议设置', exact: true });
+  const settingsButton = page.getByRole('button', { name: '友声设置', exact: true });
   await settingsButton.click();
-  const settings = page.getByRole('dialog', { name: '会议设置', exact: true });
+  const settings = page.getByRole('dialog', { name: '友声设置', exact: true });
   const select = settings.getByRole('combobox', { name: '转写模型', exact: true });
   await select.click();
   const popup = page.locator('.ant-select-dropdown:visible');

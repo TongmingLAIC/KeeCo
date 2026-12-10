@@ -12,9 +12,9 @@ export interface ApplicationIdentity {
 /** One identity for each application across desktop, web navigation and mobile. */
 export const applicationCatalog = {
   kee: {
-    name: 'Kee',
+    name: 'KeeBot',
     get description() {
-      return interfaceCopy('打开个人智能体 Kee');
+      return interfaceCopy('打开个人智能体 KeeBot');
     },
     icon: spectrumIcons.agent,
     href: '/kee'

@@ -13,8 +13,9 @@
  * version mismatch, legacy raw-file pins, manifest identity drift, and
  * duplicate package pins at two digests.
  */
-import { mkdtemp, mkdir, rename, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { mkdtemp, mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { PackageStore } from '@keeco/harness';
@@ -424,6 +425,19 @@ describe('PublishedCodeRecovery', () => {
     await reuse.stage();
     const again = (await reuse.importModule('@keeco/alpha')) as { probe: string };
     expect(again.probe).toBe('alpha/staged-beta/host-1.2.3');
+
+    // Only the stage of a process that has ended is removed by the next one.
+    const [ended, live] = await readdir(fixture.recoveryRoot);
+    const gone = spawnSync(process.execPath, ['-e', '']).pid;
+    await writeFile(
+      join(fixture.recoveryRoot, ended!, 'owner.json'),
+      JSON.stringify({ host: hostname(), pid: gone })
+    );
+    await recovery(fixture, { resolveHostPackage: async () => hostDir }).stage();
+    const stages = await readdir(fixture.recoveryRoot);
+    expect(stages).toHaveLength(2);
+    expect(stages).toContain(live);
+    expect(stages).not.toContain(ended);
   });
 
   it('refuses digest tampering — a pin whose digest matches no truthful record', async () => {

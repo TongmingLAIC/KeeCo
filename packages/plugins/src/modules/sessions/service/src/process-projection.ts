@@ -159,6 +159,10 @@ export function projectSessionProcess(item: SessionItemView): SessionProcess {
       title = text(p['title']) ?? '加载技能';
       status = 'succeeded';
     }
+    if (p['lastEventType'] === 'context.compaction') {
+      kind = 'context';
+      title = text(p['title']) ?? '整理上下文';
+    }
     // The row keeps its latest lifecycle checkpoint whatever event arrived last.
     const lifecycle = sessionPluginLifecycleSchema.safeParse(p['pluginLifecycle']);
     if (lifecycle.success) {

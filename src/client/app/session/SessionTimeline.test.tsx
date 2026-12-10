@@ -31,6 +31,7 @@ import type { SessionDetail, SessionItemView } from './types';
 import type { ApprovalRequest } from '../../shared/pluginUI/permissionControl';
 import * as sessionApi from './sessionApi';
 import { FileOpenProvider } from '@keeco/shared/pluginUI/fileNavigation';
+import { AuthContext, type AuthContextValue } from '@keeco/shared/auth/AuthContext';
 
 afterEach(() => {
   cleanup();
@@ -83,6 +84,96 @@ function stateWith(items: SessionItemView[], overrides: Partial<SessionDetail> =
     items: projectSessionFixture(items)
   });
 }
+
+it.each(['local', 'lan', 'cloud'])(
+  'places verified authors and device sources inside user bubbles (%s)',
+  (access) => {
+    const remote = access !== 'local';
+    const cloud = access === 'cloud';
+    const target = {
+      sessionId: '01900000-0000-7000-8000-000000000001',
+      deviceId: '01900000-0000-7000-8000-000000000002',
+      pairingId: '01900000-0000-7000-8000-000000000003',
+      grantId: '01900000-0000-7000-8000-000000000004'
+    };
+    const auth: AuthContextValue = {
+      user: { id: 'me', name: '小陈', email: '', deviceId: 'phone', roles: [] },
+      status: 'authenticated',
+      login: vi.fn(),
+      activateLogin: vi.fn(),
+      completeExternalLogin: vi.fn(),
+      refreshUser: vi.fn(),
+      logout: vi.fn()
+    };
+    const messages = [
+      item('input:one', 'user_message', {
+        text: '手机发送',
+        inputSeq: 1,
+        discussionAuthor: { id: 'me', name: '小陈' },
+        senderDevice: { id: cloud ? 'cloud-device' : 'phone', label: '我的手机' }
+      }),
+      item('input:two', 'user_message', {
+        text: '复核完成',
+        inputSeq: 2,
+        discussionAuthor: { id: 'editor', name: '小林' },
+        discussionRelation: { kind: 'review', inputId: 'one' },
+        senderDevice: { id: target.deviceId, label: '工作电脑' }
+      }),
+      {
+        ...item('input:three', 'user_message', { text: '历史记录', inputSeq: 3 }),
+        requestedExecution: { runId: 'run-3', actorId: 'host-97dbdb1b' }
+      }
+    ].map((message) => ({ ...message, sessionId: target.sessionId }));
+    const timeline = (
+      <SessionTimeline
+        draft={false}
+        onSurfaceApplied={vi.fn()}
+        state={stateWith(messages, {
+          session: {
+            ...detail.session,
+            id: target.sessionId,
+            ...(cloud && {
+              remoteAccess: {
+                deviceId: target.deviceId,
+                viewerDeviceId: 'cloud-device',
+                actions: ['read']
+              }
+            })
+          }
+        })}
+      />
+    );
+    const view = render(
+      <AuthContext.Provider value={auth}>
+        <MemoryRouter
+          initialEntries={[remote ? remoteSessionLink(target) : '/session/' + target.sessionId]}
+        >
+          <Routes>
+            <Route
+              path="/session/:sessionId"
+              element={<SessionAccessProvider>{timeline}</SessionAccessProvider>}
+            />
+          </Routes>
+        </MemoryRouter>
+      </AuthContext.Provider>
+    );
+    const bubble = (text: string) =>
+      screen.getByText(text).closest<HTMLElement>('.sess-message-bubble')!;
+    expect(within(bubble('手机发送')).getByText('小陈')).toBeTruthy();
+    expect(bubble('手机发送').closest('[data-peer]')).toBeNull();
+    expect(screen.queryByText('来自我的手机')).toBeNull();
+    expect(within(bubble('复核完成')).getByText('小林')).toBeTruthy();
+    expect(within(bubble('复核完成')).getByText('来自工作电脑')).toBeTruthy();
+    expect(
+      within(bubble('复核完成'))
+        .getByRole('link', { name: '受托核对的原发言' })
+        .getAttribute('href')
+    ).toContain('highlightItem=input%3Aone');
+    expect(bubble('复核完成').closest('[data-peer="true"]')).toBeTruthy();
+    expect(bubble('历史记录').textContent).toBe((remote ? '' : '成员') + '历史记录');
+    expect(view.container.textContent).not.toContain('97dbdb1b');
+  }
+);
 
 function renderStatusRow(
   scrollHint: React.ReactNode,
@@ -244,9 +335,8 @@ it('keeps reply actions in the toolbar and only links a visible request for that
   expect(actions.getByRole('button', { name: '复制答复链接' })).toBeTruthy();
   expect(screen.queryByText('查看答复来源')).toBeNull();
   expect(screen.queryByText('published-version')).toBeNull();
-  expect(
-    view.container.querySelector('[data-item-id="input:brief"] [title="editor-id"]')
-  ).toBeTruthy();
+  expect(screen.getByText('核对签收日期').closest('[data-item-id="input:brief"]')).toBeTruthy();
+  expect(view.container.querySelector('[title="editor-id"]')).toBeNull();
   expect(actions.getByRole('link', { name: '查看原始请求' }).getAttribute('href')).toContain(
     'highlightItem=input%3Abrief'
   );
@@ -1416,9 +1506,16 @@ describe('SessionTimeline', () => {
     expect(onLoadOlder).toHaveBeenCalledTimes(3);
   });
 
-  it.each(['admitted input', 'admitted input without run', 'recorded sequence'])(
+  it.each(['admitted input', 'admitted input without run', 'recorded sequence', 'paired device'])(
     'restores the question of a scrollable round from %s',
     async (source) => {
+      if (source === 'paired device')
+        vi.spyOn(await import('./SessionAccess'), 'useRemoteSession').mockReturnValue({
+          deviceId: 'remote',
+          sessionId: 's1',
+          grantId: 'grant',
+          pairingId: 'pair'
+        });
       const input = {
         id: 'prompt',
         inputSeq: 7,
@@ -1458,13 +1555,15 @@ describe('SessionTimeline', () => {
       view.rerender(
         <SessionTimeline {...props} state={stateWith([historyReply], { inputs })} hasOlder />
       );
-      expect(onLoadOlder).not.toHaveBeenCalled();
-      roundTop = -32;
-      await act(async () => {
-        view.rerender(
-          <SessionTimeline {...props} state={stateWith([historyReply], { inputs })} hasOlder />
-        );
-      });
+      if (source !== 'paired device') {
+        expect(onLoadOlder).not.toHaveBeenCalled();
+        roundTop = -32;
+        await act(async () => {
+          view.rerender(
+            <SessionTimeline {...props} state={stateWith([historyReply], { inputs })} hasOlder />
+          );
+        });
+      }
       expect(onLoadOlder).toHaveBeenCalledOnce();
       expect(onLoadOlder).toHaveBeenCalledWith('question');
       view.rerender(
@@ -2381,6 +2480,157 @@ describe('SessionTimeline', () => {
     expect(onOpenArtifact).toHaveBeenCalledWith('document:private-doc-id', 'v1');
     expect(download).not.toHaveBeenCalled();
   });
+  it('reconciles authorized files with paged replies, including legacy notices and missing process', async () => {
+    vi.spyOn(sessionApi, 'describeSessionResource').mockImplementation(async (_session, id) => ({
+      name: id + '.md',
+      contentLength: 20,
+      digest: 'sha256:d'
+    }));
+    const open = vi.fn();
+    const linked = (resourceId: string, sourceRef: string, answeringInputSeq?: number) => ({
+      linkId: resourceId,
+      sessionId: 's1',
+      relation: 'artifact_delivery' as const,
+      resourceId,
+      versionRef: 'v1',
+      sourceRef,
+      audience: 'members' as const,
+      linkedAt: '2026-12-01T00:00:00.000Z',
+      unlinkedAt: null,
+      ...(answeringInputSeq ? { answeringInputSeq } : {})
+    });
+    const files = [
+      linked('early', 'call:early-write'),
+      linked('attached', 'message:reply'),
+      linked('notice', 'call:plugin', 3),
+      linked('unplaced', 'archive'),
+      linked('raw', 'call:hidden'),
+      { ...linked('other', 'archive'), sessionId: 'other' }
+    ];
+    const recent = [
+      item('q3', 'user_message', { text: '最近问题', inputSeq: 3 }),
+      item('reply', 'agent_message', { text: '最近回复', runId: 'r3', answeringInputSeq: 3 }),
+      item('notice-one', 'resource_notice', { ...files[2] }),
+      item('raw-file', 'artifact_version', { resourceId: 'raw', versionRef: 'v1' })
+    ];
+    const viewState = (older: boolean) => {
+      const state = stateWith(
+        older
+          ? [
+              item('q1', 'user_message', { text: '较早问题', inputSeq: 1 }),
+              item('call:early-write', 'call', {
+                runId: 'r1',
+                answeringInputSeq: 1,
+                tool: 'project.files.write',
+                status: 'succeeded'
+              }),
+              item('r1-answer', 'agent_message', {
+                runId: 'r1',
+                answeringInputSeq: 1,
+                text: '较早回复'
+              }),
+              ...recent
+            ]
+          : recent
+      );
+      const raw = { ...state.items['raw-file']! };
+      delete raw.process;
+      return { ...state, items: { ...state.items, 'raw-file': raw } };
+    };
+    const timeline = (older: boolean, deliveries?: typeof files) => (
+      <SessionTimeline
+        draft={false}
+        state={viewState(older)}
+        deliveries={deliveries}
+        onSurfaceApplied={vi.fn()}
+        onOpenArtifact={open}
+      />
+    );
+    const view = render(timeline(false));
+    expect(await screen.findByRole('button', { name: /notice.md/ })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /raw.md/ })).toBeTruthy();
+    view.rerender(timeline(false, files));
+    const recentRound = () => screen.getByText('最近问题').closest<HTMLElement>('.sess-round')!;
+    expect(await within(recentRound()).findByRole('button', { name: /attached.md/ })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /raw.md/ })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /other.md/ })).toBeNull();
+    const fallback = () => screen.getByRole('heading', { name: '会话文件' }).parentElement!;
+    expect(await within(fallback()).findByRole('button', { name: /early.md/ })).toBeTruthy();
+    view.rerender(timeline(true, files));
+    const earlier = screen.getByText('较早问题').closest<HTMLElement>('.sess-round')!;
+    fireEvent.click(await within(earlier).findByRole('button', { name: /early.md/ }));
+    expect(open).toHaveBeenCalledWith('early', 'v1');
+    expect(within(fallback()).queryByRole('button', { name: /early.md/ })).toBeNull();
+    view.rerender(timeline(true, []));
+    expect(
+      screen.queryByRole('button', { name: /early.md|attached.md|notice.md|raw.md|unplaced.md/ })
+    ).toBeNull();
+  });
+  it.each(['succeeded', 'failed'] as const)(
+    'opens the delivered Office revision from a partial round with a %s export',
+    async (status) => {
+      const name = '项目概要设计.docx',
+        resourceId = 'document:exported';
+      const digest = 'a'.repeat(64);
+      const links = Array.from({ length: 5 }, (_, i) => ({
+        linkId: 'link-' + i,
+        sessionId: 's1',
+        relation: 'artifact_delivery' as const,
+        resourceId,
+        versionRef: 'v' + (i + 1),
+        sourceRef: 'call:native:older-' + i,
+        ...(status === 'failed' ? { answeringInputSeq: 1, sourceInputSeq: 1 } : {}),
+        audience: 'members' as const,
+        linkedAt: '2026-12-01T00:00:00.000Z',
+        unlinkedAt: null
+      }));
+      vi.spyOn(sessionApi, 'describeSessionResource').mockResolvedValue({
+        name,
+        contentLength: 100,
+        digest
+      });
+      const open = vi.fn();
+      render(
+        <SessionTimeline
+          state={stateWith([
+            item('export', 'call', {
+              runId: 'r2',
+              answeringInputSeq: 1,
+              tool: 'office.export',
+              status,
+              receipt: {
+                output: {
+                  isError: status === 'failed',
+                  value: {
+                    documentId: 'exported',
+                    version: 5,
+                    digest,
+                    attachmentId: 'opaque-export'
+                  }
+                }
+              }
+            }),
+            item('answer', 'agent_message', {
+              runId: 'r2',
+              answeringInputSeq: 1,
+              text: '概要设计已整理。'
+            }),
+            item('next', 'user_message', { inputSeq: 3, text: '下一轮' })
+          ])}
+          hasOlder
+          deliveries={links}
+          draft={false}
+          onSurfaceApplied={vi.fn()}
+          onOpenArtifact={open}
+        />
+      );
+      const round = screen.getByText('概要设计已整理。').closest<HTMLElement>('.sess-round')!;
+      const card = await within(round).findByRole('button', { name: new RegExp(name) });
+      expect(screen.getAllByRole('button', { name: new RegExp(name) })).toEqual([card]);
+      fireEvent.click(card);
+      expect(open).toHaveBeenCalledWith(resourceId, 'v5');
+    }
+  );
   it('carries the saved project revision when opening a file from the answer or files section', () => {
     const path = 'docs/拆分设计方案.md';
     const saved = {
@@ -2455,7 +2705,143 @@ describe('SessionTimeline', () => {
     view.rerender(timeline({ ...state, session: { ...detail.session, projectId: 'project-2' } }));
     fireEvent.click(screen.getByRole('button', { name: `打开文件 ${path}` }));
     expect(openProjectFile).toHaveBeenLastCalledWith('project-2', path, options);
+    const openRemote = vi.fn();
+    const target = {
+      sessionId: '01900000-0000-7000-8000-000000000001',
+      deviceId: '01900000-0000-7000-8000-000000000002',
+      pairingId: '01900000-0000-7000-8000-000000000003',
+      grantId: '01900000-0000-7000-8000-000000000004'
+    };
+    view.rerender(
+      <MemoryRouter initialEntries={[remoteSessionLink(target)]}>
+        <Routes>
+          <Route
+            path="/session/:sessionId"
+            element={
+              <SessionAccessProvider>
+                <SessionTimeline
+                  state={state}
+                  deliveries={[]}
+                  draft={false}
+                  onSurfaceApplied={onSurfaceApplied}
+                  onOpenArtifact={openRemote}
+                />
+              </SessionAccessProvider>
+            }
+          />
+        </Routes>
+      </MemoryRouter>
+    );
+    fireEvent.click(screen.getByRole('button', { name: '打开文件 ' + path }));
+    expect(openRemote).toHaveBeenLastCalledWith('project-file-call:edit', 'v2:' + 'a'.repeat(64));
   });
+  it.each(['desktop', 'peer'] as const)(
+    'keeps one exact project revision per path and reply when receipts and deliveries overlap (%s)',
+    (location) => {
+      const path = 'docs/概要.md';
+      const digest = 'b'.repeat(64);
+      const versions = [1, 2, 3].map((version) => ({ path, version, digest, lifecycle: 'alive' }));
+      const link = (index: number, seq: number, projectFilePath = path) => ({
+        projectFilePath,
+        linkId: 'call:' + index,
+        sessionId: 's1',
+        relation: 'artifact_delivery' as const,
+        resourceId: 'project-file-call:call:' + index,
+        versionRef: 'v' + index + ':' + digest,
+        sourceRef: 'call:' + index,
+        audience: 'members' as const,
+        answeringInputSeq: seq,
+        linkedAt: '2026-12-02T00:00:00.000Z',
+        unlinkedAt: null
+      });
+      const receipt = (id: number, seq: number) =>
+        item('call:' + id, 'call', {
+          runId: 'r' + seq,
+          answeringInputSeq: seq,
+          tool: 'project.files.write',
+          status: 'succeeded',
+          receipt: { output: { isError: false, value: { file: versions[id - 1] } } }
+        });
+      const current = (complete: boolean) =>
+        stateWith(
+          [
+            item('ask1', 'user_message', { text: '编写概要', inputSeq: 1 }),
+            receipt(1, 1),
+            ...(complete ? [receipt(2, 1)] : []),
+            item('done1', 'agent_message', { text: '已编写。', answeringInputSeq: 1, runId: 'r1' }),
+            item('ask2', 'user_message', { text: '修订概要', inputSeq: 2 }),
+            receipt(3, 2),
+            item('done2', 'agent_message', { text: '已修订。', answeringInputSeq: 2, runId: 'r2' })
+          ],
+          { session: { ...detail.session, projectId: 'project' } }
+        );
+      const target = {
+        sessionId: '01900000-0000-7000-8000-000000000001',
+        deviceId: '01900000-0000-7000-8000-000000000002',
+        pairingId: '01900000-0000-7000-8000-000000000003',
+        grantId: '01900000-0000-7000-8000-000000000004'
+      };
+      const projectOpen = vi.fn(),
+        peerOpen = vi.fn();
+      const project = { openProjectFile: projectOpen, openGit: vi.fn(), openEnvironment: vi.fn() };
+      const renderTimeline = (complete: boolean) => (
+        <MemoryRouter
+          initialEntries={[location === 'peer' ? remoteSessionLink(target) : '/session/s1']}
+        >
+          <Routes>
+            <Route
+              path="/session/:sessionId"
+              element={
+                <FileOpenProvider openFile={() => false} project={project}>
+                  <SessionAccessProvider>
+                    <SessionTimeline
+                      state={current(complete)}
+                      draft={false}
+                      onSurfaceApplied={vi.fn()}
+                      onOpenArtifact={peerOpen}
+                      deliveries={[
+                        link(2, 1),
+                        link(1, 1),
+                        link(3, 2),
+                        link(4, 1, 'archive/概要.md')
+                      ]}
+                    />
+                  </SessionAccessProvider>
+                </FileOpenProvider>
+              }
+            />
+          </Routes>
+        </MemoryRouter>
+      );
+      const view = render(renderTimeline(false));
+      const cards = () => screen.getAllByLabelText('打开文件 ' + path, { selector: 'button' });
+      for (const complete of [false, true]) {
+        if (complete) view.rerender(renderTimeline(true));
+        const fileCards = cards();
+        expect(fileCards).toHaveLength(2);
+        expect(fileCards[0]!.closest('.sess-round')?.textContent).toContain('已编写。');
+        expect(fileCards[1]!.closest('.sess-round')?.textContent).toContain('已修订。');
+        expect(
+          screen.getAllByLabelText('打开文件 archive/概要.md', { selector: 'button' })
+        ).toHaveLength(1);
+        fireEvent.click(fileCards[0]!);
+        fireEvent.click(fileCards[1]!);
+        if (location === 'peer')
+          expect(peerOpen.mock.calls.slice(-2)).toEqual([
+            [link(2, 1).resourceId, link(2, 1).versionRef],
+            [link(3, 2).resourceId, link(3, 2).versionRef]
+          ]);
+        else
+          expect(projectOpen.mock.calls.slice(-2)).toEqual(
+            [2, 3].map((version) => [
+              'project',
+              path,
+              { preview: true, revision: { version, digest } }
+            ])
+          );
+      }
+    }
+  );
   it.each([5, 6])(
     'shows %i files as full conversation results without a heading',
     async (count) => {

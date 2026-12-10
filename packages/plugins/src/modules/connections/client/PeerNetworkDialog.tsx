@@ -5,6 +5,7 @@ import type { PeerConnectionView, PeerNetworkService } from '@keeco/contracts';
 import { Alert, Button, Modal, Select } from '@keeco/components/basic';
 import { apiRequest } from '@keeco/shared/api/client';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { ConnectionIdentity } from './ConnectionInvitation';
 import { AccountConnectionDialog } from './ConnectionScanDialog';
 
 const command = <T,>(action: string, body: unknown = {}) =>
@@ -73,7 +74,7 @@ export function PeerNetworkDialog({
     <>
       <Modal
         open
-        title={pair.label}
+        title={<span className="connection-flow-title">{interfaceCopy('跨网络连接')}</span>}
         overlaySize="compact"
         footer={null}
         onCancel={() => {
@@ -81,6 +82,7 @@ export function PeerNetworkDialog({
         }}
       >
         <div className="local-peer-form">
+          <ConnectionIdentity kind="device" label={interfaceCopy('设备')} name={pair.label} />
           {error && <Alert type="error" title={error} />}
           {notice && (
             <StatusNotice as="p" tone="info" role="status">
@@ -152,17 +154,19 @@ export function PeerNetworkDialog({
               {interfaceCopy('有效至')} {new Date(pair.networkExpiresAt).toLocaleString()}
             </p>
           )}
-          <Button
-            type="primary"
-            loading={busy}
-            disabled={!selected}
-            onClick={() => void save(true)}
-          >
-            {interfaceCopy('允许跨网络连接')}
-          </Button>
-          <Button variant="outlined" disabled={busy} onClick={() => void save(false)}>
-            {interfaceCopy('停止跨网络连接')}
-          </Button>
+          <div className="connection-scan-actions">
+            <Button variant="outlined" disabled={busy} onClick={() => void save(false)}>
+              {interfaceCopy('停止跨网络连接')}
+            </Button>
+            <Button
+              type="primary"
+              loading={busy}
+              disabled={!selected}
+              onClick={() => void save(true)}
+            >
+              {interfaceCopy('允许跨网络连接')}
+            </Button>
+          </div>
         </div>
       </Modal>
       {authorizing && (

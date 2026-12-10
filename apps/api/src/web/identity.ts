@@ -53,16 +53,21 @@ export async function composeIdentity(d: FoundationScope) {
   const principalService = runtime.context.principal ?? null;
   if (principalService) registerPrincipalResolution(app, principalService);
   const hasTenantPermission = createTenantPermissionChecker(() => later.resourceAuthorization);
+  const actor: Host['actor'] = (request) => {
+    const user = request.sessionPrincipal?.user;
+    return user ? { tenantId: user.tenantId, userId: user.id } : null;
+  };
+  const permits: Host['permits'] = (actor, permission) =>
+    hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission);
+  // A management credential rewrites the session user to its scope, so the directory judges both.
   const host: Host = {
     engine: pool ? postgresEngine(pool, { detached: true }) : null,
     workspaceId: config.runtime.workspaceId,
-    actor: (request) => {
-      const user = request.sessionPrincipal?.user;
-      return user ? { tenantId: user.tenantId, userId: user.id } : null;
-    },
+    actor,
     principal: requestPrincipal,
-    permits: (actor, permission) =>
-      hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
+    permits,
+    manager: actor,
+    manages: permits,
     personalWorkspace: pool
       ? accountPersonalWorkspace(postgresEngine(pool, { detached: true }))
       : async () => false

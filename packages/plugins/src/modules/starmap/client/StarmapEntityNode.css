@@ -1,0 +1,446 @@
+.connection-topology-canvas {
+  --starmap-site-x: 42px;
+  --starmap-map-ground: color-mix(
+    in srgb,
+    var(--keeco-color-tag-soft) 24%,
+    var(--keeco-color-bg-container)
+  );
+  --starmap-map-dot: color-mix(
+    in srgb,
+    var(--keeco-color-tag) 23%,
+    var(--keeco-color-bg-container)
+  );
+  --starmap-network-line: color-mix(
+    in srgb,
+    var(--keeco-color-tag) 40%,
+    var(--keeco-color-text-tertiary)
+  );
+}
+.connection-topology-canvas .react-flow {
+  background: var(--starmap-map-ground);
+}
+.connection-topology-canvas .connection-topology-edge[data-named] {
+  min-width: 44px;
+  min-height: 44px;
+}
+.connection-topology-canvas .connection-topology-edge[data-named] > .starmap-edge-caption {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 7px;
+  border-radius: var(--keeco-radius-pill);
+  background: var(--starmap-map-ground);
+  color: var(--keeco-color-text-secondary);
+  white-space: nowrap;
+}
+.starmap-edge-caption .connection-topology-edge-light {
+  width: 6px;
+  height: 6px;
+  border: 0;
+}
+.starmap-entity {
+  --starmap-hub-color: var(--keeco-color-tag);
+  --starmap-hub-fill: var(--keeco-color-tag-soft);
+  --starmap-wire: color-mix(in srgb, var(--starmap-hub-color) 72%, var(--keeco-color-border));
+  --starmap-site-ink: var(--keeco-color-text-secondary);
+  --starmap-site-fill: var(--keeco-color-bg-container);
+  position: relative;
+  isolation: isolate;
+  box-sizing: border-box;
+  height: 100%;
+  border: 1px solid transparent;
+  color: var(--keeco-color-text-body);
+  font-family: inherit;
+}
+.starmap-entity[data-current] {
+  --starmap-site-ink: var(--keeco-color-tag);
+  --starmap-site-fill: var(--keeco-color-tag);
+}
+.starmap-entity[data-open]::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 33px 0 0;
+  border: 1px solid color-mix(in srgb, var(--starmap-site-ink) 55%, var(--keeco-color-border));
+  border-radius: var(--keeco-radius-xl);
+  background: color-mix(in srgb, var(--keeco-color-bg-container) 94%, var(--starmap-hub-fill));
+  pointer-events: none;
+}
+.starmap-entity button {
+  appearance: none;
+  box-sizing: border-box;
+  padding: 0;
+  border: none;
+  color: inherit;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.starmap-entity button:focus-visible,
+.starmap-ownership-edge:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: 2px;
+}
+.starmap-entity-header {
+  box-sizing: border-box;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 74px;
+  padding-inline: 16px 10px;
+}
+.starmap-entity .starmap-entity-button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+  border-radius: var(--keeco-radius-md);
+  text-align: start;
+}
+.starmap-entity[data-open] .starmap-entity-button {
+  max-width: calc(100% - 42px);
+  padding-inline-end: 8px;
+  background: var(--starmap-map-ground);
+}
+.starmap-entity:not([data-open]) .starmap-entity-header {
+  height: 100%;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 0;
+}
+.starmap-entity:not([data-open]) .starmap-entity-button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: center;
+}
+.starmap-entity :is(.starmap-inline-action, .starmap-create-group):hover {
+  background: var(--keeco-color-bg-fill);
+}
+.starmap-entity-symbol {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  border: 1.8px solid var(--starmap-site-ink);
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: var(--starmap-site-fill);
+  color: var(--starmap-site-ink);
+}
+.starmap-entity[data-entity-kind='service'] .starmap-entity-symbol {
+  border: 0;
+  border-radius: 0;
+  clip-path: polygon(26% 0, 74% 0, 100% 25%, 100% 75%, 74% 100%, 26% 100%, 0 75%, 0 25%);
+  background: var(--starmap-site-ink);
+}
+.starmap-entity[data-entity-kind='service'] .starmap-entity-symbol::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 2px;
+  clip-path: inherit;
+  background: var(--starmap-site-fill);
+}
+.starmap-entity:not([data-current])
+  .starmap-entity-button:is(:hover, [aria-pressed='true'])
+  .starmap-entity-symbol {
+  --starmap-site-ink: var(--keeco-color-tag);
+  --starmap-site-fill: var(--keeco-color-tag-soft);
+}
+.starmap-entity[data-current] .starmap-entity-symbol {
+  color: var(--keeco-color-on-tag);
+}
+.starmap-entity[data-current] .starmap-entity-symbol::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border: 1px solid color-mix(in srgb, var(--keeco-color-on-tag) 65%, transparent);
+  border-radius: inherit;
+  pointer-events: none;
+}
+.starmap-entity[data-entity-kind='service'][data-current] .starmap-entity-symbol::after {
+  display: none;
+}
+.starmap-entity-caption {
+  flex: 1;
+  min-width: 0;
+}
+.starmap-entity-caption strong,
+.starmap-hub-caption strong,
+.starmap-member span {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+.starmap-entity-caption strong {
+  font-size: var(--keeco-font-content);
+}
+.starmap-entity-caption small,
+.starmap-hub-caption > span {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: 1.3;
+}
+.starmap-entity-caption small {
+  display: inline-flex;
+  align-items: center;
+  justify-content: inherit;
+  gap: 2px;
+  margin-top: 3px;
+}
+.starmap-entity-caption small svg {
+  flex: none;
+}
+.starmap-entity:not([data-open]) .starmap-entity-caption {
+  max-width: 100%;
+  padding-inline: 3px;
+}
+.starmap-entity:not([data-open]) .starmap-entity-header > .starmap-inline-action {
+  position: absolute;
+  left: calc(50% + 31px);
+  top: -14px;
+}
+.starmap-entity[data-open] .starmap-entity-header > .starmap-inline-action {
+  background: var(--starmap-map-ground);
+}
+.starmap-entity .starmap-entity-button:hover strong {
+  color: var(--keeco-color-tag-on-soft);
+}
+
+.starmap-entity .starmap-inline-action {
+  display: grid;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: var(--keeco-radius-md);
+  color: var(--keeco-color-text-secondary);
+}
+.starmap-entity .starmap-inline-action:hover {
+  color: var(--keeco-color-primary);
+}
+.starmap-cluster-field {
+  position: relative;
+}
+.starmap-cluster,
+.starmap-cluster-lines {
+  position: absolute;
+}
+.starmap-cluster[data-open]:has(.starmap-member)::before {
+  content: '';
+  position: absolute;
+  inset: 11px 16px 5px;
+  border: 1px dashed color-mix(in srgb, var(--starmap-hub-color) 36%, transparent);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--starmap-hub-fill) 46%, transparent);
+  pointer-events: none;
+}
+.starmap-cluster-lines {
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+  fill: none;
+}
+.starmap-edge-hit {
+  stroke: transparent;
+  stroke-width: 12px;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+.starmap-edge-ink {
+  pointer-events: none;
+  stroke: var(--starmap-wire);
+  stroke-width: 1.8px;
+}
+.starmap-ownership-edge[data-kind='group'] .starmap-edge-ink,
+.starmap-entity-trunk {
+  stroke: color-mix(in srgb, var(--starmap-hub-color) 56%, var(--keeco-color-border));
+  stroke-width: 1.25px;
+  stroke-dasharray: 4 4;
+}
+.starmap-ownership-edge:is(:hover, :focus-visible, [aria-pressed='true']) .starmap-edge-ink {
+  stroke: var(--keeco-color-primary);
+  stroke-width: 2.5px;
+}
+.starmap-entity .starmap-hub {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  width: calc(100% - 104px);
+  gap: 9px;
+  transform: translate(-18px, -18px);
+  text-align: start;
+  border-radius: var(--keeco-radius-md);
+}
+.starmap-entity .starmap-hub[data-stacked] {
+  width: min(144px, 92%);
+  transform: translate(-50%, -18px);
+  flex-direction: column;
+  gap: 2px;
+  text-align: center;
+}
+.starmap-entity .starmap-hub[data-orbit] {
+  width: 30%;
+}
+.starmap-hub-symbol,
+.starmap-hub-caption {
+  pointer-events: auto;
+}
+.starmap-hub-symbol {
+  display: grid;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--starmap-hub-fill);
+  color: var(--starmap-hub-color);
+  border: 1.5px solid var(--starmap-wire);
+  box-sizing: border-box;
+}
+.starmap-hub:is(:hover, [aria-expanded='true'], [aria-pressed='true']) .starmap-hub-symbol {
+  background: var(--starmap-hub-color);
+  color: var(--keeco-color-on-tag);
+}
+.starmap-hub[aria-expanded='true'] .starmap-hub-symbol {
+  outline: 1px solid var(--starmap-wire);
+  outline-offset: 3px;
+}
+.starmap-hub-caption {
+  max-width: 100%;
+}
+.starmap-hub-caption strong {
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-strong);
+}
+.starmap-hub-caption > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.starmap-entity .starmap-edit-group {
+  position: absolute;
+  top: 10px;
+  right: 5px;
+}
+.starmap-cluster-empty {
+  position: absolute;
+  bottom: 12px;
+  left: 67px;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-body);
+}
+.starmap-entity .starmap-member {
+  position: absolute;
+  transform: translate(-50%, -14px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--keeco-space-1);
+  min-height: 44px;
+  border-radius: var(--keeco-radius-sm);
+  text-align: center;
+  font-size: var(--keeco-font-body);
+}
+.starmap-member svg {
+  flex: none;
+  box-sizing: content-box;
+  padding: 5px;
+  border: 1px solid var(--starmap-wire);
+  border-radius: 50%;
+  color: var(--keeco-color-tag-on-soft);
+  background: var(--keeco-color-bg-container);
+}
+.starmap-member:is(:hover, [aria-pressed='true']) svg {
+  background: var(--starmap-hub-color);
+  border-color: var(--starmap-hub-color);
+  color: var(--keeco-color-on-tag);
+}
+.starmap-member[aria-pressed='true'] span {
+  color: var(--keeco-color-tag-on-soft);
+  font-weight: var(--keeco-weight-strong);
+}
+.starmap-entity-message,
+.starmap-entity-footer {
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+  box-sizing: border-box;
+}
+.starmap-entity-message {
+  margin: 0;
+  min-height: 56px;
+  gap: 8px;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-body);
+}
+.starmap-entity-message svg {
+  flex: none;
+}
+.starmap-entity-footer {
+  height: 48px;
+  justify-content: flex-end;
+  padding-inline: 16px;
+}
+.starmap-entity .starmap-create-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  min-height: 36px;
+  border-radius: var(--keeco-radius-md);
+  font-size: var(--keeco-font-body);
+  color: var(--keeco-color-primary);
+}
+.connection-topology-canvas[data-compact] .starmap-entity[data-open] .starmap-entity-header {
+  padding-inline: 12px 8px;
+}
+.connection-topology-canvas[data-compact]
+  .starmap-entity:not([data-open])
+  .starmap-entity-header
+  > .starmap-inline-action {
+  left: calc(50% + 29px);
+}
+.connection-topology-canvas[data-compact] .starmap-entity-button {
+  gap: 5px;
+}
+.connection-topology-canvas[data-compact] .starmap-inline-action {
+  width: 36px;
+  height: 40px;
+}
+.connection-topology-canvas[data-compact] .starmap-entity-caption strong {
+  font-size: var(--keeco-font-body);
+}
+
+.starmap-landmark-wire {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 48px;
+  height: 18px;
+  fill: none;
+  stroke: var(--starmap-wire);
+  stroke-width: 1.25px;
+  stroke-dasharray: 4 4;
+  pointer-events: none;
+}
+.connection-topology-canvas[data-compact] {
+  --starmap-site-x: 38px;
+}
+
+.starmap-entity-button[aria-pressed='true'] strong,
+.starmap-hub[aria-pressed='true'] strong,
+.starmap-member[aria-pressed='true'] span {
+  -webkit-line-clamp: unset;
+}

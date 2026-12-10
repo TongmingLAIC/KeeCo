@@ -22,6 +22,10 @@ export interface Host {
   principal(request: FastifyRequest): HostPrincipal | null;
   /** A permission on the actor's own tenant, judged at the moment of use. */
   permits(actor: HostActor, permission: string): Promise<boolean>;
+  /** Whom a management request acts as; null when it carries no management authority. */
+  manager(request: FastifyRequest): HostActor | null;
+  /** A management permission, judged at the moment of use against the host's own authority. */
+  manages(actor: HostActor, permission: string): Promise<boolean>;
   /** Whether the actor's workspace is their personal one. */
   personalWorkspace(actor: HostActor): Promise<boolean>;
 }

@@ -5,8 +5,9 @@ import type { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { SqlModelCatalogStore } from '@keeco/model-gateway';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const databaseConfig = resolve('.local/test-database.yaml');
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
@@ -19,13 +20,13 @@ describePg('Model service pins over the PostgreSQL migrations', () => {
     const config = await loadConfig(databaseConfig);
     if (!config.database) throw new Error('Integration database is not configured');
     pool = createPool({ ...config.database, schema }, () => {});
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
   });
 
   afterAll(async () => {
     if (!pool) return;
     try {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }

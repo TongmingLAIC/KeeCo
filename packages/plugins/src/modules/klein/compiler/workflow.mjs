@@ -1,4 +1,3 @@
-import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import {
   copyFile,
@@ -18,7 +17,7 @@ import { pathToFileURL } from 'node:url';
 import { decisionTools } from './decision-tools.mjs';
 import { bundleLayout } from './bundle-layout.mjs';
 import { packageFiles } from './compile-plugin.mjs';
-import { sourceProject } from './source-project.mjs';
+import { frontendRoots, sourceProject } from './source-project.mjs';
 import { lock } from '../engine/toolchain.mjs';
 
 const sha = (value) => createHash('sha256').update(value).digest('hex');
@@ -63,7 +62,7 @@ async function findWorkflowDirectory(source) {
   };
 }
 
-async function adapt(adaptation, host, workflow, catalog, evidence, identityTool, attempt) {
+async function adapt(instructions, host, workflow, catalog, evidence, identityTool, attempt) {
   const context = JSON.stringify({
     run_id: attempt.id,
     resume_revision: 0,
@@ -74,18 +73,14 @@ async function adapt(adaptation, host, workflow, catalog, evidence, identityTool
     catalog,
     evidence
   });
-  if (Buffer.byteLength(context) > 95000)
-    throw Error('Narrow the workflow evidence before model adaptation');
   const response = await host.call('model.chat', {
     messages: [
       {
         role: 'system',
         content: [
-          adaptation.graphInstructions,
-          adaptation.widgetInstructions,
-          adaptation.formStateInstructions,
+          instructions,
           'A form that dispatches its native submit event still uses native-form when a submit handler intercepts that event and sends an AJAX request. Use ajax-button only when the request starts in a separate click handler without a native form submit event. The Runtime requires native-form and the string codec for every field with an observed widget. Preserve the observed widget and omit the optional submitter for a native form when ordinary form submission suffices.',
-          'Use exactly one native decision tool and its declared argument schema. Pass run_id, resume_revision, context_revision and the decision fields directly as named tool arguments. For read nodes bind only page.path. For each identity pointer return a JSON Pointer string such as /username, never a selector object. Omit unneeded optional properties. For a navigation to a readback detail page, replace the observed record identifier with the corresponding {nodeArgument} when the graph supplies it.'
+          'The request is the next message and the response is one native decision tool call, so request_id, request_sha256, provenance and the response file do not apply. Use exactly one native decision tool and its declared argument schema. Pass run_id, resume_revision, context_revision and the decision fields directly as named tool arguments. For read nodes bind only page.path. For each identity pointer return a JSON Pointer string such as /username, never a selector object. Omit unneeded optional properties. For a navigation to a readback detail page, replace the observed record identifier with the corresponding {nodeArgument} when the graph supplies it.'
         ].join('\n')
       },
       { role: 'user', content: context }
@@ -220,7 +215,11 @@ function evidenceBeforeBinding(order, { catalog, evidence, identityTool, proposa
         item.path.startsWith('/')
     );
     if (!pages.length) missing.push({ node: node.id, kind: 'page' });
-    else if (
+    else if (node.type === 'form' && !Object.keys(node.fields ?? {}).length) {
+      // An action without fields has no form: its trigger sits in an observed container.
+      if (!pages.some((page) => page.containers?.length && page.triggers?.length))
+        missing.push({ node: node.id, kind: 'container', paths: pages.map((page) => page.path) });
+    } else if (
       node.type === 'form' &&
       !pages.some(
         (page) =>
@@ -290,6 +289,12 @@ function evidenceGaps(proposal, order, catalog, evidence) {
             gaps.push({ node: node.id, kind: 'entrance', path, selector });
         if (binding.driver === 'ajax-button' && !page.triggers?.includes(binding.submitter))
           gaps.push({ node: node.id, kind: 'trigger', path, selector: binding.submitter });
+        if (
+          node.type === 'form' &&
+          !Object.keys(node.fields ?? {}).length &&
+          !page.containers?.includes(binding.form)
+        )
+          gaps.push({ node: node.id, kind: 'container', path, selector: binding.form });
       }
     }
     network(list, node.type === 'read' ? node.tool : node.verify.tool, node.id);
@@ -303,9 +308,42 @@ const stageError = (stage, error) => {
 };
 const graphNodes = (order) => order.map(({ id, type, tool }) => ({ id, type, tool }));
 
+// Source evidence must quote the project: each item names a file of the authorized project,
+// relative to the project or to one of its frontend directories, and its text is found there.
+async function unquotedSources(source, evidence) {
+  const root = await realpath(source);
+  // A frontend directory and the directories above it are the bases an analysis may have used.
+  const bases = new Set(['.']);
+  for (const name of await frontendRoots(root))
+    for (let parts = name.split('/'); parts.length; parts = parts.slice(0, -1))
+      bases.add(parts.join('/'));
+  const quoted = async (item) => {
+    if (typeof item.path !== 'string' || !item.path || isAbsolute(item.path)) return false;
+    if (item.path.split(/[\\/]/).includes('..')) return false;
+    const text = item.text.replaceAll('\r\n', '\n');
+    for (const base of bases) {
+      const path = resolve(root, base, item.path);
+      try {
+        if (!path.startsWith(root + sep) || (await realpath(path)) !== path) continue;
+        const info = await stat(path);
+        if (!info.isFile() || info.size > 2_000_000) continue;
+        if ((await readFile(path, 'utf8')).replaceAll('\r\n', '\n').includes(text)) return true;
+      } catch (error) {
+        if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+      }
+    }
+    return false;
+  };
+  const failed = [];
+  for (const item of evidence.items)
+    if (item.kind === 'source' && typeof item.text === 'string' && item.text.trim())
+      if (!(await quoted(item))) failed.push(item.id);
+  return failed;
+}
+
 // Read-only. Upstream validators stop at the first failure, so each stage runs on its own and
 // every catalog entry is checked against the runtime's request contract, not only the first.
-async function validateInputs(root, { workflow, catalog, evidence, planSha256 }) {
+async function validateInputs(root, { workflow, catalog, evidence, planSha256 }, source) {
   const errors = [];
   let order = [];
   let validateGraph;
@@ -360,6 +398,13 @@ async function validateInputs(root, { workflow, catalog, evidence, planSha256 })
         (typeof item.text !== 'string' || item.sha256 !== sha(item.text.replaceAll('\r\n', '\n')))
       )
         errors.push({ stage: 'evidence', code: 'SOURCE_EVIDENCE_CHANGED', detail: item.id });
+  if (source && !errors.some((error) => error.stage === 'evidence'))
+    for (const id of await unquotedSources(source, evidence))
+      errors.push({
+        stage: 'evidence',
+        code: 'SOURCE_NOT_IN_PROJECT',
+        detail: id + ': path and text must quote a file of this project'
+      });
   return { errors, order, validateBindings };
 }
 
@@ -367,7 +412,7 @@ export async function validateWorkflow({ source, root, args }) {
   const inputs = await loadWorkflowInputs({ source, args });
   if (inputs.status) return inputs;
   const { workflow, catalog, evidence, proposal, planSha256 } = inputs;
-  const { errors, order, validateBindings } = await validateInputs(root, inputs);
+  const { errors, order, validateBindings } = await validateInputs(root, inputs, source);
   if (errors.length) return { status: 'invalid', planSha256, errors };
   if (!proposal)
     return {
@@ -408,14 +453,15 @@ export async function compileWorkflow({
   args,
   attempt,
   host,
-  assertCurrent
+  assertCurrent,
+  origins
 }) {
   const { buildCompilerRuntime } = await upstreamModule(root, lock.compiler);
   const adaptation = await upstreamModule(root, lock.adaptation);
   const inputs = await loadWorkflowInputs({ source, args });
   if (inputs.status) return inputs;
   const { workflow, catalog, evidence, proposal: supplied, identityTool, planSha256 } = inputs;
-  const { errors, order } = await validateInputs(root, inputs);
+  const { errors, order } = await validateInputs(root, inputs, source);
   if (errors.length) return { status: 'invalid', stage: 'inputs', planSha256, errors };
   const missing = evidenceBeforeBinding(order, inputs);
   if (missing.length) return { status: 'needs_evidence', stage: 'evidence', planSha256, missing };
@@ -423,7 +469,7 @@ export async function compileWorkflow({
   if (!proposal) {
     await assertCurrent();
     const decision = await adapt(
-      adaptation,
+      await readFile(join(root, lock.instructions), 'utf8'),
       host,
       workflow,
       catalog,
@@ -497,7 +543,8 @@ export async function compileWorkflow({
       manifest: 'keeco.dev/v1alpha1',
       commit: lock.commit,
       profile: packageProfile,
-      bundleRevision: report.bundle_revision
+      bundleRevision: report.bundle_revision,
+      ...(origins ? { interfaces: origins(workflow, catalog, identityTool) } : {})
     });
     const parsed = await host.call('plugins.validate', { files: await packageFiles(pkg) });
     await assertCurrent();
@@ -508,6 +555,7 @@ export async function compileWorkflow({
       bundleRevision: report.bundle_revision,
       nodes: report.nodes,
       validation: report.validation,
+      ...(origins ? { interfaces: origins(workflow, catalog, identityTool) } : {}),
       // Saved as evidence/proposal.json it replays this build without another model call.
       proposal: { bindings: proposal.bindings, evidence_refs: proposal.evidence_refs }
     };

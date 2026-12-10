@@ -6,6 +6,7 @@ import {
 import { desktopLanguage, desktopText, type DesktopLanguage } from './localization.js';
 import { createSystemCalendar } from './system-calendar.js';
 import { createMeetingLauncher } from './meeting-launch.js';
+import { ListeningWindow } from './listening-window.js';
 import { createSystemProxyResolver } from './system-proxy.js';
 import { DesktopCacheMaintenance, HTTP_CACHE_BUDGET } from './cache-maintenance.js';
 /**
@@ -26,6 +27,7 @@ import { DesktopCacheMaintenance, HTTP_CACHE_BUDGET } from './cache-maintenance.
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   ipcMain,
   Menu,
@@ -114,12 +116,22 @@ import {
   recoveryTimestamp,
   confirmMissingRenderer
 } from './renderer-recovery.js';
-import { startupDiagnostic } from './startup-diagnostic.js';
+import {
+  startupDiagnostic,
+  startupReportText,
+  startupStageLabel,
+  type StartupReport,
+  type StartupStage,
+  type StartupTimes
+} from './startup-diagnostic.js';
+import { StartupLog, type StartupLogView } from './startup-log.js';
 import {
   darkStartupBackground,
   fatalPageUrl,
   lightStartupBackground,
-  startupPageUrl
+  startupPageUrl,
+  startupProgress,
+  type StartupAssets
 } from './startup-page.js';
 import { createDesktopUpdates } from './updates.js';
 import type { DesktopUpdateController } from './update-controller.js';
@@ -256,6 +268,19 @@ class DesktopHost {
     reason: 'vault_not_initialized'
   };
   private fatalError: { code: string; message: string } | null = null;
+  private startupAttempt = 0;
+  private startupStage: StartupStage = 'environment';
+  private startupTimes: StartupTimes = {};
+  private startupComplete = false;
+  private startupAssets: StartupAssets = { logo: '', controls: '', recoveryStyles: '' };
+  private startupLog: StartupLog | null = null;
+  private recoveryPage: {
+    url: string;
+    report: StartupReport;
+    log: StartupLogView;
+    retry: () => void;
+  } | null = null;
+  private failedBackendDrain: Promise<BackendExitReport> | null = null;
   private lastStatus: DesktopHostStatus | null = null;
   private statusWriteChain: Promise<void> = Promise.resolve();
   private quitting = false;
@@ -365,6 +390,18 @@ class DesktopHost {
     installSessionGuards(session.defaultSession, () => this.origin, systemAudio);
     this.registerIpc();
 
+    await this.openWorkspace(settings);
+  }
+
+  private async openWorkspace(settings: DesktopSettings): Promise<void> {
+    this.startupAttempt++;
+    this.startupComplete = false;
+    this.startupStage = 'environment';
+    const start = new Date();
+    this.startupTimes = { environment: start.getTime() };
+    this.startupLog = new StartupLog();
+    this.startupLog.event(startupStageLabel(this.startupStage, this.language), start);
+    this.fatalError = null;
     try {
       if (this.quitting) return;
       if (!this.args.devBrowser || this.args.withDesktopWindow) {
@@ -376,13 +413,30 @@ class DesktopHost {
           readFile(join(assets, 'keeco-startup.css'), 'utf8').catch(() => '')
         ]);
         if (this.quitting) return;
-        const window = this.createWindow();
-        await window.loadURL(startupPageUrl(this.language, logo, styles));
+        this.startupAssets.logo = logo;
+        const window = this.window ?? this.createWindow();
+        const retry =
+          this.startupAttempt > 1
+            ? {
+                attempt: this.startupAttempt,
+                version: app.getVersion(),
+                started: this.startupTimes
+              }
+            : undefined;
+        const assetsForPage = retry ? await this.readRecoveryAssets() : this.startupAssets;
+        await window.loadURL(startupPageUrl(this.language, assetsForPage, styles, retry));
         if (this.quitting || window.isDestroyed()) return;
         window.show();
       }
 
-      this.updates = await createDesktopUpdates({
+      if (this.failedBackendDrain) {
+        await this.failedBackendDrain;
+        this.failedBackendDrain = null;
+        if (this.supervisor?.snapshot().pid != null) throw new Error('backend_stop_pending');
+        this.supervisor = null;
+      }
+      if (this.quitting) return;
+      this.updates ??= await createDesktopUpdates({
         currentVersion: app.getVersion(),
         appleStore: process.mas === true,
         packaged: app.isPackaged,
@@ -413,6 +467,7 @@ class DesktopHost {
       if (this.quitting) return;
       await this.prepareHost(settings);
       if (this.quitting) return;
+      this.setStartupStage('service');
       await this.startBackend();
       if (this.quitting) return;
       if (this.args.devBrowser) {
@@ -422,20 +477,24 @@ class DesktopHost {
           this.log('browser_opened');
         }
         if (!this.args.withDesktopWindow) {
+          this.startupLog = null;
           this.runCacheMaintenance();
           this.publishStatus();
           return;
         }
       }
       if (this.quitting) return;
-      this.createTray();
+      this.setStartupStage('workspace');
       await this.loadRenderer(false);
       if (this.quitting) return;
+      this.startupComplete = true;
+      this.startupLog = null;
+      this.createTray();
       this.log('desktop_window_ready');
       this.runCacheMaintenance();
       this.updates.start();
     } catch (error) {
-      this.reportFatal(error);
+      await this.reportFatal(error, settings);
     }
     this.publishStatus();
   }
@@ -445,11 +504,15 @@ class DesktopHost {
   /* ---------------------------------------------------------------------- */
 
   private async prepareHost(settings: DesktopSettings): Promise<void> {
+    if (this.control) {
+      await this.prepareWorkspaceConfig();
+      return;
+    }
     const platform = process.platform;
     this.homeDir = app.getPath('home');
     const userData = app.getPath('userData');
     await mkdir(userData, { recursive: true, mode: 0o700 }).catch(() => undefined);
-    if (process.mas) {
+    if (process.mas && !this.folderGrants) {
       this.folderGrants = new SecurityScopedFolders(
         join(userData, 'folder-grants.encrypted'),
         safeStorage,
@@ -505,9 +568,14 @@ class DesktopHost {
         desktopLayout(resolution.path, platform, app.getPath('temp')),
         platform
       );
-    } catch {
+    } catch (error) {
       // A restricted host (read-only HOME, managed device) maps the logical
       // `.keeco` layout onto the app-private directory instead of failing.
+      if (
+        (error as NodeJS.ErrnoException).code === 'ENOSPC' ||
+        (error as NodeJS.ErrnoException).code === 'EDQUOT'
+      )
+        throw error;
       if (this.args.dataRoot !== null || resolution.path !== this.defaultRoot) {
         throw new DesktopBootstrapError(
           'desktop_data_root_unwritable',
@@ -531,21 +599,7 @@ class DesktopHost {
       safeStorage,
       platform
     });
-    await this.refreshVault();
-    if (platform === 'darwin' && this.vaultSnapshot.reason === 'os_keychain_unavailable') {
-      // A denied Keychain prompt must not start another reader in the managed backend.
-      throw new Error('host_key_unavailable');
-    }
-
-    const templatePath = app.isPackaged
-      ? join(process.resourcesPath, 'config.desktop.yaml')
-      : join(app.getAppPath(), 'resources', 'config.desktop.yaml');
-    const templateText = await readFile(templatePath, 'utf8').catch(() => {
-      throw new DesktopBootstrapError(
-        'desktop_template_missing',
-        'The desktop config template is missing.'
-      );
-    });
+    await this.prepareWorkspaceConfig();
     if (this.quitting) return;
 
     const agendaNotifications = new AgendaNotifications({
@@ -559,19 +613,12 @@ class DesktopHost {
         this.flushAgendaNavigation();
       }
     });
-    this.agendaNotifications = agendaNotifications;
-    this.startReminderLease();
-    app.once('will-quit', () => {
-      this.clearReminderLease();
-      agendaNotifications.dispose();
-    });
     const systemCalendar = createSystemCalendar(
       app.isPackaged
         ? join(process.resourcesPath, 'native', 'system-calendar')
         : join(app.getAppPath(), 'dist', 'native', 'system-calendar'),
       process.platform === 'darwin'
     );
-    app.once('will-quit', () => systemCalendar.dispose());
     const control = await HostControlServer.start({
       ...(!this.args.devBrowser || this.args.withDesktopWindow
         ? { nativeBrowser: this.nativeBrowser }
@@ -624,25 +671,78 @@ class DesktopHost {
       },
       platform,
       log: (event, detail) => this.log(event, detail)
+    }).catch((error: unknown) => {
+      systemCalendar.dispose();
+      agendaNotifications.dispose();
+      throw error;
     });
     if (this.quitting) {
       await control.close();
+      systemCalendar.dispose();
+      agendaNotifications.dispose();
       return;
     }
     this.control = control;
+    this.agendaNotifications = agendaNotifications;
+    this.startReminderLease();
+    app.once('will-quit', () => {
+      this.clearReminderLease();
+      agendaNotifications.dispose();
+      systemCalendar.dispose();
+    });
+    this.log('host_prepared', this.config?.created ? 'config_created' : 'config_existing');
+  }
 
+  private async prepareWorkspaceConfig(): Promise<void> {
+    await this.refreshVault();
+    if (process.platform === 'darwin' && this.vaultSnapshot.reason === 'os_keychain_unavailable') {
+      // A denied Keychain prompt must not start another reader in the managed backend.
+      throw new Error('host_key_unavailable');
+    }
+    const templatePath = app.isPackaged
+      ? join(process.resourcesPath, 'config.desktop.yaml')
+      : join(app.getAppPath(), 'resources', 'config.desktop.yaml');
+    const templateText = await readFile(templatePath, 'utf8').catch(() => {
+      throw new DesktopBootstrapError(
+        'desktop_template_missing',
+        'The desktop config template is missing.'
+      );
+    });
     this.config = await prepareDesktopConfig({
-      layout: this.layout,
+      layout: this.requireLayout(),
       templateText: this.args.acceptance
         ? templateText.replace(
             'cookieName: keeco_desktop',
             `cookieName: keeco_desktop_acceptance_${createHash('sha256').update(this.args.dataRoot!).digest('hex').slice(0, 16)}`
           )
         : templateText,
-      platform
+      platform: process.platform
     });
     this.origin = this.config.origin;
-    this.log('host_prepared', this.config.created ? 'config_created' : 'config_existing');
+  }
+
+  private setStartupStage(stage: StartupStage): void {
+    const time = new Date();
+    this.startupStage = stage;
+    this.startupTimes[stage] ??= time.getTime();
+    this.startupLog?.event(startupStageLabel(stage, this.language), time);
+    if (this.startupAttempt > 1 && this.window && !this.window.isDestroyed())
+      this.window.webContents.send(
+        HOST_IPC.startupProgress,
+        startupProgress(stage, this.language, this.startupTimes)
+      );
+  }
+
+  private async readRecoveryAssets(): Promise<StartupAssets> {
+    if (!this.startupAssets.recoveryStyles) {
+      const resources = join(app.getAppPath(), 'resources');
+      const [controls, recoveryStyles] = await Promise.all([
+        readFile(join(resources, 'startup-controls.svg'), 'utf8').catch(() => ''),
+        readFile(join(resources, 'startup-recovery.css'), 'utf8').catch(() => '')
+      ]);
+      this.startupAssets = { ...this.startupAssets, controls, recoveryStyles };
+    }
+    return this.startupAssets;
   }
 
   private async startBackend(): Promise<void> {
@@ -688,6 +788,7 @@ class DesktopHost {
       ...(platform === 'win32' ? { systemRoot: this.windowsSystemRoot() } : {})
     });
 
+    const attempt = this.startupAttempt;
     this.supervisor = new BackendSupervisor({
       nodeBinary,
       entry: backendEntry,
@@ -712,7 +813,17 @@ class DesktopHost {
       drainTimeoutMs: this.args.drainTimeoutMs ?? DRAIN_TIMEOUT_MS,
       maxRestarts: MAX_BACKEND_RESTARTS,
       onStatus: () => this.publishStatus(),
-      log: (event, detail) => this.log(event, detail)
+      onStartupStage: (stage) => {
+        if (this.startupAttempt === attempt && this.startupLog) this.setStartupStage(stage);
+      },
+      onStartupOutput: (chunk) => {
+        if (this.startupAttempt === attempt) this.startupLog?.write(chunk);
+      },
+      log: (event, detail) => {
+        this.log(event, detail);
+        if (this.startupAttempt === attempt)
+          this.startupLog?.event([event, detail].filter(Boolean).join(' '));
+      }
     });
 
     await this.supervisor.start();
@@ -753,6 +864,17 @@ class DesktopHost {
   /* Window, tray, menu                                                      */
   /* ---------------------------------------------------------------------- */
 
+  private readonly companion = new ListeningWindow({
+    main: () => this.window,
+    language: () => this.language,
+    focusMain: () => this.focus(),
+    intent: (intent) => {
+      const window = this.window;
+      if (window && !window.isDestroyed() && !this.quitting)
+        window.webContents.send(HOST_IPC.companionIntent, intent);
+    }
+  });
+
   private createWindow(): BrowserWindow {
     const window = new BrowserWindow({
       width: 1280,
@@ -783,6 +905,14 @@ class DesktopHost {
       this.nativeBrowser.attachGuest(contents)
     );
     window.on('show', () => this.publishWindowActivity(true));
+    for (const event of ['focus', 'blur', 'show', 'hide', 'minimize', 'restore'] as const)
+      window.on(event as 'focus', () => this.companion.sync());
+    // The page that owned the companion is gone; a reloaded one publishes its own.
+    window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
+      if (mainFrame && !inPlace) this.companion.update(null);
+    });
+    window.webContents.on('render-process-gone', () => this.companion.update(null));
+    window.on('closed', () => this.companion.dispose());
     window.on('hide', () => this.publishWindowActivity(false));
     window.on('minimize', () => this.publishWindowActivity(false));
     window.on('restore', () => this.publishWindowActivity(true));
@@ -853,7 +983,7 @@ class DesktopHost {
       void this.recoverRenderer(window, details.reason);
     });
     window.webContents.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
-      if (!isMainFrame || this.quitting || code === -3) return;
+      if (!isMainFrame || this.quitting || !this.startupComplete || code === -3) return;
       this.log('renderer_load_failed', String(code));
       void this.showRecoveryFailure(window, desktopText('界面加载失败', this.language));
       void description;
@@ -1167,84 +1297,180 @@ class DesktopHost {
     // cause instead of showing an error document as the app.
     const contentType = await this.probeRenderer(origin);
     if (this.quitting || window.isDestroyed()) return;
+    if (contentType === null)
+      throw new DesktopBootstrapError(
+        'renderer_load_failed',
+        'The local service could not deliver the workspace interface.'
+      );
     if (!contentType.startsWith('text/html')) {
       throw new DesktopBootstrapError(
         'desktop_renderer_missing',
         'The local backend is running but does not serve the built web client. Build the client (npm run build:client) and make sure the personal-local entry serves dist/client on the same origin.'
       );
     }
-    await window.loadURL(`${origin}/`);
+    await window.loadURL(`${origin}/`).catch(() => {
+      throw new DesktopBootstrapError('renderer_load_failed', 'The workspace could not load.');
+    });
     if (!reveal || this.quitting || window.isDestroyed()) return;
     window.show();
     window.focus();
   }
 
-  /** Content type of the renderer entry, or '' when the probe cannot answer. */
-  private async probeRenderer(origin: string): Promise<string> {
+  private async probeRenderer(origin: string): Promise<string | null> {
     try {
       const response = await fetch(`${origin}/`, {
         method: 'HEAD',
         redirect: 'manual',
         signal: AbortSignal.timeout(5_000)
       });
-      return response.ok ? (response.headers.get('content-type') ?? '') : '';
+      if (response.status === 404) return '';
+      return response.ok ? (response.headers.get('content-type') ?? '') : null;
     } catch {
-      return '';
+      return null;
     }
   }
 
-  private reportFatal(error: unknown): void {
-    // A pending navigation can reject while normal shutdown destroys the window.
-    // Do not create a new error window after the user has already quit.
+  private async reportFatal(error: unknown, settings: DesktopSettings): Promise<void> {
     if (this.quitting) return;
+    this.startupComplete = false;
     const code =
       error instanceof DesktopBootstrapError
         ? error.code
-        : error instanceof Error && /^[a-z0-9_]+$/u.test(error.message)
-          ? error.message
-          : 'desktop_start_failed';
-    const diagnostic = startupDiagnostic(code, this.language);
-    const message = `${diagnostic.message}${this.language === 'en-US' ? '. ' : '。'}${diagnostic.action}`;
-    this.setMenuReady(false);
+        : error instanceof Error &&
+            'code' in error &&
+            (error.code === 'ENOSPC' || error.code === 'EDQUOT')
+          ? 'local_disk_full'
+          : error instanceof Error
+            ? error.message
+            : '';
+    const distribution = !app.isPackaged ? 'development' : process.mas ? 'store' : 'direct';
+    const diagnostic = startupDiagnostic(code, this.language, distribution, this.startupStage);
+    const message =
+      diagnostic.message + (this.language === 'en-US' ? '. ' : '。') + diagnostic.action;
     this.fatalError = { code: diagnostic.code, message };
+    this.origin = null;
+    this.setMenuReady(false);
     this.log('host_fatal', diagnostic.code);
     this.publishStatus();
     if (this.args.devBrowser && !this.args.withDesktopWindow) {
       console.error(message);
       this.requestQuit('browser-start-failed');
-    } else this.createFatalWindow(diagnostic.code, message);
-  }
-
-  /** Bootstrap failure surface: opaque origin, no preload, no bridge. */
-  private createFatalWindow(code: string, message: string): void {
-    if (this.window !== null && !this.window.isDestroyed()) {
-      void this.window.loadURL(fatalPageUrl(code, message, this.language));
-      this.window.show();
       return;
     }
-    const window = new BrowserWindow({
-      width: 720,
-      height: 460,
-      show: false,
-      backgroundColor: nativeTheme.shouldUseDarkColors
-        ? darkStartupBackground
-        : lightStartupBackground,
-      title: desktopText('{{v0}} — 启动失败', this.language, { v0: APP_NAME }),
-      webPreferences: {
-        contextIsolation: true,
-        sandbox: true,
-        nodeIntegration: false,
-        webviewTag: false
+
+    const platform =
+      process.platform === 'darwin' ? 'macOS' : process.platform === 'win32' ? 'Windows' : 'Linux';
+    const report: StartupReport = {
+      diagnostic,
+      time: new Date(),
+      stage: this.startupStage,
+      started: this.startupTimes,
+      attempt: this.startupAttempt,
+      version: app.getVersion(),
+      system: `${platform} ${process.getSystemVersion()} (${process.arch})`
+    };
+    const journal = this.startupLog ?? new StartupLog();
+    if (error instanceof Error && error.message !== diagnostic.code)
+      journal.write(error.message + '\n');
+    journal.event(diagnostic.code + ' · ' + diagnostic.message);
+    const log = journal.view([this.activeRoot, this.homeDir]);
+    this.startupLog = null;
+    // Stop this attempt before the next one can claim the same data or port.
+    if (this.supervisor)
+      this.failedBackendDrain = this.supervisor.drain().catch(() => ({
+        clean: false,
+        code: null,
+        signal: null
+      }));
+    const hasConfig = !!this.layout && existsSync(this.layout.configPath);
+    const assets = await this.readRecoveryAssets();
+    if (this.quitting) return;
+    const url = fatalPageUrl(report, this.language, assets, hasConfig, log.text.split('\n').length);
+    const recovery = {
+      url,
+      report,
+      log,
+      retry: () => {
+        if (this.quitting || this.recoveryPage !== recovery) return;
+        this.recoveryPage = null;
+        void this.openWorkspace(settings);
       }
-    });
-    this.window = window;
-    window.webContents.on('did-attach-webview', (_event, contents) =>
-      this.nativeBrowser.attachGuest(contents)
-    );
-    window.on('closed', () => {
-      this.window = null;
-    });
-    void window.loadURL(fatalPageUrl(code, message, this.language)).then(() => window.show());
+    };
+    this.recoveryPage = recovery;
+    const window = this.window ?? this.createWindow();
+    try {
+      await window.loadURL(url);
+      if (!this.quitting && !window.isDestroyed()) window.show();
+    } catch {
+      if (this.quitting || window.isDestroyed() || this.recoveryPage !== recovery) return;
+      const t = (source: string) => desktopText(source, this.language);
+      const { response } = await dialog.showMessageBox(window, {
+        type: 'error',
+        message,
+        detail: startupReportText(report, this.language),
+        buttons: [t('重试启动'), t('退出 KeeCo')],
+        defaultId: 0,
+        cancelId: 1
+      });
+      if (response === 0) recovery.retry();
+      else this.requestQuit('startup-failure-quit');
+    }
+  }
+
+  private async startupAction(
+    event: IpcMainInvokeEvent,
+    action: unknown
+  ): Promise<boolean | StartupLogView> {
+    const page = this.recoveryPage;
+    const window = this.window;
+    // The opaque failure document gets only its own fixed actions, never the workspace bridge.
+    if (
+      this.quitting ||
+      !page ||
+      !window ||
+      window.isDestroyed() ||
+      event.sender !== window.webContents ||
+      event.senderFrame !== window.webContents.mainFrame ||
+      event.senderFrame?.url !== page.url
+    )
+      return false;
+    switch (action) {
+      case 'retry':
+        page.retry();
+        return true;
+      case 'log':
+        return page.log;
+      case 'copy-log':
+        clipboard.writeText(page.log.text);
+        return true;
+      case 'copy':
+        clipboard.writeText(startupReportText(page.report, this.language));
+        return true;
+      case 'config': {
+        const path = this.layout?.configPath;
+        if (page.report.diagnostic.next !== 'config' || !path || !existsSync(path)) return false;
+        shell.showItemInFolder(path);
+        return true;
+      }
+      case 'install':
+        if (page.report.diagnostic.next !== 'install') return false;
+        await shell.openExternal('https://github.com/TongmingLAIC/KeeCo/releases');
+        return true;
+      case 'search': {
+        const url = new URL('https://github.com/TongmingLAIC/KeeCo/issues');
+        url.searchParams.set('q', `is:issue "${page.report.diagnostic.code}"`);
+        await shell.openExternal(url.href);
+        return true;
+      }
+      case 'support':
+        clipboard.writeText(startupReportText(page.report, this.language));
+        await shell.openExternal(
+          'https://github.com/TongmingLAIC/KeeCo/issues/new?template=bug_report.yml'
+        );
+        return true;
+      default:
+        return false;
+    }
   }
 
   /* ---------------------------------------------------------------------- */
@@ -1417,6 +1643,9 @@ class DesktopHost {
   };
 
   private registerIpc(): void {
+    ipcMain.handle(HOST_IPC.startupAction, (event, action: unknown) =>
+      this.startupAction(event, action).catch(() => false)
+    );
     const guard = createSenderGuard(
       () => this.window,
       () => this.origin
@@ -1489,6 +1718,11 @@ class DesktopHost {
       this.assertSender(guard(event));
       return this.windowActivity(this.window!);
     });
+    ipcMain.handle(HOST_IPC.setCompanion, (event: IpcMainInvokeEvent, snapshot: unknown) => {
+      this.assertSender(guard(event));
+      if (!this.quitting) this.companion.update(snapshot);
+    });
+    app.once('will-quit', () => this.companion.dispose());
     ipcMain.handle(HOST_IPC.focusWindow, (event: IpcMainInvokeEvent) => {
       this.assertSender(guard(event));
       if (this.quitting) return;
@@ -1845,7 +2079,9 @@ class DesktopHost {
 
       let clean = true;
       if (this.supervisor !== null) {
-        const report: BackendExitReport = await this.supervisor.drain().catch(() => ({
+        const report: BackendExitReport = await (
+          this.failedBackendDrain ?? this.supervisor.drain()
+        ).catch(() => ({
           clean: false,
           code: null,
           signal: null

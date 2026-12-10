@@ -1,6 +1,5 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { CapabilityRecordHeader } from '@keeco/components/advanced/market/PluginDetailLayout';
-import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
+import { ConnectionIdentity } from './ConnectionInvitation';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -154,14 +153,12 @@ export function LocalDeviceAuthorization({
   return (
     <Modal
       title={
-        <CapabilityRecordHeader
-          compact
-          name={interfaceCopy(enterpriseCode ? '加入企业' : '连接 KeeCo 账号')}
-          icon={<SpectrumIcon name="directory" size={32} />}
-        />
+        <span className="connection-flow-title">
+          {interfaceCopy(enterpriseCode ? '加入企业' : '连接 KeeCo 账号')}
+        </span>
       }
       open={open}
-      overlaySize="standard"
+      overlaySize="compact"
       footer={
         pending ? (
           <Button
@@ -184,7 +181,11 @@ export function LocalDeviceAuthorization({
       destroyOnHidden
     >
       <div className="local-device-authorization">
-        <p>{initialOrigin}</p>
+        <ConnectionIdentity
+          kind={enterpriseCode ? 'enterprise' : 'account'}
+          label={interfaceCopy('站点')}
+          name={initialOrigin}
+        />
         {error && <Alert type="error" title={error} />}
         {!pending ? (
           busy && (

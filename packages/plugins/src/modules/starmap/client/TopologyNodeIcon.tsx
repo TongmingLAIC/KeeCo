@@ -1,7 +1,14 @@
-import { AppWindow, Bot, MonitorSmartphone, Server } from 'lucide-react';
+import { AppWindow, Bot, Group, MonitorSmartphone, Server } from 'lucide-react';
 import type { TopologyNode } from './connectionTopology';
 
-const icons = { service: Server, device: MonitorSmartphone, agent: Bot, 'agent-client': AppWindow };
+const icons = {
+  service: Server,
+  device: MonitorSmartphone,
+  agent: Bot,
+  'agent-client': AppWindow,
+  'agent-group': Group,
+  'agent-member': Bot
+};
 
 export function TopologyNodeIcon({
   kind,

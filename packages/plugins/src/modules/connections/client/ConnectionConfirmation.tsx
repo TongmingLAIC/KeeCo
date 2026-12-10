@@ -20,7 +20,9 @@ import {
   peerCommand as peer
 } from './peerConnectionFlow';
 import { ConnectionBrowserButton } from './ConnectionBrowserButton';
+import { ConnectionIdentity } from './ConnectionInvitation';
 import './ConnectionScanDialog.css';
+import './LocalPeerConnections.css';
 import { ConnectionVerification } from './ConnectionVerification';
 
 type AccountPreview = {
@@ -41,6 +43,7 @@ export function ConnectionConfirmation({
   open,
   onClose,
   onRescan,
+  rescanLabel = '重新扫描',
   onAccountConnected,
   confirmService = false,
   connection: parsed
@@ -48,6 +51,7 @@ export function ConnectionConfirmation({
   open: boolean;
   onClose(): void;
   onRescan?(): void;
+  rescanLabel?: '重新扫描' | '更换连接码';
   onAccountConnected?(): void;
   confirmService?: boolean;
   connection: ConnectionCode;
@@ -113,9 +117,9 @@ export function ConnectionConfirmation({
         method: 'POST',
         body: { authorizationCode: parsed.code }
       });
-      if (connectedService(await accounts(), parsed.origin, value.accountId))
-        setResult('账号已连接');
-      else setPreview(value);
+      const linked = connectedService(await accounts(), parsed.origin, value.accountId);
+      setPreview(value);
+      if (linked) setResult('账号已连接');
       return;
     }
     const status = await peer<PeerConnectionsStatus>('status');
@@ -261,34 +265,59 @@ export function ConnectionConfirmation({
   const pairState = progress.data?.state;
   const done = !!result || pairingComplete(progress.data);
   const failed = pairState && ['rejected', 'revoked', 'expired'].includes(pairState);
+  const deviceName = progress.data?.label || verifiedDevice.current?.label;
+  const account = preview && 'accountId' in preview ? preview : null;
+  const title = done
+    ? '连接结果'
+    : parsed.kind === 'device'
+      ? waiting
+        ? '设备配对'
+        : '连接设备'
+      : parsed.kind === 'enterprise'
+        ? '加入企业'
+        : '连接账号';
   const rescan = onRescan && (
     <Button variant="outlined" disabled={busy} onClick={onRescan}>
-      {interfaceCopy('重新扫描')}
+      {interfaceCopy(rescanLabel)}
     </Button>
   );
   return (
     <Modal
       open={open}
-      title={interfaceCopy(
-        done
-          ? '连接结果'
-          : parsed.kind === 'device'
-            ? '连接设备'
-            : parsed.kind === 'enterprise'
-              ? '加入企业'
-              : '连接账号'
-      )}
+      title={<span className="connection-flow-title">{interfaceCopy(title)}</span>}
       overlaySize="compact"
       footer={null}
       onCancel={() => {
         if (!busy) onClose();
       }}
     >
-      <div className="connection-scan-form">
+      <div className="connection-scan-form connection-scan-dialog">
         {error && <Alert type="error" title={error} />}
+        {parsed.kind === 'device' && deviceName && (
+          <ConnectionIdentity kind="device" label={interfaceCopy('设备')} name={deviceName} />
+        )}
+        {account && (
+          <ConnectionIdentity
+            kind="account"
+            label={interfaceCopy('账号')}
+            name={account.displayName}
+          />
+        )}
+        {(existingInvite || done) &&
+          (parsed.kind === 'enterprise' || parsed.kind === 'service') && (
+            <ConnectionIdentity
+              kind={parsed.kind === 'enterprise' ? 'enterprise' : 'account'}
+              label={interfaceCopy('站点')}
+              name={new URL(parsed.origin).host}
+            />
+          )}
         {done ? (
           <>
-            <StatusNotice as="p" tone="info" role="status">
+            <StatusNotice
+              as="p"
+              tone={result === '这是本机名片' ? 'info' : 'success'}
+              role="status"
+            >
               {interfaceCopy(result || '设备已配对')}
             </StatusNotice>
             <div className="connection-scan-actions">
@@ -299,11 +328,6 @@ export function ConnectionConfirmation({
           </>
         ) : waiting ? (
           <>
-            <p className="connection-scan-object">
-              {parsed.kind === 'device'
-                ? (parsed.label ?? verifiedDevice.current?.label ?? progress.data?.label)
-                : ''}
-            </p>
             <StatusNotice
               as="p"
               tone={
@@ -332,7 +356,7 @@ export function ConnectionConfirmation({
               )}
             </StatusNotice>
             {pairState === 'pending' && (
-              <ConnectionVerification code={progress.data?.verificationCode} />
+              <ConnectionVerification code={progress.data?.verificationCode} comparison />
             )}
             {progress.isError && (
               <Alert type="warning" title={interfaceCopy('暂时无法确认配对状态')} />
@@ -355,10 +379,7 @@ export function ConnectionConfirmation({
           </>
         ) : existingInvite && parsed.kind === 'enterprise' ? (
           <>
-            <dl className="connection-scan-facts">
-              <dt>{interfaceCopy('站点')}</dt>
-              <dd>{new URL(parsed.origin).host}</dd>
-            </dl>
+            <p className="connection-scan-notes">{interfaceCopy('在企业站点查看并接受邀请。')}</p>
             <div className="connection-scan-actions">
               <Button variant="outlined" onClick={onClose}>
                 {interfaceCopy('关闭')}
@@ -373,10 +394,8 @@ export function ConnectionConfirmation({
             {preview && (
               <>
                 <dl className="connection-scan-facts">
-                  {'accountId' in preview ? (
+                  {'accountId' in preview && (
                     <>
-                      <dt>{interfaceCopy('账号')}</dt>
-                      <dd>{preview.displayName}</dd>
                       <dt>{interfaceCopy('站点')}</dt>
                       <dd>{new URL(preview.baseUrl).host}</dd>
                       {!!preview.enterprises?.length && (
@@ -385,11 +404,6 @@ export function ConnectionConfirmation({
                           <dd>{preview.enterprises.map((item) => item.name).join('、')}</dd>
                         </>
                       )}
-                    </>
-                  ) : (
-                    <>
-                      <dt>{interfaceCopy('设备')}</dt>
-                      <dd>{preview.label}</dd>
                     </>
                   )}
                   <dt>{interfaceCopy('有效至')}</dt>
@@ -417,7 +431,7 @@ export function ConnectionConfirmation({
                       ? '此设备将用该账号访问有权限的会话。'
                       : repairAddress
                         ? '设备地址已变更，确认后将核对原连接。'
-                        : '请在对方设备上确认连接。'
+                        : '请在对方设备上核对数字并确认。可访问的内容由对方授权。'
                   )}
                 </p>
               </>
@@ -445,7 +459,6 @@ export function ConnectionConfirmation({
                             }
                           });
                           setResult('账号已连接');
-                          setPreview(null);
                           await refresh();
                           onAccountConnected?.();
                         } else if (parsed.kind === 'device') {

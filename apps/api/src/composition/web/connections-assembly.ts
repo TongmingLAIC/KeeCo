@@ -57,7 +57,7 @@ import type {
 import type { ContentServicesAssembly } from './content-services-assembly.js';
 import type { IdentityAssembly } from './identity-assembly.js';
 import type { ModelCatalogCore } from './model-catalog-assembly.js';
-import type { RunOrchestrationAssembly } from './run-orchestration-assembly.js';
+import type { RunLedgerAssembly } from './run-orchestration-assembly.js';
 
 type Pool = ReturnType<typeof createPool>;
 type RuntimePluginControls = Awaited<ReturnType<typeof openRuntimePluginControls>>;
@@ -109,9 +109,9 @@ export interface ConnectorProvidersDeps {
   readonly captureFeishu: Parameters<typeof orgSnapshotLoader>[2];
   readonly runtimePluginControls: RuntimePluginControls | null;
   readonly runStore: PgRunStore | InMemoryRunStore;
-  readonly runActorActive: RunOrchestrationAssembly['runActorActive'];
-  readonly preparedConnectorAuthority: RunOrchestrationAssembly['preparedConnectorAuthority'];
-  readonly apiRunLedger: RunOrchestrationAssembly['apiRunLedger'];
+  readonly runActorActive: RunLedgerAssembly['runActorActive'];
+  readonly preparedConnectorAuthority: RunLedgerAssembly['preparedConnectorAuthority'];
+  readonly apiRunLedger: RunLedgerAssembly['apiRunLedger'];
 }
 
 export interface ConnectorProvidersAssembly {

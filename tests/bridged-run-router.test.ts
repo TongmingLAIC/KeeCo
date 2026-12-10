@@ -23,10 +23,10 @@ import {
 import { SqliteRunLedgerPort } from '../packages/plugin-platform/src/run-ledger-sqlite.js';
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
 import {
-  createPersonalLocalBridgedRunRouter,
-  type PersonalLocalBridgedRunRouterOptions,
-  type PersonalLocalRunRoute
-} from '../packages/execution-plane/dist/personal-local-bridge.js';
+  createBridgedRunRouter,
+  type BridgedRunRouterOptions,
+  type BridgedRunRoute
+} from '../packages/execution-plane/dist/bridged-run-router.js';
 import {
   QueuedRunClaimError,
   type AgentRunStartInput
@@ -179,7 +179,7 @@ const fakeOrchestrator = () => {
     selectImpl: null as null | ((input: AgentRunStartInput) => Promise<RunPathSelection>),
     deliverResult: true
   };
-  const orchestrator: PersonalLocalBridgedRunRouterOptions['orchestrator'] = {
+  const orchestrator: BridgedRunRouterOptions['orchestrator'] = {
     selectOrCreate: async (input, onSettled) => {
       log.inputs.push(input);
       if (onSettled) log.settlements.push(onSettled);
@@ -264,22 +264,22 @@ describe('execution: personal local harness bridge router (E 批 third derivatio
 
   const makeRouter = (
     over: {
-      generation?: PersonalLocalBridgedRunRouterOptions['generation'];
-      agentOptionsOf?: PersonalLocalBridgedRunRouterOptions['agentOptionsOf'];
-      instructions?: PersonalLocalBridgedRunRouterOptions['instructions'];
-      scan?: PersonalLocalBridgedRunRouterOptions['scanRecoverable'];
-      sessions?: PersonalLocalBridgedRunRouterOptions['sessions'];
-      skillMetadata?: PersonalLocalBridgedRunRouterOptions['skillMetadata'];
-      historyContext?: PersonalLocalBridgedRunRouterOptions['historyContext'];
+      generation?: BridgedRunRouterOptions['generation'];
+      agentOptionsOf?: BridgedRunRouterOptions['agentOptionsOf'];
+      instructions?: BridgedRunRouterOptions['instructions'];
+      scan?: BridgedRunRouterOptions['scanRecoverable'];
+      sessions?: BridgedRunRouterOptions['sessions'];
+      skillMetadata?: BridgedRunRouterOptions['skillMetadata'];
+      historyContext?: BridgedRunRouterOptions['historyContext'];
       prefix?: string;
     } = {}
   ) => {
     const routes: {
       runId: string;
-      outcome: PersonalLocalRunRoute | 'refused';
+      outcome: BridgedRunRoute | 'refused';
       note?: string | undefined;
     }[] = [];
-    const router = createPersonalLocalBridgedRunRouter({
+    const router = createBridgedRunRouter({
       orchestrator: fake.orchestrator,
       ledger,
       runs: store,
@@ -730,7 +730,7 @@ describe('execution: personal local harness bridge router (E 批 third derivatio
   it('forwards the composed history context only alongside a sessionContext — the API lane pairing', async () => {
     const historyContext = {
       assemble: async () => ({ text: '', validate: async () => undefined })
-    } as PersonalLocalBridgedRunRouterOptions['historyContext'];
+    } as BridgedRunRouterOptions['historyContext'];
     const ctx: RunSessionContext = {
       sessionId: 'sess_h',
       policyRevision: 0,
@@ -796,8 +796,8 @@ describe('execution: personal local harness bridge router (E 批 third derivatio
       over: {
         runId?: string;
         sessionContext?: RunSessionContext;
-        sessions?: PersonalLocalBridgedRunRouterOptions['sessions'];
-        skillMetadata?: PersonalLocalBridgedRunRouterOptions['skillMetadata'];
+        sessions?: BridgedRunRouterOptions['sessions'];
+        skillMetadata?: BridgedRunRouterOptions['skillMetadata'];
       } = {}
     ): Promise<RunRecord> => {
       const run = await harnessSeed({

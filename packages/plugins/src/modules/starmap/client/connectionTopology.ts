@@ -14,6 +14,20 @@ export interface TopologyNode {
   kind: keyof typeof topologyNodeKinds;
   host?: string;
   parentId?: string;
+  groupId?: string;
+  expandable?: boolean;
+  childCount?: number;
+}
+
+export interface TopologyAgentMember {
+  id: string;
+  name: string;
+}
+
+export interface TopologyAgentGroup {
+  id: string;
+  name: string;
+  members: readonly TopologyAgentMember[];
 }
 
 interface TopologyLink {
@@ -33,6 +47,7 @@ export type TopologyEdge = TopologyLink &
     | { kind: 'peer'; pair: PeerConnectionView }
     | { kind: 'agent-client' }
     | { kind: 'agent'; registration: ProtocolAgentSummary }
+    | { kind: 'group' | 'member' }
   );
 
 export type TopologySelection = { kind: 'node' | 'edge'; id: string };
@@ -48,14 +63,18 @@ export const topologyRoles = {
   peer: '对等设备',
   downstream: '下游设备',
   hosted: '本机组件',
-  registered: '接入智能体'
+  registered: '接入智能体',
+  group: '实体所属群',
+  member: '群成员'
 };
 
 export const topologyNodeKinds = {
   service: '服务节点',
   device: '设备节点',
   agent: 'Agent',
-  'agent-client': 'Agent Client'
+  'agent-client': 'Agent Client',
+  'agent-group': '智能体群',
+  'agent-member': '智能体'
 };
 
 export function topologyRelationship(edge: TopologyEdge) {
@@ -68,6 +87,10 @@ export function topologyRelationship(edge: TopologyEdge) {
       return '本机承载';
     case 'agent':
       return edge.registration.protocol === 'ACP' ? 'ACP 接入' : 'A2A 接入';
+    case 'group':
+      return '包含智能体群';
+    case 'member':
+      return '包含成员';
   }
 }
 
@@ -131,12 +154,14 @@ export function connectionTopology({
   local,
   account,
   peer,
-  registrations = []
+  registrations = [],
+  groupDirectories
 }: {
   local: boolean;
   account: AccountConnectionView | undefined;
   peer: PeerConnectionsStatus | undefined;
   registrations?: readonly ProtocolAgentSummary[];
+  groupDirectories?: ReadonlyMap<string, readonly TopologyAgentGroup[] | undefined>;
 }): ConnectionTopology {
   const current: TopologyNode = local
     ? {
@@ -264,5 +289,80 @@ export function connectionTopology({
       );
     }
   }
-  return { current, neighbors: [...neighbors.values()] };
+  const topology = { current, neighbors: [...neighbors.values()] };
+  return groupDirectories ? addTopologyAgentGroups(topology, groupDirectories) : topology;
+}
+
+export function topologyGroupNodeId(entityId: string, groupId: string) {
+  return `agent-group:${encodeURIComponent(JSON.stringify([entityId, groupId]))}`;
+}
+
+export function addTopologyAgentGroups(
+  topology: ConnectionTopology,
+  groupDirectories: ReadonlyMap<string, readonly TopologyAgentGroup[] | undefined>
+): ConnectionTopology {
+  const contained: ConnectionTopology['neighbors'] = [];
+  function addContained(node: TopologyNode & { parentId: string }, kind: 'group' | 'member') {
+    contained.push({
+      node,
+      edges: [
+        {
+          id: `contains:${node.id}`,
+          source: node.parentId,
+          target: node.id,
+          kind,
+          status: '已登记',
+          tone: 'neutral',
+          medium: '',
+          protocol: ''
+        }
+      ]
+    });
+  }
+  function includeDirectory(entity: TopologyNode): TopologyNode {
+    const entityId = entity.id;
+    if (
+      (entity.kind !== 'device' && entity.kind !== 'service') ||
+      !groupDirectories.has(entityId)
+    ) {
+      return entity;
+    }
+    const groups = groupDirectories.get(entityId);
+    for (const group of groups ?? []) {
+      const groupNodeId = topologyGroupNodeId(entityId, group.id);
+      addContained(
+        {
+          id: groupNodeId,
+          parentId: entityId,
+          groupId: group.id,
+          name: group.name,
+          kind: 'agent-group',
+          role: 'group',
+          expandable: true,
+          childCount: group.members.length
+        },
+        'group'
+      );
+      for (const member of group.members) {
+        addContained(
+          {
+            id: `agent-member:${encodeURIComponent(JSON.stringify([entityId, group.id, member.id]))}`,
+            parentId: groupNodeId,
+            groupId: group.id,
+            name: member.name,
+            kind: 'agent-member',
+            role: 'member'
+          },
+          'member'
+        );
+      }
+    }
+    return { ...entity, expandable: true, ...(groups ? { childCount: groups.length } : {}) };
+  }
+  const current = includeDirectory(topology.current);
+  const neighbors = topology.neighbors.map(({ node, edges }) => ({
+    node: includeDirectory(node),
+    edges
+  }));
+  return { current, neighbors: [...neighbors, ...contained] };
 }

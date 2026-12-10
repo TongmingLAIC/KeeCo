@@ -233,6 +233,11 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
           action: 'disable',
           expectedControlVersion: starmap.controlVersion
         });
+        expect(await ok(engine.host, 'starmap.groups', { action: 'list' })).toMatchObject({
+          ok: false,
+          status: 503,
+          code: 'plugin_unavailable'
+        });
         expect((await read()).find((row) => row.pluginKey === 'keeco.starmap')).toMatchObject({
           active: false,
           generation: null
@@ -244,6 +249,53 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
           active: false,
           generation: null
         });
+      } finally {
+        await engine.close();
+      }
+    });
+  });
+
+  it('persists this device’s agent groups and accepts only members from the trusted catalog', async () => {
+    await withFile(async (path) => {
+      let engine = await freshHost(path, Date.now());
+      const command = (payload: unknown) => ok(engine.host, 'starmap.groups', payload);
+      try {
+        expect(await command({ action: 'list' })).toMatchObject({ ok: false, status: 403 });
+        await ok(engine.host, 'owner.bootstrap', null);
+        const member = { id: 'agent:keeco-agent', name: 'KeeCo Agent' };
+        expect(await command({ action: 'list' })).toEqual({
+          canManage: true,
+          candidates: [member],
+          groups: []
+        });
+        expect(
+          await command({ action: 'create', input: { name: 'Research', memberIds: ['foreign'] } })
+        ).toMatchObject({ ok: false, status: 422 });
+        const { group } = await command({
+          action: 'create',
+          input: { name: 'Research', memberIds: [member.id] }
+        });
+        expect(group).toMatchObject({ name: 'Research', members: [member], version: 1 });
+        await engine.close();
+        engine = await freshHost(path, Date.now());
+        await ok(engine.host, 'owner.bootstrap', null);
+        expect(await command({ action: 'list' })).toMatchObject({ groups: [group] });
+        const id = (group as { id: string }).id;
+        expect(
+          await command({
+            action: 'update',
+            id,
+            input: { name: 'Review', memberIds: [], previousMemberIds: [member.id], version: 1 }
+          })
+        ).toMatchObject({ group: { id, name: 'Review', members: [], version: 2 } });
+        expect(await command({ action: 'remove', id, input: { version: 1 } })).toMatchObject({
+          status: 409
+        });
+        expect(await command({ action: 'remove', id, input: { version: 2 } })).toMatchObject({
+          ok: true,
+          status: 204
+        });
+        expect(await command({ action: 'list' })).toMatchObject({ groups: [] });
       } finally {
         await engine.close();
       }

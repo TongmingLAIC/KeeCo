@@ -13,9 +13,7 @@ import {
 import { createCodingPlugin } from '@keeco/plugins/coding';
 import { runtimeManagementEntries } from '@keeco/plugins/composition';
 import { pgProjects } from '@keeco/plugins/sessions';
-import { agentAuthoringPrincipal } from '../agent-store-publication.js';
 import { managementCookieName, managementRequestContext } from '../management-credentials.js';
-import { registerSkillStorePublication } from '../skill-store-publication.js';
 import { searchStandardPlugins } from '../workspace-search-plugins.js';
 import {
   GovernedGatewayKeyService,
@@ -56,13 +54,8 @@ import { registerPublicAgentCards } from '../a2a-cards.js';
 import { registerA2APeersRoutes } from '../a2a-peers.js';
 import { SessionA2AProjection } from '../a2a-session.js';
 import { defineA2AProductionPlugin, defineSecretsBoxPeerCredentials } from '../a2a.js';
-import { registerAgentCenterRoutes } from '../agent-center.js';
 import { mayUseAgentCardRelease, readAgentGrants } from '../agent-release-grants.js';
-import {
-  automationCreationSessions,
-  automationProjectGuard,
-  registerAutomationRoutes
-} from '../automations.js';
+import { automationCreationSessions, automationProjectGuard } from '../automations.js';
 import { registerConversionRoutes } from '../conversion.js';
 import { cordisPluginCatalog } from '../cordis-plugin-catalog.js';
 import { artifactsSkillAccess } from '../execution-binding.js';
@@ -80,9 +73,6 @@ import { createMachineCredentialAuthority } from '../protocol-authentication.js'
 import { registerRuntimePluginGovernance } from '../runtime-plugin-governance.js';
 import { registerServiceAccountRoutes } from '../service-accounts.js';
 import { readSessionToken } from '../session-auth.js';
-import { registerSkillHubRoutes } from '../skill-hub.js';
-import { registerSkillRoutes } from '../skill.js';
-import { registerTelemetryRoutes } from '../telemetry.js';
 import { registerTraceRoutes } from '../traces.js';
 import { registerWebSearchRoutes } from '../websearch.js';
 import { pgSessionStore } from '@keeco/plugins/sessions';
@@ -151,7 +141,7 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
     usageLedger
   } = d;
   // Browser RUM ingress (public by contract, bounded and non-identifying).
-  registerTelemetryRoutes(app, { monitor });
+  d.product.telemetry({ monitor });
   // Search and fetch use the deployment's provider, durable non-model usage
   // metering and the platform QuotaGuard; authorization fails closed through
   // workspace.access. Without a database the routes stay unregistered (404).
@@ -524,14 +514,6 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
           plugin: createAutomationSkillsPlugin(skills)
         })
       : null;
-    if (skillStoreSource && skills)
-      registerSkillStorePublication(
-        app,
-        skills,
-        skillStoreSource,
-        runtime.context.pluginResources,
-        () => runtime.context.pluginResources
-      );
     if (coding)
       d.prepareInstalledSkillCatalog = async (tenantId) => {
         await coding.ctx.codingSkills.ensure(tenantId);
@@ -540,44 +522,43 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
         if (officePluginOptions && skills && artifacts)
           await runtime.context.officeSkills.ensure(tenantId);
       };
-    registerSkillRoutes(app, {
-      ...installedCatalogOptions,
-      artifacts,
-      authoringPrincipal: agentAuthoringPrincipal,
-      ...(d.prepareInstalledSkillCatalog ? { prepareCatalog: d.prepareInstalledSkillCatalog } : {}),
-      enterpriseSource,
-      publications: skillPublications,
+    // Unconfigured hub planes answer 404 through the route module; credentials
+    // are sealed and plaintext is never echoed.
+    d.product.skills({
       authorize: authorizeSkill,
-      resolveActor: host.actor
-    });
-    // Skill Hub surface (§7.3): discovery/acquisition over the configured
-    // hub sources. Unconfigured planes answer 404 honestly through the
-    // route module; credentials are sealed, plaintext never echoed.
-    registerSkillHubRoutes(app, {
-      community: d.resolveCommunity,
-      target: skillHubTarget,
-      ...(pool && skills && artifacts
-        ? {
-            contributions: {
-              skills,
-              artifacts: artifactsSkillAccess(artifacts),
-              store: new SqlHubContributionStore(postgresEngine(pool, { detached: true }))
-            }
-          }
-        : {}),
-      clientFor: (tenantId) => skillHubFor(tenantId)?.client ?? null,
-      acquisitionsFor: (tenantId) => skillHubFor(tenantId)?.acquisitions ?? null,
-      credentialWriter: skillHubCredentialWriter,
-      authorize: authorizeSkill,
-      resolveActor: (request) => {
-        const principal = request.sessionPrincipal;
-        return principal
+      publication:
+        skillStoreSource && skills
           ? {
-              tenantId: principal.user.tenantId,
-              userId: principal.user.id,
-              accountId: principal.accountId
+              skills,
+              source: skillStoreSource,
+              services: runtime.context.pluginResources,
+              current: () => runtime.context.pluginResources
             }
-          : null;
+          : null,
+      catalog: {
+        ...installedCatalogOptions,
+        artifacts,
+        ...(d.prepareInstalledSkillCatalog
+          ? { prepareCatalog: d.prepareInstalledSkillCatalog }
+          : {}),
+        enterpriseSource,
+        publications: skillPublications
+      },
+      hub: {
+        community: d.resolveCommunity,
+        target: skillHubTarget,
+        ...(pool && skills && artifacts
+          ? {
+              contributions: {
+                skills,
+                artifacts: artifactsSkillAccess(artifacts),
+                store: new SqlHubContributionStore(postgresEngine(pool, { detached: true }))
+              }
+            }
+          : {}),
+        clientFor: (tenantId) => skillHubFor(tenantId)?.client ?? null,
+        acquisitionsFor: (tenantId) => skillHubFor(tenantId)?.acquisitions ?? null,
+        credentialWriter: skillHubCredentialWriter
       }
     });
     // Workspace cross-entity search over the pool (honest 503 without one).
@@ -608,7 +589,7 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
     });
   }
   if (agentPlatform && agentLifecycle) {
-    registerAgentCenterRoutes(app, {
+    d.product.agentCenter({
       ...(pool ? { selfGrants: (actor) => readAgentGrants(pool, actor, true) } : {}),
       enterpriseSource,
       service: agentPlatform,
@@ -715,7 +696,7 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
       ];
     }
   });
-  registerAutomationRoutes(app, {
+  d.product.automation({
     ...(pool
       ? {
           withActiveProject: automationProjectGuard(pgProjects(pool))
@@ -742,8 +723,7 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
         }
       : {}),
     resolveActors: (request) => request.resourceActors ?? [],
-    currentService: () => runtime.context.get('automation') ?? null,
-    resolveActor: host.actor
+    currentService: () => runtime.context.get('automation') ?? null
   });
   if (pool) {
     registerTraceRoutes(app, {

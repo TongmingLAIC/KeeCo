@@ -266,8 +266,8 @@ export class SqlOrganizationTeams implements OrganizationTeamStore<StorageTransa
         );
       case 'clearPrimary':
         await tx.query(
-          'UPDATE team_members SET is_primary=0 WHERE user_id=? AND team_id<>? AND is_primary AND team_id IN (SELECT id FROM teams WHERE tenant_id=?)',
-          [b!, c!, a!]
+          'UPDATE team_members SET is_primary=? WHERE user_id=? AND team_id<>? AND is_primary AND team_id IN (SELECT id FROM teams WHERE tenant_id=?)',
+          [0, b!, c!, a!]
         );
         return [];
       case 'upsertMember':

@@ -1,6 +1,6 @@
 import { MemoryWorkspaceSurface } from '@keeco/plugins/memory/client/marketRoute';
 import { ContentState } from '@keeco/components/basic/ContentState';
-import { RouteErrorBoundary } from '@keeco/components/basic/errors';
+import { PageErrorBoundary, RouteErrorBoundary } from '@keeco/components/basic/errors';
 import { AuthProcessingPage } from '@keeco/components/advanced/auth/AuthProcessingPage';
 import { RequireAnyPermission } from '@keeco/components/advanced/auth/RequireAnyPermission';
 import { useAuth } from '@keeco/shared/auth/core';
@@ -14,6 +14,7 @@ import {
   Outlet,
   useLocation,
   useParams,
+  useRoutes,
   useSearchParams,
   type RouteObject
 } from 'react-router-dom';
@@ -321,6 +322,13 @@ const windowRoutes: RouteObject[] = [
   }
 ];
 
+const workspaceRoute: RouteObject = {
+  handle: { surface: 'app' },
+  loader: desktopWorkspaceRoute.preload,
+  element: <desktopWorkspaceRoute.Component routes={windowRoutes} />,
+  children: [...applicationRoutes, legacyApplicationsRoute, ...profileRoutes]
+};
+
 export const router = createBrowserRouter([
   {
     lazy: { Component: async () => (await import('./ApplicationRoot')).default },
@@ -337,29 +345,25 @@ export const router = createBrowserRouter([
       { path: '/auth/processing', element: <AuthProcessingPage /> },
       { path: '/auth/callback', element: <AuthProcessingPage /> },
       { path: '/auth/callback/:provider', element: <AuthProcessingPage /> },
-      {
-        path: '/admin',
-        element: (
-          <ManagementSurfaceBoundary>
-            <ManagementCredentialBoundary>
-              <ManagementLanding />
-            </ManagementCredentialBoundary>
-          </ManagementSurfaceBoundary>
-        )
-      },
       { path: '/admin/*', element: <LegacyManagementSurfaceRedirect /> },
       {
         handle: { surface: 'management' },
         element: (
           <ManagementSurfaceBoundary>
-            <WebConsoleCredentials>
+            <WebConsoleCredentials />
+          </ManagementSurfaceBoundary>
+        ),
+        children: [
+          { path: '/admin', element: <ManagementLanding /> },
+          {
+            element: (
               <BrandingProvider app="admin">
                 <AdminApp />
               </BrandingProvider>
-            </WebConsoleCredentials>
-          </ManagementSurfaceBoundary>
-        ),
-        children: adminRouteChildren
+            ),
+            children: adminRouteChildren
+          }
+        ]
       },
       ...['memory', 'experiences', 'materials'].map((section) => ({
         path: `/profile/${section}`,
@@ -381,12 +385,7 @@ export const router = createBrowserRouter([
         path: '/profile/notifications',
         element: <Navigate to="/notifications" replace />
       },
-      {
-        handle: { surface: 'app' },
-        loader: desktopWorkspaceRoute.preload,
-        element: <desktopWorkspaceRoute.Component routes={windowRoutes} />,
-        children: [...applicationRoutes, legacyApplicationsRoute, ...profileRoutes]
-      }
+      workspaceRoute
     ]
   }
 ]);
@@ -396,6 +395,7 @@ function ManagementLanding() {
   const { search, hash } = useLocation();
   const params = new URLSearchParams(search);
   if (user?.tenantId) params.set('tid', user.tenantId);
+  else params.delete('tid');
   return (
     <Navigate
       to={{ pathname: user?.tenantId ? '/tenant' : '/center', search: params.toString(), hash }}
@@ -404,7 +404,11 @@ function ManagementLanding() {
   );
 }
 
-function WebConsoleCredentials({ children }: { children: React.ReactNode }) {
+function ManagementEntryWorkspace() {
+  return useRoutes([workspaceRoute], '/');
+}
+
+function WebConsoleCredentials() {
   const { pathname, search } = useLocation();
   // A platform operator may inspect a specific enterprise via a scoped deep link.
   const canonicalPath = canonicalAdminPathname(pathname);
@@ -422,8 +426,14 @@ function WebConsoleCredentials({ children }: { children: React.ReactNode }) {
       scope={scope}
       requestedTenant={requestedTenant}
       toolbarInShell
+      chooseManagementScope={pathname === '/admin' || pathname === '/admin/'}
+      entryBackdrop={
+        <PageErrorBoundary loadingScope="module">
+          <ManagementEntryWorkspace />
+        </PageErrorBoundary>
+      }
     >
-      {children}
+      <Outlet />
     </ManagementCredentialBoundary>
   );
 }

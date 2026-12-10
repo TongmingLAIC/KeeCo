@@ -4,7 +4,7 @@ import { configSchema } from '@keeco/config';
 import { automationSignals, sqliteAutomationSignalReader } from '@keeco/execution-plane';
 import { newEntityId } from '@keeco/ids';
 import { expect, it } from 'vitest';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { createPersonalLocalRoot } from './helpers/personal-local.js';
 
 it('adopts a private Session, protects it and exposes the same installed Agent after pausing', async () => {
@@ -66,7 +66,7 @@ it('adopts a private Session, protects it and exposes the same installed Agent a
     expect(created.statusCode, created.body).toBe(200);
     expect(replay.json()).toEqual(created.json());
     const view = created.json();
-    expect(view).toMatchObject({ homeSessionId: sessionId, status: 'active', version: '1.0.0' });
+    expect(view).toMatchObject({ homeSessionId: sessionId, status: 'active', version: '2.1.0' });
     expect(view.skills).toHaveLength(5);
     const skills = await host.app.inject({ url: '/api/v1/skill/installed', headers });
     expect(skills.statusCode, skills.body).toBe(200);
@@ -79,8 +79,8 @@ it('adopts a private Session, protects it and exposes the same installed Agent a
         .map((entry: { invocationName: string }) => entry.invocationName)
         .sort()
     ).toEqual(['attention', 'daily-brief', 'follow-through', 'get-to-know', 'stand-in']);
-    expect(view.attention).toHaveLength(7);
-    expect(view.attention.filter((item: { enabled: boolean }) => item.enabled)).toHaveLength(4);
+    expect(view.attention).toHaveLength(8);
+    expect(view.attention.filter((item: { enabled: boolean }) => item.enabled)).toHaveLength(5);
     const reminder = view.attention.find((item: { enabled: boolean }) => item.enabled);
     expect(reminder.reviewMode).toBe('remind');
     const changed = await host.app.inject({
@@ -170,6 +170,18 @@ it('adopts a private Session, protects it and exposes the same installed Agent a
     });
     expect(retainedSettings.statusCode, retainedSettings.body).toBe(200);
     expect(retainedSettings.json()).toMatchObject({ quietHours, status: 'paused' });
+    const database = host.runtime.context.sqliteDatabase;
+    await database.query("UPDATE resident_agents SET package_version='1.0.0' WHERE id=?", [
+      view.id
+    ]);
+    await database.query('UPDATE agents SET name=? WHERE id=?', ['"Kee"', view.agentId]);
+    await database.query("UPDATE sessions SET title='Kee' WHERE id=?", [sessionId]);
+    const upgraded = await host.app.inject({ url, headers });
+    expect(upgraded.json()).toMatchObject({ id: view.id, version: '2.1.0', status: 'paused' });
+    expect(
+      (await database.query('SELECT name FROM agents WHERE id=?', [view.agentId])).rows
+    ).toEqual([{ name: '"KeeBot"' }]);
+    expect((await store.getSession({ tenantId }, sessionId))?.title).toBe('KeeBot');
     const uninstall = await host.app.inject({
       method: 'POST',
       url: '/api/v1/agent-installations/uninstall?agentId=' + view.agentId,

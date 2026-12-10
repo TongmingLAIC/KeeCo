@@ -88,12 +88,16 @@ export function CapabilityRecordHeader({
         {icon}
       </div>
       <div className="plugin-detail-identity">
-        <div className="plugin-detail-title">
-          <Heading ref={headingRef} tabIndex={-1}>
-            {name}
-          </Heading>
-          {titleTags}
-        </div>
+        {(name || titleTags) && (
+          <div className="plugin-detail-title">
+            {name && (
+              <Heading ref={headingRef} tabIndex={-1}>
+                {name}
+              </Heading>
+            )}
+            {titleTags}
+          </div>
+        )}
         {(publisher || description || status) && (
           <div className="plugin-detail-summary">
             {publisher && <span className="plugin-publisher">{publisher}</span>}
@@ -189,6 +193,7 @@ function PluginDetailDocument({
   const [visited, setVisited] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
+  const mobileTitle = useRef<HTMLSpanElement>(null);
   const changed = useRef(false);
   const positions = useRef({ detail: 0, management: 0 });
   function scroller() {
@@ -210,18 +215,22 @@ function PluginDetailDocument({
     if (backInlineLabel === undefined) return;
     const scroller = root.current?.closest('.capabilities-content');
     if (scroller) scroller.scrollTop = 0;
-    title.current?.focus({ preventScroll: true });
+    (mobileTitle.current ?? title.current)?.focus({ preventScroll: true });
   }, [name, backInlineLabel]);
   useLayoutEffect(() => {
     if (!changed.current) return;
     changed.current = false;
     const element = scroller();
     if (element) element.scrollTop = positions.current[managing ? 'management' : 'detail'];
-    title.current?.focus({ preventScroll: true });
+    (mobileTitle.current ?? title.current)?.focus({ preventScroll: true });
   }, [managing]);
   const catalogBack = useMarketDetailBack(onBack, backLabel);
   const { hoisted, chrome } = useMobilePageChrome({
-    title: managing ? interfaceCopy('管理') : interfaceCopy(detailTitle),
+    title: (
+      <span tabIndex={-1} ref={mobileTitle}>
+        {managing ? interfaceCopy('管理') : name}
+      </span>
+    ),
     back: managing
       ? { onBack: () => switchView(false), label: interfaceCopy(detailTitle) }
       : onBack
@@ -257,7 +266,7 @@ function PluginDetailDocument({
       {docked && <MobileActionBar primary={primaryAction} />}
       <CapabilityRecordHeader
         back={back ? <div className="plugin-detail-return">{back}</div> : undefined}
-        name={name}
+        name={hoisted && !managing ? '' : name}
         icon={icon}
         titleTags={titleTags}
         publisher={publisher}

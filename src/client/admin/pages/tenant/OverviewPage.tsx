@@ -62,7 +62,7 @@ export default function OverviewPage() {
               actions={
                 <>
                   {toolbar && (
-                    <Button loading={toolbar.busy} onClick={() => void toolbar.leave()}>
+                    <Button loading={toolbar.busy} onClick={toolbar.chooseScope}>
                       选择其他企业
                     </Button>
                   )}

@@ -16,7 +16,8 @@ import {
   createGoalCompletionPreflight,
   createSessionAutoCompaction,
   memoryCallPlugin,
-  withCoreMemoryEvidence
+  withCoreMemoryEvidence,
+  sessionCompactionEvents
 } from '@keeco/execution-plane';
 import { readResourceAuthenticatedAccount, readResourceIdentity } from '@keeco/identity';
 import { verifySessionDocumentReferences } from '@keeco/plugins/documents';
@@ -41,9 +42,7 @@ import {
 import { InternalTodos, deliverTodoReminders, startTodoReminderPump } from '@keeco/plugins/todos';
 import { SqlSessionHandoff } from '@keeco/session';
 import { registerCloudPeerSessions } from '../cloud-peer-sessions.js';
-import { registerConnectionsV1Routes } from '../connections-v1.js';
 import { feishuPermissionDirectory } from '../feishu-permission-directory.js';
-import { registerGenuiRoutes } from '../genui.js';
 import { registerIntentRouterRoutes } from '../intent-router.js';
 import { browserCapabilityIds, computerCapabilityIds } from '../interaction-compose.js';
 import { withOfficeHistoryEvidence } from '../local-office-history-evidence.js';
@@ -56,10 +55,8 @@ import { RunningAgents } from '../running-agents.js';
 import { sessionActivityIsSettled } from '../session-activity-read.js';
 import { catalogActor, readySessionSelections } from '../session-catalog.js';
 import { createRequestedSessionCompaction } from '../session-context-compaction.js';
-import { registerSessionCreatorRoutes } from '../session-creators.js';
 import { createSessionDocumentChangePort } from '../session-document-changes.js';
 import { sessionMeetings } from '../session-meetings.js';
-import { registerSessionOptimizationRoutes } from '../session-optimizations.js';
 import { registerAccountTodoDeviceRoute } from '../todo-account-device.js';
 import { PgRunStore, isDriverState } from '@keeco/agent-runtime';
 import { DocumentError, type DocumentActor } from '@keeco/document';
@@ -92,6 +89,9 @@ import {
   pgProjectFileToolStorage
 } from '@keeco/execution-plane';
 import { HighlightsDiscovery, SqlHighlights } from '@keeco/highlights';
+import { enterpriseAgentGraphCheck } from '../enterprise-member-agents.js';
+import { webStarmapAccess } from './starmap-access.js';
+import { StarmapAgentGroups } from '@keeco/plugins/starmap/store';
 import { DeviceSubjectAuthorizer } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
 import { ConnectionInvokeError } from '@keeco/plugins/connections';
@@ -106,13 +106,8 @@ import { WorkManagement } from '@keeco/plugins/work-management';
 import type { FastifyRequest } from 'fastify';
 import { bundledResidentAgents } from '../bundled-resident-agents.js';
 import { ResidentAgents } from '../resident-agents.js';
-import {
-  pgAutomationOwner,
-  pgAutomationSignalReader,
-  residentAutomationLimitReached
-} from '@keeco/execution-plane';
+import { pgAutomationOwner, pgAutomationSignalReader } from '@keeco/execution-plane';
 import { pgAutomationStore } from '../automations.js';
-import { registerDelegationViewRoutes } from '../delegation-view.js';
 import { enterpriseToolCapabilities } from '../enterprise-resource-provenance.js';
 import { httpExecutionPrincipal } from '../execution-binding.js';
 import { OFFICE_DEPLOYMENT_INSTALLATION, officeHttpEnvelope } from '../office-invoker.js';
@@ -145,7 +140,6 @@ import {
   SessionItemProjection,
   SessionParticipants,
   SessionResources,
-  SessionService,
   SessionTitles,
   contentVisible,
   createAgentRunDelegationExecution,
@@ -158,17 +152,13 @@ import {
   resolveDelegationSessionAnchor,
   storeDerivedSelf
 } from '@keeco/plugins/sessions';
-import {
-  delegationDeviceJudge,
-  registerDelegationTransportRoutes
-} from '../delegation-transport.js';
+import { delegationDeviceJudge } from '../delegation-transport.js';
 import { gatewaySessionRequests } from '../management-session-traces.js';
 import { sessionRunPreviewVisibility } from '../session-events.js';
-import { registerSessionGoalRoutes } from '../session-goals.js';
+import { accountSessionSenderDevice } from '../session-sender-device.js';
 import { hydratePgSessionItems } from '../session-item-hydration.js';
-import { registerSessionMemberRoutes } from '../session-members.js';
-import { registerSessionSurfaceRoutes } from '../session-surfaces.js';
-import { createAgentRunSessionExecutionPort, registerSessionRoutes } from '../sessions.js';
+import { createSessionService, sessionRouteOptions } from '../session-host.js';
+import { createAgentRunSessionExecutionPort } from '../sessions.js';
 import type { PublicRoutesScope } from './public-routes.js';
 
 /** @internal */
@@ -246,6 +236,30 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
     webTodos,
     workflowSessionProjectionRef
   } = d;
+  if (pool) {
+    const groups = new StarmapAgentGroups(postgresEngine(pool));
+    d.product.starmapAgentGroups(
+      () => groups,
+      webStarmapAccess({
+        pool,
+        host,
+        groups,
+        plugins: nativePluginAdmission,
+        presets: (principal) => runtime.context.sessionAgents.list(principal),
+        ...(agentPlatform && agentLifecycle
+          ? {
+              agents: {
+                agents: agentPlatform,
+                lifecycle: agentLifecycle,
+                ...(d.workflowRunsHost
+                  ? { checkGraph: enterpriseAgentGraphCheck(d.sandboxLane) }
+                  : {})
+              }
+            }
+          : {})
+      })
+    );
+  }
   if (pool && d.applicationPolicy && nativePluginAdmission) {
     const unifiedSessionStore = pgSessionStore(pool);
     const unifiedDelegationStore = new PgSessionDelegationStore(pool);
@@ -264,11 +278,6 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
         workspaceId: scope.workspaceId,
         lookupOwner: (tenantId, userId) => pgAutomationOwner(pool, tenantId, userId),
         automation: () => runtime.context.get('automation') ?? null,
-        backgroundLimited: (resident) =>
-          residentAutomationLimitReached(
-            new SqlBudgetReservations(postgresEngine(pool, { detached: true })),
-            resident
-          ),
         platform: {
           authoring: agentPlatform,
           lifecycle: agentLifecycle,
@@ -576,7 +585,8 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
               d.sessionModelCall,
               assemblyModelCapacity,
               pool,
-              validateMaintenanceSources
+              validateMaintenanceSources,
+              sessionCompactionEvents(unifiedSessionStore)
             )
           }
         : {}),
@@ -679,10 +689,8 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
     // G1: late-bound fan-out — SessionDelegation is composed below (it
     // consumes this service), while the hooks here fire only at runtime.
     const sessionDelegationRef: { current: SessionDelegation | null } = { current: null };
-    const createSessionService = (admission: PgSessionAdmission) =>
-      new SessionService({
-        onDeliveryError: (error, input) =>
-          app.log.error({ err: error, ...input }, 'Session input delivery failed'),
+    const sessionServiceFor = (admission: PgSessionAdmission) =>
+      createSessionService(app, {
         store: unifiedSessionStore,
         admission,
         execution: sessionExecutionPort,
@@ -695,18 +703,9 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
           sessionDelegationRef.current
             ? sessionDelegationRef.current.fanoutAgentSelections(scope, sessionId, hint)
             : Promise.resolve(),
-        ...(standardPlugins
-          ? {
-              leadingCommands: (actor: { tenantId: string; userId: string }) =>
-                commandPlugins.enabled({
-                  tenantId: actor.tenantId,
-                  subjectId: actor.userId,
-                  subjectKind: 'user'
-                })
-            }
-          : {})
+        ...(standardPlugins ? { commandPlugins } : {})
       });
-    const unifiedSessions = createSessionService(unifiedSessionAdmission);
+    const unifiedSessions = sessionServiceFor(unifiedSessionAdmission);
     boundSessionEntryRef.current = new BoundSessionEntry({
       sessions: unifiedSessions,
       store: unifiedSessionStore,
@@ -996,7 +995,9 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
           )
       }
     );
-    const peerSessionRoutes: import('../sessions.js').SessionRouteOptions = {
+    const senderDeviceEngine = postgresEngine(pool, { detached: true });
+    const peerSessionRoutes = sessionRouteOptions(host, {
+      senderDevice: accountSessionSenderDevice(senderDeviceEngine, true),
       automationSessions,
       applicationForRequest: sessionPolicyForRequest,
       ...(standardPlugins ? { commandPlugins } : {}),
@@ -1025,7 +1026,8 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
                 d.sessionModelCall,
                 assemblyModelCapacity,
                 pool,
-                validateMaintenanceSources
+                validateMaintenanceSources,
+                sessionCompactionEvents(unifiedSessionStore)
               )
             })
           }
@@ -1033,11 +1035,9 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
       titles: sessionTitles,
       service: unifiedSessions,
       store: unifiedSessionStore,
-      admission: unifiedSessionAdmission,
-      workspaceId: scope.workspaceId,
-      resolveActor: host.actor
-    };
-    registerSessionRoutes(app, peerSessionRoutes);
+      admission: unifiedSessionAdmission
+    });
+    d.product.sessions(peerSessionRoutes);
     d.product.runningAgents({
       service: RunningAgents.postgres(pool)
     });
@@ -1124,7 +1124,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
           }
         });
       }
-      registerConnectionsV1Routes(app, {
+      d.product.connections({
         connections: runtime.context.connections ?? null,
         principalOf: connectionsV1Principal,
         // §7.5 远端调用面：device 主体（云端设备通道）代表已关联账号
@@ -1273,6 +1273,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
       }),
       hydrateItems: (scope, items) =>
         hydratePgSessionItems(pool, scope, items, {
+          senderDevice: accountSessionSenderDevice(senderDeviceEngine),
           questions: unifiedDelegationStore,
           admission: unifiedSessionAdmission,
           resources: new SqlGenuiStore(postgresEngine(pool, { detached: true }))
@@ -1286,14 +1287,45 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
     d.product.sessionMonitor({
       requests: gatewaySessionRequests(pool),
       store: unifiedSessionStore,
-      hydrateItems: peerEventRoutes.hydrateItems!,
-      permits: hasTenantPermission
+      hydrateItems: peerEventRoutes.hydrateItems!
     });
     if (deviceTrust && accountIdentity)
       await registerCloudPeerSessions(app, {
         pool,
         devices: deviceTrust,
+        resources: sessionSurfaceResources,
+        withProjectFiles: (proof, actor, read) =>
+          d.applicationPolicy!.withResourceAccess(
+            proof,
+            actor,
+            'projects',
+            ['projects.read', 'projects.files.read'],
+            () =>
+              d.applicationPolicy!.withResourceAccess(proof, actor, 'files', ['files.read'], () =>
+                read(pgProjectFiles(pool))
+              )
+          ),
+        withResourceRead: (proof, actor, resourceId, read) => {
+          const domain = resourceId.startsWith('document:') ? 'documents' : 'files';
+          return d.applicationPolicy!.withResourceAccess(
+            proof,
+            actor,
+            domain,
+            [domain + '.read'],
+            read,
+            false
+          );
+        },
         applicationForPrincipal: d.applicationPolicy.forSession,
+        withProjectRead: (proof, actor, read) =>
+          d.applicationPolicy!.withResourceAccess(
+            proof,
+            actor,
+            'projects',
+            ['projects.read'],
+            read,
+            false
+          ),
         sessions: peerSessionRoutes,
         events: peerEventRoutes,
         runs: peerRunRoutes,
@@ -1362,7 +1394,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
     await delegationOutbox.initialize();
     const delegationUsage = new SqlDelegationUsageStore(postgresEngine(pool, { detached: true }));
     await delegationUsage.initialize();
-    registerDelegationViewRoutes(app, {
+    d.product.delegationViews({
       readDeps: { delegations: unifiedDelegationStore, outbox: delegationOutbox },
       usage: delegationUsage,
       resolvePrincipal: (request) => {
@@ -1450,7 +1482,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
         devices,
         authorization: userAuthorization
       });
-      registerDelegationTransportRoutes(app, {
+      d.product.delegationTransport({
         service: delegationTarget,
         deviceSubjects: delegationDeviceJudge({
           devices,
@@ -1613,7 +1645,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
       });
     }
     if (d.creatorServices)
-      registerSessionCreatorRoutes(app, {
+      d.product.sessionCreator({
         registry: d.creatorRegistry,
         additionalCommands: () =>
           optimizationRegistry.list().map((s) => ({
@@ -1633,23 +1665,19 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
           })),
         service: d.creatorServices.service,
         authorizeCommands: d.creatorServices.authorizeActor,
-        hasOtherInteraction: d.creatorServices.hasOtherInteraction,
-        resolveActor: host.actor
-      });
-    if (d.optimizationServices && d.creatorServices)
-      registerSessionOptimizationRoutes(app, {
-        host: d.optimizationServices,
-        resolveActor: host.actor,
         hasOtherInteraction: d.creatorServices.hasOtherInteraction
       });
-    registerSessionGoalRoutes(app, {
+    if (d.optimizationServices && d.creatorServices)
+      d.product.sessionOptimization({
+        host: d.optimizationServices,
+        hasOtherInteraction: d.creatorServices.hasOtherInteraction
+      });
+    const sessionGoalRoutes = {
       goals: d.sessionGoalContinuation,
       ...(d.quotaGuard.reservations ? { budgetReservations: d.quotaGuard.reservations } : {}),
       admission: unifiedSessionAdmission,
-      resolveActor: host.actor,
-      workspaceId: scope.workspaceId,
       kick: d.kickExecution
-    });
+    };
     if (d.skillsHost && skillsAdmin)
       d.product.skillUpgrades({
         host: d.skillsHost,
@@ -1657,14 +1685,11 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
         store: unifiedSessionStore
       });
     runtime.context.genui.interactions.bind({ questions: sessionDelegation });
-    registerSessionMemberRoutes(app, {
-      genui: runtime.context.genui,
+    const sessionMemberRoutes = {
       participants: sessionParticipants,
       fork: sessionFork,
-      delegation: sessionDelegation,
-      resolveActor: host.actor,
-      workspaceId: scope.workspaceId
-    });
+      delegation: sessionDelegation
+    };
     // US10 real ports: whitelisted surfaces + one-token actions, resource
     // relations and validation snapshots, delivery manifests. The resource
     // store triple-shares the 0167 tables; delivery needs the artifacts
@@ -1792,12 +1817,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
           }
         : {})
     };
-    registerGenuiRoutes(app, {
-      genui: runtime.context.genui,
-      workspaceId: scope.workspaceId,
-      resolveActor: host.actor
-    });
-    registerSessionSurfaceRoutes(app, {
+    const sessionSurfaceRoutes: Parameters<typeof d.product.sessionCapabilities>[0]['surfaces'] = {
       resources: sessionSurfaceResources,
       ...(d.officeHost
         ? {
@@ -1867,9 +1887,13 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
               return d.sessionDeliveryRecovery;
             })()
           }
-        : {}),
-      workspaceId: scope.workspaceId,
-      resolveActor: host.actor
+        : {})
+    };
+    d.product.sessionCapabilities({
+      genui: runtime.context.genui,
+      members: sessionMemberRoutes,
+      surfaces: sessionSurfaceRoutes,
+      goals: sessionGoalRoutes
     });
     // A confirmed Office version supersedes its predecessor in every
     // Session holding the document, without a legacy resource projection.

@@ -1,6 +1,5 @@
 import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
 import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
-import { useManagementScopes } from '../../shared/auth/useManagementScopes';
 import { useState, type ReactNode } from 'react';
 import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -17,6 +16,7 @@ import {
   translatedSettingsGroups
 } from './settingsNavigation';
 import { isMarketAuthoringPath } from '../../shared/menu/marketRoutes';
+import { useWorkspaceManagementEntry } from '../workspace/useWorkspaceManagementEntry';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { NameAvatar, Button } from '@keeco/components/basic';
 import { ContentState } from '@keeco/components/basic/ContentState';
@@ -47,9 +47,9 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
   const sidebar = useWorkspaceSidebar('settings');
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const activeId = settingsSectionFor(location.pathname, location.search, location.hash);
-  const { scopes } = useManagementScopes(user);
+  const managementEntry = useWorkspaceManagementEntry(user);
   const groups = translatedSettingsGroups({
-    managementScopes: scopes,
+    managementScopes: managementEntry.scopes,
     native: nativeMobile,
     local: isLocalOwner(user)
   })
@@ -59,6 +59,7 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
         ...item,
         // The first mobile level is the bare path, so the general panel needs its own address.
         href: compact && item.href === '/settings' ? '/settings?section=general' : item.href,
+        onClick: item.id === 'management' ? managementEntry.open : undefined,
         label:
           compact && item.id === activeId
             ? settingsPageTitle(location.pathname, location.search, location.hash)
@@ -67,7 +68,7 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
       }))
     }))
     .filter((group) => group.items.length > 0);
-  return (
+  const layout = (
     <SettingsLayout
       mobile={{
         level: index ? 'index' : 'panel',
@@ -100,6 +101,12 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
         <PageErrorBoundary resetKey={location.key}>{children}</PageErrorBoundary>
       </DesktopWindowProvider>
     </SettingsLayout>
+  );
+  return (
+    <>
+      {layout}
+      {managementEntry.prompt}
+    </>
   );
 }
 

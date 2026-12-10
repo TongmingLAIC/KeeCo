@@ -1,7 +1,6 @@
 import { createAgentCreatorPlugin } from '@keeco/agent-creator';
 import { createAgentOptimizerPlugin } from '@keeco/agent-optimizer';
 import { modelToolContributions } from '@keeco/plugins/model-routing';
-import type { Principal } from '@keeco/contracts';
 import { createCreatorRegistryPlugin } from '@keeco/creator-runtime';
 import {
   CapabilityPermissions,

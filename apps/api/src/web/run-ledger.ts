@@ -1,6 +1,10 @@
 import type { CreatorRegistry } from '@keeco/creator-runtime';
 import type { OptimizationRegistry } from '@keeco/optimization-runtime';
-import { assembleRunOrchestration } from '../composition/web/run-orchestration-assembly.js';
+import {
+  assembleRunLedger,
+  assembleRunRouting
+} from '../composition/web/run-orchestration-assembly.js';
+import type { RunOrchestration } from '../run-orchestration.js';
 import type { ExecutionBindingService } from '../execution-binding.js';
 import type { IdentityScope } from './identity.js';
 
@@ -101,32 +105,19 @@ type Later = {
   sessionModelCall: import('@keeco/execution-plane').GovernedAdHocModelCall | null;
 };
 
-/** @internal */
-export async function composeRunLedger(d: IdentityScope) {
-  const {
-    app,
-    assemblyModelCapacity,
-    composition,
-    config,
-    installationLifecycle,
-    monitor,
-    pool,
-    runStore,
-    runtime,
-    startupCleanup
-  } = d;
+const assemblyDeps = (d: IdentityScope) => {
   const later = d as unknown as Later;
-  return assembleRunOrchestration({
-    pool,
-    config,
-    runStore,
-    composition,
-    app,
-    monitor,
-    startupCleanup,
-    runtime,
-    installationLifecycle,
-    assemblyModelCapacity,
+  return {
+    pool: d.pool,
+    config: d.config,
+    runStore: d.runStore,
+    composition: d.composition,
+    app: d.app,
+    monitor: d.monitor,
+    startupCleanup: d.startupCleanup,
+    runtime: d.runtime,
+    installationLifecycle: d.installationLifecycle,
+    assemblyModelCapacity: d.assemblyModelCapacity,
     sessionModelCall: () => later.sessionModelCall,
     executionBinding: () => later.executionBinding,
     readCordisCatalog: () => later.readCordisCatalog,
@@ -136,8 +127,29 @@ export async function composeRunLedger(d: IdentityScope) {
     nativeRunResolver: () => later.nativeRunResolver,
     creatorRegistry: () => later.creatorRegistry,
     optimizationServices: () => later.optimizationServices
+  };
+};
+
+/** @internal */
+export async function composeRunLedger(d: IdentityScope) {
+  return assembleRunLedger(assemblyDeps(d));
+}
+
+/** @internal */
+export type RunLedgerPartScope = IdentityScope & Awaited<ReturnType<typeof composeRunLedger>>;
+
+/** @internal */
+export async function composeRunRouting(
+  d: RunLedgerPartScope & { runOrchestration: RunOrchestration | null }
+) {
+  if (!d.runOrchestration) throw new Error('run_orchestration_unavailable');
+  return assembleRunRouting({
+    ...assemblyDeps(d),
+    apiRunLedger: d.apiRunLedger,
+    humanDecisions: d.humanDecisions,
+    orchestration: d.runOrchestration
   });
 }
 
 /** @internal */
-export type RunLedgerScope = IdentityScope & Awaited<ReturnType<typeof composeRunLedger>>;
+export type RunLedgerScope = RunLedgerPartScope & Awaited<ReturnType<typeof composeRunRouting>>;

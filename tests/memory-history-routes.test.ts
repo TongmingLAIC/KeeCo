@@ -47,7 +47,7 @@ it('serves a bounded revision index and one authorized version without weakening
         private: true
       });
     }
-    await registerCoreMemoryRoutes(app, memory);
+    registerCoreMemoryRoutes(app, memory);
     const base = `/api/v1/memory/document/history`;
     const query = `kind=personal&id=${scope.id}`;
     const read = (suffix: string, identity = 'fixture-owner') =>

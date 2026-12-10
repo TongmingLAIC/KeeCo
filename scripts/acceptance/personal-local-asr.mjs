@@ -579,7 +579,7 @@ try {
       await page.waitForURL(/\/session\/[^/?]+\?meeting=1/);
       await page.getByRole('button', { name: '开始录音并整理', exact: true }).waitFor();
       const settingsSessionUrl = page.url();
-      await page.getByRole('button', { name: '会议设置', exact: true }).click();
+      await page.getByRole('button', { name: '友声设置', exact: true }).click();
       await page.getByRole('button', { name: '会议语音设置', exact: true }).click();
       const dialog = page.getByRole('dialog', { name: '会议语音设置' });
       await dialog.getByRole('form', { name: '个人语音服务' }).waitFor();

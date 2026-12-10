@@ -1,5 +1,4 @@
 import type { Composition, RuntimePluginControls } from '@keeco/plugins/composition';
-import { openSqliteBudgetReservations } from '@keeco/quota';
 import {
   ownerReviewAutomation,
   sqliteAutomationSignalReader,
@@ -39,14 +38,12 @@ import type {
   SessionDelegationStore
 } from '@keeco/plugins/sessions';
 import type { openLocalAgents } from './local-agents.js';
-import {
-  automationCreationSessions,
-  automationProjectGuard,
-  registerAutomationRoutes
-} from './automations.js';
+import { automationCreationSessions, automationProjectGuard } from './automations.js';
 import type { SessionApplicationGuard } from './session-application-policy.js';
+import type { ProductDomains } from './shared-domains.js';
 
 export async function openLocalAutomation(options: {
+  routes: ProductDomains['automation'];
   controls?: RuntimePluginControls;
   composition: Pick<Composition, 'mount'>;
   app: FastifyInstance;
@@ -68,6 +65,8 @@ export async function openLocalAutomation(options: {
   >;
   workspaceId: string;
   signals?: ReturnType<typeof automationSignals>;
+  /** Host tools an owner-review run may be granted. */
+  reviewTools?: readonly string[];
   kick(): void;
   route(id: string): Promise<'bridge' | 'legacy' | 'unrouted'>;
   notify?: AutomationNotifySink;
@@ -156,11 +155,13 @@ export async function openLocalAutomation(options: {
       );
     return result.binding;
   };
-  const budgets = options.signals ? await openSqliteBudgetReservations(options.db) : null;
-  const review =
-    options.signals && budgets
-      ? ownerReviewAutomation(sqliteAutomationSignalReader(options.db), options.signals, budgets)
-      : null;
+  const review = options.signals
+    ? ownerReviewAutomation(
+        sqliteAutomationSignalReader(options.db),
+        options.signals,
+        options.reviewTools
+      )
+    : null;
   const engine = async () => {
     const runs = await options.agent();
     if (!runs) throw new Error('automation_execution_unavailable');
@@ -218,7 +219,7 @@ export async function openLocalAutomation(options: {
   });
   const service = options.context.automation;
   options.app.addHook('onClose', () => fiber.dispose());
-  registerAutomationRoutes(options.app, {
+  options.routes({
     withActiveProject: automationProjectGuard(options.projects),
     creationSessions: automationCreationSessions({
       sessions: options.store,
@@ -237,11 +238,7 @@ export async function openLocalAutomation(options: {
         }));
       }
     }),
-    currentService: () => options.context.get('automation') ?? null,
-    resolveActor: (request) =>
-      request.localActor
-        ? { tenantId: request.localActor.tenantId, userId: request.localActor.userId }
-        : null
+    currentService: () => options.context.get('automation') ?? null
   });
   return {
     service,

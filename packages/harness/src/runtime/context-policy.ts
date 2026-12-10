@@ -125,16 +125,20 @@ export const legacyPressureStrategy: RuntimeStrategy<ContextPressure, ContextRed
         : 'none'
 };
 
+/** The one pressure rule: every reducer of model context decides with it. */
+export function contextReductionFor(input: Readonly<ContextPressure>): ContextReduction {
+  return input.recovery
+    ? 'summarize'
+    : input.estimatedInputTokens >= contextSummaryThreshold(input.availableInputTokens)
+      ? 'prune-then-summarize'
+      : input.estimatedInputTokens >= input.availableInputTokens * 0.65
+        ? 'prune'
+        : 'none';
+}
+
 export const pressureContextStrategy: RuntimeStrategy<ContextPressure, ContextReduction> = {
   ...DEFAULT_CONTEXT_REDUCTION,
-  evaluate: (input) =>
-    input.recovery
-      ? 'summarize'
-      : input.estimatedInputTokens >= contextSummaryThreshold(input.availableInputTokens)
-        ? 'prune-then-summarize'
-        : input.estimatedInputTokens >= input.availableInputTokens * 0.65
-          ? 'prune'
-          : 'none'
+  evaluate: contextReductionFor
 };
 
 declare module '@keeco/cordis' {

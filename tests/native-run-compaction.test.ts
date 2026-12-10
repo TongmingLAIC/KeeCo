@@ -813,28 +813,37 @@ describe('native run compaction', () => {
     expect(f.call).not.toHaveBeenCalled();
     expect(f.session.workingEvents()).toEqual(events);
   });
-  it.each(['output-reservation', 'fragment-limit'])(
-    'preserves all history without calling a model when the %s prevents bounded compaction',
-    async (mode) => {
-      const f = await fixture(
-        () => ({ text: 'x'.repeat(mode === 'fragment-limit' ? 600000 : 6000) }),
-        { failedSteps: [] }
-      );
-      const events = structuredClone(f.session.workingEvents());
-      expect(
-        await createNativeRunCompaction(f.runs, f.call, async () => ({
-          ...(await capacity()),
-          ...(mode === 'output-reservation' ? { maxOutputTokens: 32000 } : {})
-        }))(f.input)
-      ).toBe(false);
-      expect(f.call).not.toHaveBeenCalled();
-      expectDiagnosticOnly(
-        f.session,
-        events,
-        mode === 'output-reservation' ? 'history_budget' : 'too_many_parts'
-      );
-    }
-  );
+  it('preserves all history without calling a model when the output reservation prevents bounded compaction', async () => {
+    const f = await fixture(() => ({ text: 'x'.repeat(6000) }), { failedSteps: [] });
+    const events = structuredClone(f.session.workingEvents());
+    expect(
+      await createNativeRunCompaction(f.runs, f.call, async () => ({
+        ...(await capacity()),
+        maxOutputTokens: 32000
+      }))(f.input)
+    ).toBe(false);
+    expect(f.call).not.toHaveBeenCalled();
+    expectDiagnosticOnly(f.session, events, 'history_budget');
+  });
+
+  it('summarizes shortened results when the full history exceeds the fragment limit, keeping every original locatable', async () => {
+    const f = await fixture(() => ({ text: 'x'.repeat(600000) }), { failedSteps: [] });
+    const progress: Record<string, unknown>[] = [];
+    expect(
+      await createNativeRunCompaction(f.runs, f.call, capacity, (event) => progress.push(event))(
+        f.input
+      )
+    ).toBe(true);
+    expect(f.call.mock.calls.length).toBeLessThanOrEqual(32);
+    for (const [request] of f.call.mock.calls)
+      expect(JSON.stringify(request.generate.transcript)).not.toContain('x'.repeat(5000));
+    const replacement = JSON.stringify(f.session.deriveMessages());
+    for (const step of [1, 2]) expect(replacement).toContain(`\\"callId\\":\\"call-${step}\\"`);
+    await vi.waitFor(() => expect(progress.at(-1)).toMatchObject({ phase: 'finished' }));
+    expect(progress[0]).toMatchObject({ phase: 'started', scope: 'run', trigger: 'pressure' });
+    expect(progress.at(-1)).toMatchObject({ outcome: 'compacted', reason: 'committed' });
+    expect(progress.at(-1)!.resultBytes).toBeLessThan(progress.at(-1)!.sourceBytes as number);
+  });
 
   it.each([6000, 10000])(
     'packs fitting %s-character results into one request while preserving source and replay',
@@ -1314,6 +1323,30 @@ describe('native run compaction', () => {
     }
   );
 
+  it('reduces a model without a catalog row against its transport request ceiling', async () => {
+    const f = await fixture();
+    const model = { ...f.run.binding!.model!, modelCatalogId: null, routeId: null };
+    f.run.binding = {
+      ...f.run.binding!,
+      model: { ...model, semanticDigest: modelSemanticDigest(model) }
+    };
+    const wide = async () => ({ ...(await capacity()), contextWindowTokens: 1_000_000 });
+    expect(await createNativeRunCompaction(f.runs, f.call, wide)(f.input)).toBe(false);
+    expect(f.call).not.toHaveBeenCalled();
+    const ceiling = vi.fn(async () => ({
+      ...(await wide()),
+      contextWindowTokens: null,
+      maxRequestBytes: 100_000
+    }));
+    expect(await createNativeRunCompaction(f.runs, f.call, ceiling)(f.input)).toBe(true);
+    expect(ceiling).toHaveBeenCalledWith(
+      expect.objectContaining({ identifier: 'model', modelCatalogId: null })
+    );
+    expect(f.call.mock.calls[0]![0]).not.toHaveProperty('modelCatalogId');
+    expect(f.call.mock.calls[0]![0].modelOrigin).toMatchObject({ modelCatalogId: null });
+    expect(f.call.mock.calls[0]![0].generate.callBudget).toBeUndefined();
+  });
+
   it('does not swallow goal budget exhaustion', async () => {
     const f = await fixture();
     const before = [...f.session.workingEvents()];
@@ -1360,10 +1393,13 @@ describe('native run compaction', () => {
       );
       const compact = createNativeRunCompaction(f.runs, call, capacity);
       const task = compact(f.input);
-      await vi.advanceTimersByTimeAsync(120_001);
+      await vi.advanceTimersByTimeAsync(600_001);
       expect(await task).toBe(false);
       const metrics = expectDiagnosticOnly(f.session, before, 'timeout');
-      expect(metrics).toMatchObject({ elapsedMs: 120_000, completedParts: 0 });
+      expect(metrics).toMatchObject({
+        elapsedMs: Math.min(600_000, 120_000 * metrics.parts),
+        completedParts: 0
+      });
       const after = [...f.session.workingEvents()];
       release({ modelFingerprint: 'fixture', content: 'late', toolCalls: [] });
       await vi.advanceTimersByTimeAsync(0);

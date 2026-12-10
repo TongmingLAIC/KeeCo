@@ -111,6 +111,7 @@ async function routing(
   const clock = new Date('2026-02-03T08:00:00.000Z');
   const preflight = vi.fn<SessionExecutionPort['preflight']>(async () => ({ ok: true }));
   const submitted: Sent[] = [];
+  const leadingCommands = vi.fn(async () => options.commands ?? shipped);
   const sessions = new SessionService({
     store,
     admission,
@@ -123,9 +124,7 @@ async function routing(
       },
       cancelRun: async () => true
     },
-    ...(options.commands === null
-      ? {}
-      : { leadingCommands: async () => options.commands ?? shipped })
+    ...(options.commands === null ? {} : { leadingCommands })
   });
   const engine =
     options.goals === false
@@ -152,6 +151,7 @@ async function routing(
     sessions,
     engine,
     preflight,
+    leadingCommands,
     submitted,
     credential,
     send,
@@ -207,6 +207,7 @@ describe('top-level routing of a human turn', () => {
   it('plans the argument of /plan and keeps the other execution options of a queued turn', async () => {
     const f = await routing();
     const first = await f.text('先看一眼项目');
+    expect(f.leadingCommands).not.toHaveBeenCalled();
     if (!first.ok) throw new Error(first.message);
     const typed = '/plan 梳理登录流程';
     const queued = await f.text(typed, {
@@ -215,6 +216,7 @@ describe('top-level routing of a human turn', () => {
       content: { text: typed },
       executionOptions: { approvalMode: 'on_demand' }
     });
+    expect(f.leadingCommands).toHaveBeenCalledOnce();
     expect(queued).toMatchObject({ ok: true, disposition: 'queued' });
     if (!queued.ok) throw new Error(queued.message);
     expect(f.submitted).toHaveLength(1);

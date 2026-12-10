@@ -84,6 +84,7 @@ export const shippedResourcePermissions = {
     'renew-certificate',
     'revoke',
     'revoke-grant',
+    'sessions-create',
     'sessions-list',
     'sessions-request',
     'status',
@@ -227,6 +228,7 @@ export const shippedResourcePermissions = {
     'klein.inspect',
     'klein.install',
     'klein.observe',
+    'klein.rehearse',
     'klein.validate'
   ],
   'knowledge-subscription': [

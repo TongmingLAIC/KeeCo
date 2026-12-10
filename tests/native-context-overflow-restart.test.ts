@@ -2,6 +2,7 @@ import { modelSemanticDigest } from '@keeco/agent-runtime';
 import { describe, expect, it, vi } from 'vitest';
 import { AgentRunOrchestrator, HarnessBootstrap } from '@keeco/execution-plane';
 import { ProviderHttpError } from '@keeco/agent-runtime';
+import { DeviceModelRequestTooLargeError } from '@keeco/contracts';
 import { LlmDispatchBlockedError } from '@keeco/harness/runtime/models';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
 import type { ToolRuntime } from '@keeco/harness/runtime/tools';
@@ -30,6 +31,7 @@ describe('native overflow dispatch and restart', () => {
     'after-summary-intent',
     'partial-output',
     'untyped-error',
+    'transport-refusal',
     'repeated-rejection'
   ] as const)('settles the original call without repeating tools: %s', async (variant) => {
     const withPlan = variant.startsWith('plan-');
@@ -81,6 +83,7 @@ describe('native overflow dispatch and restart', () => {
       if (client.calls.length === failedCall || mode === 'repeated-rejection') {
         if (mode === 'partial-output') request.onDelta?.({ text: 'partial result' });
         if (mode === 'untyped-error') throw new Error('context_length_exceeded');
+        if (mode === 'transport-refusal') throw new DeviceModelRequestTooLargeError();
         throw new ProviderHttpError('provider_context_exceeded', 400, 'Context window exceeded');
       }
       return { content: '已完成文件检查，尚未发布。', toolCalls: [] };

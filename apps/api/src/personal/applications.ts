@@ -14,6 +14,7 @@ import { localMeetingAuthority } from '../local-meeting-authority.js';
 import { localWhiteboardAuthority } from '../local-whiteboard-authority.js';
 import { localWhiteboardMaterial } from '../local-whiteboard-material.js';
 import { requestOwner } from '../host.js';
+import { newEntityId } from '@keeco/ids';
 import { recentRegistryCalls } from '../mcp-registry-calls.js';
 import { browsableMemoryLibraries } from '../memory-library-content.js';
 import { nativePluginHostPeers } from '../native-plugin-runtime.js';
@@ -384,6 +385,9 @@ export async function composeApplications(d: SessionResourcesScope) {
       projection: meetingProjection,
       plugin: createMeetingPlugin({
         application: meetingApplication,
+        ...(options.meetingOrganizeBatchMs === undefined
+          ? {}
+          : { organizeBatchMs: options.meetingOrganizeBatchMs }),
         commitGuard: (actor, sessionId, write, action, selection) =>
           d.database.withCommitGuard(
             [
@@ -405,6 +409,29 @@ export async function composeApplications(d: SessionResourcesScope) {
         sessions: d.runtime.context.personalLocalSessions.store,
         sessionProjects: (actor, ids) => projects.sessionProjects(actor, ids),
         verifyAudio: (actor, id) => d.sessionAttachments.metadata(actor, id),
+        ...(secrets
+          ? {
+              whisper: async (meetingActor, request) => {
+                const actor = await resolveActor();
+                if (!actor || !actor.ownerId || actor.ownerId !== meetingActor.ownerId)
+                  throw Object.assign(new Error('当前设备无权读取此会议。'), { statusCode: 403 });
+                const result = await generateOwnerText(
+                  actor,
+                  request.modelId,
+                  request.prompt,
+                  newEntityId(),
+                  request.signal,
+                  request.revalidate
+                );
+                return typeof result === 'string'
+                  ? { text: result }
+                  : {
+                      text: result.content ?? '',
+                      ...(result.usage?.totalTokens ? { tokens: result.usage.totalTokens } : {})
+                    };
+              }
+            }
+          : {}),
         tasks: createMeetingTaskPort({
           service: () => later.sessionService,
           ledger: () => later.messageLedger,
@@ -877,6 +904,7 @@ export async function composeApplications(d: SessionResourcesScope) {
     resourceOwners: NonNullable<Parameters<typeof openLocalPluginHost>[0]['owners']> = {}
   ) => {
     d.pluginPlatform = await openLocalPluginHost({
+      product: d.product,
       ...(options.hostProfile !== 'mobile'
         ? { directory: { root: layout.pluginsDir, owner: resolveActor } }
         : {}),

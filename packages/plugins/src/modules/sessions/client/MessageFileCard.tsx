@@ -2,9 +2,9 @@ import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { Button as ControlButton, CloseButton } from '@keeco/components/basic/Controls';
 import { Dropdown } from '@keeco/components/basic';
-import { BookOpen, Download, MoreHorizontal, RotateCcw, X } from 'lucide-react';
+import { BookOpen, Download, MoreHorizontal, RotateCcw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   downloadAgentAttachment,
@@ -427,13 +427,11 @@ export function MessageFileCard({
                   {reader.sourceTruncated ? interfaceCopy(' · 来源解析已截断') : ''}
                 </span>
               ) : null}
-              <ControlButton
-                htmlType="button"
-                aria-label={interfaceCopy('关闭全文 {{v0}}', { v0: name })}
+              <CloseButton
+                label={interfaceCopy('关闭全文 {{v0}}', { v0: name })}
+                iconSize={16}
                 onClick={() => setReaderOpen(false)}
-              >
-                <X size={16} aria-hidden />
-              </ControlButton>
+              />
             </div>
           </div>
           {reader ? (

@@ -5,6 +5,7 @@ import {
   accountLinkViewSchema,
   accountResourceActionSchema,
   accountResourceRequestSchema,
+  starmapGroupCommandSchema,
   type AccountLinkView
 } from '@keeco/contracts';
 import { createClientCorrelationToken } from './idempotency';
@@ -1003,7 +1004,15 @@ async function dispatchMobileNativeRequest(
               : barePath.slice('/api/v1/connectors/devices/lan/'.length),
           input: body ?? {}
         },
-        options
+        barePath === '/api/v1/connectors/devices/lan/sessions-request' &&
+          isObject(body) &&
+          body.method === 'POST' &&
+          body.path === '/api/v1/session-inputs' &&
+          isObject(body.body) &&
+          typeof body.body.submissionToken === 'string' &&
+          body.body.submissionToken.length > 0
+          ? { ...options, timeoutMs: 135_000 }
+          : options
       );
       if (!isObject(outcome)) return transportFailureResponse(path);
       return entryRefusalResponse(outcome) ?? jsonResponse(200, outcome);
@@ -1012,6 +1021,21 @@ async function dispatchMobileNativeRequest(
     }
   }
   try {
+    const starmap = /^\/api\/v1\/starmap\/agent-groups(?:\/([^/]+)(\/remove)?)?$/.exec(barePath);
+    if (starmap) {
+      if (readiness.minor < 24) return unavailableResponse(path);
+      const [, id, remove] = starmap;
+      let command: unknown;
+      if (!id && method === 'GET') command = { action: 'list' };
+      else if (!id && method === 'POST') command = { action: 'create', input: body };
+      else if (id && !remove && method === 'PATCH') command = { action: 'update', id, input: body };
+      else if (id && remove && method === 'POST') command = { action: 'remove', id, input: body };
+      else return jsonResponse(404, { error: { code: 'not_found' } });
+      const parsed = starmapGroupCommandSchema.safeParse(command);
+      if (!parsed.success) return jsonResponse(400, { error: { code: 'starmap_group_invalid' } });
+      const reply = mobileNativeReply(await bridge.request('starmap.groups', parsed.data, options));
+      return jsonResponse(reply.status, reply.body);
+    }
     if (route === 'GET /api/v1/files' || route === 'GET /api/v1/files/entry') {
       if (readiness.minor < 23) return unavailableResponse(path);
       const operation = route.endsWith('/entry') ? 'files.get' : 'files.list';
@@ -1119,18 +1143,15 @@ async function dispatchMobileNativeRequest(
       return jsonResponse(201, { sessionId: result['sessionId'] });
     }
     if (route === 'GET /api/v1/sessions') {
-      // Durable session rows from the trusted store, mapped to the shared
-      // SessionSummary wire shape — field by field, nothing synthesized. The
-      // shared listSessions paging lane crosses VERBATIM (cursor + limit):
-      // a client following nextCursor must get the next durable page, not a
-      // forever-repeated first page.
       const listCursor = query.get('cursor');
       const listLimit = query.get('limit');
+      const runningOnly = query.get('runningOnly') === 'true';
       const page = await bridge.request(
         'session.list',
-        listCursor === null && listLimit === null
+        listCursor === null && listLimit === null && !runningOnly
           ? null
           : {
+              ...(runningOnly ? { runningOnly: true } : {}),
               ...(listCursor !== null && listCursor.length > 0 ? { cursor: listCursor } : {}),
               ...(listLimit !== null && /^\d+$/u.test(listLimit)
                 ? { limit: Number(listLimit) }
@@ -1161,8 +1182,18 @@ async function dispatchMobileNativeRequest(
         ) {
           return null;
         }
+        const run = raw['liveRun'];
+        if (
+          runningOnly &&
+          run != null &&
+          (!isObject(run) || typeof run['runId'] !== 'string' || typeof run['status'] !== 'string')
+        )
+          return null;
         return {
           id,
+          ...(runningOnly
+            ? { liveRun: isObject(run) ? { runId: run['runId'], status: run['status'] } : null }
+            : {}),
           projectId: typeof raw['projectId'] === 'string' ? raw['projectId'] : null,
           title,
           lifecycle,

@@ -1,8 +1,8 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { useSessionApi } from './SessionAccess';
+import { useRemoteSession, useSessionApi } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { Button as ControlButton, CloseButton } from '@keeco/components/basic/Controls';
 /**
  * 统一 Session — ArtifactPane: the session's files, preview first (US10;
  * UX §6.3). Within one conversation a file is shown as its latest result
@@ -14,7 +14,7 @@ import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import type { JSX } from 'react';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Code2, Download, Eye, MessageSquarePlus, PanelLeftOpen, X } from 'lucide-react';
+import { Code2, Download, Eye, MessageSquarePlus, PanelLeftOpen } from 'lucide-react';
 import { useOfficePreview } from '@keeco/plugins/documents/client/OfficePreview';
 import {
   artifactKind,
@@ -75,11 +75,12 @@ function ArtifactDetail({
   onClose?: () => void;
 }) {
   const { downloadSessionResource } = useSessionApi();
+  const remote = useRemoteSession();
 
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { resourceId, versionRef, sessionId } = address;
-  const { description, failed } = useResourceDescription(sessionId, resourceId, versionRef);
+  const { description, failed, retry } = useResourceDescription(sessionId, resourceId, versionRef);
   const { openOfficePreview, officeWorkspaceAvailable } = useOfficePreview();
   const [mode, setMode] = useState<'preview' | 'source'>('preview');
   const [downloading, setDownloading] = useState(false);
@@ -141,7 +142,8 @@ function ArtifactDetail({
           <MessageSquarePlus size={16} />
         </ControlButton>
       ) : null}
-      {description?.documentId &&
+      {!remote &&
+      description?.documentId &&
       officeWorkspaceAvailable &&
       !['pdf', 'word', 'sheet', 'slides'].includes(kind) ? (
         <ControlButton
@@ -208,6 +210,7 @@ function ArtifactDetail({
             role="alert"
             className="sess-artifact-placeholder"
             data-tone="error"
+            actions={<ControlButton onClick={retry}>{interfaceCopy('重试')}</ControlButton>}
           >
             {interfaceCopy('无法读取这份文件，请检查资源权限后重试。')}
           </StatusNotice>
@@ -239,15 +242,13 @@ function ArtifactCloseButton({ onClose }: { onClose: () => void }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   return (
-    <ControlButton
-      htmlType="button"
+    <CloseButton
       className="sess-icon-button"
-      aria-label={interfaceCopy('关闭面板')}
+      label={interfaceCopy('关闭面板')}
       title={interfaceCopy('关闭面板')}
+      iconSize={17}
       onClick={onClose}
-    >
-      <X size={17} />
-    </ControlButton>
+    />
   );
 }
 

@@ -8,9 +8,16 @@
  * run ledger via the injected port.
  */
 
+import type { SessionSenderDevice } from '@keeco/contracts';
 import type { PrincipalType, SessionInputKind, SessionInputStatus } from './domain.js';
 
+export type SessionSenderDeviceLookup = (
+  actor: { tenantId: string; userId: string },
+  authorityCeiling: unknown
+) => Promise<SessionSenderDevice | undefined>;
+
 export interface SessionActorRef {
+  senderDevice?: SessionSenderDevice;
   /** Resolved from the authenticated directory user by the host. */
   displayName?: string;
   type: PrincipalType;

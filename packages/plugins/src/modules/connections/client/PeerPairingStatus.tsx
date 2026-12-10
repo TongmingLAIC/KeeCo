@@ -1,9 +1,11 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import type { PeerConnectionView } from '@keeco/contracts';
-import { Button, Checkbox, ProductStatus } from '@keeco/components/basic';
+import { Button, Checkbox, FormActions, ProductStatus } from '@keeco/components/basic';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { ConnectionVerification } from './ConnectionVerification';
 import { useState } from 'react';
+import { ChevronRight, Monitor, MonitorSmartphone } from 'lucide-react';
 
 export function PeerConnectionStatus({
   pair
@@ -33,34 +35,93 @@ export function PeerConnectionStatus({
 /** Pairing is not a resource grant or proof that a device is currently reachable. */
 export function PeerPairingStatus({
   pair,
+  localDeviceLabel,
   busy,
   clientOnly,
   ownerSessionAccessAvailable,
   onDecide
 }: {
   pair: PeerConnectionView;
+  localDeviceLabel: string;
   busy: boolean;
   clientOnly?: boolean | undefined;
   ownerSessionAccessAvailable?: boolean | undefined;
   onDecide(approve: boolean, useOwnerSessions?: true): void;
 }) {
-  const [useOwnerSessions, setUseOwnerSessions] = useState(false);
+  const mobile = useMobileForm();
+  const [useOwnerSessions, setUseOwnerSessions] = useState(() => !mobile);
+  const grantOwnerSessions = ownerSessionAccessAvailable && useOwnerSessions;
   const complete = pair.state === 'paired' && pair.acknowledged;
+  const reject = (
+    <Button variant="outlined" disabled={busy} onClick={() => onDecide(false)}>
+      {interfaceCopy('拒绝')}
+    </Button>
+  );
+  if (pair.state === 'pending' && pair.direction === 'incoming') {
+    return (
+      <div className="local-peer-verification peer-pairing-confirmation">
+        <div className="peer-pairing-devices">
+          <div className="peer-pairing-device">
+            <span className="peer-pairing-icon" aria-hidden>
+              <MonitorSmartphone size={24} />
+            </span>
+            <strong>{pair.label}</strong>
+            <span>{interfaceCopy('请求连接的设备')}</span>
+          </div>
+          <div className="peer-pairing-path" aria-hidden>
+            <ChevronRight size={14} />
+          </div>
+          <div className="peer-pairing-device">
+            <span className="peer-pairing-icon" aria-hidden>
+              <Monitor size={24} />
+            </span>
+            <strong>{localDeviceLabel}</strong>
+            <span>{interfaceCopy('本机')}</span>
+          </div>
+        </div>
+        <ConnectionVerification code={pair.verificationCode} comparison />
+        <div className="peer-pairing-permissions">
+          {ownerSessionAccessAvailable && (
+            <Checkbox
+              checked={useOwnerSessions}
+              disabled={busy}
+              onChange={(event) => setUseOwnerSessions(event.target.checked)}
+            >
+              {interfaceCopy('这是我的设备，可用我的账号访问会话')}
+            </Checkbox>
+          )}
+          <p>
+            {interfaceCopy(
+              '点击「一致，允许连接」，即表示你同意在两台设备间同步已授权的数据和记忆。'
+            )}
+          </p>
+        </div>
+        <FormActions align={mobile ? 'start' : 'end'} className="peer-pairing-actions">
+          {!mobile && reject}
+          <Button
+            type="primary"
+            loading={busy}
+            disabled={!pair.verificationCode}
+            onClick={() => onDecide(true, grantOwnerSessions || undefined)}
+          >
+            {interfaceCopy('一致，允许连接')}
+          </Button>
+          {mobile && reject}
+        </FormActions>
+      </div>
+    );
+  }
   return (
     <div className="local-peer-verification">
       <strong>{pair.label}</strong>
       <StatusNotice
         as="p"
         tone={
-          complete
+          complete || pair.state === 'pending' || pair.state === 'rejected'
             ? 'info'
             : pair.state === 'paired'
               ? 'loading'
-              : pair.state === 'pending'
-                ? 'info'
-                : pair.state === 'rejected'
-                  ? 'info'
-                  : 'warning'
+              : 'warning'
         }
         role="status"
       >
@@ -70,9 +131,7 @@ export function PeerPairingStatus({
             : pair.state === 'paired'
               ? '等待另一台设备确认完成…'
               : pair.state === 'pending'
-                ? pair.direction === 'incoming'
-                  ? '请核对两台设备上的数字'
-                  : '请在另一台设备上核对并允许连接'
+                ? '请在另一台设备上核对并允许连接'
                 : pair.state === 'rejected'
                   ? pair.direction === 'incoming'
                     ? '已拒绝连接'
@@ -82,38 +141,7 @@ export function PeerPairingStatus({
                     : '连接已撤销'
         )}
       </StatusNotice>
-      {pair.state === 'pending' && (
-        <>
-          <ConnectionVerification code={pair.verificationCode} />
-          {pair.direction === 'incoming' && (
-            <>
-              <p>{interfaceCopy('数字一致且认识此设备时再确认。')}</p>
-              {ownerSessionAccessAvailable && (
-                <Checkbox
-                  checked={useOwnerSessions}
-                  disabled={busy}
-                  onChange={(event) => setUseOwnerSessions(event.target.checked)}
-                >
-                  {interfaceCopy('这是我的设备，可用我的账号访问会话')}
-                </Checkbox>
-              )}
-              <div className="local-peer-actions">
-                <Button
-                  type="primary"
-                  loading={busy}
-                  disabled={!pair.verificationCode}
-                  onClick={() => onDecide(true, useOwnerSessions ? true : undefined)}
-                >
-                  {interfaceCopy('一致，允许连接')}
-                </Button>
-                <Button variant="outlined" disabled={busy} onClick={() => onDecide(false)}>
-                  {interfaceCopy('拒绝')}
-                </Button>
-              </div>
-            </>
-          )}
-        </>
-      )}
+      {pair.state === 'pending' && <ConnectionVerification code={pair.verificationCode} />}
       {complete && !clientOnly && (
         <StatusNotice
           as="p"

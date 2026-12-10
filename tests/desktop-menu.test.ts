@@ -128,6 +128,7 @@ describe('desktop application menu', () => {
     const exposeInMainWorld = vi.fn();
     runInNewContext(readFileSync('apps/desktop/src/preload.cjs', 'utf8'), {
       process: { isMainFrame },
+      addEventListener: vi.fn(),
       location: new URL(url),
       require: () => ({ contextBridge: { exposeInMainWorld }, ipcRenderer: {} })
     });

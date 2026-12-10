@@ -28,6 +28,8 @@ directories:
 files:
   - dist/**/*
   - resources/config.desktop.yaml
+  - resources/startup-controls.svg
+  - resources/startup-recovery.css
   - package.json
   - '!**/*.map'
 

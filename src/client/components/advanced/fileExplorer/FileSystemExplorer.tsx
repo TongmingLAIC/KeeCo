@@ -52,6 +52,7 @@ import {
 } from 'lucide-react';
 import './FileSystemExplorer.css';
 import { useFileReadOnlyPresentation } from '@keeco/shared/hooks/useFileReadOnlyPresentation';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { DirectoryAddressInput } from './DirectoryAddressInput';
 import type { DirectoryDrag } from './DirectoryDrag';
 import { FileSystemToolbarContext } from './FileSystemToolbarContext';
@@ -272,11 +273,15 @@ export function FileSystemExplorer<T extends FileSystemItem>({
   ];
   const empty = !error && !loading && !onLoadMore && !items.length;
   const centered = centerEmpty && empty;
-  const countVisible = showItemCount && !centered && (items.length > 0 || (!loading && !error));
   const readOnly = useFileReadOnlyPresentation();
+  const mobile = useMobileForm();
+  const phoneBrowser = mobile && readOnly && workbench;
+  const countVisible =
+    !phoneBrowser && showItemCount && !centered && (items.length > 0 || (!loading && !error));
   const onOperation = readOnly ? undefined : requestedOperation;
   const fileDrag = readOnly ? undefined : directoryDrag;
-  const bulk = standardControls || (!readOnly && Boolean(onOperation || onDraft));
+  const bulk =
+    !phoneBrowser && (standardControls || (!readOnly && Boolean(onOperation || onDraft)));
   const [selected, setSelected] = useState<string[]>([]);
   const ownClipboard = useState<Clipboard<T>>();
   const [clipboard, setClipboard] = clipboardState ?? ownClipboard;
@@ -614,7 +619,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
     const ownerItems = targets.length <= 1 ? (itemMenu?.(targets[0]) ?? []) : [];
     const edits = editCommands(targets);
     const toolbarKeys =
-      toolbarMenu && workbench
+      toolbarMenu && workbench && !phoneBrowser
         ? new Set([
             'refresh',
             'view',
@@ -680,7 +685,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
             icon: <List size={15} />,
             children: viewItems
           },
-          ...(toolbarMenu && embedded && onNavigateAddress
+          ...(toolbarMenu && (embedded || phoneBrowser) && onNavigateAddress
             ? [
                 {
                   key: 'address',
@@ -736,7 +741,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
           if ('type' in entry && entry.type === 'divider') return true;
           if (toolbarKeys?.has(String(entry.key))) return false;
           if (
-            (embedded || compact) &&
+            (embedded || compact || phoneBrowser) &&
             'disabled' in entry &&
             entry.disabled &&
             !String(entry.key).startsWith('owner:')
@@ -832,7 +837,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
           );
         })}
       {fullAddress && <ChevronRight size={13} aria-hidden />}
-      {workbench && onNavigateAddress && (
+      {workbench && onNavigateAddress && (!phoneBrowser || fullAddress) && (
         <ControlButton
           ref={addressEditButton}
           type="text"
@@ -850,7 +855,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
     <div className="file-system-find">
       <UnifiedSearchInput
         ref={searchInput}
-        presentation={embedded || compact ? 'navigation' : 'default'}
+        presentation={embedded || compact || phoneBrowser ? 'navigation' : 'default'}
         autoFocus={!desktop && searching}
         aria-label={interfaceCopy('查找当前列表')}
         placeholder={interfaceCopy('搜索文件')}
@@ -933,7 +938,30 @@ export function FileSystemExplorer<T extends FileSystemItem>({
     </Dropdown>
   );
   const { key: pasteKey, ...pasteCommand } = editCommands(selection).paste;
-  const desktopToolbar = embedded ? (
+  const desktopToolbar = phoneBrowser ? (
+    <div className="file-system-mobile-browse">
+      {(path.length > 0 || editingAddress) && directoryAddress}
+      <div className="file-system-mobile-search">
+        {search && find}
+        <Dropdown
+          trigger={['click']}
+          menu={menu([], true)}
+          popupRender={(items) => (
+            <>
+              {toolbar && <div className="file-system-mobile-filters">{toolbar}</div>}
+              {items}
+            </>
+          )}
+        >
+          <IconButton
+            ref={fullAddress ? undefined : addressEditButton}
+            label={interfaceCopy('目录工具')}
+            icon={<SlidersHorizontal size={18} />}
+          />
+        </Dropdown>
+      </div>
+    </div>
+  ) : embedded ? (
     <div className="file-system-chrome is-embedded">
       <div className="file-system-embedded-bar">
         <div className="file-system-location">
@@ -1010,6 +1038,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
     <div
       ref={container}
       className={`file-system-explorer${compact ? ' is-compact' : ''}${desktop ? ' is-desktop' : ''}${embedded ? ' is-embedded' : ''}`}
+      data-phone-browser={phoneBrowser || undefined}
       onKeyDown={(event) => {
         if (
           chrome &&

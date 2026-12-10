@@ -6,8 +6,6 @@ import {
   type PluginResourceServices,
   type SkillInstallationHost
 } from '@keeco/plugins/composition';
-import { agentAuthoringPrincipal } from './agent-store-publication.js';
-import { registerSkillStorePublication } from './skill-store-publication.js';
 import { createAutomationSkillsPlugin } from '@keeco/automation/skills';
 import type { Composition } from '@keeco/plugins';
 import { createCodingPlugin } from '@keeco/plugins/coding';
@@ -29,10 +27,9 @@ import {
   openSqliteHubContributionStore,
   type HubSourceConfig
 } from '@keeco/plugins/skills';
-import { registerSkillHubRoutes } from './skill-hub.js';
 import { currentHostPlatform } from '@keeco/connections';
 import { artifactsSkillAccess, skillAuthorityOf } from '@keeco/execution-plane';
-import { registerSkillRoutes } from './skill.js';
+import type { ProductDomains } from './shared-domains.js';
 import { StandardSkillOwner } from './standard-skill-owner.js';
 import { openSqliteStandardSkillOwnerStore } from './standard-skill-owner-store.js';
 import { mountLocalSkillDirectory } from './local-skill-directory.js';
@@ -73,6 +70,8 @@ export async function createLocalSkillServices(
 }
 
 export async function openLocalSkills(options: {
+  /** Where the host mounts the skill routes. */
+  routes: ProductDomains['skills'];
   pluginResources?: PluginResourceServices;
   pluginResourcesCurrent?: () => PluginResourceServices | undefined;
   app: FastifyInstance;
@@ -106,6 +105,7 @@ export async function openLocalSkills(options: {
     name: '@keeco/automation/skills',
     plugin: createAutomationSkillsPlugin(service)
   });
+  let publication: Parameters<ProductDomains['skills']>[0]['publication'] = null;
   if (options.pluginResources) {
     const source = new SkillPublicationSource(
       options.pluginResources.catalog,
@@ -137,13 +137,12 @@ export async function openLocalSkills(options: {
       }
     );
     options.pluginResources.attachSkillSource(source);
-    registerSkillStorePublication(
-      options.app,
-      service,
+    publication = {
+      skills: service,
       source,
-      options.pluginResources,
-      options.pluginResourcesCurrent ?? (() => options.pluginResources)
-    );
+      services: options.pluginResources,
+      current: options.pluginResourcesCurrent ?? (() => options.pluginResources)
+    };
   }
   const catalogOptions: InstalledCatalogOptions = {
     service,
@@ -213,20 +212,6 @@ export async function openLocalSkills(options: {
         owner: options.actor
       })
     : undefined;
-  registerSkillRoutes(options.app, {
-    ...catalogOptions,
-    artifacts: options.artifacts,
-    authoringPrincipal: agentAuthoringPrincipal,
-    prepareCatalog,
-    publications,
-    ...(localFiles ? { localFiles } : {}),
-    enterpriseSource: async () => false,
-    resolveActor: (request) => request.localActor,
-    authorize: async (actor) => {
-      const current = await options.actor();
-      return current?.tenantId === actor.tenantId && current.userId === actor.userId;
-    }
-  });
   const hubClient = new SkillHubClient({
     publicSkills:
       options.publicSkillNetwork &&
@@ -247,21 +232,31 @@ export async function openLocalSkills(options: {
     await openSqliteSkillHubStore(options.db),
     { target }
   );
-  registerSkillHubRoutes(options.app, {
-    ...(options.community ? { community: options.community } : {}),
-    target,
-    contributions: {
-      skills: service,
-      artifacts: artifactsSkillAccess(options.artifacts),
-      store: await openSqliteHubContributionStore(options.db)
-    },
-    clientFor: () => hubClient,
-    acquisitionsFor: () => hub,
-    credentialWriter: null,
-    resolveActor: (request) => request.localActor,
+  options.routes({
     authorize: async (actor) => {
       const current = await options.actor();
       return current?.tenantId === actor.tenantId && current.userId === actor.userId;
+    },
+    publication,
+    catalog: {
+      ...catalogOptions,
+      artifacts: options.artifacts,
+      prepareCatalog,
+      publications,
+      ...(localFiles ? { localFiles } : {}),
+      enterpriseSource: async () => false
+    },
+    hub: {
+      ...(options.community ? { community: options.community } : {}),
+      target,
+      contributions: {
+        skills: service,
+        artifacts: artifactsSkillAccess(options.artifacts),
+        store: await openSqliteHubContributionStore(options.db)
+      },
+      clientFor: () => hubClient,
+      acquisitionsFor: () => hub,
+      credentialWriter: null
     }
   });
   return {

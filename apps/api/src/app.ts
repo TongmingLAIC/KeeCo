@@ -1,7 +1,8 @@
 import { selectApplicationStorage } from '@keeco/config';
 import { composeFoundation } from './web/foundation.js';
 import { composeIdentity } from './web/identity.js';
-import { composeRunLedger } from './web/run-ledger.js';
+import { composeRunLedger, composeRunRouting } from './web/run-ledger.js';
+import { composeRunOrchestration } from './run-orchestration.js';
 import { composeStorage } from './web/storage.js';
 import { composePluginPlatform } from './web/plugin-platform.js';
 import { composeCatalogs } from './web/catalogs.js';
@@ -22,6 +23,9 @@ import { mountInteractionServices } from './web/interaction-services.js';
 import { mountInteractionRoutes } from './web/interaction-routes.js';
 import { mountProductRoutes } from './web/product-routes.js';
 import { mountRealtime, type RealtimeScope } from './web/realtime.js';
+import { startHost, type Stage } from './host-composition.js';
+import { composeManagement } from './management.js';
+import { mountModelCatalog } from './model-catalog-host.js';
 import { ApiStartupCleanup } from './startup-cleanup.js';
 // EC-06b/R24: the SAME quota ledger the initiator reserved against, wired as
 // the target-side budget verifier (structural DelegationBudgetLedgerPort).
@@ -80,61 +84,72 @@ export type BuildAppOptions = {
   channelBotLink?: MessagingBotLinkResolver | null;
 };
 
+/** Once routes mount, a failed stage closes the HTTP app before the startup resources. */
+const MOUNT_STAGES: ReadonlySet<Stage> = new Set([
+  'publicRoutes',
+  'workspaceRoutes',
+  'accountRoutes',
+  'modelCatalog',
+  'platformRoutes',
+  'interactionServices',
+  'interactionRoutes',
+  'productRoutes',
+  'realtime'
+]);
+
 export async function buildApp(config: AppConfig, options: BuildAppOptions = {}) {
   if (config.database || config.personal || config.storage) {
     if (selectApplicationStorage(config).engine !== 'postgresql')
       throw new Error('This composition requires the PostgreSQL adapter');
   }
   const startupCleanup = new ApiStartupCleanup();
-  try {
-    return await buildAppCore(config, options, startupCleanup);
-  } catch (cause) {
-    return startupCleanup.abort(cause);
-  }
-}
-
-async function buildAppCore(
-  config: AppConfig,
-  options: BuildAppOptions,
-  startupCleanup: ApiStartupCleanup
-) {
-  // Each part reads what earlier parts declared and adds its own declarations to the same scope.
-  const d = { config, options, startupCleanup } as RealtimeScope;
-  const add = async (part: (scope: never) => Promise<object>) =>
-    Object.defineProperties(d, Object.getOwnPropertyDescriptors(await part(d as never)));
-  await add(composeFoundation);
-  await add(composeIdentity);
-  await add(composeRunLedger);
-  await add(composeStorage);
-  await add(composePluginPlatform);
-  await add(composeCatalogs);
-  await add(composeChannelsAndDocuments);
-  await add(composeSessionCatalog);
-  await add(composeUsageAndModels);
-  await add(composeSkillsAndSandbox);
-  await add(composeNativeTools);
-  await add(composeConnectionsAndProjects);
-  await add(composeExecution);
-  await add(composeDispatch);
-  await add(composeLifecycle);
-  try {
-    await add(mountPublicRoutes);
-    await add(mountWorkspaceRoutes);
-    await add(mountAccountRoutes);
-    await add(mountPlatformRoutes);
-    await add(mountInteractionServices);
-    await add(mountInteractionRoutes);
-    await add(mountProductRoutes);
-    await add(mountRealtime);
-    return {
+  return startHost({
+    seed: { config, options, startupCleanup },
+    parts: {
+      foundation: composeFoundation,
+      identity: composeIdentity,
+      runLedger: composeRunLedger,
+      runOrchestration: composeRunOrchestration,
+      runRouting: composeRunRouting,
+      storage: composeStorage,
+      pluginPlatform: composePluginPlatform,
+      catalogs: composeCatalogs,
+      channelsDocuments: composeChannelsAndDocuments,
+      sessionCatalog: composeSessionCatalog,
+      usageModels: composeUsageAndModels,
+      skillsSandbox: composeSkillsAndSandbox,
+      nativeTools: composeNativeTools,
+      connectionsProjects: composeConnectionsAndProjects,
+      execution: composeExecution,
+      dispatch: composeDispatch,
+      management: composeManagement,
+      lifecycle: composeLifecycle,
+      publicRoutes: mountPublicRoutes,
+      workspaceRoutes: mountWorkspaceRoutes,
+      accountRoutes: mountAccountRoutes,
+      modelCatalog: mountModelCatalog,
+      platformRoutes: mountPlatformRoutes,
+      interactionServices: mountInteractionServices,
+      interactionRoutes: mountInteractionRoutes,
+      productRoutes: mountProductRoutes,
+      realtime: mountRealtime
+    },
+    result: (d: RealtimeScope) => ({
       app: d.app,
       monitor: d.monitor,
       runtime: d.runtime,
       runStore: d.runStore,
       mcpInputDecisions: d.mcpInputDecisions
-    };
-  } catch (error) {
-    await d.app.close();
-    throw error;
-  }
+    }),
+    failed: async (d, stage, cause) => {
+      let reason = cause;
+      if (MOUNT_STAGES.has(stage))
+        try {
+          await d.app.close();
+        } catch (error) {
+          reason = error;
+        }
+      return startupCleanup.abort(reason);
+    }
+  });
 }

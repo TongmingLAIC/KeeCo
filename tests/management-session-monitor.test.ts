@@ -15,7 +15,7 @@ import {
 } from '@keeco/plugins/knowledge';
 import { SqliteDatabase, schemaMismatches, sqliteEngine } from '@keeco/storage';
 import { openSqliteSessionStore, type SqlSessionStore } from '@keeco/session';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { registerManagementSessionMonitor } from '../apps/api/src/management-session-monitor.js';
 import { managementRequestContext } from '../apps/api/src/management-credentials.js';
 

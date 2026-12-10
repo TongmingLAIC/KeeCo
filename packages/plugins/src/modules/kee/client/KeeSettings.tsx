@@ -181,17 +181,33 @@ function AttentionSetting({
   const initial = task.budget?.maxCalls ?? 1;
   const [draft, setDraft] = useState({ digest: task.definitionDigest, calls: String(initial) });
   const calls = draft.digest === task.definitionDigest ? draft.calls : String(initial);
+  const guard = { id: task.id, expectedDefinitionDigest: task.definitionDigest };
+  const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const daily = task.schedule.kind === 'daily';
+  // Bundled daily items are provisioned in UTC before any device is known.
+  const unlocalized = daily && task.schedule.timezone === 'UTC' && deviceZone !== 'UTC';
+  const localize = () =>
+    apiCommand<{ definitionDigest: string }>('/api/v1/automation-tasks/update', {
+      ...guard,
+      patchFields: ['schedule'],
+      schedule: { ...task.schedule, timezone: deviceZone }
+    });
   const update = useMutation({
-    mutationFn: (
+    mutationFn: async (
       change:
         | { enabled: boolean }
         | { maxCalls: number }
         | { reviewMode: NonNullable<AttentionTask['reviewMode']> }
+        | { localize: true }
     ) => {
-      const guard = { id: task.id, expectedDefinitionDigest: task.definitionDigest };
+      if ('localize' in change) return localize();
       if ('enabled' in change)
         return apiCommand('/api/v1/automation-tasks/enablement', {
-          ...guard,
+          id: task.id,
+          expectedDefinitionDigest:
+            change.enabled && unlocalized
+              ? (await localize()).definitionDigest
+              : task.definitionDigest,
           enabled: change.enabled
         });
       return apiCommand('/api/v1/automation-tasks/update', {
@@ -201,7 +217,7 @@ function AttentionSetting({
           : { patchFields: ['budget'], budget: { ...task.budget, maxCalls: change.maxCalls } })
       });
     },
-    onSuccess: async () => {
+    onSettled: async () => {
       await onSave();
     }
   });
@@ -210,8 +226,14 @@ function AttentionSetting({
   const error = update.isError && (
     <StatusNotice tone="error">{copy('留意项更新失败，请重试。')}</StatusNotice>
   );
-  const errorInPopover = detailsOpen && update.variables && !('enabled' in update.variables);
+  const errorInPopover =
+    detailsOpen &&
+    update.variables &&
+    ('maxCalls' in update.variables || 'reviewMode' in update.variables);
   const description = [
+    daily &&
+      task.schedule.time &&
+      copy('每天 {{time}}（{{zone}}）', { time: task.schedule.time, zone: task.schedule.timezone }),
     task.reviewMode && copy(task.reviewMode === 'draft' ? '备好' : '提醒'),
     copy('每次最多 {{count}} 次调用', { count: initial }),
     rating?.total
@@ -299,6 +321,22 @@ function AttentionSetting({
           </SettingPopover>
         </div>
       </SettingsRow>
+      {unlocalized && task.enabled && (
+        <StatusNotice
+          tone="warning"
+          actions={
+            <Button
+              loading={pending && 'localize' in pending}
+              disabled={update.isPending}
+              onClick={() => update.mutate({ localize: true })}
+            >
+              {copy('改用本机时区')}
+            </Button>
+          }
+        >
+          {copy('这一项按 UTC 时间触发，与本机时区（{{zone}}）不同。', { zone: deviceZone })}
+        </StatusNotice>
+      )}
       {rating?.suggestAdjustment && (
         <StatusNotice tone="warning">{copy('近三次反馈均为忽略。可以关闭这项提醒。')}</StatusNotice>
       )}
@@ -346,7 +384,7 @@ export function KeeSettings({
           <SettingsRow
             label={copy('后台运行')}
             htmlFor={statusId}
-            description={copy(paused ? '后台运行已暂停' : '暂停后仍可与 Kee 对话。')}
+            description={copy(paused ? '后台运行已暂停' : '暂停后仍可与 KeeBot 对话。')}
           >
             <Switch
               id={statusId}

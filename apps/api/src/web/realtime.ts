@@ -22,7 +22,7 @@ import {
   INTERACTION_NODE_PROTOCOL,
   registerInteractionNodeRoute
 } from '../interaction-node-ws.js';
-import { INTERACTION_VIEW_PROTOCOL, registerInteractionViewRoute } from '../interaction-ws.js';
+import { INTERACTION_VIEW_PROTOCOL } from '../interaction-ws.js';
 import { isPeerRelayPath, registerPeerRelayRoutes } from '../peer-relay.js';
 import staticFiles from '@fastify/static';
 import websocket from '@fastify/websocket';
@@ -36,7 +36,7 @@ import type { IncomingMessage } from 'node:http';
 import { createServer } from 'node:http';
 import { sep } from 'node:path';
 import type { Duplex } from 'node:stream';
-import { ASR_STREAM_PROTOCOL, registerAsrStreamRoute } from '../asr.js';
+import { ASR_STREAM_PROTOCOL } from '../asr.js';
 import {
   SqlCompositionPublicationStore,
   compositionArtifactVerifier,
@@ -167,7 +167,7 @@ export async function mountRealtime(d: ProductRoutesScope) {
   // browser PCM audio to the tenant/user-configured upstream provider.
   d.registerDeviceSpeech?.();
   if (asr) {
-    registerAsrStreamRoute(app, {
+    d.product.asrStream({
       allowEnterpriseBinding: true,
       validateLegacyStream: async (actor) => {
         if (pool && (await new GatewaySecurityPolicyService(pool).get(actor.tenantId)).dlpEnabled)
@@ -196,7 +196,7 @@ export async function mountRealtime(d: ProductRoutesScope) {
   // Interaction live lanes (WP06): the upgrade guard above admits the
   // keeco.interaction-view.v1 subprotocol only with a verified session;
   // admission/backpressure/control rules live in @keeco/interaction-view.
-  registerInteractionViewRoute(app, {
+  d.product.interactionView({
     gateway: interactionGateway,
     control: interactionControl,
     hub: interactionHub,

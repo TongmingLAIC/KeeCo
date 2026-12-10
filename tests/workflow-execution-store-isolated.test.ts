@@ -8,7 +8,6 @@ import { loadConfig } from '@keeco/config';
 import {
   SqliteDatabase,
   createPool,
-  migrate,
   postgresEngine,
   schemaMismatches,
   sqliteEngine
@@ -23,7 +22,11 @@ import {
   type WorkflowExecutionStore,
   type CreateWorkflowExecution
 } from '@keeco/execution-plane';
-import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { SqlModelCatalogStore } from '@keeco/model-gateway';
 
 // Queue persistence and CAS fixtures only. No model substitute and no claimed workflow execution success.

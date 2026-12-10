@@ -88,8 +88,10 @@ try {
     });
   const actual = await context.request.get(origin + '/api/v1/sessions?limit=50');
   assert.equal(actual.status(), 200);
-  const expected = (await actual.json()).sessions.slice(0, 3);
-  assert.equal(expected.length, 3);
+  const expected = (await actual.json()).sessions.filter((row) =>
+    subjects.some((subject) => subject.title === row.title)
+  );
+  assert.equal(expected.length, 5);
   assert(expected.some((row) => row.projectId === project.id));
   const requests = [];
   let blocked = false;
@@ -112,9 +114,10 @@ try {
   await page.goto(origin);
   const skip = page.getByRole('button', { name: '先看看工作台', exact: true });
   if (await skip.isVisible().catch(() => false)) await skip.click();
-  const recent = page.getByRole('region', { name: '最近会话', exact: true });
+  const recent = page.getByRole('region', { name: '本机会话', exact: true });
   await recent.getByRole('link', { name: new RegExp(expected[0].title) }).waitFor();
-  assert.equal(await recent.getByRole('link').count(), 3);
+  for (const session of expected)
+    await recent.getByRole('link', { name: new RegExp(session.title) }).waitFor();
   assert(
     !requests.some((search) => new URLSearchParams(search).get('limit') === '12'),
     'No duplicate desktop-recent request'
@@ -131,16 +134,19 @@ try {
   }
   const input = page.getByRole('textbox', { name: '消息输入' });
   await input.fill('返回后继续整理本周安排');
-  await recent.getByRole('button', { name: '查看全部会话', exact: true }).press('Enter');
+  const search = page.getByRole('button', { name: '搜索全部内容', exact: true });
+  await search.press('Enter');
   await page.getByRole('combobox', { name: '搜索工作空间内容' }).waitFor();
   await page.getByRole('button', { name: '关闭搜索', exact: true }).press('Enter');
   assert.equal(await input.inputValue(), '返回后继续整理本周安排');
-  await page.waitForFunction(() => document.activeElement?.textContent?.includes('查看全部会话'));
+  await page.waitForFunction(
+    () => document.activeElement?.getAttribute('aria-label') === '搜索全部内容'
+  );
   await recent.getByRole('link', { name: new RegExp(expected[0].title) }).press('Enter');
-  await page.waitForURL(`**/session/${expected[0].id}`);
+  await page.waitForURL((url) => url.pathname === '/session/' + expected[0].id);
   await page.getByRole('textbox', { name: '消息输入' }).waitFor();
   await page.goBack();
-  await recent.getByRole('button', { name: '查看全部会话', exact: true }).waitFor();
+  await search.waitFor();
   assert.equal(await input.inputValue(), '返回后继续整理本周安排');
   await page.reload();
   await recent.getByRole('link', { name: new RegExp(expected[0].title) }).waitFor();
@@ -150,15 +156,15 @@ try {
   );
   await page.getByRole('button', { name: '展开导航', exact: true }).press('Enter');
   const projectToggle = page
-    .locator('button[aria-controls="session-project-list"]:visible')
-    .first();
+    .locator('.workspace-mobile-sidebar')
+    .getByRole('button', { name: '项目与会话', exact: true });
   await projectToggle.waitFor();
   if ((await projectToggle.getAttribute('aria-expanded')) === 'true')
     await projectToggle.press('Enter');
   assert.equal(await projectToggle.getAttribute('aria-expanded'), 'false');
   await page.keyboard.press('Escape');
   await page.reload();
-  await recent.getByRole('button', { name: '查看全部会话', exact: true }).waitFor();
+  await search.waitFor();
   await page.getByRole('button', { name: '展开导航', exact: true }).press('Enter');
   await projectToggle.waitFor();
   assert.equal(
@@ -175,7 +181,7 @@ try {
   );
   blocked = true;
   await page.reload();
-  await recent.getByText('暂时无法加载最近会话', { exact: false }).waitFor({ timeout: 45_000 });
+  await recent.getByRole('button', { name: '重试', exact: true }).waitFor({ timeout: 45_000 });
   assert.equal(await recent.getByText('暂无会话', { exact: true }).count(), 0);
   blocked = false;
   await recent.getByRole('button', { name: '重试', exact: true }).press('Enter');

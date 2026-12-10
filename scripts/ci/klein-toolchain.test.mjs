@@ -16,7 +16,7 @@ function temporary() {
 
 test('the Klein lock pins an HTTPS repository and a full commit', () => {
   const pinned = kleinLock();
-  assert.equal(pinned.repository, 'https://github.com/TongmingLAIC/MCPWorkflow');
+  assert.equal(pinned.repository, 'https://github.com/TongmingLAIC/Klein');
   assert.match(pinned.commit, /^[a-f0-9]{40}$/);
 });
 

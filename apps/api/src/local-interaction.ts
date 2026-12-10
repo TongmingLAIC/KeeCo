@@ -7,22 +7,20 @@ import { BrowserHumanPort, BrowserFrameSource } from '@keeco/plugins/browser';
 import { LeaseManager, ResourceManager, activationBinding } from '@keeco/interaction-runtime';
 import { ClientPortService, ViewGateway, FrameHub, ControlChannel } from '@keeco/interaction-view';
 import type { mountLocalBuiltinTools } from './local-builtin-tools.js';
-import { registerInteractionRoutes, type InteractionRouteOptions } from './interaction-routes.js';
-import {
-  registerInteractionViewRoute,
-  INTERACTION_VIEW_PATH,
-  INTERACTION_VIEW_PROTOCOL
-} from './interaction-ws.js';
+import { type InteractionRouteOptions } from './interaction-routes.js';
+import { INTERACTION_VIEW_PATH, INTERACTION_VIEW_PROTOCOL } from './interaction-ws.js';
 import { ClientPortError } from '@keeco/interaction-view';
 import {
   createHumanInteractionLauncher,
   type HumanInteractionPrincipal
 } from './interaction-human-launch.js';
 import { readSessionToken } from './session-auth.js';
+import type { ProductDomains } from './shared-domains.js';
 
 /** Personal-local composition of the same browser driver, view lanes and control leases. */
 export function mountLocalInteraction(
   app: FastifyInstance,
+  product: Pick<ProductDomains, 'interaction' | 'interactionView'>,
   local: Awaited<ReturnType<typeof mountLocalBuiltinTools>>,
   workspaceId: string,
   resolve: (token: string) => Promise<LocalOwnerSession | null>,
@@ -74,7 +72,7 @@ export function mountLocalInteraction(
     browser: { provider, nodeId: local.nodeId, maxLive: local.maxLive },
     computer: null
   });
-  registerInteractionRoutes(app, {
+  product.interaction({
     protocolVersion: { major: 1, minor: 0 },
     ...(afterHandback ? { afterHandback } : {}),
     ...(prepareWorkflowReturn ? { prepareWorkflowReturn } : {}),
@@ -191,8 +189,8 @@ export function mountLocalInteraction(
       })
   });
   registerLocalWebsocket(app, INTERACTION_VIEW_PATH, INTERACTION_VIEW_PROTOCOL);
-  app.register(async (routes) => {
-    registerInteractionViewRoute(routes, {
+  product.interactionView(
+    {
       gateway,
       hub,
       control,
@@ -204,20 +202,24 @@ export function mountLocalInteraction(
       },
       verifyResourceUse: async (subjectId, resourceId) =>
         !('refused' in (await guard({ subjectId, resourceId })))
-    });
-    routes.addHook('onRequest', async (request) => {
-      if (request.headers.upgrade?.toLowerCase() !== 'websocket') return;
-      const token = readSessionToken(request.headers.cookie, cookieName),
-        subjectId = request.localActor?.ownerId;
-      // Revoke the transport when the login session expires or is withdrawn.
-      const timer = setInterval(() => {
-        void (async () => {
-          if (!token || !subjectId || (await resolve(token))?.owner.ownerId !== subjectId)
-            request.raw.socket.destroy();
-        })().catch(() => request.raw.socket.destroy());
-      }, 1000);
-      timer.unref();
-      request.raw.socket.once('close', () => clearInterval(timer));
-    });
-  });
+    },
+    (mount) =>
+      app.register(async (routes) => {
+        mount(routes);
+        routes.addHook('onRequest', async (request) => {
+          if (request.headers.upgrade?.toLowerCase() !== 'websocket') return;
+          const token = readSessionToken(request.headers.cookie, cookieName),
+            subjectId = request.localActor?.ownerId;
+          // Revoke the transport when the login session expires or is withdrawn.
+          const timer = setInterval(() => {
+            void (async () => {
+              if (!token || !subjectId || (await resolve(token))?.owner.ownerId !== subjectId)
+                request.raw.socket.destroy();
+            })().catch(() => request.raw.socket.destroy());
+          }, 1000);
+          timer.unref();
+          request.raw.socket.once('close', () => clearInterval(timer));
+        });
+      })
+  );
 }

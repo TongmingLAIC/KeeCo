@@ -2,11 +2,7 @@ import { messagingApplications } from '@keeco/plugins/composition/messaging-appl
 import { starmapPackage } from '@keeco/plugins/starmap';
 import type { Principal } from '@keeco/contracts';
 import { localizedAsset } from '@keeco/contracts';
-import {
-  assertExecutableGraphPlan,
-  compileSealedPlan,
-  graphRuntimeRequirements
-} from '@keeco/execution-plane';
+import { enterpriseAgentGraphCheck } from '../enterprise-member-agents.js';
 import { pgAccountPluginContext, pgPluginOwner } from '@keeco/identity';
 import { modelCheckRequest } from '@keeco/model-gateway';
 import { CommunityError } from '@keeco/plugins/linkee-community';
@@ -24,7 +20,6 @@ import { SkillImportService } from '@keeco/plugins/skills';
 import { postgresEngine } from '@keeco/storage';
 import { orgSyncSourceAuthority } from '../org-sync-source-authority.js';
 import { orgSnapshotLoader } from '../org-sync-source.js';
-import { AgentPlatformError } from '@keeco/plugins/agents';
 import { linkeeMemOffer } from '@keeco/plugins/memory/host/offer';
 import type { FastifyRequest } from 'fastify';
 import { registerAccountQuotaRoutes } from '../account-quotas.js';
@@ -39,21 +34,17 @@ import { cordisInventory } from '../cordis-inventory.js';
 import { cordisPluginCatalog } from '../cordis-plugin-catalog.js';
 import { readFeishuLoginConfig, registerFeishuOAuthRoutes } from '../feishu-oauth.js';
 import { registerGatewayRoutes } from '../gateway.js';
-import {
-  browsableMemoryLibraries,
-  registerMemoryLibraryContent
-} from '../memory-library-content.js';
+import { browsableMemoryLibraries } from '../memory-library-content.js';
 import { openExperienceIds } from '../memory-library-experience-ids.js';
 import { SessionNativeExecutionProjection } from '../native-execution-session.js';
 import { registerOAuthAuthRoutes } from '../oauth-auth.js';
-import { registerPluginMarketRoutes } from '../plugin-market.js';
 import { registerResidualRoutes } from '../residual.js';
 import { registerRuntimeExecRoutes } from '../runtime-executions.js';
 import { nativeRuntimeModeReadiness } from '../runtime-modes.js';
 import { registerSandboxRoutes } from '../sandboxes.js';
 import { registerSelfGatewayRoutes } from '../self-gateway.js';
-import { registerStandardPluginRoutes } from '../standard-plugin-import.js';
 import { mountCloudSync } from '../cloud-sync.js';
+import { StarmapAgentGroups } from '@keeco/plugins/starmap/store';
 import { registerDeviceResources } from '../device-resources.js';
 import {
   listEnterpriseDeviceMcp,
@@ -61,7 +52,7 @@ import {
   listEnterpriseDeviceSkills
 } from '../device-enterprise-capabilities.js';
 import type { WorkspaceRoutesScope } from './workspace-routes.js';
-import { catalogActorOf } from '../shared-domains.js';
+import type { HostModels } from '../model-catalog-host.js';
 
 /** @internal */
 export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
@@ -282,6 +273,7 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
             catalog: catalogStore,
             modelCall: d.sessionModelCall,
             agents: agentPlatform,
+            agentGroups: new StarmapAgentGroups(postgresEngine(pool, { detached: true })),
             lifecycle: agentLifecycle,
             sessions: runtimeSessionStore,
             trigger: runtimeTrigger,
@@ -324,18 +316,7 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
               ),
             ...(d.workflowRunsHost
               ? {
-                  checkGraph: (spec: import('@keeco/plugins/agents').AgentSpec) => {
-                    try {
-                      const plan = compileSealedPlan(spec);
-                      assertExecutableGraphPlan(plan);
-                      graphRuntimeRequirements(plan.definition.executionRequirements, sandboxLane);
-                    } catch {
-                      throw new AgentPlatformError(
-                        'agent_graph_unsupported',
-                        'Graph runtime cannot execute this definition'
-                      );
-                    }
-                  }
+                  checkGraph: enterpriseAgentGraphCheck(sandboxLane)
                 }
               : {})
           });
@@ -385,12 +366,7 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
           // Enterprise codes (D8 ToB entry): issue/revoke/list for
           // organization admins, public resolve, authenticated redeem.
           if (pool) {
-            d.product.enterpriseCodes({
-              codes: new EnterpriseCodeService({ pool }),
-              authorize: async (actor, permission) =>
-                hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
-              resolveActor: host.actor
-            });
+            d.product.enterpriseCodes(new EnterpriseCodeService({ pool }));
           }
           // Residual batch: every remaining pending endpoint.
           if (pool) {
@@ -513,73 +489,58 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
   // and protocol checks, self/MaaS surface, runtime preferences. The actor
   // is resolved only from the session principal set by the auth hook —
   // every catalog path sits behind a PROTECTED_API_PREFIXES entry.
-  if (modelCatalog) {
-    if (modelStoreSource && modelDescriptors && modelSourceAuthority)
-      d.product.modelStorePublication({
-        source: modelStoreSource,
-        descriptors: modelDescriptors,
+  const models: HostModels | null = modelCatalog
+    ? {
         authority: modelSourceAuthority,
-        services: runtime.context.pluginResources,
-        current: () => runtime.context.pluginResources,
-        actor: catalogActorOf(host, async (_request, actor) =>
-          isCatalogAdmin({ id: actor.userId, tenantId: actor.tenantId })
-        )
-      });
-    d.product.modelCatalog({
-      service: modelCatalog,
-      videoGateway,
-      ...(managementStores ? { graphs: managementStores.modelGraphs } : {}),
-      ...(modelSourceAuthority ? { sourceAuthor: modelSourceAuthority.author } : {}),
-      ...(d.sessionModelCall
-        ? {
-            checkModel: async (actor: CatalogActor, identifier: string, signal: AbortSignal) => {
-              await d.sessionModelCall!({
-                tenantId: actor.tenantId,
-                userId: actor.userId!,
-                ...(actor.accountAuthentication
-                  ? { accountAuthentication: actor.accountAuthentication }
-                  : {}),
-                modelIdentifier: identifier,
-                ...modelCheckRequest(signal)
-              });
-            }
+        publication:
+          modelStoreSource && modelDescriptors
+            ? {
+                source: modelStoreSource,
+                descriptors: modelDescriptors,
+                admin: (actor) => isCatalogAdmin({ id: actor.userId, tenantId: actor.tenantId })
+              }
+            : null,
+        catalog: {
+          service: modelCatalog,
+          videoGateway,
+          ...(managementStores ? { graphs: managementStores.modelGraphs } : {}),
+          ...(d.sessionModelCall
+            ? {
+                checkModel: async (
+                  actor: CatalogActor,
+                  identifier: string,
+                  signal: AbortSignal
+                ) => {
+                  await d.sessionModelCall!({
+                    tenantId: actor.tenantId,
+                    userId: actor.userId!,
+                    ...(actor.accountAuthentication
+                      ? { accountAuthentication: actor.accountAuthentication }
+                      : {}),
+                    modelIdentifier: identifier,
+                    ...modelCheckRequest(signal)
+                  });
+                }
+              }
+            : {}),
+          revisions: modelPublicationRevisions,
+          canEnableProviderModels: async (actor, granting) => {
+            const scope = managementRequestContext.getStore()?.scope;
+            return (
+              !!scope &&
+              scope.tenantId === actor.tenantId &&
+              scope.userId === actor.userId &&
+              (await enterpriseSource(actor.tenantId)) &&
+              (!granting ||
+                (await hasTenantPermission(
+                  { id: scope.userId, tenantId: scope.tenantId },
+                  'model.grant'
+                )))
+            );
           }
-        : {}),
-      revisions: modelPublicationRevisions,
-      canEnableProviderModels: async (actor, granting) => {
-        const scope = managementRequestContext.getStore()?.scope;
-        return (
-          !!scope &&
-          scope.tenantId === actor.tenantId &&
-          scope.userId === actor.userId &&
-          (await enterpriseSource(actor.tenantId)) &&
-          (!granting ||
-            (await hasTenantPermission(
-              { id: scope.userId, tenantId: scope.tenantId },
-              'model.grant'
-            )))
-        );
-      },
-      validateGrantSubject: async (actor, scope, subjectId) => {
-        if (scope === 'tenant') return subjectId === actor.tenantId;
-        const result = await pool!.query(
-          scope === 'user'
-            ? "SELECT 1 FROM identity_users WHERE id=$1 AND tenant_id=$2 AND status='active'"
-            : "SELECT 1 FROM teams WHERE id=$1 AND tenant_id=$2 AND status='active' AND NOT deleted",
-          [subjectId, actor.tenantId]
-        );
-        return Boolean(result.rowCount);
-      },
-      resolveActor: catalogActorOf(host, (request, actor) =>
-        host.permits(
-          actor,
-          request.routeOptions.url?.startsWith('/api/v1/model-grants')
-            ? 'model.grant'
-            : 'model.manage'
-        )
-      )
-    });
-  }
+        }
+      }
+    : null;
   if (pool)
     await mountCloudSync(app, {
       pool,
@@ -626,8 +587,7 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
   };
   if (standardPlugins) {
     if (d.standardMcpSession && pool)
-      registerMemoryLibraryContent(
-        app,
+      d.product.memoryLibraryContent(
         d.standardMcpSession,
         pluginActor,
         'http-session',
@@ -648,14 +608,14 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
       await standardPlugins.assertAction(actor, 'read');
       return { actor, service: runtime.context.linkeeCommunity };
     };
-    registerPluginMarketRoutes(app, {
+    d.product.pluginMarket({
       community: d.resolveCommunity,
       hostBundles: [...nativeBundles, ...accountBundles, feishuBundle],
       service: standardPlugins,
       hostPeers: bundlePeers,
       resolveActor: pluginActor
     });
-    registerStandardPluginRoutes(app, {
+    d.product.standardPlugins({
       platformEntries: (actor) =>
         actor.tenantId === config.runtime.tenantId ? composition.snapshot() : [],
       connections: () => runtime.context.connections,
@@ -746,7 +706,8 @@ export async function mountAccountRoutes(d: WorkspaceRoutesScope) {
     });
   }
   return {
-    pluginActor
+    pluginActor,
+    models
   };
 }
 

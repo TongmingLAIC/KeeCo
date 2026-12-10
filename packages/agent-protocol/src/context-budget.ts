@@ -11,6 +11,8 @@ export interface ContextModelCapacity {
   readonly maxOutputTokens: number | null;
   /** Explicit transport projection; absence retains conservative reasoning accounting. */
   readonly assistantReasoning?: 'replay' | 'omit';
+  /** Serialized request ceiling of a transport that refuses larger envelopes. */
+  readonly maxRequestBytes?: number;
 }
 
 /** Covers protocol framing, tool schemas and every input modality. Estimate intervals are not guarantees. */

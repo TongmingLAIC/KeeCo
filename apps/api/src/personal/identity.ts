@@ -7,6 +7,7 @@ import {
 } from '@keeco/execution-plane';
 import {
   LocalOwnerManagementAuthority,
+  type LocalManagementAuthentication,
   ManagementSessionService,
   openSqliteHostManagementSessions
 } from '@keeco/identity';
@@ -14,11 +15,10 @@ import {
   AppStoreError,
   openSqliteAppStoreCredentialReferences
 } from '@keeco/plugin-platform/resources';
-import { tagsRegistration } from '@keeco/plugins';
 import { createLinkeeCommunityPlugin, defaultCommunity } from '@keeco/plugins/linkee-community';
 import { hostManagementAuthentication } from '../host-management-authentication.js';
 import { LocalBootstrapProofs } from '../local-host-auth.js';
-import { registerManagementApplication } from '../management-application.js';
+import type { HostManagement, ManagementTx } from '../management.js';
 import { ensureApplicationLoginHost } from '../management-bootstrap.js';
 import { managementRequestContext } from '../management-credentials.js';
 import { LocalPluginCredentialAuthority } from '../plugin-credential-authority.js';
@@ -347,119 +347,59 @@ export async function composeIdentity(d: RuntimeScope) {
         ...(typeof tenant.kind === 'string' ? { kind: tenant.kind } : {})
       }))
   );
+  let management: HostManagement<
+    LocalManagementAuthentication,
+    ManagementTx<typeof managementStores>
+  > | null = null;
   if (options.hostProfile !== 'mobile') {
-    const management = new ManagementSessionService(
+    const managementSessions = new ManagementSessionService(
       await openSqliteHostManagementSessions(d.database),
       managementAuthority
     );
-
-    await d.runtime.composition.mount(
-      tagsRegistration({
-        ...managementStores.tags,
-        permission: {
-          authorize: async ({ permission }) => {
-            const scope = managementRequestContext.getStore()?.scope;
-            return scope && (await management.permits(scope, permission)) ? 'allow' : 'deny';
-          }
-        }
-      })
-    );
-    product.managementApplication((app) =>
-      registerManagementApplication(app, {
-        ops: managementStores.ops,
-        usage: {
-          store: managementStores.usage,
-          resolveActor: (request) => {
-            const scope = managementRequestContext.getStore()?.scope;
-            const actor = scope ?? request.localActor;
-            return actor ? { id: actor.userId, tenantId: actor.tenantId } : null;
-          },
-          authorize: async (actor, permission) => {
-            if (permission === 'usage.view_self') {
-              const owner = await d.owners.current();
-              return owner?.userId === actor.id && owner.tenantId === actor.tenantId;
-            }
-            const scope = managementRequestContext.getStore()?.scope;
-            return (
-              !!scope &&
-              scope.userId === actor.id &&
-              scope.tenantId === actor.tenantId &&
-              management.permits(scope, permission)
-            );
-          },
-          authorizePlatform: async (userId) => {
-            const scope = managementRequestContext.getStore()?.scope;
-            return (
-              !!scope &&
-              scope.userId === userId &&
-              scope.tenantId === '' &&
-              management.permits(scope, 'tenant.manage')
-            );
-          }
-        },
-        databaseMonitor: managementStores.databaseMonitor,
-        audit: managementStores.audit,
-        enterpriseAuth: managementStores.enterpriseAuth,
-        teams: managementStores.teams,
-        directory: managementStores.directory,
-        monthly: managementStores.monthly,
-        branding: managementStores.branding,
-        loginHosts: { store: managementStores.loginHosts, secrets: () => secrets.box() },
-        tags: {
-          service: d.runtime.context.tags.tags,
-          resolveActor: host.actor
-        },
-        credentials: {
-          ...hostManagementAuthentication(d.owners, config.identity.cookieName, (scope) =>
-            managementAuthority.permits(scope, 'workspace.access')
-          ),
-          service: management,
-          cookie: { name: config.identity.cookieName, secure: config.identity.cookieSecure }
-        },
-        tenants: {
-          store: managementStores.tenants,
-          resolveActor: () => managementRequestContext.getStore()?.scope ?? null,
-          authorize: async (_actor, permission) => {
-            const scope = managementRequestContext.getStore()?.scope;
-            return !!scope && management.permits(scope, permission);
-          },
-          authorizePlatform: async (_actor, permission) => {
-            const scope = managementRequestContext.getStore()?.scope;
-            return !!scope && scope.tenantId === '' && management.permits(scope, permission);
-          }
-        }
-      })
-    );
-    product.sessionMonitor({
-      store: sessions.store,
-      permits: async (user, permission) => {
+    management = {
+      stores: managementStores,
+      sessions: managementSessions,
+      tagPermits: async ({ permission }) => {
         const scope = managementRequestContext.getStore()?.scope;
-        return (
-          !!scope &&
-          scope.userId === user.id &&
-          scope.tenantId === user.tenantId &&
-          (await management.permits(scope, permission))
-        );
+        return !!scope && managementSessions.permits(scope, permission);
+      },
+      usage: {
+        resolveActor: (request) => {
+          const scope = managementRequestContext.getStore()?.scope;
+          const actor = scope ?? request.localActor;
+          return actor ? { id: actor.userId, tenantId: actor.tenantId } : null;
+        },
+        authorize: async (actor, permission) => {
+          if (permission === 'usage.view_self') {
+            const owner = await d.owners.current();
+            return owner?.userId === actor.id && owner.tenantId === actor.tenantId;
+          }
+          return host.manages({ tenantId: actor.tenantId, userId: actor.id }, permission);
+        },
+        authorizePlatform: (userId) => host.manages({ tenantId: '', userId }, 'tenant.manage')
+      },
+      loginHostSecrets: () => secrets.box(),
+      credentials: hostManagementAuthentication(d.owners, config.identity.cookieName, (scope) =>
+        managementAuthority.permits(scope, 'workspace.access')
+      ),
+      tenants: {
+        authorize: async (_actor, permission) => {
+          const scope = managementRequestContext.getStore()?.scope;
+          return !!scope && managementSessions.permits(scope, permission);
+        },
+        authorizePlatform: async (_actor, permission) => {
+          const scope = managementRequestContext.getStore()?.scope;
+          return !!scope && scope.tenantId === '' && managementSessions.permits(scope, permission);
+        }
       }
-    });
+    };
+    product.sessionMonitor({ store: sessions.store });
     // Enterprise codes only exist where the account plane can redeem them
     // (web deployments with a database). The personal-local host keeps the
     // route family mounted with a null service, so every endpoint answers an
     // explicit 503 identity_unavailable instead of a bare 404 — the console
     // can then explain the absence instead of blaming management permission.
-    product.enterpriseCodes({
-      codes: null,
-      authorize: async (actor, permission) => {
-        const scope = managementRequestContext.getStore()?.scope;
-        return (
-          !!scope &&
-          scope.userId === actor.userId &&
-          scope.tenantId === actor.tenantId &&
-          management.permits(scope, permission)
-        );
-      },
-      resolveActor: () => managementRequestContext.getStore()?.scope ?? null
-    });
+    product.enterpriseCodes(null);
   }
   return {
     product,
@@ -472,7 +412,8 @@ export async function composeIdentity(d: RuntimeScope) {
     bootstrapProofs,
     app,
     managementStores,
-    managementAuthority
+    managementAuthority,
+    management
   };
 }
 

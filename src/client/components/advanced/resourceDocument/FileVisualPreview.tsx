@@ -1,5 +1,6 @@
 import { OfficePreviewContext } from '@keeco/shared/pluginUI/officePreview';
 import { ContentState } from '@keeco/components/basic/ContentState';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PdfContent } from './pdf/PdfContent';
 import { useContext, Suspense, useEffect, useMemo, useRef, useState } from 'react';
@@ -8,17 +9,16 @@ import { Button, IconButton, StatusNotice } from '@keeco/components/basic';
 import { Maximize, Minus, Plus } from 'lucide-react';
 import { ResourceCodeBlock } from './ResourceCodeBlock';
 import { ResourceDocument } from './ResourceDocument';
-import { artifactImageType, artifactKind } from '../../../shared/domain/artifactPayload';
+import {
+  artifactImageType,
+  filePreviewByteLimit,
+  filePreviewKind
+} from '../../../shared/domain/artifactPayload';
 import { HtmlArtifactFrame } from './HtmlArtifactPreview';
 import { FileAudioPlayer, FileVideoPlayer } from './FilePlayback';
 import './FileVisualPreview.css';
 
-export function filePreviewKind(name: string, mediaType = '') {
-  if (mediaType.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|flac)$/i.test(name)) return 'audio';
-  if (mediaType.startsWith('video/') || /\.(mp4|webm|mov|m4v)$/i.test(name)) return 'video';
-  if (/\.(csv|tsv)$/i.test(name)) return 'table';
-  return artifactKind(name, mediaType);
-}
+export { filePreviewKind };
 
 export function FileVisualPreview({
   sourceKey,
@@ -41,6 +41,7 @@ export function FileVisualPreview({
   controls?: boolean;
 }) {
   const OfficeBytesPreview = useContext(OfficePreviewContext);
+  const mobile = useMobileForm();
   useInterfaceLanguage();
   const kind = filePreviewKind(name, mediaType);
   const officeFormat = /\.(doc|xls|ppt)$/i.test(name)
@@ -62,6 +63,7 @@ export function FileVisualPreview({
     identity: object;
     content?: { url?: string; text?: string; bytes?: Uint8Array };
     error?: string;
+    renderFailure?: boolean;
   }>();
   const current = state?.identity === identity ? state : undefined;
   const content = current?.content;
@@ -70,28 +72,29 @@ export function FileVisualPreview({
     let url: string | undefined;
     setState(undefined);
     setLocalMode('preview');
-    const fail = (message: string) => {
+    const fail = (message: string, renderFailure = false) => {
       if (controller.signal.aborted) return;
-      setState({ identity, error: message });
+      setState({ identity, error: message, renderFailure });
       failureCallback.current?.(message);
     };
     const textual = ['html', 'markdown', 'text', 'table', 'svg'].includes(kind);
-    const max = (textual ? 4 : kind === 'video' || kind === 'audio' ? 100 : 30) * 1024 * 1024;
+    const max = filePreviewByteLimit(kind);
     if (
       kind === 'other' ||
       ((!officeFormat || !OfficeBytesPreview) && ['word', 'sheet', 'slides'].includes(kind))
     ) {
-      fail(interfaceCopy('此文件格式目前无法渲染。'));
+      fail(interfaceCopy('此文件格式目前无法渲染。'), true);
       return;
     }
     if (typeof sizeBytes === 'number' && sizeBytes > max) {
-      fail(interfaceCopy('文件超过当前预览大小限制，无法渲染。'));
+      fail(interfaceCopy('文件超过当前预览大小限制，无法渲染。'), true);
       return;
     }
     void loadBlob(controller.signal)
       .then(async (blob) => {
         if (controller.signal.aborted) return;
-        if (blob.size > max) throw new Error(interfaceCopy('文件超过当前预览大小限制，无法渲染。'));
+        if (blob.size > max)
+          return fail(interfaceCopy('文件超过当前预览大小限制，无法渲染。'), true);
         if (textual) {
           const text = await blob.text();
           if (!controller.signal.aborted) {
@@ -138,7 +141,7 @@ export function FileVisualPreview({
     attempt
   ]);
   const fail = (message: string) => {
-    setState({ identity, error: message });
+    setState({ identity, error: message, renderFailure: true });
     failureCallback.current?.(message);
   };
   if (current?.error)
@@ -146,7 +149,11 @@ export function FileVisualPreview({
       <ContentState
         layout="fill"
         tone="error"
-        title={interfaceCopy('暂时无法预览')}
+        title={
+          mobile && current.renderFailure
+            ? interfaceCopy('请在电脑端查看')
+            : interfaceCopy('暂时无法预览')
+        }
         description={current.error}
         actions={
           <Button onClick={() => setAttempt((value) => value + 1)}>

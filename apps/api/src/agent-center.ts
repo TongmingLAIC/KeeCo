@@ -20,7 +20,7 @@ import {
  * release catalog and filtered by each server-resolved membership.
  */
 
-interface AgentCenterRouteOptions {
+export interface AgentCenterRouteOptions {
   initialize?: (request: FastifyRequest) => Promise<void>;
   resolveActor?: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
   enterpriseSource?: (tenantId: string) => Promise<boolean>;

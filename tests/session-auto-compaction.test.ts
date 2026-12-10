@@ -5,6 +5,7 @@ import {
   sessionCompactionPlan,
   type SessionAutoCompactionInput
 } from '../packages/execution-plane/src/session-auto-compaction.js';
+import { sessionCompactionEvents } from '../packages/execution-plane/src/context-compaction-progress.js';
 
 const section = (seq: number, role: ContextSection['role'], text: string): ContextSection => ({
   seq,
@@ -171,18 +172,23 @@ describe('session automatic compaction', () => {
     ).rejects.toThrow('provider failed');
     expect(operations).toEqual(['lock', 'unlock', 'release']);
   });
-  it('uses normal gateway accounting for user-requested compaction with unknown context capacity', async () => {
-    const request = { ...input(history()), trigger: 'manual' as const };
-    const call = vi.fn(async (args) => {
-      expect(args.generate.callBudget).toBeUndefined();
-      return { content: '已记录用户目标。', modelFingerprint: 'm' };
-    });
-    await createSessionAutoCompaction(call, async () => ({
-      ...(await capacity()),
-      contextWindowTokens: null
-    }))(request);
-    expect(call).toHaveBeenCalled();
-  });
+  it.each(['manual', undefined] as const)(
+    'uses normal accounting without a published window (%s)',
+    async (trigger) => {
+      const request = { ...input(history()), ...(trigger ? { trigger } : {}) };
+      const call = vi.fn(async (args) => {
+        expect(args.generate.callBudget).toBeUndefined();
+        return { content: '已记录用户目标。', modelFingerprint: 'm' };
+      });
+      await createSessionAutoCompaction(call, async () => ({
+        ...(await capacity()),
+        contextWindowTokens: null,
+        maxRequestBytes: 100_000
+      }))(request);
+      expect(call).toHaveBeenCalled();
+      expect(request.persist).toHaveBeenCalledOnce();
+    }
+  );
   it('skips compaction when the window cannot plan safely instead of refusing the input', async () => {
     const call = vi.fn();
     const tiny = async () => ({
@@ -283,6 +289,54 @@ describe('session automatic compaction', () => {
     };
     await expect(createSessionAutoCompaction(call, capacity)(request)).rejects.toThrow('revoked');
     expect(call).not.toHaveBeenCalled();
+  });
+  it('reports each reduction as a started phase followed by its outcome, as timeline rows', async () => {
+    type Row = {
+      itemId: string;
+      type: string;
+      payload: { status: string; compaction: Record<string, unknown> };
+    };
+    const appended: Row[] = [];
+    const observe = sessionCompactionEvents({
+      appendEvents: (async (_scope: unknown, _session: unknown, events: Row[]) => {
+        appended.push(...events);
+      }) as never
+    });
+    const run = async (content: string) => {
+      const call = vi.fn(async () => ({ content, modelFingerprint: 'sealed' })) as never;
+      return createSessionAutoCompaction(
+        call,
+        capacity,
+        undefined,
+        undefined,
+        observe
+      )(input(history())).catch(() => null);
+    };
+    const phases = (phase: string) =>
+      appended.filter((event) => event.payload.compaction.phase === phase);
+    expect(await run('目标：修复智能体；测试失败，尚未发布。')).not.toBeNull();
+    expect(await run('')).toBeNull();
+    await vi.waitFor(() => expect(phases('finished')).toHaveLength(2));
+    expect(appended.every((event) => event.type === 'context.compaction')).toBe(true);
+    const [succeeded, failed] = phases('finished');
+    expect(phases('started').map((event) => event.itemId)).toEqual([
+      succeeded!.itemId,
+      failed!.itemId
+    ]);
+    expect(succeeded!.itemId).not.toBe(failed!.itemId);
+    expect(phases('progress').length).toBeGreaterThan(0);
+    expect(phases('progress').every((event) => event.payload.status === 'running')).toBe(true);
+    expect(succeeded!.payload).toMatchObject({
+      status: 'succeeded',
+      compaction: { scope: 'session', trigger: 'pressure', outcome: 'compacted' }
+    });
+    expect(succeeded!.payload.compaction.resultBytes).toBeLessThan(
+      succeeded!.payload.compaction.sourceBytes as number
+    );
+    expect(failed!.payload).toMatchObject({ status: 'failed', compaction: { outcome: 'failed' } });
+    // The row reports sizes and outcome, never history or summary text.
+    expect(JSON.stringify(appended)).not.toContain('draft-id');
+    expect(JSON.stringify(appended)).not.toContain('修复智能体');
   });
   it('does not persist an empty or tool-calling summary', async () => {
     for (const response of [{ content: '' }, { content: '摘要', toolCalls: [{ id: 'call' }] }]) {

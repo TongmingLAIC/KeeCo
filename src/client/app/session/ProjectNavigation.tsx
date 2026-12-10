@@ -110,6 +110,7 @@ interface ProjectNavigationProps {
   onModeChange?: (mode: ProjectDisplayMode) => void;
   reload?: number;
   compactEmpty?: boolean;
+  home?: boolean;
   knownSessions?: SessionSummary[];
 }
 
@@ -135,10 +136,12 @@ export function SidebarProjects({
   onModeChange,
   reload = 0,
   compactEmpty = false,
+  home = false,
   knownSessions = []
 }: ProjectNavigationProps & { catalog: ReturnType<typeof useProjectsCatalog> }) {
   useInterfaceLanguage();
   const mobile = useMobileForm();
+  const projectListId = useId();
   const [mobileExpanded, setMobileExpanded] = useState<Record<string, boolean>>({});
   const [recentExpanded, setRecentExpanded] = useState<string[]>([]);
   const groupedProjects = useMemo(
@@ -272,13 +275,14 @@ export function SidebarProjects({
   function renderProjectRow(project: NavigationProject, index: number, list: NavigationProject[]) {
     const pinned = isPinned(project);
     const expanded = mobile
-      ? (mobileExpanded[project.id] ?? currentProject === project.id)
+      ? (mobileExpanded[project.id] ?? (home || currentProject === project.id))
       : preferences.mode === 'recent'
         ? recentExpanded.includes(project.id)
         : !isCollapsed(project);
     return (
       <ProjectTreeRow
         key={project.id}
+        home={home}
         project={project}
         identity={identity}
         movingSession={movingSession}
@@ -290,7 +294,9 @@ export function SidebarProjects({
         }
         activeId={currentProject === project.id ? activeId : undefined}
         selected={!activeId && currentProject === project.id}
-        expanded={expanded && (!preferences.sectionCollapsed || pinnedProjects.includes(project))}
+        expanded={
+          expanded && (home || !preferences.sectionCollapsed || pinnedProjects.includes(project))
+        }
         onToggle={() => {
           if (mobile) setMobileExpanded((value) => ({ ...value, [project.id]: !expanded }));
           else if (preferences.mode === 'recent')
@@ -331,7 +337,7 @@ export function SidebarProjects({
         </section>
       ) : null}
       <section className="sess-project-nav" aria-label={interfaceCopy('项目与会话')}>
-        {emptyCatalog ? (
+        {home ? null : emptyCatalog ? (
           <div className="sess-project-heading">
             <ControlButton className="sess-project-create-empty" onClick={() => setCreating(true)}>
               <Plus size={16} aria-hidden />
@@ -346,7 +352,7 @@ export function SidebarProjects({
                 htmlType="button"
                 className="sess-section-toggle"
                 aria-expanded={!preferences.sectionCollapsed}
-                aria-controls="session-project-list"
+                aria-controls={projectListId}
                 onClick={() => change({ sectionCollapsed: !preferences.sectionCollapsed })}
               >
                 {interfaceCopy(mobile || preferences.mode === 'project' ? '项目与会话' : '项目')}
@@ -469,14 +475,14 @@ export function SidebarProjects({
             {notice.text}
           </StatusNotice>
         ) : null}
-        <div id="session-project-list" hidden={preferences.sectionCollapsed}>
-          {!preferences.sectionCollapsed &&
+        <div id={projectListId} hidden={!home && preferences.sectionCollapsed}>
+          {(home || !preferences.sectionCollapsed) &&
           catalog.loading &&
           !catalog.available &&
           !catalog.projects.length ? (
             <SidebarLoading label={interfaceCopy('正在读取项目…')} />
           ) : null}
-          {!preferences.sectionCollapsed &&
+          {(home || !preferences.sectionCollapsed) &&
           !catalog.loading &&
           (catalog.error || !catalog.available) ? (
             <LoadFailure
@@ -494,7 +500,8 @@ export function SidebarProjects({
             <h3 className="sess-project-subheading">{interfaceCopy('其他项目')}</h3>
           ) : null}
           {visible.map(renderProjectRow)}
-          {!emptyCatalog &&
+          {!home &&
+          !emptyCatalog &&
           !catalog.loading &&
           catalog.available &&
           !projects.length &&
@@ -541,6 +548,7 @@ function isProjectSessionDenied(error: unknown): boolean {
 }
 
 function ProjectTreeRow({
+  home,
   project,
   identity,
   movingSession,
@@ -558,6 +566,7 @@ function ProjectTreeRow({
   beforeNavigate,
   reload
 }: {
+  home: boolean;
   project: NavigationProject;
   identity: string;
   movingSession: boolean;
@@ -782,6 +791,7 @@ function ProjectTreeRow({
             >
               <SidebarItemButton
                 kind="disclosure"
+                type={mobile ? 'text' : undefined}
                 className="sess-project-tree-name"
                 aria-labelledby={titleId}
                 aria-describedby={collapsedActivity ? activityId : undefined}
@@ -854,6 +864,7 @@ function ProjectTreeRow({
                   draggable={false}
                   className="sess-history-entry"
                   to={'/session/' + encodeURIComponent(session.id)}
+                  state={home ? { sessionReturnTo: '/' } : undefined}
                   onClick={onOpen}
                   aria-current={session.id === activeId ? 'page' : undefined}
                   title={sessionTitle(session)}

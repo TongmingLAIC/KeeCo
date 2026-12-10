@@ -342,8 +342,12 @@ isolated Chromium profile to prevent restart loops across processes. Unreadable
 recovery state disables automatic relaunch. Development restarts remain owned by
 `scripts/dev.ts`; packaged hosts use the application relaunch path.
 
-Startup failures use fixed diagnostic codes and repair guidance without exposing
-raw exception payloads. Recovery never deletes business data or keychain entries.
+After a startup failure, the window shows the next action and the startup steps
+that ran. Use **Try again** to reopen the same workspace or **View startup log**
+to search and copy this attempt's output. The viewer keeps
+the most recent 1 MiB. **Copy diagnostic details** includes the failure code, step,
+time, attempt, app version and operating system. The failure page also lets you
+search existing issues or open a bug report with these details on the clipboard.
 Run `node scripts/acceptance/desktop-recovery.mjs` after building to smoke-test the
 current workspace on macOS with disposable storage and a separate keychain identity.
 This is development-host verification, not installer or other-platform acceptance.

@@ -3,7 +3,7 @@ import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useTranslation } from 'react-i18next';
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { Button as ControlButton, CloseButton } from '@keeco/components/basic/Controls';
 import { apiCommand } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
@@ -17,8 +17,7 @@ import {
   MessageSquare,
   Sparkles,
   SquarePen,
-  Target,
-  X
+  Target
 } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -414,9 +413,7 @@ function WorkspaceSearchPanel({ signedIn, onClose, onLogin, beforeNavigate }: Se
           value={query}
           onChange={changeQuery}
         />
-        <ControlButton htmlType="button" aria-label={interfaceCopy('关闭搜索')} onClick={onClose}>
-          <X size={16} />
-        </ControlButton>
+        <CloseButton label={interfaceCopy('关闭搜索')} iconSize={16} onClick={onClose} />
       </div>
       <div
         className="os-search-scroll"

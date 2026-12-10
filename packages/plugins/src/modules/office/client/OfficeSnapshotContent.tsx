@@ -23,7 +23,7 @@ import type { DocxBlock, OfficeDocument, XlsxSheet } from '@keeco/shared/api/typ
 import { officeWordPages } from '@keeco/plugins/documents/client/OfficeWordTools';
 import { sheetCellPosition } from '@keeco/plugins/documents/client/officeSheetWindow';
 import { sheetColumnName } from '@keeco/plugins/documents/client/officeSheetEditing';
-import { officeWordVisibleText, useOfficeWordWriting } from './useOfficeWordWriting';
+import { useOfficeWordWriting } from './useOfficeWordWriting';
 import './OfficeSnapshotPreview.css';
 
 import type { ReadOfficeSnapshot as ReadSnapshot } from '@keeco/shared/api/office-snapshot';
@@ -84,14 +84,15 @@ function WordSnapshot({
   const layout = inspect.pageLayout;
   const reader = useRef<HTMLDivElement>(null);
   const caret = useRef<HTMLSpanElement>(null);
-  const pages = officeWordPages(blocks);
   const following = live?.following ?? false;
-  const frame = useOfficeWordWriting(blocks, view.version, Boolean(live), following);
+  const writing = useOfficeWordWriting(blocks, view.version, Boolean(live), following);
+  const written = writing?.blocks ?? blocks;
+  const pages = officeWordPages(written);
   const programmaticTop = useRef<number | undefined>(undefined);
   useLayoutEffect(() => {
     const node = reader.current;
     const target = caret.current?.getBoundingClientRect();
-    if (!node || !target || !following || !frame) return;
+    if (!node || !target || !following || !writing) return;
     const viewport = node.getBoundingClientRect();
     const inset = 52;
     if (target.bottom > viewport.bottom - inset)
@@ -99,7 +100,7 @@ function WordSnapshot({
     else if (target.top < viewport.top + inset) node.scrollTop += target.top - viewport.top - inset;
     else return;
     programmaticTop.current = node.scrollTop;
-  }, [following, frame]);
+  }, [following, writing]);
   const readImage = useCallback(
     (target: { blockId: string; imageId: string }, signal?: AbortSignal) =>
       read('render', { target }, signal),
@@ -108,9 +109,9 @@ function WordSnapshot({
   const paragraph = (block: DocxBlock) => (
     <WordParagraph
       key={block.blockId}
-      block={block.blockId === frame?.blockId ? officeWordVisibleText(block, frame.visible) : block}
-      caret={block.blockId === frame?.blockId}
-      caretRef={block.blockId === frame?.blockId ? caret : undefined}
+      block={block}
+      caret={block.blockId === writing?.caretId}
+      caretRef={block.blockId === writing?.caretId ? caret : undefined}
       renderImage={(image) => (
         <OfficeWordImage document={view} blockId={block.blockId} image={image} read={readImage} />
       )}
@@ -151,14 +152,14 @@ function WordSnapshot({
             if (block.type === 'paragraph') return paragraph(block);
             const id = block.type === 'table' ? block.blockId : block.table;
             if (!id || tables.has(id)) return null;
-            const table = blocks.find((item) => item.type === 'table' && item.blockId === id);
+            const table = written.find((item) => item.type === 'table' && item.blockId === id);
             if (table?.parentTable) return null;
             tables.add(id);
             return (
               <OfficeWordTable
                 key={id}
                 table={table ?? { blockId: id, type: 'table' }}
-                blocks={blocks}
+                blocks={written}
                 renderParagraph={paragraph}
               />
             );

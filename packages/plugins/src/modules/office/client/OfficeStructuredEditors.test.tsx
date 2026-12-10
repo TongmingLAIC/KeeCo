@@ -1171,8 +1171,9 @@ it('toggles the dark sheet palette from the view menu without writing the workbo
     fireEvent.click(await screen.findByRole('button', { name: '表格菜单' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
     fireEvent.click((await screen.findAllByRole('menuitem', { name: '深色模式' }))[0]!);
-    await waitFor(() => expect(screen.getAllByRole('menu').length).toBeGreaterThan(1));
-    const innermost = screen.getAllByRole('menu').at(-1)!;
+    const innermost = (
+      await screen.findByRole('menuitem', { name: '跟随系统' })
+    ).closest<HTMLElement>('[role="menu"]')!;
     fireEvent.click(within(innermost).getByRole('menuitem', { name: label }));
   };
   await pickTheme('深色模式');
@@ -1232,8 +1233,9 @@ it('inverts a coloured cell only when dark smart invert is on', async () => {
     fireEvent.click(await screen.findByRole('button', { name: '表格菜单' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
     fireEvent.click((await screen.findAllByRole('menuitem', { name: '深色模式' }))[0]!);
-    await waitFor(() => expect(screen.getAllByRole('menu').length).toBeGreaterThan(1));
-    const innermost = screen.getAllByRole('menu').at(-1)!;
+    const innermost = (
+      await screen.findByRole('menuitem', { name: '跟随系统' })
+    ).closest<HTMLElement>('[role="menu"]')!;
     fireEvent.click(within(innermost).getByRole('menuitem', { name: label }));
   };
   await pickTheme('深色模式');

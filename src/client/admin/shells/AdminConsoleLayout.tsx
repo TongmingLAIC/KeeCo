@@ -261,8 +261,6 @@ function ScopedAdminConsoleLayout({
       <AdminConsoleHeader
         rootLabel={rootLabel}
         surface={surface}
-        docsHref={docsHref}
-        user={account.user}
         compact={compact}
         navigationRef={navigationRef}
         navigationOpen={compactNavOpen}
@@ -310,7 +308,7 @@ function ScopedAdminConsoleLayout({
               {...account}
               compact={compact}
               docsHref={docsHref}
-              showScope={surface === 'admin'}
+              surface={surface}
             />
           )}
         </div>

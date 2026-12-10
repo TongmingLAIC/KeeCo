@@ -1,5 +1,5 @@
 import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
-import { useSessionApi } from './SessionAccess';
+import { useRemoteSession, useSessionApi } from './SessionAccess';
 /**
  * 统一 Session — shows a pinned file revision in the page. Every read goes
  * through the authorized resource-content route; HTML runs only in the
@@ -92,7 +92,7 @@ export function artifactHasSource(kind: ArtifactKind): boolean {
   return kind === 'html' || kind === 'svg' || kind === 'markdown';
 }
 
-function BasicArtifactPreview({
+export function ReadOnlyArtifactPreview({
   sessionId,
   resourceId,
   versionRef,
@@ -104,9 +104,6 @@ function BasicArtifactPreview({
   versionRef: string;
   description: SessionResourceDescription;
   mode: 'preview' | 'source';
-  historical?: boolean;
-  onOfficeOpen?: () => void;
-  onClose: () => void;
 }): JSX.Element {
   const { readSessionResourceBlob, readSessionResourceText } = useSessionApi();
   const name = description.name || '文件';
@@ -147,7 +144,15 @@ function BasicArtifactPreview({
   );
 }
 
-export function ArtifactPreview(props: Parameters<typeof BasicArtifactPreview>[0]): JSX.Element {
+export function ArtifactPreview(
+  props: Parameters<typeof ReadOnlyArtifactPreview>[0] & {
+    historical?: boolean;
+    onOfficeOpen?: () => void;
+    onClose: () => void;
+  }
+): JSX.Element {
+  const remote = useRemoteSession();
+  if (remote) return <ReadOnlyArtifactPreview {...props} />;
   return (
     <ResourceViewer
       sessionId={props.sessionId}
@@ -155,7 +160,7 @@ export function ArtifactPreview(props: Parameters<typeof BasicArtifactPreview>[0
       versionRef={props.versionRef}
       description={props.description}
       mode={props.mode}
-      fallback={<BasicArtifactPreview {...props} />}
+      fallback={<ReadOnlyArtifactPreview {...props} />}
     />
   );
 }

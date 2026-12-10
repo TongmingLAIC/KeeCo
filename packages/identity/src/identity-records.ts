@@ -20,6 +20,7 @@ export interface UserRecord {
 
 export interface SessionRecord {
   id: string;
+  deviceId?: string;
   userId: string;
   tenantId: string;
   /** SHA-256 hex of the bearer token; the raw token never persists. */

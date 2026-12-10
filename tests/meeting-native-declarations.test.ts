@@ -50,6 +50,7 @@ it.each(['organizer', 'research'])(
         logging: { level: 'silent' }
       }),
       {
+        meetingOrganizeBatchMs: 0,
         admissionRuns: true,
         userTerminalHome: join(root, 'home'),
         hostKey: {

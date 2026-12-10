@@ -1,7 +1,7 @@
 import { LoadFailure, LoadFailureScope } from '@keeco/components/basic/LoadFailure';
 import { BrowserActivityProvider, BrowserActivityRow } from './BrowserActivityIndicator';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { Button, SplitHandle } from '@keeco/components/basic';
+import { IconButton, SplitHandle } from '@keeco/components/basic';
 import { sessionTitle } from './sessionTitle';
 import { SessionHistoryLabel } from './SessionHistoryLabel';
 import { RemoteSessionNavigation } from './RemoteSessionNavigation';
@@ -15,9 +15,10 @@ import {
   SidebarSectionButton
 } from '@keeco/components/advanced/SidebarNavigation';
 import { useNativeOverlayBackClaim } from '../../shared/hooks/useNativeBackIntent';
-import { isDesktopHome } from '../desktop/isDesktopHome';
+import { homeDeviceParams, isDesktopHome } from '../desktop/isDesktopHome';
 import { isSettingsManagedPath, settingsPageTitle } from '../settings/settingsNavigation';
 import '../workspace/MobileNavigation.css';
+import { workspaceNavEntries } from '../workspace/workspaceNavEntries';
 /**
  * 统一 Session — layout shell: history sidebar + the session surface.
  * The application host retains one history sidebar, shown within the home area.
@@ -56,6 +57,7 @@ import { useProjectsCatalog } from './ProjectControls';
 import './session.css';
 import type { SessionSummary } from './types';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { SessionProjectMenu } from './SessionProjectMenu';
 import { PinnedSessions } from './PinnedSessions';
 import { SidebarLoading, SidebarLoadingScope } from './SidebarLoading';
@@ -86,6 +88,13 @@ export interface SessionLayoutContext {
   openProjectFiles?: (id: string, name: string) => void;
   recentHistory?: {
     sessions: SessionSummary[];
+    home?: {
+      catalog: ReturnType<typeof useProjectsCatalog>;
+      reload: number;
+      hasMore: boolean;
+      loadMore: () => void;
+      retry: () => void;
+    };
     loading: boolean;
     error?: string | undefined;
   };
@@ -263,6 +272,9 @@ function SessionLayoutHost({
     return () => window.removeEventListener('resize', apply);
   }, [defaultHistoryWidth, mobile]);
   const mobileHome = mobile && Boolean(navigation) && isDesktopHome(location);
+  const navigationSearch = mobileHome
+    ? homeDeviceParams(location.search, '').toString()
+    : location.search;
   const conversationHeader =
     /^\/session(?:\/[^/]+)?\/?$/.test(location.pathname) &&
     !/^\/session\/agenda\/?$/.test(location.pathname);
@@ -367,7 +379,7 @@ function SessionLayoutHost({
   }, [mobile, workspaceOpen, closeHistory]);
   useEffect(() => {
     if (mobile) closeHistory();
-  }, [location.pathname, location.search, mobile, closeHistory]);
+  }, [location.pathname, navigationSearch, mobile, closeHistory]);
   useEffect(() => {
     if (new URLSearchParams(location.search).get('navigation') === 'projects') openHistory();
   }, [location.pathname, location.search, openHistory]);
@@ -380,6 +392,8 @@ function SessionLayoutHost({
     return () => document.removeEventListener('keydown', dismiss);
   }, [mobile, historyOpen, closeHistory]);
   const [scheduledCollapsed, setScheduledCollapsed] = useState(false);
+  const [collapsedTasks, setCollapsedTasks] = useState<ReadonlySet<string>>(new Set());
+  const [taskLimits, setTaskLimits] = useState<Record<string, number>>({});
   const [historyCollapsed, setHistoryCollapsed] = useState(false);
   const [displayMode, setDisplayMode] = useState<ProjectDisplayMode>('project');
   const catalog = useProjectsCatalog(historyVisited && status === 'authenticated');
@@ -505,6 +519,23 @@ function SessionLayoutHost({
         : [],
     [loadedIdentity, identity, sessions, displayMode]
   );
+  const scheduledTasks = useMemo(() => {
+    const tasks = new Map<string, { id: string; name: string; runs: SessionSummary[] }>();
+    for (const entry of scheduled) {
+      const id = entry.scheduledTaskId ?? entry.id;
+      const task = tasks.get(id);
+      if (task) task.runs.push(entry);
+      else
+        tasks.set(id, {
+          id,
+          name: entry.scheduledTaskName ?? sessionTitle(entry),
+          runs: [entry]
+        });
+    }
+    for (const task of tasks.values())
+      task.runs.sort((a, b) => (b.scheduledAt ?? '').localeCompare(a.scheduledAt ?? ''));
+    return [...tasks.values()];
+  }, [scheduled]);
   const groups = useMemo(() => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -559,8 +590,6 @@ function SessionLayoutHost({
     ]
   );
 
-  // One history definition, presented in the desktop sidebar or the mobile home.
-  // Other mobile pages expose it inside the push navigation.
   const projectNames = useMemo(() => {
     const groups = projectNavigationGroups(catalog.projects);
     return (projectId?: string | null) =>
@@ -569,11 +598,12 @@ function SessionLayoutHost({
           catalog.projects.find((project) => project.id === projectId)?.name)
         : undefined;
   }, [catalog.projects]);
-  const historyEntry = (entry: SessionSummary) => (
+  const historyEntry = (entry: SessionSummary, taskName?: string) => (
     <li key={entry.id}>
       <SessionProjectMenu session={entry}>
         <BrowserActivityRow sessionId={entry.id}>
           <SidebarLink
+            nested={taskName !== undefined}
             draggable={false}
             to={`/session/${encodeURIComponent(entry.id)}`}
             className="sess-history-entry"
@@ -583,12 +613,18 @@ function SessionLayoutHost({
               if (mobile) closeHistory();
             }}
           >
-            <NativeAgentBadge
-              iconOnly
-              fallback={entry.scheduledTask ? 'automation' : 'keeco'}
-              source={entry.externalAgent}
+            {taskName === undefined && (
+              <NativeAgentBadge
+                iconOnly
+                fallback={entry.scheduledTask ? 'automation' : 'keeco'}
+                source={entry.externalAgent}
+              />
+            )}
+            <SessionHistoryLabel
+              session={entry}
+              projectName={projectNames(entry.projectId)}
+              timeOnly={sessionTitle(entry) === taskName}
             />
-            <SessionHistoryLabel session={entry} projectName={projectNames(entry.projectId)} />
             <SessionActivityIndicator sessionId={entry.id} />
             {entry.lifecycle === 'archived' ? <small>{interfaceCopy('归档')}</small> : null}
           </SidebarLink>
@@ -631,7 +667,57 @@ function SessionLayoutHost({
             hidden={scheduledCollapsed}
             aria-label={interfaceCopy('定时任务运行记录')}
           >
-            <ul>{scheduled.map(historyEntry)}</ul>
+            {scheduledTasks.map((task) => {
+              const expanded = !collapsedTasks.has(task.id);
+              const limit = taskLimits[task.id] ?? 5;
+              return (
+                <div className="sess-project-tree-item" key={task.id}>
+                  <div className="sess-project-tree-row">
+                    <SidebarItemButton
+                      kind="disclosure"
+                      type={mobile ? 'text' : undefined}
+                      htmlType="button"
+                      className="sess-project-tree-name"
+                      aria-expanded={expanded}
+                      title={task.name}
+                      onClick={() =>
+                        setCollapsedTasks((current) => {
+                          const next = new Set(current);
+                          if (!next.delete(task.id)) next.add(task.id);
+                          return next;
+                        })
+                      }
+                    >
+                      <span className="sess-project-tree-mark">
+                        <spectrumIcons.calendar size={15} />
+                      </span>
+                      <span className="sess-project-title">{task.name}</span>
+                    </SidebarItemButton>
+                  </div>
+                  {expanded ? (
+                    <div className="sess-project-children">
+                      <ul>
+                        {task.runs
+                          .filter((entry, index) => index < limit || entry.id === activeId)
+                          .map((entry) => historyEntry(entry, task.name))}
+                      </ul>
+                      {task.runs.length > limit ? (
+                        <SidebarItemButton
+                          kind="pagination"
+                          htmlType="button"
+                          className="sess-text-button sess-history-pagination"
+                          onClick={() =>
+                            setTaskLimits((current) => ({ ...current, [task.id]: limit + 10 }))
+                          }
+                        >
+                          {interfaceCopy('显示更多')}
+                        </SidebarItemButton>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
           </section>
         </>
       )}
@@ -655,7 +741,7 @@ function SessionLayoutHost({
         {groups.map(([label, entries]) => (
           <section className="sess-history-group" key={label}>
             <h2>{label}</h2>
-            <ul>{entries.map(historyEntry)}</ul>
+            <ul>{entries.map((entry) => historyEntry(entry))}</ul>
           </section>
         ))}
         {!navigation && !loading && !error && !visible.length ? (
@@ -682,7 +768,19 @@ function SessionLayoutHost({
   const historyContent = (devicePicker = true) => {
     const deviceSwitcher =
       devicePicker && status === 'authenticated' ? (
-        <MobileHomeDevices variant="sidebar" selected={historyDevice} onSelect={setHistoryDevice} />
+        <MobileHomeDevices
+          variant="sidebar"
+          localLabel={user?.deviceName}
+          selected={historyDevice}
+          onSelect={(id) => {
+            setHistoryDevice(id);
+            if (mobileHome)
+              navigate(
+                { search: homeDeviceParams(location.search, id).toString() },
+                { replace: true, state: location.state }
+              );
+          }}
+        />
       ) : null;
     return (
       <div className="sess-history-content">
@@ -777,6 +875,13 @@ function SessionLayoutHost({
         ...context,
         recentHistory: {
           sessions: loadedIdentity === identity ? sessions : [],
+          home: {
+            catalog,
+            reload,
+            hasMore: Boolean(cursor),
+            loadMore,
+            retry: failedPage === 'next' ? loadMore : () => setHistoryRetry((value) => value + 1)
+          },
           loading: loading || (status === 'authenticated' && loadedIdentity !== identity && !error),
           error
         },
@@ -818,6 +923,7 @@ function SessionLayoutHost({
             {mobile ? (
               <aside
                 ref={sidebarRef}
+                id={historyPanelId}
                 className="workspace-mobile-sidebar"
                 aria-label={interfaceCopy('主导航')}
                 inert={!historyVisible}
@@ -919,7 +1025,11 @@ function SessionLayoutHost({
               <MobileShellProvider
                 navigation={
                   mobile && navigation
-                    ? { open: historyVisible, onToggle: context.toggleHistory }
+                    ? {
+                        open: historyVisible,
+                        onToggle: context.toggleHistory,
+                        controls: historyPanelId
+                      }
                     : undefined
                 }
               >
@@ -929,7 +1039,9 @@ function SessionLayoutHost({
                     title={
                       settingsSurface
                         ? settingsPageTitle(location.pathname, location.search, location.hash)
-                        : 'KeeCo'
+                        : (workspaceNavEntries.find((entry) =>
+                            entry.matches(location.pathname, location.search)
+                          )?.label ?? 'KeeCo')
                     }
                     back={
                       settingsDetail
@@ -943,9 +1055,10 @@ function SessionLayoutHost({
                         : undefined
                     }
                     actions={
-                      <Button
+                      <IconButton
                         htmlType="button"
-                        aria-label={interfaceCopy(settingsSurface ? '关闭设置' : '返回首页')}
+                        label={interfaceCopy(settingsSurface ? '关闭设置' : '返回首页')}
+                        icon={<X size={20} aria-hidden />}
                         onClick={() => {
                           if (settingsSurface) {
                             closeSettings();
@@ -953,9 +1066,7 @@ function SessionLayoutHost({
                           }
                           if (context.beforeNavigate?.()) navigate('/');
                         }}
-                      >
-                        <X size={22} />
-                      </Button>
+                      />
                     }
                   />
                 )}
@@ -963,11 +1074,11 @@ function SessionLayoutHost({
                 {mobile && navigation && <MobileShellActionBar />}
               </MobileShellProvider>
             </main>
-            {mobile && historyVisible && (
-              <Button
+            {mobile && (
+              <div
                 className="mobile-navigation-dismiss"
-                aria-label={interfaceCopy('收起导航')}
-                onClick={() => closeHistory()}
+                aria-hidden="true"
+                onClick={closeHistory}
               />
             )}
           </div>

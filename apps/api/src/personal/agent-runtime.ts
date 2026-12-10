@@ -1,3 +1,4 @@
+import { kleinAnalysisPending, kleinAnalysisTools } from '@keeco/plugins/klein/host/tools';
 import {
   createModelMediaOperation,
   modelToolContributions,
@@ -7,6 +8,7 @@ import {
 import { sessionHumanInputTool } from '@keeco/plugins/interactions';
 import { sessionAttachmentReader } from '@keeco/plugins/sessions';
 import { coreFilePermissions } from '../core-file-permissions.js';
+import { ownerItemSessionOwnedTools, ownerItemTools } from '../owner-item-tools.js';
 import { DEFAULT_MAX_TOKENS } from '@keeco/contracts/language-protocol';
 import {
   SqliteApplicationInvocation,
@@ -92,7 +94,7 @@ import {
   officeEvidenceAuthorizer,
   officeRunEvidenceAuthorizer,
   projectContextContributor,
-  type PersonalLocalBridgedRunRouter
+  type BridgedRunRouter
 } from '@keeco/execution-plane';
 import { activationBinding } from '@keeco/interaction-runtime';
 import {
@@ -142,7 +144,6 @@ import {
   WorkManagement,
   workManagementToolsFor
 } from '@keeco/plugins/work-management';
-import { openSqliteBudgetReservations } from '@keeco/quota';
 import {
   SessionContextService,
   SyncService,
@@ -163,7 +164,6 @@ import { createExternalMemoryBroker } from '../external-agent-memory.js';
 import { registerExternalAgentRoutes } from '../external-agents.js';
 import { registerExternalProjectRoutes } from '../external-projects.js';
 import { knowledgeConfigSchema, openKnowledge } from '@keeco/plugins/knowledge';
-import { residentAutomationLimitReached } from '@keeco/execution-plane';
 import { bundledResidentAgents } from '../bundled-resident-agents.js';
 import { ResidentAgents } from '../resident-agents.js';
 import { openLocalAgents } from '../local-agents.js';
@@ -230,7 +230,7 @@ type Later = {
   bridge:
     | {
         readonly orchestrator: AgentRunOrchestrator;
-        readonly router: PersonalLocalBridgedRunRouter;
+        readonly router: BridgedRunRouter;
         readonly previewHub: SessionPreviewHub;
       }
     | undefined;
@@ -303,6 +303,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
     remoteCloudLinks,
     remoteConnectionTargets,
     requireNativeService,
+    ownerItems,
     residentAgentStore,
     resolveActor,
     resolveCommunity,
@@ -457,7 +458,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
               destination: (id) =>
                 id === 'klein.install'
                   ? '当前项目的编译产物'
-                  : id === 'klein.observe'
+                  : id === 'klein.observe' || id === 'klein.rehearse'
                     ? '当前会话网站标签'
                     : '当前会话授权的项目源码',
               capabilities: applicationDomains.klein
@@ -586,7 +587,10 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       sessionOwnershipPolicy({
         runs: runs.store,
         officeUse: createSqliteOfficeUseAuthorizer(d.database),
-        sessionOwnedTools: () => d.localAuthoring?.sessionOwnedTools() ?? []
+        sessionOwnedTools: () => [
+          ...(d.localAuthoring?.sessionOwnedTools() ?? []),
+          ...ownerItemSessionOwnedTools
+        ]
       })
     );
     d.localApplicationInvocation = new SqliteApplicationInvocation(
@@ -598,6 +602,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       observeCalendar ? calendarDecisionGuard(sessions.store, observeCalendar) : undefined
     );
     d.localMemory = await openLocalMemory({
+      routes: d.product.coreMemory,
       app,
       context: d.runtime.context,
       db: d.database,
@@ -1196,6 +1201,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
     });
     d.localDocumentInput = documentsAuthority.input;
     const localDocuments = await mountLocalDocumentFiles({
+      product: d.product,
       ...(options.hostProfile !== 'mobile'
         ? {
             nativeFiles: {
@@ -1391,6 +1397,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
     });
     if (secrets)
       d.localMcp = await openLocalStandardPlugins({
+        product: d.product,
         onCatalogChange: () => sessionPluginContexts.invalidate(),
         stdioContributions: d.pluginContributions.map((contribution) => contribution.stdio),
         writeMedia: documentModelOutputWriter(d.sessionAttachments),
@@ -1942,6 +1949,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
     });
     d.dataRetainer = localDataArtifactRetainer(d.database);
     d.localSkills = await openLocalSkills({
+      routes: d.product.skills,
       ...(options.hostProfile !== 'mobile' ? { directory: layout.skillsDir } : {}),
       publicSkillNetwork: pluginNetwork,
       community: resolveCommunity,
@@ -2069,6 +2077,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
     }
     if (secrets)
       d.localAgents = await openLocalAgents({
+        product: d.product,
         ...(options.hostProfile !== 'mobile' ? { directory: layout.agentsDir } : {}),
         pluginResources: d.runtime.context.pluginResources,
         pluginResourcesCurrent: () => d.runtime.context.pluginResources,
@@ -2110,15 +2119,16 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         store: residentAgentStore,
         sessions: sessions.store,
         automation: () => d.runtime.context.get('automation') ?? null,
-        backgroundLimited: async (resident) =>
-          residentAutomationLimitReached(await openSqliteBudgetReservations(d.database), resident),
-        packages: bundledResidentAgents(sessions.store, async (owner) =>
-          (
-            await d.database.query(
-              'SELECT account_id FROM host_owner_legacy_accounts WHERE owner_id=? ORDER BY migrated_at DESC,account_id',
-              [owner.ownerId]
-            )
-          ).rows.map((row) => String(row.account_id))
+        packages: bundledResidentAgents(
+          sessions.store,
+          async (owner) =>
+            (
+              await d.database.query(
+                'SELECT account_id FROM host_owner_legacy_accounts WHERE owner_id=? ORDER BY migrated_at DESC,account_id',
+                [owner.ownerId]
+              )
+            ).rows.map((row) => String(row.account_id)),
+          { items: !!ownerItems }
         ),
         workspaceId: config.runtime.workspaceId,
         lookupOwner: async (tenantId, userId) => {
@@ -2128,6 +2138,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         platform: { ...d.localAgents, skills: d.localSkills.service }
       });
       d.product.residentAgents(d.residentAgents);
+      if (ownerItems) d.product.ownerItems(ownerItems);
     }
     if (d.localAgents && options.hostProfile !== 'mobile') {
       registerLocalCreatorReviews(app, {
@@ -2195,6 +2206,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         canApproveSkillUpgrade
       );
       d.localAuthoring = await openLocalAuthoring({
+        product: d.product,
         composition: d.runtime.composition,
         controls: runtimePluginControls,
         publishCreationTools: (tools) => {
@@ -2381,6 +2393,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
     };
     mountLocalInteraction(
       app,
+      d.product,
       localBuiltins,
       config.runtime.workspaceId,
       async (token) => d.owners.resolve(token),
@@ -2617,6 +2630,11 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       instructions: () => d.localBindingAuthority ?? null,
       workspaceSkills: (authorize) => workspaceSkillProvider(localBuiltins.projectFiles, authorize),
       sessionFileScope: localBuiltins.sessionFileScope,
+      sourceToolsDeferred: async (run) =>
+        kleinAnalysisPending(
+          run.binding?.tools.map((tool) => tool.capability) ?? [],
+          (await runs.store.listSessionNativeToolCalls?.(run.id, kleinAnalysisTools)) ?? []
+        ),
       availableAutomaticTools: (binding, capabilities) =>
         d.localBindingAuthority?.availableAutomaticTools(binding, capabilities) ??
         Promise.resolve(new Set()),
@@ -2875,6 +2893,17 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
           }
         ),
         ...managementTools,
+        ...(ownerItems
+          ? ownerItemTools(ownerItems, async (run) => {
+              const principal = run.input.principal;
+              const owner = await d.owners.current();
+              return principal?.subject.kind === 'user' &&
+                owner?.tenantId === principal.tenantId &&
+                owner.userId === principal.subject.id
+                ? { tenantId: owner.tenantId, ownerId: owner.ownerId }
+                : null;
+            })
+          : []),
         ...(d.localAuthoring?.tools ?? []),
         ...automationCreatorNativeTools(() => d.runtime.context.automationCreator ?? null),
         ...externalTools,

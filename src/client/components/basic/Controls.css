@@ -98,6 +98,12 @@
     width: 40px;
     min-height: 40px;
   }
+  .keeco-close-button.ant-btn {
+    flex: none;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+  }
 }
 
 .keeco-color-swatch.ant-btn {

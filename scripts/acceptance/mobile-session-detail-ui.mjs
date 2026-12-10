@@ -1,8 +1,9 @@
-/* global document, innerWidth, innerHeight, getComputedStyle, localStorage -- Playwright browser callbacks. */
+/* global document, innerWidth, innerHeight, getComputedStyle, localStorage, visualViewport -- Playwright browser callbacks. */
 // Presentation-only browser checks. All /api requests are intercepted; no business database is accessed.
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
+import { URLSearchParams } from 'node:url';
 import { chromium, webkit } from 'playwright';
 import { newEntityId } from '@keeco/ids';
 const useWebkit = process.argv.includes('--webkit');
@@ -14,6 +15,12 @@ const account = newEntityId(),
   project = newEntityId(),
   session = newEntityId();
 const now = new Date().toISOString();
+const unavailableSession = newEntityId();
+const remoteQuery = new URLSearchParams({
+  device: newEntityId(),
+  pairing: newEntityId(),
+  grant: newEntityId()
+});
 const projects = [
   {
     id: project,
@@ -94,6 +101,8 @@ try {
     else if (path === `/api/v1/projects/${project}/sessions`) body = { sessions };
     else if (path === `/api/v1/projects/${project}`) body = { project: projects[0] };
     else if (path === '/api/v1/sessions') body = { sessions };
+    else if (path === '/api/v1/connectors/devices/lan/sessions-request')
+      body = { status: 503, body: { error: '会话读取失败' } };
     else if (path === `/api/v1/sessions/${session}`)
       body = { session: sessions[0], role: 'owner', liveRun: null, inputs: [], eventHead: 0 };
     else if (path === `/api/v1/sessions/${session}/items`)
@@ -172,10 +181,21 @@ try {
       (report.consoleErrors ??= []).push(entry.text());
     }
   });
+  await page.goto(`${uiOrigin}/session/${unavailableSession}?${remoteQuery}`);
+  await page
+    .getByText(/会话读取失败/)
+    .first()
+    .waitFor();
+  const composerBottomGap = () =>
+    page
+      .locator('.sess-composer-wrap:visible')
+      .last()
+      .evaluate((el) => Math.abs(el.getBoundingClientRect().bottom - visualViewport.height));
+  assert.ok((await composerBottomGap()) < 2, 'the input stays at the bottom when history fails');
   await page.goto(`${uiOrigin}/session/${session}`);
   await page.getByText('已整理日程，保留了原有会议记录。', { exact: false }).waitFor();
   const composer = page.locator('.sess-composer textarea').filter({ visible: true });
-  const header = page.locator('.sess-header[data-mobile-detail]');
+  const header = page.locator('.sess-conversation-header:has([data-mobile-heading]):visible');
   const inputSurface = page
     .locator('.sess-composer .agent-input-composer')
     .filter({ visible: true });
@@ -235,6 +255,7 @@ try {
     });
     await header.waitFor();
     const box = await composer.boundingBox();
+    assert.ok((await composerBottomGap()) < 2, 'the input follows the visible viewport');
     assert.ok(
       box && box.y >= 0 && box.y + box.height <= size.height,
       JSON.stringify({ size, box })
@@ -245,8 +266,8 @@ try {
     );
     assert.equal(await page.locator('.mobile-page-header').filter({ visible: true }).count(), 0);
     await page.screenshot({ path: join(evidence, `conversation-${size.width}.png`) });
-    await page.getByRole('button', { name: '会话操作', exact: true }).click();
-    const menu = page.locator('.sess-actions-menu-mobile').filter({ visible: true });
+    await header.getByRole('button', { name: '更多操作', exact: true }).click();
+    const menu = page.getByRole('menu').filter({ visible: true });
     await menu.waitFor();
     await page.waitForTimeout(300);
     const menuBox = await menu.boundingBox();
@@ -258,10 +279,9 @@ try {
       JSON.stringify({ size, menuBox })
     );
     await page.screenshot({ path: join(evidence, `menu-${size.width}.png`) });
-    await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: '打开工作区', exact: true }).click();
-    await page.getByRole('region', { name: '标签页首页' }).waitFor();
-    await page.getByRole('button', { name: '对话', exact: true }).click();
+    await menu.getByRole('menuitem', { name: '打开工作区', exact: true }).click();
+    await page.getByRole('navigation', { name: '工具快捷入口' }).waitFor();
+    await page.getByRole('button', { name: '返回会话', exact: true }).click();
     assert.equal(await composer.inputValue(), '保留这段未发送的草稿');
     report.checks.push(
       `${size.width}px: one header, composer and menu inside viewport; workspace round trip keeps draft`
@@ -293,7 +313,7 @@ try {
   assert.equal(await header.filter({ visible: true }).count(), 1);
   await composer.fill('新会话草稿');
   await page.getByRole('button', { name: '打开工作区', exact: true }).click();
-  await page.getByRole('button', { name: '对话', exact: true }).click();
+  await page.getByRole('button', { name: '返回会话', exact: true }).click();
   assert.equal(await composer.inputValue(), '新会话草稿');
   await page.screenshot({ path: join(evidence, 'new-session.png') });
   report.checks.push('new session has one header and keeps draft across workspace switch');
@@ -301,7 +321,7 @@ try {
   await page.goto(`${uiOrigin}/session/${session}`);
   await header.waitFor();
   await page.getByRole('button', { name: '返回首页', exact: true }).click();
-  await page.getByRole('heading', { name: 'KeeCo', exact: true }).waitFor();
+  await page.locator('.mobile-session-home .mobile-device-trigger:visible').waitFor();
   await page.getByRole('button', { name: '展开导航', exact: true }).click();
   await page.getByRole('link', { name: '设置', exact: true }).click();
   await page.getByText('主题模式', { exact: true }).waitFor();

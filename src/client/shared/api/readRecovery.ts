@@ -1,4 +1,5 @@
 import { apiProblemBodyCode } from './errors';
+import { observedFetch } from './serviceAvailability';
 
 const TRANSIENT_STATUS = new Set([500, 502, 503, 504]);
 const RETRY_DELAYS = [500, 1000, 2000, 4000, 4000, 4000, 4000, 4000, 4000];
@@ -22,7 +23,7 @@ async function isConfigurationRefusal(response: Response): Promise<boolean> {
   return typeof code === 'string' && CONFIGURATION_REFUSALS.has(code);
 }
 
-function waitForRetry(ms: number, signal?: AbortSignal | null): Promise<void> {
+export function waitForRetry(ms: number, signal?: AbortSignal | null): Promise<void> {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const onAbort = () => {
@@ -43,14 +44,14 @@ function waitForRetry(ms: number, signal?: AbortSignal | null): Promise<void> {
  * still reach the caller with their original status/body.
  */
 export async function fetchReadWithRecovery(url: string, init: RequestInit): Promise<Response> {
-  if (init.method !== 'GET' || init.body != null) return fetch(url, init);
+  if (init.method !== 'GET' || init.body != null) return observedFetch(url, init);
   const started = Date.now();
   for (let attempt = 0; ; attempt++) {
     init.signal?.throwIfAborted();
     let response: Response | undefined;
     let failure: unknown;
     try {
-      response = await fetch(url, init);
+      response = await observedFetch(url, init);
       if (!TRANSIENT_STATUS.has(response.status) || (await isConfigurationRefusal(response)))
         return response;
     } catch (error) {

@@ -1,6 +1,6 @@
 /** Shared loop orchestration with host-provided facilities and preinstalled tools. */
 export { AgentRunOrchestrator } from './harness/run-orchestrator.js';
-export { createPersonalLocalBridgedRunRouter } from './personal-local-bridge.js';
+export { createBridgedRunRouter } from './bridged-run-router.js';
 export { GovernedLlmAdapter } from './harness/models.js';
 export {
   catalogInvocationResolver,

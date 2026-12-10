@@ -7,7 +7,6 @@ import {
 import { ModelPublicationSource } from '@keeco/plugins/composition';
 import { registerNativeMediaRoutes } from '../gateway-native.js';
 import { createPeerConnectivityPlugin } from '../local-peer-relay.js';
-import { managementRequestContext } from '../management-credentials.js';
 import { localModelStoreAuthority } from '../model-store-authority.js';
 import { PluginUnavailableError } from '../plugin-errors.js';
 import type { Principal } from '@keeco/contracts';
@@ -31,7 +30,7 @@ import { readSessionToken } from '../session-auth.js';
 import { registerSyncTransportRoutes } from '../sync-transport.js';
 import { mountLocalDelegation } from '../local-delegation.js';
 import type { SessionRoutesScope } from './session-routes.js';
-import { catalogActorOf } from '../shared-domains.js';
+import type { HostModels } from '../model-catalog-host.js';
 
 /** @internal */
 export async function mountAccountRoutes(d: SessionRoutesScope) {
@@ -50,7 +49,6 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
     host,
     layout,
     localOwnerView,
-    managementAuthority,
     managementStores,
     meta,
     options,
@@ -89,6 +87,7 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
   });
   mountLocalAgentAttachments(
     app,
+    d.product.agentAttachments,
     artifacts,
     meta,
     d.attachmentParsing?.extractAttachmentText,
@@ -175,6 +174,7 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
   };
   app.get('/api/v1/me', meHandler);
   app.get('/api/center/v1/me', meHandler);
+  let models: HostModels | null = null;
   if (secrets) {
     const catalog = d.runtime.context.personalLocalModelCatalog.catalog;
     const modelService = d.localModelService!;
@@ -200,14 +200,6 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
       modelSourceAuthority
     );
     d.runtime.context.pluginResources.attachModelSource(modelStoreSource);
-    d.product.modelStorePublication({
-      source: modelStoreSource,
-      descriptors: modelDescriptors,
-      authority: modelSourceAuthority,
-      services: d.runtime.context.pluginResources,
-      current: () => d.runtime.context.pluginResources,
-      actor: catalogActorOf(host, async () => false)
-    });
     let videoGateway = d.localVideoGateway;
     if (secrets) {
       const credentials = new ProviderCredentialResolver(await secrets.box());
@@ -246,74 +238,57 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
       options.hostProfile !== 'mobile' &&
       terminalHomeDirectory() === layout.root &&
       terminalHomeDirectory() !== userInfo().homedir;
-    d.product.modelCatalog({
-      ...(videoGateway ? { videoGateway } : {}),
-      ...(isolatedDesktop ? { arkConnection: new ArkModelConnection() } : {}),
-      service: modelService,
-      graphs: managementStores.modelGraphs,
-      validateGrantSubject: async (actor, scope, subjectId) => {
-        if (scope === 'tenant') return subjectId === actor.tenantId;
-        if (scope !== 'user') return false;
-        return (
-          (
-            await d.database.query(
-              "SELECT 1 FROM identity_users WHERE id=? AND tenant_id=? AND status='active'",
-              [subjectId, actor.tenantId]
-            )
-          ).rows.length > 0
-        );
+    models = {
+      authority: modelSourceAuthority,
+      publication: {
+        source: modelStoreSource,
+        descriptors: modelDescriptors,
+        admin: async () => false
       },
-      sourceAuthor: modelSourceAuthority.author,
-      checkModel: async (actor, identifier, signal) => {
-        const principal = { tenantId: actor.tenantId, userId: actor.userId! };
-        if (identifier.startsWith('connected/')) {
-          await d.connectedModels.completeText(principal, identifier, {
-            instruction: 'Reply with OK only.',
-            prompt: 'Check model availability.',
-            signal
+      catalog: {
+        ...(videoGateway ? { videoGateway } : {}),
+        ...(isolatedDesktop ? { arkConnection: new ArkModelConnection() } : {}),
+        service: modelService,
+        graphs: managementStores.modelGraphs,
+        checkModel: async (actor, identifier, signal) => {
+          const principal = { tenantId: actor.tenantId, userId: actor.userId! };
+          if (identifier.startsWith('connected/')) {
+            await d.connectedModels.completeText(principal, identifier, {
+              instruction: 'Reply with OK only.',
+              prompt: 'Check model availability.',
+              signal
+            });
+            return;
+          }
+          if (!secrets) throw new Error('model_credentials_unavailable');
+          const invoke = createGovernedAdHocModelCall({
+            store: catalog,
+            policy: new PersonalLocalModelAccessPolicy(catalog, async (who) => [who]),
+            credentials: new ProviderCredentialResolver(await secrets.box()),
+            ...(await localModelGovernance(d.database))
           });
-          return;
+          await invoke({
+            ...principal,
+            modelIdentifier: identifier,
+            ...modelCheckRequest(signal)
+          });
+        },
+        revisions: d.localAgents?.models ?? null,
+        // Saved narration voices are keyed by the catalog model id; a deleted
+        // speech model's voices can never be matched again, so they are forgotten.
+        onSpeechModelRemoved: async (request, modelId) => {
+          const owner = request.localActor;
+          if (owner) await d.knowledgePlans?.forgetSpeechModel(owner, modelId);
+        },
+        connected: {
+          list: (actor, operation) =>
+            d.connectedModels.views({ tenantId: actor.tenantId, userId: actor.userId! }, operation),
+          defaultView: (actor) => d.connectedModels.defaultView(actor, modelService, catalog),
+          saveDefault: (actor, identifier) =>
+            d.connectedModels.saveDefault(actor, identifier, catalog)
         }
-        if (!secrets) throw new Error('model_credentials_unavailable');
-        const invoke = createGovernedAdHocModelCall({
-          store: catalog,
-          policy: new PersonalLocalModelAccessPolicy(catalog, async (who) => [who]),
-          credentials: new ProviderCredentialResolver(await secrets.box()),
-          ...(await localModelGovernance(d.database))
-        });
-        await invoke({
-          ...principal,
-          modelIdentifier: identifier,
-          ...modelCheckRequest(signal)
-        });
-      },
-      revisions: d.localAgents?.models ?? null,
-      // Saved narration voices are keyed by the catalog model id; a deleted
-      // speech model's voices can never be matched again, so they are forgotten.
-      onSpeechModelRemoved: async (request, modelId) => {
-        const owner = request.localActor;
-        if (owner) await d.knowledgePlans?.forgetSpeechModel(owner, modelId);
-      },
-      connected: {
-        list: (actor, operation) =>
-          d.connectedModels.views({ tenantId: actor.tenantId, userId: actor.userId! }, operation),
-        defaultView: (actor) => d.connectedModels.defaultView(actor, modelService, catalog),
-        saveDefault: (actor, identifier) =>
-          d.connectedModels.saveDefault(actor, identifier, catalog)
-      },
-      resolveActor: catalogActorOf(host, async (request) => {
-        const scope = managementRequestContext.getStore()?.scope;
-        return (
-          !!scope &&
-          managementAuthority.permits(
-            scope,
-            request.routeOptions.url?.startsWith('/api/v1/model-grants')
-              ? 'model.grant'
-              : 'model.manage'
-          )
-        );
-      })
-    });
+      }
+    };
   } else {
     d.product.runtimeModes({
       resolveReadiness: () => nativeRuntimeModeReadiness(false)
@@ -406,6 +381,7 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
   });
 
   await mountLocalDelegation({
+    product: d.product,
     app,
     config,
     database: d.database,
@@ -435,50 +411,7 @@ export async function mountAccountRoutes(d: SessionRoutesScope) {
     catalog: () => catalogServices.get()?.catalog ?? null
   });
 
-  await d.product.mount();
-  // Listener port (A05 desktop startup protocol, frozen 2026-10-18): the host
-  // allocates a loopback port, writes it into the config as BOTH
-  // server.port and identity.localOrigin (same value), and probes
-  // /health/ready on it. The local entry honors an EXPLICIT origin port
-  // only — an origin without a port (or none at all) keeps the historical
-  // ephemeral bind, because the schema's server.port default (4310) is the
-  // CLOUD gateway's port and a bare local host must never squat it.
-  const originPort = (() => {
-    const origin = config.identity?.localOrigin;
-    if (!origin) return 0;
-    const parsed = URL.parse(origin);
-    if (!parsed) throw new Error('Invalid local origin URL');
-    return parsed.port === '' ? 0 : Number(parsed.port);
-  })();
-  if (originPort !== 0 && config.server?.port !== undefined && config.server.port !== originPort) {
-    await app.close();
-    throw new Error(
-      `local_origin_port_mismatch: identity.localOrigin port ${originPort} and server.port ${config.server.port} disagree — the local host refuses to serve one origin while advertising another`
-    );
-  }
-  await app.listen({ host: '127.0.0.1', port: originPort });
-  const address = app.server.address();
-  const port = typeof address === 'object' && address !== null ? address.port : 0;
-  if (originPort !== 0 && port !== originPort) {
-    // Belt-and-braces: listen() either binds the exact requested port or
-    // throws — anything else here means the socket layer lied to us.
-    await app.close();
-    throw new Error(
-      `local_origin_port_mismatch: bound port ${port} differs from the configured origin port ${originPort}`
-    );
-  }
-  app.log.info({ port, dataRoot: layout.root }, 'personal-local runtime listening');
-
-  let closing: Promise<void> | undefined;
-  return {
-    port,
-    get closing() {
-      return closing;
-    },
-    set closing(value) {
-      closing = value;
-    }
-  };
+  return { models };
 }
 
 /** @internal */

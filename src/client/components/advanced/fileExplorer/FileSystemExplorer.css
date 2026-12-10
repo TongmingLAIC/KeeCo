@@ -458,6 +458,50 @@
 .file-system-chrome .file-system-toolbar button {
   white-space: nowrap;
 }
+.file-system-mobile-browse {
+  padding: var(--keeco-space-1) var(--keeco-space-4) var(--keeco-space-2);
+}
+.file-system-mobile-search,
+.file-system-mobile-filters {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+}
+.file-system-mobile-search .file-system-find {
+  min-width: 0;
+}
+.file-system-mobile-filters {
+  flex-wrap: wrap;
+  padding: var(--keeco-space-2);
+}
+.file-system-mobile-browse .keeco-icon-button,
+.file-system-explorer[data-phone-browser] .file-system-entry-menu {
+  min-inline-size: var(--keeco-touch-target);
+  min-block-size: var(--keeco-touch-target);
+}
+.file-system-mobile-browse .file-system-path button {
+  min-block-size: var(--keeco-touch-target);
+}
+.file-system-explorer[data-phone-browser] .file-system-entries[data-layout='list'] {
+  --file-row-actions-width: var(--keeco-touch-target);
+  --row-columns: 24px minmax(0, 1fr) var(--file-row-actions-width);
+}
+.file-system-explorer[data-phone-browser] .file-system-columns,
+.file-system-explorer[data-phone-browser] .file-system-entry-open > [data-column] {
+  display: none;
+}
+.file-system-explorer[data-phone-browser]
+  .file-system-entries[data-layout='list']
+  .file-system-name
+  > small {
+  display: block;
+}
+.file-system-explorer[data-phone-browser]
+  .file-system-entries[data-layout='list']
+  .file-system-entry
+  > .file-system-entry-open {
+  min-block-size: calc(var(--keeco-space-8) * 2);
+}
 .is-desktop .file-system-entries[data-layout='list'] {
   padding-inline: var(--keeco-space-2);
 }

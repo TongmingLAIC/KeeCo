@@ -120,7 +120,7 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
         (await db.query("SELECT version FROM keeco_schema_versions WHERE domain='agent-runtime'"))
           .rows[0]?.['version']
       )
-    ).toBe(10);
+    ).toBe(11);
     expect(
       Number(
         (
@@ -281,8 +281,8 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
     const upgrades = vi.spyOn(db, 'migrate');
     const stores = await Promise.all([SqliteRunStore.open(db), SqliteRunStore.open(db)]);
     expect(await Promise.all(stores.map((store) => store.listActiveRunIds(10)))).toEqual([[], []]);
-    expect((await version()).rows).toEqual([{ version: 10 }]);
-    expect(upgrades.mock.calls.map(([, version]) => version)).toEqual([5, 6, 7, 8, 9, 10, 10]);
+    expect((await version()).rows).toEqual([{ version: 11 }]);
+    expect(upgrades.mock.calls.map(([, version]) => version)).toEqual([5, 6, 7, 8, 9, 10, 11, 11]);
   });
 
   it('uses automation indexes in production queries', async () => {
@@ -378,7 +378,13 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
       [actor.tenantId, work!.run.id, sessionId]
     );
     expect(await store.sessionMetadata(actor, [sessionId])).toEqual({
-      [sessionId]: { scheduledTask: true, scheduledAt: work!.run.scheduledAt, title: watch.name }
+      [sessionId]: {
+        scheduledTask: true,
+        scheduledAt: work!.run.scheduledAt,
+        title: watch.name,
+        scheduledTaskId: watch.id,
+        scheduledTaskName: watch.name
+      }
     });
     expect(await store.finish(reclaimed!, 'succeeded')).toBe(true);
   });

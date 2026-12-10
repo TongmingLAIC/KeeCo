@@ -27,7 +27,7 @@ export function KeeConversation({
     null
   );
   const overviewSection = (
-    <section className="kee-conversation-overview" aria-label={copy('工作总览')}>
+    <section className="kee-conversation-overview" aria-label={copy('今天')}>
       {overview}
     </section>
   );

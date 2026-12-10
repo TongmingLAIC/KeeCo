@@ -46,6 +46,8 @@ interface ExecutionFacts {
   fetchPresent: boolean;
 }
 
+export const trustedBuiltInAgent = { id: 'keeco-agent', name: 'KeeCo Agent' } as const;
+
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -286,8 +288,7 @@ export function buildTrustedModelEntries(
     return {
       agents: [
         {
-          id: 'keeco-agent',
-          name: 'KeeCo Agent',
+          ...trustedBuiltInAgent,
           description: '内置 KeeCo 智能体，运行在本机受信执行域',
           builtIn: true,
           executionAvailable: missing.length === 0,

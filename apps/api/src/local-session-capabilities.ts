@@ -41,15 +41,15 @@ import {
   SqlOfficeCallEvidenceSource,
   type DocumentDisplayNameSource
 } from '@keeco/execution-plane';
-import { registerGenuiRoutes } from './genui.js';
-import { registerSessionMemberRoutes } from './session-members.js';
-import { registerSessionSurfaceRoutes } from './session-surfaces.js';
-import { registerSessionGoalRoutes } from './session-goals.js';
 import { openSqliteSessionMemoryStore, registerSessionMemoryPortRoutes } from './session-memory.js';
 import { createSessionDocumentChangePort } from './session-document-changes.js';
+import type { ProductDomains } from './shared-domains.js';
 
 /** Same Session/GenUI services and HTTP adapters as the PostgreSQL root. */
 export async function openLocalSessionCapabilities(options: {
+  /** Where the host mounts the session capability routes. */
+  routes: ProductDomains['sessionCapabilities'];
+  projectFiles?: import('./peer-session-project-files.js').PeerSessionProjectFiles;
   codingRoot(
     actor: { tenantId: string; userId: string },
     sessionId: string
@@ -333,26 +333,22 @@ export async function openLocalSessionCapabilities(options: {
       workspaceId
     })
   });
-  const resolveActor = (request: import('fastify').FastifyRequest) => request.localActor;
-  registerGenuiRoutes(app, { genui, workspaceId, resolveActor });
-  registerSessionMemberRoutes(app, {
+  options.routes({
     genui,
-    participants: new SessionParticipants({ store }),
-    fork,
-    delegation: delegations,
-    workspaceId,
-    resolveActor
-  });
-  registerSessionSurfaceRoutes(app, { resources, delivery, workspaceId, resolveActor });
-  registerSessionGoalRoutes(app, {
-    goals,
-    calendarWatchAvailable: Boolean(options.observeCalendar),
-    authorityCeiling: options.authorityCeiling,
-    ...(options.budgetReservations ? { budgetReservations: options.budgetReservations } : {}),
-    admission: options.admission,
-    workspaceId,
-    resolveActor,
-    kick: options.kick
+    members: { participants: new SessionParticipants({ store }), fork, delegation: delegations },
+    surfaces: {
+      resources,
+      delivery,
+      ...(options.projectFiles ? { projectFiles: options.projectFiles } : {})
+    },
+    goals: {
+      goals,
+      calendarWatchAvailable: Boolean(options.observeCalendar),
+      authorityCeiling: options.authorityCeiling,
+      ...(options.budgetReservations ? { budgetReservations: options.budgetReservations } : {}),
+      admission: options.admission,
+      kick: options.kick
+    }
   });
   return {
     async beforeCodingFinish(run: import('@keeco/agent-runtime').RunRecord) {

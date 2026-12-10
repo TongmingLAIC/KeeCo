@@ -260,6 +260,17 @@ export function registerManagementSessionMonitor(
                     : event.type === 'input.accepted'
                       ? field(payload['excerpt'])
                       : undefined)
+                : undefined) ??
+              // Sizes and outcome only; this row never carries conversation content.
+              (event.type === 'context.compaction'
+                ? [
+                    field(payload['title']),
+                    field(
+                      (payload['compaction'] as Record<string, unknown> | undefined)?.['reason']
+                    )
+                  ]
+                    .filter(Boolean)
+                    .join(' · ') || undefined
                 : undefined);
             return {
               note: note && note.length > 600 ? note.slice(0, 600) + '…' : note,

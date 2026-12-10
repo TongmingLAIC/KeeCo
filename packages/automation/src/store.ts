@@ -20,7 +20,7 @@ import {
   definitionOf,
   digest,
   AutomationError,
-  type AutomationSessionProjection,
+  type AutomationSessionMetadata,
   type AutomationWriteGuard,
   type AutomationActor,
   type AutomationRun,
@@ -202,10 +202,10 @@ export class SqlAutomationStore implements AutomationStore {
   async sessionMetadata(
     actor: AutomationActor,
     sessionIds: readonly string[]
-  ): Promise<Record<string, AutomationSessionProjection>> {
+  ): Promise<Record<string, AutomationSessionMetadata>> {
     if (!sessionIds.length) return {};
     const { rows } = await this.engine.query(
-      `SELECT s.id,s.title,s.title_source,r.scheduled_at,r.input,r.prepared
+      `SELECT s.id,s.title,s.title_source,r.task_id,r.scheduled_at,r.input,r.prepared
          FROM sessions s JOIN session_aliases a ON a.session_id=s.id AND a.tenant_id=s.tenant_id
          JOIN automation_runs r ON r.tenant_id=a.tenant_id AND r.id=a.source_id
         WHERE a.source_kind='agent-execution' AND r.tenant_id=? AND r.owner_user_id=?
@@ -221,17 +221,22 @@ export class SqlAutomationStore implements AutomationStore {
             : json<{ submission?: { prompt?: unknown } } | null>(row['prepared']);
         const scheduledAt = String(row['scheduled_at']);
         const prompt = prepared?.submission?.prompt;
+        const scheduledTaskId = String(row['task_id']);
         return [
           String(row['id']),
           typeof input?.name !== 'string'
-            ? { scheduledTask: true as const, scheduledAt }
-            : automationSessionProjection({
-                title: String(row['title']),
-                title_source: text(row['title_source']),
-                task_name: input.name,
-                scheduled_at: scheduledAt,
-                entry_prompt: typeof prompt === 'string' ? prompt : null
-              })
+            ? { scheduledTask: true as const, scheduledAt, scheduledTaskId }
+            : {
+                ...automationSessionProjection({
+                  title: String(row['title']),
+                  title_source: text(row['title_source']),
+                  task_name: input.name,
+                  scheduled_at: scheduledAt,
+                  entry_prompt: typeof prompt === 'string' ? prompt : null
+                }),
+                scheduledTaskId,
+                scheduledTaskName: input.name
+              }
         ];
       })
     );

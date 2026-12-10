@@ -30,15 +30,13 @@ import { localPluginOwner } from './local-plugin-owner.js';
 import { PluginClientAssets } from './plugin-client-assets.js';
 import { mountLocalPluginDirectory } from './local-plugin-directory.js';
 import type { LocalActor } from './app-core.js';
-import { registerPluginMarketRoutes } from './plugin-market.js';
-import {
-  registerStandardPluginRoutes,
-  type StandardPluginRoutesOptions
-} from './standard-plugin-import.js';
+import { type StandardPluginRoutesOptions } from './standard-plugin-import.js';
+import type { ProductDomains } from './shared-domains.js';
 
 /** Explicit composition root. First-party keys and verified accounts come from the host, never package inputs.
  * Can be mounted in an isolated personal-local host without changing Harness or daily user data. */
 export async function openLocalPluginHost(options: {
+  product: Pick<ProductDomains, 'pluginMarket' | 'standardPlugins'>;
   workspaceId?: string;
   app: FastifyInstance;
   runtimeControls?: NonNullable<StandardPluginRoutesOptions['runtimeControls']>;
@@ -203,7 +201,7 @@ export async function openLocalPluginHost(options: {
   const feishu = options.hostBundles?.bundles.find(
     (bundle) => bundle.supply.packageKey === '@keeco/plugins/feishu'
   );
-  registerStandardPluginRoutes(options.app, {
+  options.product.standardPlugins({
     ...(localFiles ? { localFiles } : {}),
     platformEntries: () => options.hostBundles?.composition.snapshot() ?? [],
     ...(options.runtimeControls ? { runtimeControls: options.runtimeControls } : {}),
@@ -260,7 +258,7 @@ export async function openLocalPluginHost(options: {
     service,
     resolveActor: options.resolveActor
   });
-  registerPluginMarketRoutes(options.app, {
+  options.product.pluginMarket({
     community: options.community,
     hostBundles: options.hostBundles?.bundles,
     service,

@@ -21,11 +21,9 @@ import { unavailableSessionRunPorts } from '@keeco/plugins';
 import type { LocalRuntimeStatus } from '@keeco/contracts';
 import { readLocalReport } from '../apps/api/src/local-file-artifacts.js';
 import { REPORT_MEDIA_TYPE } from '@keeco/plugins/research';
-import {
-  createLocalHttpApp,
-  mountLocalArtifactRoutes,
-  mountLocalSessionRoutes
-} from '../apps/api/src/app-core.js';
+import { createLocalHttpApp, mountLocalArtifactRoutes } from '../apps/api/src/app-core.js';
+import { createSessionService, sessionRouteOptions } from '../apps/api/src/session-host.js';
+import { registerSessionRoutes } from '../apps/api/src/sessions.js';
 import type { FastifyInstance } from 'fastify';
 
 /**
@@ -141,18 +139,29 @@ describe('personal-local HTTP base', () => {
       )
     );
     app.addHook('onClose', () => commandRoot.fiber.dispose());
-    mountLocalSessionRoutes(app, {
-      application: allowedSessionApplication,
-      commandPlugins,
-      store,
-      admission,
-      context,
-      workspaceId: 'ws-1',
-      compactAutomatically: async (input) => {
-        automaticRequests.push(input);
-        return { status: 'unchanged' };
-      }
-    });
+    registerSessionRoutes(
+      app,
+      sessionRouteOptions(
+        { workspaceId: 'ws-1', actor: (request) => request.localActor ?? null },
+        {
+          service: createSessionService(app, {
+            application: allowedSessionApplication,
+            commandPlugins,
+            store,
+            admission
+          }),
+          application: allowedSessionApplication,
+          commandPlugins,
+          store,
+          admission,
+          context,
+          compactAutomatically: async (input) => {
+            automaticRequests.push(input);
+            return { status: 'unchanged' };
+          }
+        }
+      )
+    );
     await app.ready();
   });
 

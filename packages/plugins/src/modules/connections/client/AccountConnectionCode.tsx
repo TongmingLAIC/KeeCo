@@ -1,11 +1,11 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { ConnectionQRCode } from './ConnectionQRCode';
+import { ConnectionInvitation } from './ConnectionInvitation';
 import { useEffect, useRef, useState } from 'react';
-import { Copy, ScanLine } from 'lucide-react';
+import { Copy, QrCode } from 'lucide-react';
 import { Alert, Button, Modal, copyTextToClipboard } from '@keeco/components/basic';
 import { apiRequest } from '@keeco/shared/api/client';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
-import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import './ConnectionScanDialog.css';
 
 type Issued = {
@@ -19,7 +19,6 @@ export function AccountConnectionCode({
   label,
   onConnected
 }: { label?: string; onConnected?(): void } = {}) {
-  const locale = useInterfaceLanguage();
   const [open, setOpen] = useState(false);
   const [issued, setIssued] = useState<Issued | null>(null);
   const [busy, setBusy] = useState(false);
@@ -74,16 +73,18 @@ export function AccountConnectionCode({
     }
   };
   const revoke = async () => {
-    if (!issued) return;
+    if (!issued || state === 'used' || state === 'revoked') return;
     try {
       await apiRequest('/api/v1/connectors/devices/pairing/invitations/revoke', {
         method: 'POST',
         body: { invitationId: issued.invitationId }
       });
+      setState('revoked');
     } catch (cause) {
       // A consumed invitation is already unusable; closing must not revoke the new device.
       if (!(cause instanceof ApiError && apiProblemCode(cause) === 'PAIRING_ALREADY_USED'))
         throw cause;
+      setState('used');
     }
     setIssued(null);
   };
@@ -105,7 +106,7 @@ export function AccountConnectionCode({
     <>
       <Button
         {...(label ? { type: 'primary' } : { variant: 'outlined' })}
-        icon={<ScanLine size={16} />}
+        icon={<QrCode size={16} />}
         onClick={() => {
           setOpen(true);
           void generate();
@@ -114,14 +115,17 @@ export function AccountConnectionCode({
         {label ?? interfaceCopy('扫码连接其他设备')}
       </Button>
       <Modal
-        title={interfaceCopy('扫码连接其他设备')}
+        title={<span className="connection-flow-title">{interfaceCopy('扫码连接其他设备')}</span>}
         open={open}
         overlaySize="compact"
         footer={
           active ? (
             <>
+              <Button variant="outlined" danger loading={busy} onClick={() => void run(revoke)}>
+                {interfaceCopy('撤销连接码')}
+              </Button>
               <Button
-                variant="outlined"
+                type="primary"
                 icon={<Copy size={16} aria-hidden="true" />}
                 disabled={busy}
                 onClick={() =>
@@ -132,10 +136,7 @@ export function AccountConnectionCode({
                   })
                 }
               >
-                {interfaceCopy('复制连接码')}
-              </Button>
-              <Button variant="outlined" danger loading={busy} onClick={() => void run(revoke)}>
-                {interfaceCopy('撤销连接码')}
+                {interfaceCopy(copied ? '已复制' : '复制连接码')}
               </Button>
             </>
           ) : busy ? null : (
@@ -154,56 +155,34 @@ export function AccountConnectionCode({
       >
         <div className="connection-scan-form">
           {error && <Alert type="error" title={interfaceCopy(error)} />}
-          {active && (
-            <div className="connection-scan-qr">
-              <ConnectionQRCode value={active.qrCode ?? active.authorizationCode} size={224} />
-            </div>
-          )}
-          {issued ? (
+          {active ? (
             <>
-              <dl className="connection-scan-facts">
-                <dt>{interfaceCopy('账号')}</dt>
-                <dd>{issued.displayName}</dd>
-                {active && (
-                  <>
-                    <dt>{interfaceCopy('有效至')}</dt>
-                    <dd>
-                      <time dateTime={active.expiresAt}>
-                        {new Date(active.expiresAt).toLocaleTimeString(locale, {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                          hourCycle: 'h23'
-                        })}
-                      </time>
-                    </dd>
-                  </>
-                )}
-              </dl>
-              {active ? (
-                <div className="connection-scan-notes">
-                  <p>{interfaceCopy('在另一台设备上扫码或输入连接码。')}</p>
-                  <p>{interfaceCopy('此设备将用你的账号访问有权限的会话和企业资源。')}</p>
-                </div>
-              ) : retired ? (
-                <StatusNotice as="p" tone={state === 'used' ? 'info' : 'warning'} role="status">
-                  {interfaceCopy(state === 'used' ? '连接码已使用' : '连接码已撤销')}
-                </StatusNotice>
-              ) : (
-                <StatusNotice as="p" tone="warning" role="status">
-                  {interfaceCopy('连接码已过期')}
-                </StatusNotice>
-              )}
+              <ConnectionInvitation
+                kind="account"
+                name={active.displayName}
+                value={active.qrCode ?? active.authorizationCode}
+                expiresAt={active.expiresAt}
+                instruction={interfaceCopy('在另一台设备上扫码或输入连接码。')}
+              />
+              <p className="connection-scan-notes">
+                {interfaceCopy('此设备将用你的账号访问有权限的会话和企业资源。')}
+              </p>
               {statusError && (
                 <StatusNotice as="p" tone="warning" role="status">
                   {interfaceCopy('正在重试读取连接码状态…')}
                 </StatusNotice>
               )}
-              {active && copied && (
-                <StatusNotice as="p" tone="success" role="status">
-                  {interfaceCopy('已复制')}
-                </StatusNotice>
-              )}
             </>
+          ) : (issued || retired) && !busy ? (
+            <StatusNotice as="p" tone={state === 'used' ? 'success' : 'warning'} role="status">
+              {interfaceCopy(
+                state === 'used'
+                  ? '连接码已使用'
+                  : state === 'revoked'
+                    ? '连接码已撤销'
+                    : '连接码已过期'
+              )}
+            </StatusNotice>
           ) : busy ? (
             <StatusNotice as="p" tone="loading" role="status">
               {interfaceCopy('正在生成二维码…')}

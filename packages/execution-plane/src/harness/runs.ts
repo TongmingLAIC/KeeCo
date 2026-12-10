@@ -77,6 +77,7 @@ import {
   type StreamResult
 } from './native-model-receipt.js';
 import {
+  DeviceModelRequestTooLargeError,
   splitSessionPreviewText,
   toolReviewApprovalPrefix,
   type SessionModelRetry
@@ -3562,6 +3563,13 @@ function attachDurableDispatch(
                   ? { status }
                   : {})
               };
+              const overflowStatus =
+                cause instanceof DeviceModelRequestTooLargeError
+                  ? 413
+                  : provider?.code === 'provider_context_exceeded' &&
+                      (provider.status === 400 || provider.status === 403)
+                    ? provider.status
+                    : undefined;
               const contextOverflow: NativeContextOverflow | undefined =
                 chunk.reason.kind === 'error' &&
                 modelInput &&
@@ -3569,12 +3577,11 @@ function attachDurableDispatch(
                 !modelOutputObserved &&
                 !options.signal?.aborted &&
                 !hold.lost &&
-                provider?.code === 'provider_context_exceeded' &&
-                (provider.status === 400 || provider.status === 403)
+                overflowStatus
                   ? {
                       version: 'native-context-overflow-v1',
                       requestDigest: modelInput.requestDigest,
-                      status: provider.status
+                      status: overflowStatus
                     }
                   : undefined;
               const failedResult = {

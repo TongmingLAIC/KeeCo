@@ -166,6 +166,7 @@ describe('application routes', () => {
   });
 
   it.each([
+    ['/admin', 'management'],
     ['/tenant', 'management'],
     ['/center', 'management']
   ])('renders %s outside the user-home layout', (path, expectedSurface) => {

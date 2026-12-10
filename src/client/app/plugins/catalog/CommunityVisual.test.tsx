@@ -1,10 +1,14 @@
+import type { ReactElement } from 'react';
 import { act, cleanup, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it } from 'vitest';
 import { i18n } from '../../../shared/i18n';
 import { CommunityProductDetail, CommunityProductList } from './CommunityVisual';
 import type { PluginDisplayDocument } from './display';
 
 afterEach(cleanup);
+
+const rendered = (node: ReactElement) => render(node, { wrapper: MemoryRouter });
 
 const item: PluginDisplayDocument = {
   schemaVersion: 'tlaic.plugin.display/v1',
@@ -27,7 +31,7 @@ const item: PluginDisplayDocument = {
 
 describe('Community visual baselines', () => {
   it('shows an empty directory when the host has no products and offers only working entries', () => {
-    const { rerender } = render(<CommunityProductList documents={[]} groupByCapability />);
+    const { rerender } = rendered(<CommunityProductList documents={[]} groupByCapability />);
     expect(screen.getByRole('heading', { name: '暂无可用插件' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: '灵玑专区' })).toBeNull();
     rerender(<CommunityProductList documents={[item]} groupByCapability />);
@@ -59,7 +63,7 @@ describe('Community visual baselines', () => {
     };
     document.product.sceneTags = ['检索'];
     const original = structuredClone(document);
-    const { container } = render(
+    const { container } = rendered(
       <>
         <CommunityProductList documents={[document]} />
         <CommunityProductDetail document={document} />
@@ -86,7 +90,7 @@ describe('Community visual baselines', () => {
 
   it('renders the desktop catalog and detail surfaces', () => {
     const document = structuredClone(item);
-    const { container } = render(
+    const { container } = rendered(
       <div data-viewport="desktop">
         <CommunityProductList documents={[document]} viewport="desktop" />
         <CommunityProductDetail document={document} viewport="desktop" />
@@ -107,7 +111,7 @@ describe('Community visual baselines', () => {
 
   it('renders the narrow catalog and stacked detail surfaces', () => {
     const document = structuredClone(item);
-    const { container } = render(
+    const { container } = rendered(
       <div data-viewport="narrow">
         <CommunityProductList documents={[document]} viewport="narrow" />
         <CommunityProductDetail document={document} viewport="narrow" />

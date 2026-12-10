@@ -23,11 +23,11 @@ export type SessionRunRevalidation = Pick<
   | 'tenantId'
   | 'workspaceId'
   | 'idempotencyKey'
-  | 'binding'
   | 'sessionId'
   | 'sessionStopEpoch'
   | 'runRole'
 > & {
+  binding: Pick<NonNullable<RunRecord['binding']>, 'agent'> | null;
   input: Pick<RunRecord['input'], 'principal' | 'enterpriseMembership'> & {
     sessionContext?: Omit<NonNullable<RunRecord['input']['sessionContext']>, 'sections'>;
   };
@@ -83,18 +83,26 @@ const sameValue = (column: string, value: EngineValue | undefined) =>
     ? { sql: `${column} IS NULL`, params: [] as EngineValue[] }
     : { sql: `${column} = ?`, params: [value] };
 
-const REVALIDATION_COLUMNS =
-  'id, tenant_id, workspace_id, idempotency_key, binding, session_id, session_stop_epoch, run_role, input';
+// Only the authorization facts leave the database: a binding carries its whole tool closure.
+const REVALIDATION_COLUMNS = `id, tenant_id, workspace_id, idempotency_key, session_id, session_stop_epoch, run_role,
+  CAST(binding -> 'agent' AS TEXT) AS agent, CAST(input -> 'principal' AS TEXT) AS principal,
+  CAST(input -> 'enterpriseMembership' AS TEXT) AS enterprise_membership,
+  CAST(input -> 'sessionContext' AS TEXT) AS session_context`;
 
 function revalidationRecord(row: Row): SessionRunRevalidation {
-  const input = (parseJson(row['input']) ?? {}) as RunRecord['input'];
+  const input = {
+    principal: parseJson(row['principal']),
+    enterpriseMembership: parseJson(row['enterprise_membership']),
+    sessionContext: parseJson(row['session_context'])
+  } as Pick<RunRecord['input'], 'principal' | 'enterpriseMembership' | 'sessionContext'>;
   const context = input.sessionContext;
+  const agent = parseJson(row['agent']) as NonNullable<RunRecord['binding']>['agent'];
   return {
     id: String(row['id']),
     tenantId: String(row['tenant_id']),
     workspaceId: String(row['workspace_id']),
     idempotencyKey: String(row['idempotency_key']),
-    binding: parseJson(row['binding']) as RunRecord['binding'],
+    binding: agent ? { agent } : null,
     ...(row['session_id'] == null ? {} : { sessionId: String(row['session_id']) }),
     sessionStopEpoch: row['session_stop_epoch'] == null ? null : Number(row['session_stop_epoch']),
     ...(row['run_role'] == null
@@ -288,16 +296,17 @@ export class SessionLedger {
       !(await on.query(statements.delegation.sql, statements.delegation.params)).rows.length
     )
       return refuse('delegation_authorization_revoked');
-    const ceilings = (
+    // NULL means the ceiling names no peer authorization; a JSON null is one that names nothing.
+    const peer = (
       await on.query(
-        'SELECT authority_ceiling FROM session_inputs WHERE session_id = ? AND tenant_id = ? AND input_seq = ?',
+        `SELECT CAST(authority_ceiling -> 'peerAccess' AS TEXT) AS peer_access FROM session_inputs
+          WHERE session_id = ? AND tenant_id = ? AND input_seq = ?`,
         [run.sessionId!, run.tenantId, context.sourceInputSeq]
       )
-    ).rows.map((source) => object(parseJson(source['authority_ceiling'])));
-    const peer = ceilings.find((ceiling) => ceiling && Object.hasOwn(ceiling, 'peerAccess'));
+    ).rows.find((source) => source['peer_access'] != null);
     return {
       verdict: { ok: true },
-      peer: peer ? { evidence: peer['peerAccess'], sessionId: run.sessionId! } : null
+      peer: peer ? { evidence: parseJson(peer['peer_access']), sessionId: run.sessionId! } : null
     };
   }
 

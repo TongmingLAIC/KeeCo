@@ -134,6 +134,7 @@ export class PeerAuthorizationStore {
       input.resourceId !== pair.localDeviceId ||
       ![
         'device.status.read',
+        'agent-groups.read',
         'project.files.read',
         'task.execute',
         'resource.sync',
