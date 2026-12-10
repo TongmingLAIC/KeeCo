@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-12-10T02:45:33.442Z",
+  "updatedAt": "2026-12-10T11:43:19.969Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -9920,7 +9920,9 @@
       ],
       "status": "pending-migration",
       "statusReason": null,
-      "gaps": [],
+      "gaps": [
+        "动态调用方未展开：前端以 `${action}` 动态段调用，节点只注册具体的 start/status/cancel（packages/execution-plane/src/account-connection-routes.ts 的共享路由定义）；账本不把具体注册放宽为动态调用方的实现，须先在前端发现中展开动作集再逐键核对"
+      ],
       "needsReview": ["dynamic-path"],
       "notes": null,
       "reviewOverrides": null,
@@ -21926,7 +21928,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/core-memory.ts:144",
+        "locator": "apps/api/src/core-memory.ts:148",
         "route": "POST /api/v1/memory/document/organize"
       },
       "evidence": [],
@@ -21956,7 +21958,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/core-memory.ts:114",
+        "locator": "apps/api/src/core-memory.ts:118",
         "route": "GET /api/v1/memory/entries"
       },
       "evidence": [],
@@ -21986,7 +21988,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/core-memory.ts:118",
+        "locator": "apps/api/src/core-memory.ts:122",
         "route": "POST /api/v1/memory/entries"
       },
       "evidence": [],
@@ -26371,7 +26373,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/core-memory.ts:192",
+        "locator": "apps/api/src/core-memory.ts:196",
         "route": "GET /api/v1/projects/:projectId/memory"
       },
       "evidence": [
@@ -26414,7 +26416,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/core-memory.ts:202",
+        "locator": "apps/api/src/core-memory.ts:206",
         "route": "POST /api/v1/projects/:projectId/memory"
       },
       "evidence": [
@@ -36626,7 +36628,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/personal/host-services.ts:278",
+        "locator": "apps/api/src/personal/host-services.ts:277",
         "route": "GET /api/v1/system/local-performance"
       },
       "evidence": [
@@ -36661,7 +36663,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/app-core.ts:325",
+        "locator": "apps/api/src/app-core.ts:315",
         "route": "GET /api/v1/system/local-runtime"
       },
       "evidence": [
@@ -46537,7 +46539,7 @@
       "frontendCallers": [],
       "node": {
         "locator": "packages/plugins/src/modules/enterprise-link/flow/index.ts:276",
-        "route": "POST /api/v1/account/resources/catalog"
+        "route": "POST /api/v1/account/resources/:action"
       },
       "evidence": [
         {
@@ -46553,7 +46555,7 @@
       "reviewOverrides": null,
       "unsupportedDecision": null,
       "origin": "packages/plugins/src/modules/enterprise-link/flow/index.ts",
-      "note": "本机账号资源目录端点"
+      "note": "本机账号资源目录端点（POST /api/v1/account/resources/:action 的 catalog 操作）"
     },
     {
       "key": "GET /api/v1/standard-plugins/frameworks/links",
@@ -46600,164 +46602,6 @@
       "note": "移除本机框架的历史技能链接"
     },
     {
-      "key": "GET /api/center/v1/integrations/feishu/events",
-      "method": "GET",
-      "path": "/api/center/v1/integrations/feishu/events",
-      "matchPath": "/api/center/v1/integrations/feishu/events",
-      "protocol": "http",
-      "surface": "center",
-      "domain": "integrations",
-      "queryTemplate": null,
-      "frontendCallers": [],
-      "node": {
-        "locator": "apps/api/src/residual.ts:636",
-        "route": "GET /api/center/v1/integrations/feishu/events"
-      },
-      "evidence": [
-        {
-          "kind": "test-locator",
-          "ref": "tests/api-batch30-residual-contracts.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/unavailable-projections.test.ts"
-        }
-      ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [],
-      "needsReview": ["literal-context", "acceptance-stale"],
-      "notes": "acceptance invalidated 2026-09-22 (node apps/api/src/residual.ts:542 → apps/api/src/residual.ts:568); historical acceptance evidence retained, re-verify before accepting again",
-      "reviewOverrides": {
-        "resolvedFlags": ["literal-context"]
-      },
-      "unsupportedDecision": null,
-      "origin": "apps/api/src/residual.ts",
-      "note": "Route remains registered without a statically discoverable frontend caller."
-    },
-    {
-      "key": "GET /api/v1/account-claims/{}",
-      "method": "GET",
-      "path": "/api/v1/account-claims/{param}",
-      "matchPath": "/api/v1/account-claims/{}",
-      "protocol": "http",
-      "surface": "tenant",
-      "domain": "account-claims",
-      "queryTemplate": null,
-      "frontendCallers": [],
-      "node": {
-        "locator": "apps/api/src/sync-transport.ts:1200",
-        "route": "GET /api/v1/account-claims/:planId"
-      },
-      "evidence": [
-        {
-          "kind": "test-locator",
-          "ref": "tests/account-claim-execute-channel.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/account-claim-routes-hardening.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/asset-i18n-roundtrip.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/sync-transport-api.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/sync-transport-cloud.pg.test.ts"
-        }
-      ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [],
-      "needsReview": ["dynamic-path"],
-      "notes": null,
-      "reviewOverrides": null,
-      "unsupportedDecision": null,
-      "origin": "apps/api/src/sync-transport.ts",
-      "note": "Route remains registered without a statically discoverable frontend caller."
-    },
-    {
-      "key": "POST /api/v1/account-claims/execute",
-      "method": "POST",
-      "path": "/api/v1/account-claims/execute",
-      "matchPath": "/api/v1/account-claims/execute",
-      "protocol": "http",
-      "surface": "tenant",
-      "domain": "account-claims",
-      "queryTemplate": null,
-      "frontendCallers": [],
-      "node": {
-        "locator": "apps/api/src/sync-transport.ts:1111",
-        "route": "POST /api/v1/account-claims/execute"
-      },
-      "evidence": [
-        {
-          "kind": "test-locator",
-          "ref": "tests/account-claim-execute-channel.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/account-claim-routes-hardening.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/sync-transport-api.test.ts"
-        }
-      ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [],
-      "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
-      "unsupportedDecision": null,
-      "origin": "apps/api/src/sync-transport.ts",
-      "note": "Route remains registered without a statically discoverable frontend caller."
-    },
-    {
-      "key": "POST /api/v1/account-claims/plan",
-      "method": "POST",
-      "path": "/api/v1/account-claims/plan",
-      "matchPath": "/api/v1/account-claims/plan",
-      "protocol": "http",
-      "surface": "tenant",
-      "domain": "account-claims",
-      "queryTemplate": null,
-      "frontendCallers": [],
-      "node": {
-        "locator": "apps/api/src/sync-transport.ts:995",
-        "route": "POST /api/v1/account-claims/plan"
-      },
-      "evidence": [
-        {
-          "kind": "test-locator",
-          "ref": "tests/account-claim-routes-hardening.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/sync-transport-api.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/sync-transport-cloud.pg.test.ts"
-        }
-      ],
-      "status": "implemented-unverified",
-      "statusReason": null,
-      "gaps": [],
-      "needsReview": [],
-      "notes": null,
-      "reviewOverrides": null,
-      "unsupportedDecision": null,
-      "origin": "apps/api/src/sync-transport.ts",
-      "note": "Route remains registered without a statically discoverable frontend caller."
-    },
-    {
       "key": "GET /api/v1/account/decision-preferences",
       "method": "GET",
       "path": "/api/v1/account/decision-preferences",
@@ -46776,13 +46620,111 @@
       ],
       "status": "pending-migration",
       "statusReason": null,
-      "gaps": [],
-      "needsReview": ["literal-context"],
-      "notes": null,
+      "gaps": ["legacy-disposition-required"],
+      "needsReview": ["legacy-disposition-required"],
+      "notes": "服务已不注册此路由（tests/human-decisions-isolated.pg.test.ts 断言 404）；前端字面量调用点已移除",
       "reviewOverrides": null,
       "unsupportedDecision": null,
-      "origin": "src/client/shared/api/mobileNativeControl.test.ts",
-      "note": "The historical HTTP path is recorded for compatibility tracking."
+      "origin": "apps/api/src/human-decisions.ts",
+      "note": "客户端已迁移至当前授权入口；保留旧接口身份供兼容性核对。没有当前调用点或实现定位，不声明业务验收通过或已获退役批准。"
+    },
+    {
+      "key": "GET /api/center/v1/integrations/feishu/events",
+      "method": "GET",
+      "path": "/api/center/v1/integrations/feishu/events",
+      "matchPath": "/api/center/v1/integrations/feishu/events",
+      "protocol": "http",
+      "surface": "center",
+      "domain": "integrations",
+      "queryTemplate": null,
+      "frontendCallers": [],
+      "node": null,
+      "evidence": [],
+      "status": "pending-migration",
+      "statusReason": null,
+      "gaps": [
+        "legacy-disposition-required: 浏览器客户端已不再调用，服务端路由仍为已发布的旧版客户端提供；需产品/架构给出可审阅处置决定后才能改状态"
+      ],
+      "needsReview": ["acceptance-stale", "legacy-disposition-required", "literal-context"],
+      "notes": "登记以防丢失；处置决定须记入 unsupportedDecision{source,approvedBy,scope} 后才允许 explicitly-unsupported",
+      "reviewOverrides": {
+        "resolvedFlags": ["literal-context"]
+      },
+      "unsupportedDecision": null,
+      "note": "服务端路由保留，当前浏览器客户端无调用点，处置待人工决定",
+      "origin": "apps/api/src/residual.ts"
+    },
+    {
+      "key": "GET /api/v1/account-claims/{}",
+      "method": "GET",
+      "path": "/api/v1/account-claims/{param}",
+      "matchPath": "/api/v1/account-claims/{}",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "account-claims",
+      "queryTemplate": null,
+      "frontendCallers": [],
+      "node": null,
+      "evidence": [],
+      "status": "pending-migration",
+      "statusReason": null,
+      "gaps": [
+        "legacy-disposition-required: 浏览器客户端已不再调用，服务端路由仍为已发布的旧版客户端提供；需产品/架构给出可审阅处置决定后才能改状态"
+      ],
+      "needsReview": ["dynamic-path", "legacy-disposition-required"],
+      "notes": "登记以防丢失；处置决定须记入 unsupportedDecision{source,approvedBy,scope} 后才允许 explicitly-unsupported",
+      "reviewOverrides": null,
+      "unsupportedDecision": null,
+      "note": "服务端路由保留，当前浏览器客户端无调用点，处置待人工决定",
+      "origin": "apps/api/src/sync-transport.ts"
+    },
+    {
+      "key": "POST /api/v1/account-claims/execute",
+      "method": "POST",
+      "path": "/api/v1/account-claims/execute",
+      "matchPath": "/api/v1/account-claims/execute",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "account-claims",
+      "queryTemplate": null,
+      "frontendCallers": [],
+      "node": null,
+      "evidence": [],
+      "status": "pending-migration",
+      "statusReason": null,
+      "gaps": [
+        "legacy-disposition-required: 浏览器客户端已不再调用，服务端路由仍为已发布的旧版客户端提供；需产品/架构给出可审阅处置决定后才能改状态"
+      ],
+      "needsReview": ["legacy-disposition-required"],
+      "notes": "登记以防丢失；处置决定须记入 unsupportedDecision{source,approvedBy,scope} 后才允许 explicitly-unsupported",
+      "reviewOverrides": null,
+      "unsupportedDecision": null,
+      "note": "服务端路由保留，当前浏览器客户端无调用点，处置待人工决定",
+      "origin": "apps/api/src/sync-transport.ts"
+    },
+    {
+      "key": "POST /api/v1/account-claims/plan",
+      "method": "POST",
+      "path": "/api/v1/account-claims/plan",
+      "matchPath": "/api/v1/account-claims/plan",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "account-claims",
+      "queryTemplate": null,
+      "frontendCallers": [],
+      "node": null,
+      "evidence": [],
+      "status": "pending-migration",
+      "statusReason": null,
+      "gaps": [
+        "legacy-disposition-required: 浏览器客户端已不再调用，服务端路由仍为已发布的旧版客户端提供；需产品/架构给出可审阅处置决定后才能改状态"
+      ],
+      "needsReview": ["legacy-disposition-required"],
+      "notes": "登记以防丢失；处置决定须记入 unsupportedDecision{source,approvedBy,scope} 后才允许 explicitly-unsupported",
+      "reviewOverrides": null,
+      "unsupportedDecision": null,
+      "note": "服务端路由保留，当前浏览器客户端无调用点，处置待人工决定",
+      "origin": "apps/api/src/sync-transport.ts"
     },
     {
       "key": "GET /api/v1/connections/identity-claim",
@@ -46794,33 +46736,19 @@
       "domain": "connections",
       "queryTemplate": null,
       "frontendCallers": [],
-      "node": {
-        "locator": "apps/api/src/connection-transport.ts:168",
-        "route": "GET /api/v1/connections/identity-claim"
-      },
-      "evidence": [
-        {
-          "kind": "test-locator",
-          "ref": "tests/identity-account-merges-pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/identity-claim-view-pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/personal-local-identity-claim-view.test.ts"
-        }
-      ],
-      "status": "implemented-unverified",
+      "node": null,
+      "evidence": [],
+      "status": "pending-migration",
       "statusReason": null,
-      "gaps": [],
-      "needsReview": [],
-      "notes": null,
+      "gaps": [
+        "legacy-disposition-required: 浏览器客户端已不再调用，服务端路由仍为已发布的旧版客户端提供；需产品/架构给出可审阅处置决定后才能改状态"
+      ],
+      "needsReview": ["legacy-disposition-required"],
+      "notes": "登记以防丢失；处置决定须记入 unsupportedDecision{source,approvedBy,scope} 后才允许 explicitly-unsupported",
       "reviewOverrides": null,
       "unsupportedDecision": null,
-      "origin": "apps/api/src/connection-transport.ts",
-      "note": "Route remains registered without a statically discoverable frontend caller."
+      "note": "服务端路由保留，当前浏览器客户端无调用点，处置待人工决定",
+      "origin": "apps/api/src/connection-transport.ts"
     }
   ],
   "nodeOnlyRoutes": [
@@ -47332,13 +47260,13 @@
       "method": "GET",
       "path": "/api/v1/memory/records",
       "matchPath": "/api/v1/memory/records",
-      "locator": "apps/api/src/core-memory.ts:125"
+      "locator": "apps/api/src/core-memory.ts:129"
     },
     {
       "method": "POST",
       "path": "/api/v1/memory/records",
       "matchPath": "/api/v1/memory/records",
-      "locator": "apps/api/src/core-memory.ts:134"
+      "locator": "apps/api/src/core-memory.ts:138"
     },
     {
       "method": "POST",
