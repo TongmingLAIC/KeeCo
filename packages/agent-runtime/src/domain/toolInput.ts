@@ -81,7 +81,7 @@ export function prepareToolInput(
   const properties = inputSchema?.properties;
   const declaresName = isPlainObject(properties) && Object.hasOwn(properties, 'name');
   const reserved = RESERVED_TOOL_INPUT_KEYS.filter(
-    (key) => key in parsed && !(key === 'name' && declaresName)
+    (key) => Object.hasOwn(parsed, key) && !(key === 'name' && declaresName)
   );
   if (reserved.length > 0) {
     return refused({
@@ -215,7 +215,7 @@ function coerceObject(
   let changed = false;
   const next: Record<string, unknown> = { ...args };
   for (const [key, constraint] of Object.entries(properties)) {
-    if (!(key in args) || !isPlainObject(constraint)) continue;
+    if (!Object.hasOwn(args, key) || !isPlainObject(constraint)) continue;
     const coerced = coerceNode(constraint, args[key]);
     if (coerced !== args[key]) {
       next[key] = coerced;
@@ -271,18 +271,20 @@ function validateObject(
   const required = schema['required'];
   if (Array.isArray(required)) {
     for (const key of required) {
-      if (typeof key === 'string' && !(key in args)) return report(`${path}.${key} is required`);
+      if (typeof key === 'string' && !Object.hasOwn(args, key))
+        return report(`${path}.${key} is required`);
     }
   }
-  const properties = schema['properties'];
-  if (!isPlainObject(properties)) return null;
+  const properties = isPlainObject(schema['properties']) ? schema['properties'] : undefined;
   if (schema['additionalProperties'] === false) {
     for (const key of Object.keys(args)) {
-      if (!(key in properties)) return report(`${path}.${key} is not an allowed property`);
+      if (!properties || !Object.hasOwn(properties, key))
+        return report(`${path}.${key} is not an allowed property`);
     }
   }
+  if (!properties) return null;
   for (const [key, constraint] of Object.entries(properties)) {
-    if (!(key in args) || !isPlainObject(constraint)) continue;
+    if (!Object.hasOwn(args, key) || !isPlainObject(constraint)) continue;
     const violation = validateChild(constraint, args[key], `${path}.${key}`);
     if (violation) return violation;
   }
