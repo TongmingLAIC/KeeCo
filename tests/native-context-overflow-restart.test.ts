@@ -2,6 +2,7 @@ import { modelSemanticDigest } from '@keeco/agent-runtime';
 import { describe, expect, it, vi } from 'vitest';
 import { AgentRunOrchestrator, HarnessBootstrap } from '@keeco/execution-plane';
 import { ProviderHttpError } from '@keeco/agent-runtime';
+import { ContextCapacityError } from '@keeco/agent-protocol';
 import { LlmDispatchBlockedError } from '@keeco/harness/runtime/models';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
 import type { ToolRuntime } from '@keeco/harness/runtime/tools';
@@ -23,6 +24,7 @@ import {
 describe('native overflow dispatch and restart', () => {
   it.each([
     'live',
+    'budget-live',
     'plan-live',
     'plan-after-summary',
     'after-summary',
@@ -81,6 +83,27 @@ describe('native overflow dispatch and restart', () => {
       if (client.calls.length === failedCall || mode === 'repeated-rejection') {
         if (mode === 'partial-output') request.onDelta?.({ text: 'partial result' });
         if (mode === 'untyped-error') throw new Error('context_length_exceeded');
+        if (mode === 'budget-live')
+          // The gateway's local assessment refuses the dispatch before any
+          // provider call: the recovery must compact first, not fail the run.
+          throw new ContextCapacityError({
+            version: 'context-budget-v1',
+            inputDigest: 'sha256:fixture-input',
+            capabilityDigest: 'sha256:fixture-capacity',
+            capacity: {
+              modelId: 'catalog',
+              routeId: 'route',
+              protocol: 'openai.chat',
+              upstreamModelId: 'model',
+              contextWindowTokens: 8,
+              maxOutputTokens: 4
+            },
+            count: null,
+            reservedOutputTokens: 4,
+            availableInputTokens: 4,
+            decision: 'exceeded',
+            reason: 'input-exceeds-capacity'
+          });
         throw new ProviderHttpError('provider_context_exceeded', 400, 'Context window exceeded');
       }
       return { content: '已完成文件检查，尚未发布。', toolCalls: [] };
@@ -276,7 +299,7 @@ describe('native overflow dispatch and restart', () => {
       );
       if (recoverable)
         expect(JSON.stringify(client.calls.at(-1)!.transcript)).toContain('historical-run-summary');
-      if (mode === 'live' || mode.startsWith('after-')) {
+      if (mode === 'live' || mode === 'budget-live' || mode.startsWith('after-')) {
         expect(ledger.inputState(runId, 'input').processed).toBe(true);
         expect(JSON.stringify(client.calls.at(-1)!.transcript)).toContain('不要发布');
         expect(

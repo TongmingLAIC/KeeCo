@@ -545,15 +545,17 @@ it('keeps an actively progressing stream alive beyond the old absolute three-min
       .generate({ ...request, stream: true, onDelta: delta });
     await vi.advanceTimersByTimeAsync(0);
     expect(body).toBeDefined();
-    await vi.advanceTimersByTimeAsync(170_000);
-    body.enqueue(
-      new TextEncoder().encode(
-        JSON.stringify({ type: 'delta', delta: { reasoning: '正在分析' } }) + '\n'
-      )
+    const frame = new TextEncoder().encode(
+      JSON.stringify({ type: 'delta', delta: { reasoning: '正在分析' } }) + '\n'
     );
-    await vi.advanceTimersByTimeAsync(0);
-    expect(delta).toHaveBeenCalledOnce();
-    await vi.advanceTimersByTimeAsync(170_000);
+    // An increment every 20s re-arms the 30s per-frame idle window, so the
+    // stream outlives the old absolute three-minute limit without tripping it.
+    for (let elapsed = 20_000; elapsed <= 200_000; elapsed += 20_000) {
+      await vi.advanceTimersByTimeAsync(20_000);
+      body.enqueue(frame);
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(delta).toHaveBeenCalled();
     body.enqueue(
       new TextEncoder().encode(
         JSON.stringify({

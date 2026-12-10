@@ -60,6 +60,7 @@ import {
   type NativeContextOverflow
 } from './context-overflow.js';
 import { isProviderHttpError, ModelAuthorityError } from '@keeco/agent-runtime';
+import { ContextCapacityError } from '@keeco/agent-protocol';
 import { goalRoundInstruction, taskModeAllowsTool, taskModeInstruction } from './task-mode.js';
 import {
   currentRuntimeCatalog,
@@ -3562,21 +3563,31 @@ function attachDurableDispatch(
                   ? { status }
                   : {})
               };
-              const contextOverflow: NativeContextOverflow | undefined =
+              const recoverableOverflow =
                 chunk.reason.kind === 'error' &&
                 modelInput &&
                 modelEntered &&
                 !modelOutputObserved &&
                 !options.signal?.aborted &&
-                !hold.lost &&
-                provider?.code === 'provider_context_exceeded' &&
-                (provider.status === 400 || provider.status === 403)
+                !hold.lost;
+              const contextOverflow: NativeContextOverflow | undefined = !recoverableOverflow
+                ? undefined
+                : provider?.code === 'provider_context_exceeded' &&
+                    (provider.status === 400 || provider.status === 403)
                   ? {
                       version: 'native-context-overflow-v1',
                       requestDigest: modelInput.requestDigest,
                       status: provider.status
                     }
-                  : undefined;
+                  : // A locally assessed budget refusal (assessment exceeded, no
+                    // provider call) settles into the same recoverable state.
+                    cause instanceof ContextCapacityError
+                    ? {
+                        version: 'native-context-overflow-v1',
+                        requestDigest: modelInput.requestDigest,
+                        status: 'budget'
+                      }
+                    : undefined;
               const failedResult = {
                 ...assembler.result(),
                 finish: { ...chunk.reason, failure },
