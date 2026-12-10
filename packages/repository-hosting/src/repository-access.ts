@@ -136,6 +136,37 @@ export async function scopedRepositoryPage(
   return { repositories, page, hasMore: false };
 }
 
+const hasControlCharacter = (value: string): boolean =>
+  [...value].some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127);
+
+function parseScopedRepositoryPath(path: string): { root: string; owner: string } | null {
+  if (!path.startsWith('/repos/') || path.includes('#') || path.includes('\\')) return null;
+  const queryIndex = path.indexOf('?');
+  const pathname = queryIndex === -1 ? path : path.slice(0, queryIndex);
+  if (hasControlCharacter(pathname)) return null;
+  const segments = pathname.slice(1).split('/');
+  if (segments.length < 3 || segments[0] !== 'repos') return null;
+  let owner = '';
+  for (let i = 1; i < segments.length; i++) {
+    const segment = segments[i]!;
+    if (!segment) return null;
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(segment);
+    } catch {
+      return null;
+    }
+    if (decoded.includes('\\') || hasControlCharacter(decoded)) return null;
+    if (i <= 2) {
+      if (decoded === '.' || decoded === '..' || decoded.includes('/')) return null;
+      if (i === 1) owner = decoded;
+    } else if (decoded.split('/').some((part) => part === '.' || part === '..')) {
+      return null;
+    }
+  }
+  return { root: `/repos/${segments[1]}/${segments[2]}`, owner };
+}
+
 // A chosen path is only a lookup key. Confirm the platform ID before using
 // its credential so a deleted, renamed or transferred repository cannot inherit a grant.
 export function scopeRepositoryRequests<T extends RepositoryResponse>(
@@ -145,20 +176,16 @@ export function scopeRepositoryRequests<T extends RepositoryResponse>(
 ): RepositoryGet<T> {
   const permitted = new Map<string, AuthorizedRepository>();
   return async (path, signal) => {
-    const match = /^\/repos\/([^/?]+)\/([^/?]+)(?=\/|\?|$)/.exec(path);
-    if (!match) throw denied();
-    const root = match[0];
+    const parsed = parseScopedRepositoryPath(path);
+    if (!parsed) throw denied();
+    const { root, owner } = parsed;
     let expected = permitted.get(root);
     if (!expected) {
       const matches = (repo: AuthorizedRepository) => samePath(root, pathOf(repo.owner, repo.name));
       if (access.kind === 'gitee-selection') {
         expected = access.repositories.find(matches);
       } else {
-        for await (const repo of githubInstalledRepositories(
-          protocol,
-          get,
-          decodeURIComponent(match[1]!)
-        )) {
+        for await (const repo of githubInstalledRepositories(protocol, get, owner)) {
           if (matches(repo)) {
             expected = repo;
             break;
