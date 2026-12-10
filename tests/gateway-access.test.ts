@@ -6,11 +6,13 @@ import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import {
+  CURRENT_HASH_SCHEME,
   GatewayKeyError,
   GatewayKeyService,
   InMemoryGatewayApiKeyStore,
   PgGatewayApiKeyStore,
   hashGatewayToken,
+  legacySha256Hex,
   type GatewayApiKeyStore
 } from '@keeco/model-gateway';
 
@@ -84,6 +86,38 @@ function accessContract(name: string, make: () => Promise<GatewayApiKeyStore>): 
       );
       expect((await service.verify(rotated.token)).id).toBe(key.id);
       expect(await service.list('t1')).toHaveLength(1);
+    });
+
+    it('upgrades hashScheme to CURRENT_HASH_SCHEME when rotating a legacy-hashed personal key', async () => {
+      const store = await make();
+      const now = '2026-01-01T00:00:00.000Z';
+      await store.insert({
+        id: 'legacy-key-1',
+        tenantId: 't1',
+        userId: 'user-1',
+        name: 'imported-legacy',
+        tokenPreview: 'lk_legacy…1234',
+        tokenHash: legacySha256Hex('lk_legacy_imported_token_1234'),
+        scopes: {},
+        status: 'active',
+        expiresAt: null,
+        lastUsedAt: null,
+        revokedAt: null,
+        createdAt: now,
+        updatedAt: now,
+        serviceAccountId: null,
+        purpose: 'general',
+        appKind: 'api_key',
+        rotationDueAt: null,
+        replacementKeyId: null,
+        hashScheme: 'legacy-sha256-hex'
+      });
+      const service = new GatewayKeyService(store);
+      const rotated = await service.rotate('t1', 'legacy-key-1');
+      expect(rotated.key.hashScheme).toBe(CURRENT_HASH_SCHEME);
+      const verified = await service.verify(rotated.token);
+      expect(verified.id).toBe('legacy-key-1');
+      expect(verified.hashScheme).toBe(CURRENT_HASH_SCHEME);
     });
 
     it('scopes every operation to its tenant', async () => {
