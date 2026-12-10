@@ -90,7 +90,9 @@ async function collectFiles(includeExcluded = false) {
   for (const directory of process.argv.includes('--system')
     ? []
     : pluginClientPaths.pluginClientRoots(root)) {
-    await walk(directory, files, includeExcluded);
+    // pluginClientRoots follows platform separators; keys must stay
+    // forward-slash to match the persisted baseline on every host.
+    await walk(directory.replaceAll('\\', '/'), files, includeExcluded);
   }
   return files.sort();
 }

@@ -39,7 +39,8 @@ test('KeeCo component entry points own UI dependencies and styling', async () =>
     for (const file of await walk(path.join(root, tree))) {
       if (!/\.(tsx?|css)$/.test(file) || file.includes('.test.')) continue;
       const source = await readFile(file, 'utf8'),
-        rel = path.relative(root, file);
+        // Route rules compare forward-slash prefixes; normalize per host.
+        rel = path.relative(root, file).replaceAll('\\', '/');
       if (tree !== 'components' && /window\.(confirm|alert|prompt)\s*\(/.test(source))
         violations.push(`${rel}: native browser dialog bypasses shared overlays`);
       if (tree !== 'components' && /navigator\.clipboard|document\.execCommand\s*\(/.test(source))
@@ -102,7 +103,9 @@ test('KeeCo component entry points own UI dependencies and styling', async () =>
                   violations.push(`${rel}: use shared WorkflowFields for ${item.name.text}`);
           }
           if (tree === 'components' && spec.startsWith('.')) {
-            const target = path.relative(root, path.resolve(path.dirname(file), spec));
+            const target = path
+              .relative(root, path.resolve(path.dirname(file), spec))
+              .replaceAll('\\', '/');
             if (/^(app|admin)\//.test(target))
               violations.push(`${rel}: reverse dependency ${spec}`);
             if (rel.startsWith('components/basic/') && target.startsWith('components/advanced/'))

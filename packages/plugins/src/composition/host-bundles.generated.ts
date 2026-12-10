@@ -18925,7 +18925,7 @@ export const hostBundles: Record<
           }
         }
       },
-      digest: 'sha256:382ffdf447bc1c38a18ad4c5b5002b24c7e6091cc1eefa7141fb9bcd8391d915',
+      digest: 'sha256:a4d24d035e6c2a23c5c30caceffe7423fe2831c2685486a3068d391acfdfcbe5',
       components: [
         {
           id: 'host',
@@ -18940,6 +18940,7 @@ export const hostBundles: Record<
             'engine/catalog.json',
             'engine/host-adapter.mjs',
             'engine/portable-worker.mjs',
+            'engine/refused-image-hosts.d.mts',
             'engine/refused-image-hosts.mjs',
             'engine/video.mjs',
             'python/knowledge_subscription/__init__.py',
@@ -20009,6 +20010,13 @@ export const hostBundles: Record<
             'Ly8gVGhlIGRlc2t0b3Agc2hpcHMgdGhpcyBpbnRlcnByZXRlciBhbmQgaXRzIHB1cmUtUHl0aG9uIGRlcGVuZGVuY2llcy4gQWxsIGNyYXdsZXIKLy8gSS9PIHN0aWxsIGdvZXMgdGhyb3VnaCB0aGUgZXhpc3Rpbmcgd29ya2VyJ3MgcGVyLWNhbGwgaG9zdCBwcm90b2NvbC4KaW1wb3J0IHsgcmVhZGRpciwgcmVhZEZpbGUgfSBmcm9tICdub2RlOmZzL3Byb21pc2VzJzsKCmFzeW5jIGZ1bmN0aW9uIHJ1bldvcmtlcigpIHsKICBjb25zdCB7IGxvYWRQeW9kaWRlIH0gPSBhd2FpdCBpbXBvcnQocHJvY2Vzcy5hcmd2WzJdKTsKICBjb25zdCBweXRob24gPSBhd2FpdCBsb2FkUHlvZGlkZSgpOwogIGNvbnN0IGFzc2V0cyA9IG5ldyBVUkwoJy4uL3B5dGhvbi8nLCBpbXBvcnQubWV0YS51cmwpOwogIGZvciAoY29uc3QgbmFtZSBvZiBhd2FpdCByZWFkZGlyKG5ldyBVUkwoJ3doZWVscy8nLCBhc3NldHMpKSkgewogICAgcHl0aG9uLnVucGFja0FyY2hpdmUobmV3IFVpbnQ4QXJyYXkoYXdhaXQgcmVhZEZpbGUobmV3IFVSTCgnd2hlZWxzLycgKyBuYW1lLCBhc3NldHMpKSksICd6aXAnLCB7CiAgICAgIGV4dHJhY3REaXI6ICcvYXBwJwogICAgfSk7CiAgfQogIGZvciAoY29uc3QgcGtnIG9mIFsna25vd2xlZGdlX3N1YnNjcmlwdGlvbicsICd0ZWNoX25ld3MnXSkgewogICAgcHl0aG9uLkZTLm1rZGlyVHJlZSgnL2FwcC8nICsgcGtnKTsKICAgIGZvciAoY29uc3QgbmFtZSBvZiBhd2FpdCByZWFkZGlyKG5ldyBVUkwocGtnICsgJy8nLCBhc3NldHMpKSkgewogICAgICBpZiAoIW5hbWUuZW5kc1dpdGgoJy5weScpICYmIG5hbWUgIT09ICdzb3VyY2VzLmpzb24nKSBjb250aW51ZTsKICAgICAgcHl0aG9uLkZTLndyaXRlRmlsZSgKICAgICAgICAnL2FwcC8nICsgcGtnICsgJy8nICsgbmFtZSwKICAgICAgICBhd2FpdCByZWFkRmlsZShuZXcgVVJMKHBrZyArICcvJyArIG5hbWUsIGFzc2V0cykpCiAgICAgICk7CiAgICB9CiAgfQogIHB5dGhvbi5nbG9iYWxzLnNldCgKICAgICd3b3JrZXJfbW9kdWxlJywKICAgIHByb2Nlc3MuYXJndlszXSA9PT0gJ2tub3dsZWRnZV9zdWJzY3JpcHRpb24uc291cmNlX3dvcmtlcicKICAgICAgPyAna25vd2xlZGdlX3N1YnNjcmlwdGlvbi5zb3VyY2Vfd29ya2VyJwogICAgICA6ICdrbm93bGVkZ2Vfc3Vic2NyaXB0aW9uLndvcmtlcicKICApOwogIHB5dGhvbi5ydW5QeXRob24oYAppbXBvcnQgaHR0cC5jbGllbnQsIHN5cywgcnVucHkKIyBUaGUgY3Jhd2xlciBzdWJjbGFzc2VzIEhUVFBTQ29ubmVjdGlvbiBhdCBpbXBvcnQgdGltZS4gSXRzIGFjdHVhbCB0cmFuc3BvcnQgaXMKIyBpbmplY3RlZCBieSB0aGUgd29ya2VyOyBkaXJlY3QgUHl0aG9uIEhUVFBTIG11c3QgbmV2ZXIgb3BlbiBhIHNvY2tldC4KY2xhc3MgSG9zdE9ubHlIVFRQU0Nvbm5lY3Rpb246CiAgICBkZWYgX19pbml0X18oc2VsZiwgKmFyZ3MsICoqa3dhcmdzKToKICAgICAgICByYWlzZSBPU0Vycm9yKCJVc2UgdGhlIGhvc3QgbmV0d29yayBwb3J0IikKaHR0cC5jbGllbnQuSFRUUFNDb25uZWN0aW9uID0gSG9zdE9ubHlIVFRQU0Nvbm5lY3Rpb24Kc3lzLnBhdGguaW5zZXJ0KDAsICcvYXBwJykKcnVucHkucnVuX21vZHVsZSh3b3JrZXJfbW9kdWxlLCBydW5fbmFtZT0nX19tYWluX18nKQpgKTsKfQoKcnVuV29ya2VyKCkuY2F0Y2goKCkgPT4gewogIC8vIFdvcmtlciBmYWlsdXJlcyBhcmUgcmVwb3J0ZWQgdG8gdGhlIGhvc3Qgb3ZlciBpdHMgYm91bmRlZCBzdGRvdXQgcHJvdG9jb2wuCiAgcHJvY2Vzcy5leGl0Q29kZSA9IDE7Cn0pOwo=',
           digest: 'sha256:54b213a05a225a50907bcc9b95bf195c36d929310da4b8b9cb0ca67da2c1a1a2',
           mediaType: 'text/javascript'
+        },
+        {
+          path: 'engine/refused-image-hosts.d.mts',
+          content:
+            'ZXhwb3J0IHR5cGUgUmVmdXNlZEltYWdlSG9zdHMgPSBSZWNvcmQ8c3RyaW5nLCBzdHJpbmdbXT4gfCBudWxsIHwgdW5kZWZpbmVkOwoKZXhwb3J0IGZ1bmN0aW9uIHJlZnVzZWRJbWFnZUhvc3RMaW5lcygKICByZWZ1c2VkOiBSZWZ1c2VkSW1hZ2VIb3N0cwopOiBBcnJheTxbaG9zdDogc3RyaW5nLCBzb3VyY2VzOiBzdHJpbmdbXV0+OwpleHBvcnQgZnVuY3Rpb24gcmVmdXNlZEltYWdlSG9zdFF1ZXN0aW9uKHdoYXQ6IHN0cmluZywgaG9zdDogc3RyaW5nLCBuYW1lczogc3RyaW5nW10pOiBzdHJpbmc7CmV4cG9ydCBmdW5jdGlvbiBkZWxpdmVyZWRTdW1tYXJ5KAogIHdoYXQ6IHN0cmluZywKICB0aXRsZTogc3RyaW5nLAogIGl0ZW1Db3VudDogbnVtYmVyLAogIHNvdXJjZXM6IHN0cmluZ1tdCik6IHN0cmluZzsKZXhwb3J0IGZ1bmN0aW9uIHJlZnVzZWRJbWFnZUhvc3RzTm90aWNlKAogIHJlZnVzZWQ6IFJlZnVzZWRJbWFnZUhvc3RzLAogIHdoYXQ/OiBzdHJpbmcsCiAgc3VtbWFyeT86IHN0cmluZwopOiBzdHJpbmc7Cg==',
+          digest: 'sha256:a66d397a49a0388fb31d6519f8f20acdb2e7ca43b971235c8ea66c81f1134824',
+          mediaType: 'application/octet-stream'
         },
         {
           path: 'engine/refused-image-hosts.mjs',

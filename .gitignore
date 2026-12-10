@@ -115,7 +115,7 @@ apps/mobile/dist-ui/
 .zcode/
 
 # Local-managed working areas (not part of the repository)
-/worktrees/
-/archive/
+/.manager/
+
 /.playwright-mcp/
 /.runtime/

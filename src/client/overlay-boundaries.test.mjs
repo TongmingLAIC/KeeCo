@@ -76,7 +76,9 @@ test('applications delegate all overlay sizing and layout to shared components',
     ...pluginClientPaths.clientPluginRoots(root)
   ]) {
     for (const file of await walk(path.join(root, dir))) {
-      const rel = path.relative(root, file);
+      // Owner keys are authored with forward slashes; normalize the platform
+      // separators so the exemption matches on every host.
+      const rel = path.relative(root, file).replaceAll('\\', '/');
       if (!file.endsWith('.tsx') || file.includes('.test.') || owners.has(rel)) continue;
       const source = await readFile(file, 'utf8');
       for (const reason of overrides(source)) violations.push(`${rel}: ${reason}`);
