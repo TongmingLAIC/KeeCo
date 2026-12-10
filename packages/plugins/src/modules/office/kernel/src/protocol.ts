@@ -548,6 +548,25 @@ export interface SetElementOrderCommand {
   order: 'forward' | 'backward' | 'front' | 'back';
 }
 
+/** Wrap two or more sibling shapes/pictures/tables/charts on one slide into a
+ * new group. Children keep their absolute positions: the group frame is their
+ * bounding box and its child coordinate space equals that box. */
+export interface GroupElementsCommand {
+  type: 'groupElements';
+  slideId: string;
+  elementIds: string[];
+  /** Optional name for the new group. */
+  name?: string;
+}
+
+/** Dissolve one group, lifting its direct children to the group's parent with
+ * absolute positions preserved. A group holding a nested group is rejected so
+ * every lifted child is a plain shape. */
+export interface UngroupElementCommand {
+  type: 'ungroupElement';
+  elementId: string;
+}
+
 export type DocumentCommand =
   | ReplaceTextCommand
   | ReplaceAllTextCommand
@@ -589,7 +608,9 @@ export type DocumentCommand =
   | InsertDrawingCommand
   | InsertTextBoxCommand
   | DeleteElementCommand
-  | SetElementOrderCommand;
+  | SetElementOrderCommand
+  | GroupElementsCommand
+  | UngroupElementCommand;
 
 export const COMMAND_REGISTRY: Record<
   DocumentCommand['type'],
@@ -792,6 +813,16 @@ export const COMMAND_REGISTRY: Record<
     edit: true,
     description:
       'Restack one ungrouped shape, picture, table or chart in its slide z-order: forward/backward move one step, front/back jump to the top or bottom.'
+  },
+  groupElements: {
+    edit: true,
+    description:
+      'Wrap two or more sibling shapes, pictures, tables or charts on one slide into a new group. Every elementId must be a top-level element of slideId; children keep their absolute positions and the group frame is their bounding box.'
+  },
+  ungroupElement: {
+    edit: true,
+    description:
+      'Dissolve one group, lifting its direct children to the group parent with absolute positions preserved. A group that contains a nested group is rejected.'
   }
 };
 

@@ -177,6 +177,8 @@ export function OfficePptAdvancedTools({
   onAlign,
   alignDisabled,
   alignCount,
+  onGroup,
+  onUngroup,
   backgroundAction,
   slideSize,
   onSlideSize,
@@ -231,6 +233,10 @@ export function OfficePptAdvancedTools({
   onAlign?: (kind: PptAlignKind) => void;
   alignDisabled?: boolean;
   alignCount?: number;
+  /** Group the multi-selection; absent keeps 组合 as a roadmap item. */
+  onGroup?: () => void;
+  /** Dissolve the selected group; absent keeps 取消组合 as a roadmap item. */
+  onUngroup?: () => void;
   backgroundAction?: ReactNode;
   slideSize?: 'standard' | 'widescreen';
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
@@ -375,6 +381,8 @@ export function OfficePptAdvancedTools({
             onAlign={onAlign}
             alignDisabled={alignDisabled}
             alignCount={alignCount}
+            onGroup={onGroup}
+            onUngroup={onUngroup}
             presentDisabled={locked || Boolean(session.dirty) || !onPresent}
             onPresent={onPresent}
           />
@@ -443,6 +451,8 @@ export function OfficePptAdvancedTools({
                     onAlign={onAlign}
                     alignDisabled={alignDisabled}
                     alignCount={alignCount}
+                    onGroup={onGroup}
+                    onUngroup={onUngroup}
                   />
                 ) : null}
                 <OfficePendingCommand label={interfaceCopy('动画')} icon={WandSparkles} />

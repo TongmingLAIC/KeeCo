@@ -81,6 +81,7 @@ import {
   writeZip,
   type ParsedZip
 } from './zip.js';
+import { applyGroupElements, applyUngroupElement } from './group-ops.js';
 import {
   applyDeleteElement,
   applyElementOrder,
@@ -1492,7 +1493,13 @@ export function applyCommands(
       // saved revision, never replay a destructive command.
       commandInverses =
         command.type === 'insertTableColumn'
-          ? [{ type: 'deleteTableColumn', elementId: command.elementId, column: command.column + 1 }]
+          ? [
+              {
+                type: 'deleteTableColumn',
+                elementId: command.elementId,
+                column: command.column + 1
+              }
+            ]
           : [];
     } else if (command.type === 'setTableCell') {
       applySetTableCell(parts, model, command);
@@ -1550,6 +1557,10 @@ export function applyCommands(
       applyDeleteElement(parts, model, command);
     } else if (command.type === 'setElementOrder') {
       applyElementOrder(parts, model, command);
+    } else if (command.type === 'groupElements') {
+      applyGroupElements(parts, model, command);
+    } else if (command.type === 'ungroupElement') {
+      applyUngroupElement(parts, model, command);
     }
     model = projectDocument(parts, host, opened.sourceDigest);
     if (command.type === 'insertSlide' || command.type === 'duplicateSlide') {
@@ -2431,6 +2442,36 @@ function assertF2(
         !allocated[command.clientRef]
       )
         return 'fail';
+    }
+    if (command.type === 'groupElements') {
+      // One new group must exist and every requested element must now be its child.
+      const groups = model.slides.flatMap((slide) =>
+        slide.elements.filter((element) => element.kind === 'group')
+      );
+      const beforeGroupIds = new Set(
+        before.slides.flatMap((slide) =>
+          slide.elements.filter((element) => element.kind === 'group').map((item) => item.elementId)
+        )
+      );
+      const created = groups.find((group) => !beforeGroupIds.has(group.elementId));
+      if (!created) return 'fail';
+      const children = new Set(
+        model.slides
+          .flatMap((slide) => slide.elements)
+          .filter((element) => element.parentId === created.elementId)
+          .map((element) => element.elementId)
+      );
+      if (command.elementIds.some((id) => !children.has(id))) return 'fail';
+    }
+    if (command.type === 'ungroupElement') {
+      // The group must be gone and no element may still point at it as parent.
+      const stillGrouped = model.slides.some((slide) =>
+        slide.elements.some((element) => element.elementId === command.elementId)
+      );
+      const orphans = model.slides.some((slide) =>
+        slide.elements.some((element) => element.parentId === command.elementId)
+      );
+      if (stillGrouped || orphans) return 'fail';
     }
   }
   return 'pass';

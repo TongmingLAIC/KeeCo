@@ -142,6 +142,8 @@ export function OfficePptCompactTools({
   onAlign,
   alignDisabled,
   alignCount,
+  onGroup,
+  onUngroup,
   presentDisabled,
   onPresent
 }: {
@@ -175,6 +177,8 @@ export function OfficePptCompactTools({
   onAlign?: (kind: PptAlignKind) => void;
   alignDisabled?: boolean;
   alignCount?: number;
+  onGroup?: () => void;
+  onUngroup?: () => void;
   presentDisabled: boolean;
   onPresent?: (fromStart: boolean) => void;
 }) {
@@ -304,6 +308,8 @@ export function OfficePptCompactTools({
             onAlign={onAlign}
             alignDisabled={alignDisabled}
             alignCount={alignCount}
+            onGroup={onGroup}
+            onUngroup={onUngroup}
             inline
           />
           <OfficePendingCommand label={interfaceCopy('切换')} icon={ArrowRightLeft} />
