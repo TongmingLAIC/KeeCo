@@ -175,7 +175,7 @@ vi.mock('./SessionTimeline', () => ({
         const item = mocks.view.state.items[id];
         return (
           <div key={id}>
-            {id === 'project-file-call' && item ? (
+            {id.startsWith('project-file-call') && item ? (
               <RunTree item={item} projectId={mocks.view.state.session?.projectId} />
             ) : (
               renderInteraction?.(id)
@@ -356,14 +356,14 @@ it.each([
       return;
     }
     if (tab === 'index.ts') {
-      // PR2: files open inside the editor container. Its container tab is selected
+      // PR2: files open inside the files container. Its container tab is selected
       // on the strip and the file shows up as the selected nested tab beneath it.
-      expect(
-        (await screen.findByRole('tab', { name: '编辑器' })).getAttribute('aria-selected')
-      ).toBe('true');
-      expect(
-        (await screen.findByRole('tab', { name: tab })).getAttribute('aria-selected')
-      ).toBe('true');
+      expect((await screen.findByRole('tab', { name: '文件' })).getAttribute('aria-selected')).toBe(
+        'true'
+      );
+      expect((await screen.findByRole('tab', { name: tab })).getAttribute('aria-selected')).toBe(
+        'true'
+      );
     } else
       expect((await screen.findByRole('tab', { name: tab })).getAttribute('aria-selected')).toBe(
         'true'
@@ -382,6 +382,49 @@ it.each([
       expect(screen.getByLabelText('Git 文件').textContent).toBe(JSON.stringify({ path, staged }));
   }
 );
+
+it('appends each opened project file as its own sub tab inside the files container', async () => {
+  mocks.view.state.session!.projectId = 'project-one';
+  mocks.view.state.itemOrder = ['src/index.ts', 'src/util.ts'].map((path, index) => {
+    const itemId = `project-file-call-${index}`;
+    mocks.view.state.items[itemId] = {
+      itemId,
+      sessionId: 'session-one',
+      kind: 'call',
+      parentItemId: null,
+      revision: 1,
+      throughCursor: 'cursor',
+      audience: 'members',
+      payload: {
+        tool: 'project.files.read',
+        status: 'succeeded',
+        receipt: {
+          parameters: { path },
+          output: {
+            isError: false,
+            value: { path, text: 'Recorded file contents from this run' }
+          }
+        }
+      }
+    };
+    return itemId;
+  });
+  mocks.getProjectWorkspace.mockResolvedValue({
+    state: null,
+    status: { branch: 'main', dirtyFiles: 0, entries: [], entriesTruncated: false, exitCode: 0 }
+  });
+  open();
+  fireEvent.click(await screen.findByRole('button', { name: 'src/index.ts' }));
+  expect((await screen.findByRole('tab', { name: 'index.ts' })).getAttribute('aria-selected')).toBe(
+    'true'
+  );
+  fireEvent.click(await screen.findByRole('button', { name: 'src/util.ts' }));
+  const first = await screen.findByRole('tab', { name: 'index.ts' });
+  const second = await screen.findByRole('tab', { name: 'util.ts' });
+  // The first file keeps its own sub tab; the newly opened file is selected.
+  expect(first.getAttribute('aria-selected')).toBe('false');
+  expect(second.getAttribute('aria-selected')).toBe('true');
+});
 
 it('summarizes the running checklist and the members above the composer', async () => {
   const entry = (itemId: string, kind: string, payload: unknown) => ({

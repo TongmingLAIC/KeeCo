@@ -1,13 +1,10 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  BrowserContainerView,
-  EditorContainerView,
-  TerminalContainerView
-} from './ContainerViews';
+import { BrowserContainerView, EditorContainerView, TerminalContainerView } from './ContainerViews';
 import type {
   BrowserContainerLayout,
   EditorContainerLayout,
+  EditorSubTab,
   TerminalContainerLayout,
   TerminalSubTab
 } from './workspaceTabStorage';
@@ -37,7 +34,7 @@ vi.mock('./WorkspaceResourceContributions', async (importOriginal) => {
   };
 });
 afterEach(() => localStorage.clear());
-const file = (key: string, path: string): SessionTab => ({
+const file = (key: string, path: string): EditorSubTab => ({
   key,
   kind: 'project-file',
   title: path,
@@ -52,9 +49,7 @@ const terminal = (id: string): TerminalSubTab => ({
   version: 1,
   title: 'zsh'
 });
-const editorContainer = (
-  overrides?: Partial<EditorContainerLayout>
-): EditorContainerLayout => ({
+const editorContainer = (overrides?: Partial<EditorContainerLayout>): EditorContainerLayout => ({
   subTabs: [file('a', 'main.ts'), file('b', 'util.ts')],
   activeSub: 'a',
   tree: {},
@@ -107,7 +102,7 @@ it('renders the editor sub strip with selection, close and dock layout controls'
   const setTree = vi.fn();
   const setTerminalPanel = vi.fn();
   renderEditor(editorContainer(), { onSelect, onClose, setTree, setTerminalPanel });
-  const tabs = within(screen.getByRole('tablist', { name: '编辑器标签页' })).getAllByRole('tab');
+  const tabs = within(screen.getByRole('tablist', { name: '文件标签页' })).getAllByRole('tab');
   expect(tabs.map((tab) => tab.getAttribute('aria-label'))).toEqual(['main.ts', 'util.ts']);
   expect(tabs[0]!.getAttribute('aria-selected')).toBe('true');
   fireEvent.click(screen.getByRole('tab', { name: 'util.ts' }));
@@ -126,13 +121,33 @@ it('renders the editor sub strip with selection, close and dock layout controls'
   fireEvent.click(screen.getAllByRole('button', { name: '收起终端面板' })[0]!);
   expect(setTerminalPanel).toHaveBeenCalledWith({ open: false });
 });
-it('hides the file tree without file tabs or when collapsed, and shows the expand control', () => {
+it('keeps the file tree docked with an empty editor area, and collapses it on demand', () => {
   const view = renderEditor(editorContainer({ subTabs: [] }));
-  expect(screen.queryByRole('button', { name: '隐藏文件树' })).toBeNull();
+  expect(screen.getByRole('button', { name: '隐藏文件树' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '新建文件' })).toBeTruthy();
   view.unmount();
   renderEditor(editorContainer({ tree: { collapsed: true } }));
-  expect(screen.queryByRole('tablist', { name: '编辑器标签页' })).toBeTruthy();
+  expect(screen.queryByRole('tablist', { name: '文件标签页' })).toBeTruthy();
   expect(screen.getByRole('button', { name: '显示文件树' })).toBeTruthy();
+});
+it('opens the document chooser from the plus control on the file strip', () => {
+  const onNewFile = vi.fn();
+  render(
+    <EditorContainerView
+      container={editorContainer()}
+      projectId="p"
+      renderTab={() => <p>内容</p>}
+      scopeToken={{}}
+      onSelectSub={() => {}}
+      onCloseSub={() => {}}
+      onReorderSub={() => {}}
+      setTree={() => {}}
+      setTerminalPanel={() => {}}
+      onNewFile={onNewFile}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '打开文件' }));
+  expect(onNewFile).toHaveBeenCalledTimes(1);
 });
 it('drives the terminal panel visibility from the stored open state and sub pages', () => {
   const view = renderEditor(
@@ -141,9 +156,7 @@ it('drives the terminal panel visibility from the stored open state and sub page
   expect(screen.queryByRole('tablist', { name: '终端标签页' })).toBeNull();
   expect(screen.getByRole('button', { name: '展开终端面板' })).toBeTruthy();
   view.unmount();
-  renderEditor(
-    editorContainer({ terminalPanel: { open: true, subTabs: [], activeSub: null } })
-  );
+  renderEditor(editorContainer({ terminalPanel: { open: true, subTabs: [], activeSub: null } }));
   expect(screen.queryByRole('tablist', { name: '终端标签页' })).toBeNull();
 });
 it('renders the browser sub strip with selection and forwards nested pages', () => {

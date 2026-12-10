@@ -13,7 +13,7 @@ export function workspaceTabLabel(tab: SessionTab, tabs: SessionTab[]) {
     git: '源代码管理',
     'project-files': '文件',
     'project-environment': '项目依赖',
-    'editor-container': '编辑器',
+    'editor-container': '文件',
     'browser-container': '浏览器',
     'terminal-container': '终端'
   };
@@ -24,12 +24,15 @@ export function workspaceTabLabel(tab: SessionTab, tabs: SessionTab[]) {
   const source = fixed[tab.kind];
   if (
     source &&
-    [
-      source,
-      interfaceCopy(source, {}, 'zh-CN'),
-      interfaceCopy(source, {}, 'en-US'),
-      ...(tab.kind === 'computer' ? ['Computer Use'] : [])
-    ].includes(tab.title)
+    // Container titles are managed placeholders; legacy storage may still carry the
+    // retired 编辑器 title, so the files container label never falls back to it.
+    (tab.kind === 'editor-container' ||
+      [
+        source,
+        interfaceCopy(source, {}, 'zh-CN'),
+        interfaceCopy(source, {}, 'en-US'),
+        ...(tab.kind === 'computer' ? ['Computer Use'] : [])
+      ].includes(tab.title))
   ) {
     const label = interfaceCopy(source);
     return { label, description: label };

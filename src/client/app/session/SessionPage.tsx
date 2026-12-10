@@ -519,26 +519,17 @@ function SessionPageContent() {
   const projectOpen = useMemo(() => {
     const openProjectFile: ProjectFileHost['openProjectFile'] = (id, path, options) => {
       pendingProjectChange.current?.abort();
-      const preview = latestTabs.current.tabs.find(
-        (tab) => tab.kind === 'project-file' && tab.preview
-      );
-      openTab(
-        {
-          key: projectFileTabKey(id, path, options?.revision),
-          kind: 'project-file',
-          projectId: id,
-          path,
-          title: path.split('/').at(-1) || path,
-          ...(options?.preview ? { preview: true } : {}),
-          ...(options?.revision ? { revision: options.revision } : {})
-        },
-        {
-          replacePreviewKey:
-            options?.preview && preview && workspaceGuards.canReplacePreview(preview.key)
-              ? preview.key
-              : undefined
-        }
-      );
+      // Each opened file takes its own sub tab (browser-tab semantics): the same
+      // file still focuses its existing tab, different files append instead of
+      // replacing a shared preview tab.
+      openTab({
+        key: projectFileTabKey(id, path, options?.revision),
+        kind: 'project-file',
+        projectId: id,
+        path,
+        title: path.split('/').at(-1) || path,
+        ...(options?.revision ? { revision: options.revision } : {})
+      });
     };
     const openGit = (projectId: string, focus?: { path: string; staged: boolean }) => {
       pendingProjectChange.current?.abort();
@@ -586,16 +577,10 @@ function SessionPageContent() {
           materialId,
           title
         }),
-      openProjectFiles: (id: string) =>
-        openTab({
-          key: `project-files:${id}`,
-          kind: 'project-files',
-          projectId: id,
-          title:
-            latestTabs.current.tabs.find(
-              (tab) => tab.kind === 'project-files' && tab.projectId === id
-            )?.title ?? interfaceCopy('文件')
-        }),
+      openProjectFiles: () => {
+        // The files page folded into the files container: one entry, tree plus editor.
+        latestTabs.current.openFilesContainer();
+      },
       openGit,
       openEnvironment: (id: string) =>
         openTab({
@@ -633,19 +618,13 @@ function SessionPageContent() {
             .map((tab) => tab.key)
         )
     };
-  }, [openTab, workspaceGuards.canReplacePreview, workspaceGuards.canClose]);
+  }, [openTab, workspaceGuards.canClose]);
   const setProjectFilesOpener = layout?.setProjectFilesOpener;
+  const openFilesContainer = tabs.openFilesContainer;
   useEffect(() => {
-    setProjectFilesOpener?.((id, name) =>
-      openTab({
-        key: `project-files:${id}`,
-        kind: 'project-files',
-        projectId: id,
-        title: interfaceCopy('{{v0}} · 文件', { v0: name })
-      })
-    );
+    setProjectFilesOpener?.(() => openFilesContainer());
     return () => setProjectFilesOpener?.(undefined);
-  }, [setProjectFilesOpener, openTab]);
+  }, [setProjectFilesOpener, openFilesContainer]);
   const changesOpen = tabs.active === 'changes';
   const setChangesOpen = useCallback(
     (open: boolean) => {
@@ -842,18 +821,18 @@ function SessionPageContent() {
   };
   /** Nested containers close through a confirmation listing their sub pages. */
   const [containerClose, setContainerClose] = useState<{
+    containerKeys: string[];
     subTabs: SessionTab[];
     others: string[];
   }>();
   const closeSelectedTabs = async (keys: string[]) => {
-    const containerKeys = keys.filter(
+    const containerKeys: string[] = keys.filter(
       (key) =>
-        key === editorContainerKey ||
-        key === browserContainerKey ||
-        key === terminalContainerKey
+        key === editorContainerKey || key === browserContainerKey || key === terminalContainerKey
     );
     if (containerKeys.length) {
       setContainerClose({
+        containerKeys,
         subTabs: containerKeys.flatMap((key) => tabs.closeContainer(key)?.subTabs ?? []),
         others: keys.filter((key) => !containerKeys.includes(key))
       });
@@ -865,9 +844,14 @@ function SessionPageContent() {
     const pending = containerClose;
     setContainerClose(undefined);
     if (!pending) return;
-    if (pending.subTabs.length)
-      void closeSelectedTabsFlat(pending.subTabs.map((tab) => tab.key));
+    if (pending.subTabs.length) void closeSelectedTabsFlat(pending.subTabs.map((tab) => tab.key));
     if (pending.others.length) void closeSelectedTabsFlat(pending.others);
+    // Drop the ensured container state itself, or the empty container would
+    // materialize its placeholder tab right back onto the strip.
+    for (const key of pending.containerKeys)
+      tabs.clearContainer(
+        key === editorContainerKey ? 'editor' : key === browserContainerKey ? 'browser' : 'terminal'
+      );
   };
   const closeSelectedTabsFlat = async (keys: string[]) => {
     const approved = await approvedTabCloses(keys, async (key) => {
@@ -1425,6 +1409,7 @@ function SessionPageContent() {
           onReorderSub={tabs.reorderSub}
           setTree={tabs.setEditorTree}
           setTerminalPanel={tabs.setTerminalPanel}
+          onNewFile={() => setOpenDocument({})}
         />
       );
     }
@@ -1645,17 +1630,7 @@ function SessionPageContent() {
           interactionResourcesAvailable={interactionResourcesAvailable}
           onOpen={(kind) => openTool(kind, { replaceTab })}
           onOpenFile={() => setOpenDocument({ replaceTab })}
-          onOpenProjectFiles={
-            selectedProject
-              ? () =>
-                  openFromGuide({
-                    key: `project-files:${selectedProject}`,
-                    kind: 'project-files',
-                    projectId: selectedProject,
-                    title: interfaceCopy('文件')
-                  })
-              : undefined
-          }
+          onOpenProjectFiles={selectedProject ? () => tabs.openFilesContainer() : undefined}
           onOpenProjectChanges={
             selectedProject
               ? () =>
@@ -1939,9 +1914,7 @@ function SessionPageContent() {
       {layout && !automationAuthoring ? (
         <ControlButton
           htmlType="button"
-          className={
-            mobile ? 'sess-icon-button mobile-navigation-trigger' : 'sess-icon-button'
-          }
+          className={mobile ? 'sess-icon-button mobile-navigation-trigger' : 'sess-icon-button'}
           aria-label={interfaceCopy(layout.historyOpen ? '收起导航' : '展开导航')}
           aria-expanded={layout.historyOpen}
           onClick={layout.toggleHistory}
@@ -2574,10 +2547,7 @@ function SessionPageContent() {
                 <ControlButton onClick={() => setContainerClose(undefined)}>
                   {interfaceCopy('取消')}
                 </ControlButton>
-                <ControlButton
-                  htmlType="button"
-                  onClick={() => confirmContainerClose()}
-                >
+                <ControlButton htmlType="button" onClick={() => confirmContainerClose()}>
                   {interfaceCopy('全部关闭')}
                 </ControlButton>
               </div>

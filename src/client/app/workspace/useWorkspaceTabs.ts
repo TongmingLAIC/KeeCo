@@ -13,6 +13,7 @@ import {
   projectWorkspaceView,
   readWorkspaceLayout,
   terminalContainerKey,
+  workspaceContainerPlaceholder,
   workspaceSubRoute,
   writeWorkspaceLayout,
   type BrowserSubTab,
@@ -152,7 +153,10 @@ function sameDocumentTab(left: SessionTab, right: SessionTab): boolean {
     return left.file.documentId === right.file.documentId;
   return Boolean(left.file.attachmentId && left.file.attachmentId === right.file.attachmentId);
 }
-function closedAttribution(tab: SessionTab): { container?: WorkspaceContainerKey; panel?: 'terminal' } {
+function closedAttribution(tab: SessionTab): {
+  container?: WorkspaceContainerKey;
+  panel?: 'terminal';
+} {
   const route = workspaceSubRoute(tab);
   if (!route) return {};
   return { container: route.container, ...(route.panel ? { panel: route.panel } : {}) };
@@ -283,10 +287,20 @@ export function useWorkspaceTabs(
           previous.lastActive,
           previous.containers
         );
-        const base = { ...previous, tabs: view.tabs, active: view.active, lastActive: view.lastActive };
+        const base = {
+          ...previous,
+          tabs: view.tabs,
+          active: view.active,
+          lastActive: view.lastActive
+        };
         const draft = updater(base);
         if (draft === base) return previous;
-        const next = normalizeWorkspaceView(draft.tabs, draft.active, draft.lastActive, draft.containers);
+        const next = normalizeWorkspaceView(
+          draft.tabs,
+          draft.active,
+          draft.lastActive,
+          draft.containers
+        );
         return {
           ...draft,
           tabs: next.tabs,
@@ -731,6 +745,12 @@ export function useWorkspaceTabs(
           ? previous
           : {
               ...previous,
+              // The files container is a visible surface: ensuring it also puts its
+              // placeholder on the strip, which keeps the container across updates.
+              tabs:
+                kind === 'editor'
+                  ? [...previous.tabs, workspaceContainerPlaceholder('editor')]
+                  : previous.tabs,
               containers: {
                 ...previous.containers,
                 ...(kind === 'editor'
@@ -743,9 +763,27 @@ export function useWorkspaceTabs(
       ),
     [update]
   );
+  /** Drops an ensured container so its placeholder leaves the strip with it. */
+  const clearContainer = useCallback(
+    (kind: WorkspaceContainerKey) =>
+      update((previous) => {
+        if (!previous.containers[kind]) return previous;
+        const containers = { ...previous.containers };
+        delete containers[kind];
+        return { ...previous, containers };
+      }),
+    [update]
+  );
+  /** Single entry to the unified files container: ensures it, then selects it. */
+  const openFilesContainer = useCallback(() => {
+    ensureContainer('editor');
+    select(editorContainerKey);
+  }, [ensureContainer, select]);
   /** Query for the PR2 confirm dialog: the nested tabs a container close would dismiss. */
   const closeContainer = useCallback(
-    (key: string): { container: WorkspaceContainerKey; subTabs: SessionTab[]; keys: string[] } | undefined => {
+    (
+      key: string
+    ): { container: WorkspaceContainerKey; subTabs: SessionTab[]; keys: string[] } | undefined => {
       const containers = liveState.current.containers;
       if (key === 'editor-container') {
         const editor = containers.editor;
@@ -789,9 +827,7 @@ export function useWorkspaceTabs(
               ...editor,
               tree: {
                 ...editor.tree,
-                ...(patch.width !== undefined &&
-                Number.isFinite(patch.width) &&
-                patch.width > 0
+                ...(patch.width !== undefined && Number.isFinite(patch.width) && patch.width > 0
                   ? { width: patch.width }
                   : {}),
                 ...(patch.collapsed === undefined ? {} : { collapsed: patch.collapsed })
@@ -817,7 +853,8 @@ export function useWorkspaceTabs(
               terminalPanel: {
                 ...editor.terminalPanel,
                 ...patch,
-                ...(patch.height === undefined || (Number.isFinite(patch.height) && patch.height > 0)
+                ...(patch.height === undefined ||
+                (Number.isFinite(patch.height) && patch.height > 0)
                   ? {}
                   : { height: undefined })
               }
@@ -872,6 +909,8 @@ export function useWorkspaceTabs(
     restoreClosedSub,
     updateSubLocation,
     ensureContainer,
+    openFilesContainer,
+    clearContainer,
     closeContainer,
     setEditorTree,
     setTerminalPanel,

@@ -4860,7 +4860,7 @@ it('routes a Web ops dock dispatch through the composition owner into the submit
     controlVersion: 1,
     operations: ['appweave.capture']
   };
-  let dispatch: ((text: string, attach?: unknown) => void) | undefined;
+  let dispatch: import('../../shared/pluginUI/index').SurfaceProps['composerPrefill'];
   function StubDock({ composerPrefill }: import('../../shared/pluginUI/index').SurfaceProps) {
     useEffect(() => {
       dispatch = composerPrefill;

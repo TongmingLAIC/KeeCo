@@ -883,3 +883,11 @@
   overflow-wrap: anywhere;
   min-width: 0;
 }
+.sess-project-delete-list {
+  margin: var(--keeco-space-2) 0;
+  padding-inline-start: var(--keeco-space-5);
+}
+.sess-project-delete-confirm {
+  display: grid;
+  gap: var(--keeco-space-1);
+}

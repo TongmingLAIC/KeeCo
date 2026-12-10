@@ -20,7 +20,8 @@ import {
   Pin,
   PinOff,
   Plus,
-  Settings
+  Settings,
+  Trash2
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import type { ProjectView } from '@keeco/contracts';
@@ -31,6 +32,7 @@ import {
   projectManagementHref,
   updateProject
 } from '@keeco/plugins/projects/client/projectApi';
+import { ProjectDeleteDialog } from './ProjectDeleteDialog';
 import { projectMessage } from './ProjectControls';
 import { useSharedSessionLayout } from './SessionLayout';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
@@ -63,6 +65,7 @@ export function ProjectActionsMenu({
   const [modal, modalHolder] = Modal.useModal();
   const [open, setOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [name, setName] = useState(project.name);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -192,6 +195,13 @@ export function ProjectActionsMenu({
                 ),
               danger: project.lifecycle === 'active',
               disabled: busy
+            },
+            {
+              key: 'delete',
+              label: interfaceCopy('删除项目'),
+              icon: <Trash2 size={14} aria-hidden />,
+              danger: true,
+              disabled: busy
             }
           ],
           onClick: ({ key }) => {
@@ -240,6 +250,7 @@ export function ProjectActionsMenu({
                   onOk: () => save({ lifecycle: 'archived' })
                 });
             }
+            if (key === 'delete') setDeleting(true);
           }
         }}
       >
@@ -309,6 +320,16 @@ export function ProjectActionsMenu({
           ) : null}
         </div>
       </Modal>
+      {deleting ? (
+        <ProjectDeleteDialog
+          project={project}
+          onClose={() => setDeleting(false)}
+          onDeleted={() => {
+            setDeleting(false);
+            navigate('/projects');
+          }}
+        />
+      ) : null}
     </>
   );
 }

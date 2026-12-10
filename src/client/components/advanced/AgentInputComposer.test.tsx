@@ -1483,7 +1483,9 @@ describe('AgentInputComposer', () => {
     const menu = await screen.findByRole('listbox', { name: '选择智能体' });
     const option = within(menu).getByRole('option', { name: /财务助手/ });
     expect(
-      within(menu).getByRole('option', { name: /信息核验助手/ }).getAttribute('aria-selected')
+      within(menu)
+        .getByRole('option', { name: /信息核验助手/ })
+        .getAttribute('aria-selected')
     ).toBe('false');
     fireEvent.click(option);
     expect(onParticipantsChange).toHaveBeenCalledWith([
@@ -1511,9 +1513,7 @@ describe('AgentInputComposer', () => {
     expect(trigger.textContent).toContain('财务助手');
     const actions = trigger.closest('.agent-home-composer-actions') as HTMLElement;
     const stats = within(actions).getByRole('button', { name: '上下文统计' });
-    expect(
-      trigger.compareDocumentPosition(stats) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy();
+    expect(trigger.compareDocumentPosition(stats) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     fireEvent.click(trigger);
     const menu = await screen.findByRole('listbox', { name: '选择智能体' });

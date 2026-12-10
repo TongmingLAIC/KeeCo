@@ -676,9 +676,7 @@ function SessionLayoutHost({
         ))}
         {!navigation && !loading && !error && !visible.length ? (
           <StatusNotice as="p" tone="neutral" className="sess-muted">
-            {displayMode === 'recent'
-              ? interfaceCopy('暂无会话')
-              : interfaceCopy('暂无独立会话')}
+            {displayMode === 'recent' ? interfaceCopy('暂无会话') : interfaceCopy('暂无独立会话')}
           </StatusNotice>
         ) : null}
       </div>

@@ -19,7 +19,8 @@ import {
   History,
   MoreHorizontal,
   Pencil,
-  Plus
+  Plus,
+  Trash2
 } from 'lucide-react';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { useEffect, useId, useState, type ReactNode } from 'react';
@@ -46,6 +47,7 @@ import {
   projectManagementHref,
   updateProject
 } from '@keeco/plugins/projects/client/projectApi';
+import { ProjectDeleteDialog } from './ProjectDeleteDialog';
 import { useProjectsCatalog } from './ProjectControls';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { defaultProjectAppearance, type ProjectAppearance } from '@keeco/contracts';
@@ -117,6 +119,7 @@ export function ProjectDetails({
   const [sessionsError, setSessionsError] = useState('');
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [appearance, setAppearance] = useState<ProjectAppearance>(defaultProjectAppearance);
@@ -282,6 +285,7 @@ export function ProjectDetails({
               key={project.id}
               projectId={project.id}
               archived={project.lifecycle !== 'active'}
+              workspaceMissing={!project.localFolder}
             />
           </div>
         </>
@@ -326,6 +330,15 @@ export function ProjectDetails({
                 {interfaceCopy('恢复')}
               </TextButton>
             )}
+            <TextButton
+              variant="outlined"
+              danger
+              icon={<Trash2 size={14} aria-hidden />}
+              disabled={busy}
+              onClick={() => setDeleting(true)}
+            >
+              {interfaceCopy('删除')}
+            </TextButton>
           </div>
           <h3>{interfaceCopy('项目说明')}</h3>
           <p className="sess-project-description">
@@ -401,7 +414,20 @@ export function ProjectDetails({
             autoFocus
             trigger={['click']}
             placement="bottomRight"
-            menu={{ items: [settingsView], onClick: ({ key }) => selectView(key) }}
+            menu={{
+              items: [
+                settingsView,
+                {
+                  key: 'delete',
+                  label: interfaceCopy('删除项目'),
+                  danger: true
+                }
+              ],
+              onClick: ({ key }) => {
+                if (key === 'delete') setDeleting(true);
+                else selectView(key);
+              }
+            }}
           >
             <IconButton
               label={interfaceCopy('项目操作')}
@@ -521,6 +547,16 @@ export function ProjectDetails({
               ) : null}
             </div>
           </Modal>
+          {deleting ? (
+            <ProjectDeleteDialog
+              project={project}
+              onClose={() => setDeleting(false)}
+              onDeleted={() => {
+                setDeleting(false);
+                navigate(backHref);
+              }}
+            />
+          ) : null}
         </>
       ) : null}
     </section>
@@ -534,17 +570,24 @@ type ProjectSelection =
 
 export function ProjectFiles({
   projectId,
-  archived = false
+  archived = false,
+  workspaceMissing = false
 }: {
   projectId: string;
   archived?: boolean;
+  workspaceMissing?: boolean;
 }) {
   const host = useProjectOpen();
   const openFile = useFileOpen();
   const [selected, select] = useState<ProjectSelection>();
   if (host)
     return (
-      <ProjectFilesNavigation projectId={projectId} archived={archived} presentation="directory" />
+      <ProjectFilesNavigation
+        projectId={projectId}
+        archived={archived}
+        workspaceMissing={workspaceMissing}
+        presentation="directory"
+      />
     );
   const title =
     selected?.kind === 'file'
@@ -582,6 +625,7 @@ export function ProjectFiles({
         <ProjectFilesNavigation
           projectId={projectId}
           archived={archived}
+          workspaceMissing={workspaceMissing}
           presentation="directory"
           selectedPath={
             selected?.kind === 'file'

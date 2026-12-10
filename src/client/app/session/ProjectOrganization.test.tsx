@@ -410,7 +410,13 @@ it('keeps an incomplete page available for explicit retry and appends without lo
 it('folds a project row through the spanning toggle: same hit area as the hover fill, inert during the ease', async () => {
   api.sessions.mockImplementation(async (id: string) => ({
     sessions: [
-      { id: `session-${id}`, title: `会话${id}`, lifecycle: 'open', revision: 1, updatedAt: '2026-10-21' }
+      {
+        id: `session-${id}`,
+        title: `会话${id}`,
+        lifecycle: 'open',
+        revision: 1,
+        updatedAt: '2026-10-21'
+      }
     ]
   }));
   nav();
@@ -420,7 +426,8 @@ it('folds a project row through the spanning toggle: same hit area as the hover 
   expect(toggle.querySelector('.sess-project-tree-chevron')).toBeTruthy();
   const item = toggle.closest('.sess-project-tree-item')!;
   const wrapper = () => item.querySelector<HTMLElement>('.sess-project-children')!;
-  const clip = () => wrapper()?.querySelector<HTMLElement>('.sess-project-children-clip')!;
+  const clip = (): HTMLElement | null =>
+    wrapper()?.querySelector<HTMLElement>('.sess-project-children-clip') ?? null;
   expect(wrapper()?.hasAttribute('data-open')).toBe(true);
   expect(clip()?.hasAttribute('inert')).toBe(false);
 
@@ -453,7 +460,7 @@ it('declares the fold affordances in styles: toggle-scoped hover, grid ease, che
   // Two-way fold: grid track eases 0fr↔1fr and the chevron rotates 90° when open.
   expect(css).toContain('grid-template-rows: 0fr');
   expect(css).toContain('.sess-project-children[data-open]');
-  expect(css).toContain('.sess-project-tree-name[aria-expanded=\'true\'] .sess-project-tree-chevron');
+  expect(css).toContain(".sess-project-tree-name[aria-expanded='true'] .sess-project-tree-chevron");
   expect(css).toContain('rotate: 90deg');
   expect(css).toContain('transition: grid-template-rows 180ms ease-out');
   expect(css).toContain('@media (prefers-reduced-motion: no-preference)');

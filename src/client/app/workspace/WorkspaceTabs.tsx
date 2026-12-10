@@ -51,6 +51,9 @@ import {
 import type { OfficePreviewResize } from '@keeco/plugins/documents/client/OfficePreview';
 import { type SessionTab, type SessionTool } from './useWorkspaceTabs';
 import '../session/SessionTabs.css';
+// The primary strip's layered-tab styling lives beside the container strip
+// styles; import it here so every WorkspaceTabs host loads both layers.
+import './ContainerViews.css';
 import { WorkspaceNewTabButton } from './WorkspaceNewTabButton';
 import { workspaceTabFileName, workspaceTabFileType } from './workspaceTabFileType';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
@@ -207,7 +210,7 @@ export function WorkspaceTabs({
   }, [active, full]);
   function renderHeader() {
     return (
-      <EditorTabHeader>
+      <EditorTabHeader className="workspace-main-tabs">
         <EditorTabList
           ref={tabList}
           aria-label={interfaceCopy('协作内容')}

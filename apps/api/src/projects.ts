@@ -33,6 +33,7 @@ import {
 import { z } from 'zod';
 import type { Principal } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
+import { rm } from 'node:fs/promises';
 import {
   DOCUMENT_APPLICATION_OPERATIONS,
   OFFICE_DEPLOYMENT_INSTALLATION,
@@ -559,6 +560,42 @@ export function registerProjectRoutes(
     use(['projects.manage'], async (actor, request) => ({
       project: await projects.update(actor, idOf(request), projectUpdateSchema.parse(request.body))
     }))
+  );
+  app.get(
+    '/api/v1/projects/:projectId/delete-preview',
+    use(['projects.read'], async (actor, request) => {
+      if (!projects.deletePreview)
+        throw new ProjectError('project_unavailable', '此部署暂不支持项目删除。');
+      return projects.deletePreview(actor, idOf(request));
+    })
+  );
+  app.post(
+    '/api/v1/projects/:projectId/delete',
+    use(['projects.manage'], async (actor, request) => {
+      if (!projects.remove)
+        throw new ProjectError('project_unavailable', '此部署暂不支持项目删除。');
+      const input = z
+        .strictObject({ expectedRevision: z.number().int().positive() })
+        .parse(request.body);
+      const id = idOf(request);
+      const { workspaceFolder } = await projects.remove(actor, id, input);
+      if (!workspaceFolder) return { removed: true, workspaceDirectory: null };
+      // Records are already committed; a failed disk removal never rolls them
+      // back. fs.rm with force keeps a retry idempotent for a vanished path.
+      try {
+        await rm(workspaceFolder, { recursive: true, force: true, maxRetries: 2 });
+        return { removed: true, workspaceDirectory: { path: workspaceFolder, removed: true } };
+      } catch (cause) {
+        return {
+          removed: true,
+          workspaceDirectory: {
+            path: workspaceFolder,
+            removed: false,
+            error: cause instanceof Error ? cause.message : String(cause)
+          }
+        };
+      }
+    })
   );
   app.post(
     '/api/v1/projects/session-pages',

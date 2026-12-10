@@ -2,8 +2,15 @@ import { act, renderHook } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { useWorkspaceTabs, type SessionTab } from './useWorkspaceTabs';
 import type { EditorScopeContinuation } from '@keeco/plugins/documents/client/editorDraftStorage';
-import { writeWorkspaceLayout } from './workspaceTabStorage';
-const file = (key: string): SessionTab => ({
+import {
+  editorContainerKey,
+  writeWorkspaceLayout,
+  type BrowserSubTab,
+  type EditorSubTab,
+  type TerminalSubTab
+} from './workspaceTabStorage';
+type BrowserPageTab = Extract<BrowserSubTab, { kind: 'interaction-resource' }>;
+const file = (key: string): EditorSubTab => ({
   key,
   kind: 'project-file',
   title: key,
@@ -434,7 +441,7 @@ it('retargets all tabs in a moved directory while preserving order, selection an
   expect(result.current.tabs[1]).toMatchObject({ path: 'lib/sub/b.ts', title: 'b.ts' });
 });
 
-it('restores a project browser tab and reselects it without duplicating file editors', () => {
+it('folds a restored project browser tab into the files container without duplicating file editors', () => {
   const scope = 'project-browser-tabs';
   const tree: SessionTab = {
     key: 'project-files:p',
@@ -449,10 +456,11 @@ it('restores a project browser tab and reselects it without duplicating file edi
   expect(first.result.current.tabs).toHaveLength(2);
   first.unmount();
   const restored = renderHook(() => useWorkspaceTabs(scope, true));
-  expect(restored.result.current.active).toBe(tree.key);
-  expect(restored.result.current.tabs).toEqual([tree, file('main.ts')]);
-  act(() => restored.result.current.close(tree.key));
+  // The tree page folds into the files container; its last file selection returns.
+  expect(restored.result.current.topActive).toBe(editorContainerKey);
+  expect(restored.result.current.active).toBe('main.ts');
   expect(restored.result.current.tabs).toEqual([file('main.ts')]);
+  expect(restored.result.current.containers?.editor?.subTabs).toEqual([file('main.ts')]);
   restored.unmount();
   localStorage.clear();
 });
@@ -515,7 +523,7 @@ it('restores a browser in place and preserves subsequent tab and dismissal choic
   expect(result.current.tabs.map((tab) => tab.key)).toEqual(['analysis']);
 });
 
-const terminalTab = (id: string): SessionTab => ({
+const terminalTab = (id: string): TerminalSubTab => ({
   key: `resource:terminal:${id}`,
   kind: 'resource',
   provider: 'terminal',
@@ -523,7 +531,7 @@ const terminalTab = (id: string): SessionTab => ({
   version: 1,
   title: 'zsh'
 });
-const browserPage = (id: string, url?: string): SessionTab => ({
+const browserPage = (id: string, url?: string): BrowserPageTab => ({
   key: `interaction:${id}`,
   kind: 'interaction-resource',
   title: '新闻',
@@ -545,10 +553,11 @@ it('projects container sub tabs as the flat tab list and routes legacy writes on
     'interaction:web'
   ]);
   expect(result.current.active).toBe('a');
-  // A data-layer sub close removes the tab from the projected strip.
+  // A data-layer sub close removes the tab from the projected strip; the emptied
+  // files container drains away with its placeholder.
   act(() => result.current.closeSub('a'));
   expect(result.current.tabs.map((tab) => tab.key)).toEqual(['interaction:web']);
-  expect(result.current.containers?.editor?.subTabs).toEqual([]);
+  expect(result.current.containers?.editor).toBeUndefined();
   // The legacy UI close of a projected tab lands on the matching sub tab.
   act(() => result.current.selectSub('interaction:web'));
   expect(result.current.active).toBe('interaction:web');
@@ -568,7 +577,7 @@ it('projects container sub tabs as the flat tab list and routes legacy writes on
   expect(result.current.tabs).toEqual([]);
 });
 
-it('creates each container lazily exactly once without showing placeholder tabs', () => {
+it('creates each container lazily exactly once; the files container shows its placeholder', () => {
   const { result } = renderHook(() => useWorkspaceTabs('lazy-containers'));
   act(() => result.current.ensureContainer('browser'));
   expect(result.current.containers?.browser).toEqual({ subTabs: [], activeSub: null });
@@ -583,8 +592,10 @@ it('creates each container lazily exactly once without showing placeholder tabs'
     tree: {},
     terminalPanel: { open: false, subTabs: [], activeSub: null }
   });
+  // The unified files container is a visible surface; browser/terminal stay lazy.
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['editor-container']);
   act(() => result.current.openTool('browser'));
-  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['browser']);
+  expect(result.current.tabs.map((tab) => tab.key)).toEqual(['editor-container', 'browser']);
   expect(result.current.containers?.browser?.subTabs.map((tab) => tab.key)).toEqual(['browser']);
   expect(result.current.containers?.browser?.activeSub).toBe('browser');
   // Selecting a top-level tab keeps the per-container selection for the return trip.
@@ -592,6 +603,35 @@ it('creates each container lazily exactly once without showing placeholder tabs'
   act(() => result.current.select('a'));
   act(() => result.current.selectSub('browser'));
   expect(result.current.active).toBe('browser');
+});
+
+it('opens the files container as one entry showing the tree dock with an empty editor area', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('files-entry'));
+  act(() => result.current.openFilesContainer());
+  expect(result.current.containers?.editor).toEqual({
+    subTabs: [],
+    activeSub: null,
+    tree: {},
+    terminalPanel: { open: false, subTabs: [], activeSub: null }
+  });
+  expect(result.current.topTabs.map((tab) => tab.key)).toEqual(['editor-container']);
+  expect(result.current.topActive).toBe('editor-container');
+  // Flat callers keep a truthy selection while the editor area is still empty.
+  expect(result.current.active).toBe('editor-container');
+  // Closing the explicitly opened container while it is empty removes it entirely.
+  act(() => result.current.clearContainer('editor'));
+  expect(result.current.containers?.editor).toBeUndefined();
+  expect(result.current.topTabs.map((tab) => tab.kind)).toEqual([]);
+  act(() => result.current.openFilesContainer());
+  // New tabs always append to the right; the container keeps its strip position
+  // even while its editor area is still empty.
+  act(() => result.current.newTab());
+  expect(result.current.topTabs.map((tab) => tab.kind)).toEqual(['editor-container', 'start']);
+  // A file opened afterwards selects inside the container; reopening focuses it.
+  act(() => result.current.open(file('a')));
+  expect(result.current.topActive).toBe('editor-container');
+  expect(result.current.active).toBe('a');
+  expect(result.current.topTabs.map((tab) => tab.kind)).toEqual(['editor-container', 'start']);
 });
 
 it('lists the nested tabs a container close would dismiss without closing anything', () => {

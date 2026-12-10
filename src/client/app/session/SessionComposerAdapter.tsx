@@ -1515,6 +1515,8 @@ export default function SessionComposerAdapter({
       <div
         className="sess-project-context"
         hidden={compactViewport}
+        inert={compactViewport}
+        aria-hidden={compactViewport || undefined}
         aria-label={interfaceCopy('项目上下文')}
       >
         <ProjectPicker

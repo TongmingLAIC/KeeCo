@@ -187,9 +187,7 @@ describe('session composer dock', () => {
         </UISurfaceProvider>
       </QueryClientProvider>
     );
-    await waitFor(() =>
-      expect(screen.queryByTestId('dock-stub')).toBeNull()
-    );
+    await waitFor(() => expect(screen.queryByTestId('dock-stub')).toBeNull());
     expect(prefill).not.toHaveBeenCalled();
   });
 });

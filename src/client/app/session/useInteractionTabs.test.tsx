@@ -17,10 +17,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 describe('agent resource tabs', () => {
-  function useSessionResourceTabs(showBrowser = true) {
-    const tabs = useWorkspaceTabs('session');
+  function useSessionResourceTabs(showBrowser = true, sessionId = 's1') {
+    const tabs = useWorkspaceTabs(sessionId);
     useInteractionTabs({
-      sessionId: 'session',
+      sessionId,
       enabled: true,
       isCurrent: tabs.isCurrent,
       showBrowser,
@@ -35,11 +35,11 @@ describe('agent resource tabs', () => {
     vi.spyOn(interactionsApi, 'listResources').mockImplementation(async () => ({
       resources: rows
     }));
-    const { result } = renderHook(() => useSessionResourceTabs());
+    const { result } = renderHook(() => useSessionResourceTabs(true, 's1'));
     await act(async () => {});
     expect(interactionsApi.listResources).toHaveBeenCalledWith(
       undefined,
-      'session',
+      's1',
       expect.any(AbortSignal)
     );
     expect(result.current.active).toBe('interaction:two');
@@ -55,6 +55,8 @@ describe('agent resource tabs', () => {
     await poll();
     expect(result.current.active).toBeNull();
     rows = [row('three'), ...rows];
+    // The unchanged pass backed off to 6s; two windows reach the changed pass.
+    await poll();
     await poll();
     expect(result.current.active).toBe('interaction:three');
     act(() => result.current.close('interaction:three'));
@@ -74,7 +76,9 @@ describe('agent resource tabs', () => {
       vi.spyOn(interactionsApi, 'listResources').mockResolvedValue({
         resources: [{ ...row('one'), kind }]
       });
-      const { result } = renderHook(() => useSessionResourceTabs(showBrowser));
+      const { result } = renderHook(() =>
+        useSessionResourceTabs(showBrowser, `s2-${kind}-${showBrowser}`)
+      );
       await waitFor(() => expect(result.current.tabs).toHaveLength(1));
       expect(result.current.active).toBeNull();
     }
@@ -92,7 +96,7 @@ describe('agent resource tabs', () => {
       isCurrent = () => true;
     const hook = renderHook(() =>
       useInteractionTabs({
-        sessionId: 'session',
+        sessionId: 's3',
         enabled: true,
         isCurrent,
         showBrowser: true,
@@ -104,13 +108,13 @@ describe('agent resource tabs', () => {
     expect(attach).not.toHaveBeenCalled();
   });
 
-  it('pauses 3s resource discovery while hidden and refreshes immediately when visible', async () => {
+  it('pauses resource discovery while hidden, refreshes immediately when visible, and backs off while unchanged', async () => {
     vi.useFakeTimers();
     const listResources = vi
       .spyOn(interactionsApi, 'listResources')
       .mockResolvedValue({ resources: [row('one')] });
     try {
-      renderHook(() => useSessionResourceTabs());
+      renderHook(() => useSessionResourceTabs(true, 's4'));
       await act(async () => {});
       expect(listResources).toHaveBeenCalledTimes(1);
 
@@ -126,6 +130,11 @@ describe('agent resource tabs', () => {
       await act(async () => {});
       expect(listResources).toHaveBeenCalledTimes(2);
 
+      // The unchanged pass after the forced visible refresh backs off to 6s.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(listResources).toHaveBeenCalledTimes(2);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(3000);
       });
@@ -156,7 +165,7 @@ describe('agent resource tabs', () => {
     try {
       renderHook(() =>
         useInteractionTabs({
-          sessionId: 'session',
+          sessionId: 's5',
           enabled: true,
           isCurrent: () => true,
           showBrowser: true,
@@ -189,6 +198,71 @@ describe('agent resource tabs', () => {
       );
     } finally {
       Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    }
+  });
+
+  it('backs off discovery while the resource set is unchanged and returns to 3s on a change', async () => {
+    vi.useFakeTimers();
+    let rows = [row('one')];
+    const listResources = vi
+      .spyOn(interactionsApi, 'listResources')
+      .mockImplementation(async () => ({ resources: rows }));
+    try {
+      renderHook(() => useSessionResourceTabs(true, 's6'));
+      await act(async () => {});
+      expect(listResources).toHaveBeenCalledTimes(1);
+      // Unchanged passes double the delay: polls land at 3s, 9s, 21s...
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(listResources).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(listResources).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(listResources).toHaveBeenCalledTimes(3);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(12000);
+      });
+      expect(listResources).toHaveBeenCalledTimes(4);
+      // A changed resource set returns to the fast 3s poll.
+      rows = [row('two'), ...rows];
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15000);
+      });
+      expect(listResources).toHaveBeenCalledTimes(5);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(listResources).toHaveBeenCalledTimes(6);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('defers the first discovery after a fresh remount of the same session', async () => {
+    vi.useFakeTimers();
+    const listResources = vi
+      .spyOn(interactionsApi, 'listResources')
+      .mockResolvedValue({ resources: [row('one')] });
+    try {
+      renderHook(() => useSessionResourceTabs(true, 's7'));
+      await act(async () => {});
+      expect(listResources).toHaveBeenCalledTimes(1);
+      cleanup();
+      renderHook(() => useSessionResourceTabs(true, 's7'));
+      await act(async () => {});
+      expect(listResources).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15000);
+      });
+      expect(listResources).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

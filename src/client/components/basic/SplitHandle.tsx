@@ -3,7 +3,7 @@ import './SplitHandle.css';
 
 export interface SplitHandleProps extends Omit<
   HTMLAttributes<HTMLDivElement>,
-  'className' | 'style' | 'role' | 'tabIndex'
+  'style' | 'role' | 'tabIndex'
 > {
   edge?: 'left' | 'right';
   active?: boolean;
@@ -11,7 +11,7 @@ export interface SplitHandleProps extends Omit<
 }
 
 export const SplitHandle = forwardRef<HTMLDivElement, SplitHandleProps>(function SplitHandle(
-  { edge = 'left', active, hideWhenCompact = true, ...props },
+  { edge = 'left', active, hideWhenCompact = true, className, ...props },
   ref
 ) {
   return (
@@ -25,7 +25,8 @@ export const SplitHandle = forwardRef<HTMLDivElement, SplitHandleProps>(function
       className={[
         'keeco-split-handle',
         active && 'keeco-split-handle-active',
-        hideWhenCompact && 'keeco-split-handle-responsive'
+        hideWhenCompact && 'keeco-split-handle-responsive',
+        className
       ]
         .filter(Boolean)
         .join(' ')}

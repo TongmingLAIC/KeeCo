@@ -170,6 +170,7 @@ function ProjectManagement() {
                     </Link>
                     <Link
                       to={detailHref(project.id, 'memory')}
+                      className="project-management-row-secondary"
                       aria-label={interfaceCopy('{{v0}} 的记忆', { v0: project.name })}
                     >
                       {interfaceCopy('记忆')}

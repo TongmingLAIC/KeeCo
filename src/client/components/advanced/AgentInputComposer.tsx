@@ -4489,8 +4489,8 @@ function ComposerCascadeFolders({
   openId: 'plugins' | 'skills' | 'commands' | null;
   onOpenChange: (folder: 'plugins' | 'skills' | 'commands' | null) => void;
 }) {
-  const openTimer = useRef<number>();
-  const closeTimer = useRef<number>();
+  const openTimer = useRef<number>(undefined);
+  const closeTimer = useRef<number>(undefined);
   const keyboardOpen = useRef(false);
   const itemRefs = useRef(new Map<string, HTMLDivElement>());
   const flyoutRefs = useRef(new Map<string, HTMLDivElement>());
