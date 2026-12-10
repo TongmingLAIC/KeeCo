@@ -2177,6 +2177,41 @@ export function OfficePptEditor({
     ]);
   };
   const orderAction = orderTarget && !locked ? reorder : undefined;
+  // 组合 needs two or more top-level, transform-editable objects; 取消组合 needs a
+  // single selected group. Both keep child absolute positions, so the refreshed
+  // SVG carries the new structure without an optimistic geometry guess.
+  const groupMembers = projected.filter(
+    (candidate) =>
+      selectedIds.includes(candidate.elementId) &&
+      !candidate.parentId &&
+      ['shape', 'picture', 'table', 'chart'].includes(candidate.kind)
+  );
+  const groupAction =
+    groupMembers.length >= 2 && !locked
+      ? () =>
+          apply(
+            `group:${groupMembers
+              .map((candidate) => candidate.elementId)
+              .sort()
+              .join(':')}`,
+            [
+              {
+                type: 'groupElements',
+                slideId: slide.slideId,
+                elementIds: groupMembers.map((candidate) => candidate.elementId)
+              }
+            ]
+          )
+      : undefined;
+  const ungroupTarget =
+    selectedIds.length === 1 && element && element.kind === 'group' ? element : undefined;
+  const ungroupAction =
+    ungroupTarget && !locked
+      ? () =>
+          apply(`ungroup:${ungroupTarget.elementId}`, [
+            { type: 'ungroupElement', elementId: ungroupTarget.elementId }
+          ])
+      : undefined;
   // Alignment rewrites geometry across the whole selection, so it only takes
   // top-level transform-editable objects: a placeholder inside a group never
   // moves on its own.
@@ -2513,6 +2548,8 @@ export function OfficePptEditor({
         onAlign={alignAction}
         alignDisabled={locked}
         alignCount={alignCount}
+        onGroup={groupAction}
+        onUngroup={ungroupAction}
         backgroundAction={
           backgroundAction || slideBackgroundAction ? (
             <>

@@ -161,6 +161,8 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   insertTextBox: ['slideId', 'clientRef', 'text', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu', 'vert'],
   deleteElement: ['elementId'],
   setElementOrder: ['elementId', 'order'],
+  groupElements: ['slideId', 'elementIds', 'name'],
+  ungroupElement: ['elementId'],
   setThemeColors: ['colors'],
   setThemeFonts: ['majorLatin', 'majorEa', 'minorLatin', 'minorEa'],
   setMasterBackground: ['color'],
@@ -352,6 +354,17 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       if (field === 'vert') {
         if (!['vert', 'vert270', 'eaVert'].includes(item as string))
           invalid('vert must be vert, vert270 or eaVert');
+        continue;
+      }
+      if (field === 'elementIds') {
+        if (
+          !Array.isArray(item) ||
+          item.length < 2 ||
+          item.length > 1024 ||
+          item.some((id) => typeof id !== 'string' || !id || id.length > 128) ||
+          new Set(item).size !== item.length
+        )
+          invalid('elementIds must list two or more unique element ids');
         continue;
       }
       if (

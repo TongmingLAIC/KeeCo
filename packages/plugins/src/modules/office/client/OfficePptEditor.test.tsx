@@ -3001,3 +3001,48 @@ it('leaves the painter idle when the source object has no explicit formatting', 
   // Every field is inherited, so there is nothing to copy and the button stays idle.
   expect(screen.getByRole('button', { name: '格式刷' }).getAttribute('aria-pressed')).toBe('false');
 });
+
+it('groups the multi-selection into one object from the 绘图 tools', async () => {
+  render(workspace());
+  selectBoth();
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片绘图工具' });
+  fireEvent.click(within(panel).getByRole('button', { name: '组合' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.stringMatching(/^group:/),
+    [
+      {
+        type: 'groupElements',
+        slideId: 'slide-1',
+        elementIds: elements.map((item) => item.elementId)
+      }
+    ],
+    undefined
+  );
+});
+
+it('offers 取消组合 only for a selected group', async () => {
+  const group = {
+    ...elements[0]!,
+    elementId: 'group-1',
+    kind: 'group' as const,
+    text: ''
+  };
+  render(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [group, elements[1]!] }
+    })
+  );
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片绘图工具' });
+  // The group is not selected yet, so 取消组合 is absent.
+  expect(within(panel).queryByRole('button', { name: '取消组合' })).toBeNull();
+  // Selecting the group exposes 取消组合, and clicking it ungroups the element.
+  fireEvent.click(object());
+  fireEvent.click(within(panel).getByRole('button', { name: '取消组合' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.stringMatching(/^ungroup:/),
+    [{ type: 'ungroupElement', elementId: 'group-1' }],
+    undefined
+  );
+});

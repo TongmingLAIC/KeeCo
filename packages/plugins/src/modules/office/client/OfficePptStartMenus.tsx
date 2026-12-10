@@ -40,6 +40,7 @@ import {
   RotateCw,
   Scaling,
   Square,
+  Ungroup,
   WandSparkles,
   type LucideIcon
 } from 'lucide-react';
@@ -345,8 +346,14 @@ export function OfficePptDrawingTools({
   onAlign,
   alignDisabled = false,
   alignCount = 0,
+  onGroup,
+  onUngroup,
   inline = false
 }: {
+  /** Group two or more selected objects; absent keeps 组合 as a roadmap item. */
+  onGroup?: () => void;
+  /** Dissolve the selected group; absent keeps 取消组合 as a roadmap item. */
+  onUngroup?: () => void;
   fillAction?: ReactNode;
   /** Solid fill transparency picker; absent keeps 填充透明度 as a roadmap item. */
   fillTransparencyAction?: ReactNode;
@@ -454,7 +461,22 @@ export function OfficePptDrawingTools({
         </div>
       </Flyout>
       <div className="office-ppt-drawing-grid">
-        {inline ? <OfficePendingCommand label={interfaceCopy('组合')} icon={Group} /> : null}
+        {inline ? (
+          onGroup ? (
+            <Button type="text" aria-label={interfaceCopy('组合')} onClick={onGroup}>
+              <Group size={15} aria-hidden />
+              <span>{interfaceCopy('组合')}</span>
+            </Button>
+          ) : (
+            <OfficePendingCommand label={interfaceCopy('组合')} icon={Group} />
+          )
+        ) : null}
+        {inline && onUngroup ? (
+          <Button type="text" aria-label={interfaceCopy('取消组合')} onClick={onUngroup}>
+            <Ungroup size={15} aria-hidden />
+            <span>{interfaceCopy('取消组合')}</span>
+          </Button>
+        ) : null}
         {effectAction ?? <OfficePendingCommand label={interfaceCopy('效果')} icon={WandSparkles} />}
         {glowAction ?? (
           <OfficePendingCommand
@@ -484,7 +506,22 @@ export function OfficePptDrawingTools({
             reason={interfaceCopy('请先选中可编辑形状')}
           />
         )}
-        {!inline ? <OfficePendingCommand label={interfaceCopy('组合')} icon={Group} /> : null}
+        {!inline ? (
+          onGroup ? (
+            <Button type="text" aria-label={interfaceCopy('组合')} onClick={onGroup}>
+              <Group size={15} aria-hidden />
+              <span>{interfaceCopy('组合')}</span>
+            </Button>
+          ) : (
+            <OfficePendingCommand label={interfaceCopy('组合')} icon={Group} />
+          )
+        ) : null}
+        {!inline && onUngroup ? (
+          <Button type="text" aria-label={interfaceCopy('取消组合')} onClick={onUngroup}>
+            <Ungroup size={15} aria-hidden />
+            <span>{interfaceCopy('取消组合')}</span>
+          </Button>
+        ) : null}
         {outlineAction ?? <OfficePendingCommand label={interfaceCopy('边框设置')} icon={Square} />}
         {dashAction ?? <OfficePendingCommand label={interfaceCopy('线型')} icon={Minus} />}
         {lineTransparencyAction ?? (

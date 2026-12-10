@@ -23,7 +23,7 @@ const NUMBER_FIELDS = new Set([
   'spaceAfterPt'
 ]);
 const BOOLEAN_FIELDS = new Set(['bold', 'italic', 'underline', 'strike']);
-const STRING_ARRAY_FIELDS = new Set(['bullets', 'categories']);
+const STRING_ARRAY_FIELDS = new Set(['bullets', 'categories', 'elementIds']);
 const JSON_FIELDS = new Set(['paragraphs', 'colors', 'series', 'range']);
 
 /**
