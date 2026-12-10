@@ -407,7 +407,9 @@ export function scopeAuthorizeCommand(
         ['setPdfNote', 'removePdfNote'].includes(command.type) &&
         command.annotationId === scope.annotationId
       );
-    return ['addPdfNote', 'setPdfNote', 'removePdfNote', 'rotatePdfPage'].includes(command.type);
+    return ['addPdfNote', 'setPdfNote', 'removePdfNote', 'rotatePdfPage', 'deletePdfPage'].includes(
+      command.type
+    );
   }
   // Unknown formats fail closed.
   return false;
