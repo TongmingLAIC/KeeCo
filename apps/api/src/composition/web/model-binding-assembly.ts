@@ -19,7 +19,7 @@ import {
   nativeCurrentRunContext
 } from '@keeco/execution-plane';
 import {
-  PgProtocolRouteGraphReader,
+  SqlProtocolRouteGraphReader,
   resolveDefaultModelIdentifier,
   startVideoGatewayPump,
   type ContextBudgetPolicy,
@@ -27,10 +27,10 @@ import {
   type ModelPrincipal
 } from '@keeco/model-gateway';
 import type { MonitorService } from '@keeco/monitor';
-import { PgSessionAdmission, PgSessionStore } from '@keeco/plugins/sessions';
+import { PgSessionAdmission, pgSessionStore } from '@keeco/plugins/sessions';
 import type { ServiceAccountService } from '@keeco/identity';
 import type { createGatewayTraceSink } from '@keeco/traces';
-import type { createPool } from '@keeco/storage';
+import { postgresEngine, type createPool } from '@keeco/storage';
 import type { FastifyInstance } from 'fastify';
 import type { DocumentHostAttachments } from '../../document-attachments.js';
 import { assertGatewayKeyAddress, assertGatewayKeyScope } from '../../gateway-key-policy.js';
@@ -142,7 +142,7 @@ export async function assembleModelBinding(
                 goalBudget: createGoalModelBudgetResolver({
                   runs: runStore,
                   admission: new PgSessionAdmission(pool),
-                  goals: new PgSessionStore(pool)
+                  goals: pgSessionStore(pool)
                 })
               }
             : {}),
@@ -165,7 +165,7 @@ export async function assembleModelBinding(
                 goalBudget: createGoalModelBudgetResolver({
                   runs: runStore,
                   admission: new PgSessionAdmission(pool),
-                  goals: new PgSessionStore(pool)
+                  goals: pgSessionStore(pool)
                 })
               }
             : {}),
@@ -189,7 +189,9 @@ export async function assembleModelBinding(
     catalogStore && catalogCredentials && modelPolicy
       ? createGovernedNativeModelCall({
           ...(options.modelProviderFetch ? { fetchImpl: options.modelProviderFetch } : {}),
-          ...(pool ? { graphs: new PgProtocolRouteGraphReader(pool) } : {}),
+          ...(pool
+            ? { graphs: new SqlProtocolRouteGraphReader(postgresEngine(pool, { detached: true })) }
+            : {}),
           store: catalogStore,
           policy: modelPolicy,
           credentials: catalogCredentials,
@@ -207,7 +209,7 @@ export async function assembleModelBinding(
           policy: modelPolicy,
           jobs: videoJobs!,
           artifacts,
-          graphs: new PgProtocolRouteGraphReader(pool),
+          graphs: new SqlProtocolRouteGraphReader(postgresEngine(pool, { detached: true })),
           quotaGuard,
           usageMeter,
           traceSink,
