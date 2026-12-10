@@ -25,10 +25,7 @@ import {
   createComputerUseCordisPlugin,
   defineComputerUsePlugin
 } from '@keeco/plugins/computer-use';
-import {
-  DocumentCollaboration,
-  registerDocumentCollaborationRoutes
-} from '../document-collaboration.js';
+import { DocumentCollaboration } from '../document-collaboration.js';
 import type { KeeCoComputerGrant } from '../interaction-availability.js';
 import {
   createArtifactOwnedAttachmentPort,
@@ -49,10 +46,8 @@ import { newEntityId } from '@keeco/ids';
 import { mcpRuntimeCapabilityStatement } from '@keeco/protocol-mcp';
 import { postgresEngine } from '@keeco/storage';
 import { registerArtifactRoutes } from '../artifacts.js';
-import { registerFileRoutes } from '../files.js';
 import { SqlFileCatalog } from '@keeco/files';
 import { registerReportRoutes } from '../reports.js';
-import { registerMcpAdminRoutes } from '../mcp-admin.js';
 import type { PlatformRoutesScope } from './platform-routes.js';
 
 /** @internal */
@@ -83,7 +78,7 @@ export async function mountInteractionServices(d: PlatformRoutesScope) {
   // directory is the sole authority — every route judges mcp.approve per
   // request, fail-closed when the authorization plane is absent.
   if (installedMcp && installedMcpStore && mcpInputDecisions) {
-    registerMcpAdminRoutes(app, {
+    d.product.mcpAdmin({
       owner: installedMcp,
       store: installedMcpStore,
       decisions: mcpInputDecisions,
@@ -136,7 +131,7 @@ export async function mountInteractionServices(d: PlatformRoutesScope) {
           { attachmentIds: 'publication', directoryIndex: false }
         )
       : null;
-  registerFileRoutes(app, {
+  d.product.files({
     ...(webFileCatalog ? { commandsForRequest: () => webFileCatalog } : {}),
     ...(fileReadPolicy && d.applicationPolicy
       ? {
@@ -171,7 +166,7 @@ export async function mountInteractionServices(d: PlatformRoutesScope) {
       return { tenantId: principal.user.tenantId, userId: principal.user.id };
     }
   });
-  registerDocumentCollaborationRoutes(app, {
+  d.product.documentCollaboration({
     store:
       pool && documentStore ? new DocumentCollaboration(postgresEngine(pool), documentStore) : null,
     resolveActor: (request) => {

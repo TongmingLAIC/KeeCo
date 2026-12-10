@@ -54,13 +54,8 @@ import { registerPublicAgentCards } from '../a2a-cards.js';
 import { registerA2APeersRoutes } from '../a2a-peers.js';
 import { SessionA2AProjection } from '../a2a-session.js';
 import { defineA2AProductionPlugin, defineSecretsBoxPeerCredentials } from '../a2a.js';
-import { registerAgentCenterRoutes } from '../agent-center.js';
 import { mayUseAgentCardRelease, readAgentGrants } from '../agent-release-grants.js';
-import {
-  automationCreationSessions,
-  automationProjectGuard,
-  registerAutomationRoutes
-} from '../automations.js';
+import { automationCreationSessions, automationProjectGuard } from '../automations.js';
 import { registerConversionRoutes } from '../conversion.js';
 import { cordisPluginCatalog } from '../cordis-plugin-catalog.js';
 import { artifactsSkillAccess } from '../execution-binding.js';
@@ -594,7 +589,7 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
     });
   }
   if (agentPlatform && agentLifecycle) {
-    registerAgentCenterRoutes(app, {
+    d.product.agentCenter({
       ...(pool ? { selfGrants: (actor) => readAgentGrants(pool, actor, true) } : {}),
       enterpriseSource,
       service: agentPlatform,
@@ -701,7 +696,7 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
       ];
     }
   });
-  registerAutomationRoutes(app, {
+  d.product.automation({
     ...(pool
       ? {
           withActiveProject: automationProjectGuard(pgProjects(pool))
@@ -728,8 +723,7 @@ export async function mountPlatformRoutes(d: AccountRoutesScope) {
         }
       : {}),
     resolveActors: (request) => request.resourceActors ?? [],
-    currentService: () => runtime.context.get('automation') ?? null,
-    resolveActor: host.actor
+    currentService: () => runtime.context.get('automation') ?? null
   });
   if (pool) {
     registerTraceRoutes(app, {

@@ -50,15 +50,14 @@ import { type LocalActor } from './app-core.js';
 import {
   createDelegationTargetResolver,
   delegationDeviceJudge,
-  registerDelegationTransportRoutes,
   type DelegationTargetDirectory
 } from './delegation-transport.js';
-import { registerDelegationViewRoutes } from './delegation-view.js';
 import type { mountLocalDocumentFiles } from './local-document-files.js';
 import type { PersonalLocalOptions, PersonalLocalRuntime } from './local-entry.js';
 import { LocalPeerDelegation } from './local-peer-delegation.js';
 import type { SecretsAccessOutboundSealer } from './outbound-enrollment.js';
 import type { createLocalPlatformRuntime } from './runtime.js';
+import type { ProductDomains } from './shared-domains.js';
 
 /**
  * The host's own delegation target directory (A04 request 13 second half —
@@ -488,6 +487,7 @@ export interface LocalDelegationState {
 }
 
 export interface LocalDelegationHost {
+  readonly product: Pick<ProductDomains, 'delegationTransport' | 'delegationViews'>;
   readonly app: FastifyInstance;
   readonly config: AppConfig;
   readonly database: SqliteDatabase;
@@ -711,7 +711,7 @@ export async function mountLocalDelegation(host: LocalDelegationHost): Promise<v
       devices: deviceCredentials,
       authorization
     });
-    registerDelegationTransportRoutes(app, {
+    host.product.delegationTransport({
       service,
       deviceSubjects: delegationDeviceJudge({
         devices: deviceCredentials,
@@ -731,7 +731,7 @@ export async function mountLocalDelegation(host: LocalDelegationHost): Promise<v
     // reserve anything. Mounted inside the delegation composition because
     // its stores live here (outbox/usage above, the sessions-domain
     // delegation store from the composition context).
-    registerDelegationViewRoutes(app, {
+    host.product.delegationViews({
       readDeps: {
         delegations: sessions.delegations,
         outbox

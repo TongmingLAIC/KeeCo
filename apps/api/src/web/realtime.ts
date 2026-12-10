@@ -22,7 +22,7 @@ import {
   INTERACTION_NODE_PROTOCOL,
   registerInteractionNodeRoute
 } from '../interaction-node-ws.js';
-import { INTERACTION_VIEW_PROTOCOL, registerInteractionViewRoute } from '../interaction-ws.js';
+import { INTERACTION_VIEW_PROTOCOL } from '../interaction-ws.js';
 import { isPeerRelayPath, registerPeerRelayRoutes } from '../peer-relay.js';
 import staticFiles from '@fastify/static';
 import websocket from '@fastify/websocket';
@@ -196,7 +196,7 @@ export async function mountRealtime(d: ProductRoutesScope) {
   // Interaction live lanes (WP06): the upgrade guard above admits the
   // keeco.interaction-view.v1 subprotocol only with a verified session;
   // admission/backpressure/control rules live in @keeco/interaction-view.
-  registerInteractionViewRoute(app, {
+  d.product.interactionView({
     gateway: interactionGateway,
     control: interactionControl,
     hub: interactionHub,

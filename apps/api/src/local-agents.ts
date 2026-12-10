@@ -36,22 +36,27 @@ import {
   compileSealedPlan
 } from '@keeco/execution-plane';
 import type { openLocalSkills } from './local-skills.js';
-import { registerAgentPlatformRoutes } from './agent-platform.js';
-import { registerAgentLifecycleRoutes } from './agent-lifecycle.js';
-import { registerAgentNativeBuildRoutes } from './agent-native-build.js';
-import { registerAgentCandidateConfigurationRoutes } from './agent-candidate-configuration.js';
-import { registerAgentInstallationConfigurationRoutes } from './agent-installation-configuration.js';
-import { registerAgentCenterRoutes } from './agent-center.js';
 import type { SessionStore } from '@keeco/plugins/sessions';
-import { registerAgentSessionDebugRoutes } from './agent-session-debug.js';
 import { assertLocalGraphPlan } from './local-graph.js';
-import { registerAgentPluginResolutionRoutes } from './agent-plugin-resolutions.js';
-import { registerWorkflowPluginResolutionRoutes } from './workflow-plugin-resolutions.js';
 import type { StandardMcpPluginCatalog } from './standard-mcp-catalog.js';
 import { mountLocalAgentDirectory } from './local-agent-directory.js';
+import type { ProductDomains } from './shared-domains.js';
 
 /** Host adapters for the same authoring, server admission, publication and installed-release authority. */
 export async function openLocalAgents(options: {
+  product: Pick<
+    ProductDomains,
+    | 'agentCandidateConfiguration'
+    | 'agentCenter'
+    | 'agentInstallationConfiguration'
+    | 'agentLifecycle'
+    | 'agentNativeBuild'
+    | 'agentPlatform'
+    | 'agentPluginResolution'
+    | 'agentSessionDebug'
+    | 'workflowPluginResolution'
+    | 'workflows'
+  >;
   sandbox?: import('@keeco/execution-plane').SandboxLaneResolver;
   app: FastifyInstance;
   pluginResources?: PluginResourceServices;
@@ -123,7 +128,7 @@ export async function openLocalAgents(options: {
       packageSources: options.pluginCatalog,
       binder: options.pluginCatalog
     });
-    registerWorkflowPluginResolutionRoutes(options.app, {
+    options.product.workflowPluginResolution({
       resolutions,
       resolveActor,
       async authorize(actor, _permission, resource) {
@@ -138,7 +143,7 @@ export async function openLocalAgents(options: {
         return workflow?.createdBy === actor.userId;
       }
     });
-    registerAgentPluginResolutionRoutes(options.app, {
+    options.product.agentPluginResolution({
       resolutions,
       resolveActor,
       async authorize(actor, _permission, resource) {
@@ -154,8 +159,7 @@ export async function openLocalAgents(options: {
       }
     });
   }
-  registerAgentSessionDebugRoutes(
-    options.app,
+  options.product.agentSessionDebug(
     debug,
     {
       workspaceId: options.workspaceId,
@@ -207,6 +211,7 @@ export async function openLocalAgents(options: {
     }
   });
   registerLocalWorkflowRoutes(options.app, {
+    routes: options.product.workflows,
     modelPins: modelStore,
     db: options.db,
     store,
@@ -227,7 +232,7 @@ export async function openLocalAgents(options: {
         isManagedAgent: options.isManagedAgent
       })
     : undefined;
-  registerAgentPlatformRoutes(options.app, {
+  options.product.agentPlatform({
     modelPins: modelStore,
     service: authoring,
     ...(localFiles ? { localFiles } : {}),
@@ -262,7 +267,7 @@ export async function openLocalAgents(options: {
       )
     : null;
   if (agentSource) options.pluginResources!.attachAgentSource(agentSource);
-  registerAgentLifecycleRoutes(options.app, {
+  options.product.agentLifecycle({
     lifecycle,
     admission,
     ...(options.isManagedAgent ? { isManagedAgent: options.isManagedAgent } : {}),
@@ -279,13 +284,13 @@ export async function openLocalAgents(options: {
         }
       : {})
   });
-  registerAgentNativeBuildRoutes(options.app, builder, resolveActor);
-  registerAgentCandidateConfigurationRoutes(options.app, { configurations, resolveActor });
-  registerAgentInstallationConfigurationRoutes(options.app, {
+  options.product.agentNativeBuild(builder, resolveActor);
+  options.product.agentCandidateConfiguration({ configurations, resolveActor });
+  options.product.agentInstallationConfiguration({
     configuration: new InstallationConfigurationService(store),
     resolveActor
   });
-  registerAgentCenterRoutes(options.app, {
+  options.product.agentCenter({
     service: authoring,
     lifecycle,
     checkGraph: (spec) => {

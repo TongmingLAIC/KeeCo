@@ -13,6 +13,7 @@ import {
   openSqliteAgentPlatformStore
 } from '@keeco/agent-platform';
 import { registerLocalWorkflowRoutes } from '../apps/api/src/local-workflows.js';
+import { registerWorkflowRoutes } from '../apps/api/src/workflows.js';
 
 // Real storage and authoring metadata. No execution, model substitute or ASR.
 it('local workflow HTTP: persistence, CAS, publication and owner boundaries', async () => {
@@ -27,6 +28,7 @@ it('local workflow HTTP: persistence, CAS, publication and owner boundaries', as
     const service = new WorkflowAuthoringService(store);
     const lifecycle = new WorkflowLifecycleService(store);
     registerLocalWorkflowRoutes(app, {
+      routes: (options) => registerWorkflowRoutes(app, options),
       db,
       store,
       service,
@@ -277,6 +279,7 @@ it('local workflow HTTP: list surfaces per-workflow usage from the usage port', 
     const lifecycle = new WorkflowLifecycleService(store);
     const requested: string[][] = [];
     registerLocalWorkflowRoutes(app, {
+      routes: (options) => registerWorkflowRoutes(app, options),
       db,
       store,
       service,

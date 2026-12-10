@@ -41,7 +41,6 @@ import {
 import { InternalTodos, deliverTodoReminders, startTodoReminderPump } from '@keeco/plugins/todos';
 import { SqlSessionHandoff } from '@keeco/session';
 import { registerCloudPeerSessions } from '../cloud-peer-sessions.js';
-import { registerConnectionsV1Routes } from '../connections-v1.js';
 import { feishuPermissionDirectory } from '../feishu-permission-directory.js';
 import { registerIntentRouterRoutes } from '../intent-router.js';
 import { browserCapabilityIds, computerCapabilityIds } from '../interaction-compose.js';
@@ -55,10 +54,8 @@ import { RunningAgents } from '../running-agents.js';
 import { sessionActivityIsSettled } from '../session-activity-read.js';
 import { catalogActor, readySessionSelections } from '../session-catalog.js';
 import { createRequestedSessionCompaction } from '../session-context-compaction.js';
-import { registerSessionCreatorRoutes } from '../session-creators.js';
 import { createSessionDocumentChangePort } from '../session-document-changes.js';
 import { sessionMeetings } from '../session-meetings.js';
-import { registerSessionOptimizationRoutes } from '../session-optimizations.js';
 import { registerAccountTodoDeviceRoute } from '../todo-account-device.js';
 import { PgRunStore, isDriverState } from '@keeco/agent-runtime';
 import { DocumentError, type DocumentActor } from '@keeco/document';
@@ -111,7 +108,6 @@ import {
   residentAutomationLimitReached
 } from '@keeco/execution-plane';
 import { pgAutomationStore } from '../automations.js';
-import { registerDelegationViewRoutes } from '../delegation-view.js';
 import { enterpriseToolCapabilities } from '../enterprise-resource-provenance.js';
 import { httpExecutionPrincipal } from '../execution-binding.js';
 import { OFFICE_DEPLOYMENT_INSTALLATION, officeHttpEnvelope } from '../office-invoker.js';
@@ -156,10 +152,7 @@ import {
   resolveDelegationSessionAnchor,
   storeDerivedSelf
 } from '@keeco/plugins/sessions';
-import {
-  delegationDeviceJudge,
-  registerDelegationTransportRoutes
-} from '../delegation-transport.js';
+import { delegationDeviceJudge } from '../delegation-transport.js';
 import { gatewaySessionRequests } from '../management-session-traces.js';
 import { sessionRunPreviewVisibility } from '../session-events.js';
 import { hydratePgSessionItems } from '../session-item-hydration.js';
@@ -1107,7 +1100,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
           }
         });
       }
-      registerConnectionsV1Routes(app, {
+      d.product.connections({
         connections: runtime.context.connections ?? null,
         principalOf: connectionsV1Principal,
         // §7.5 远端调用面：device 主体（云端设备通道）代表已关联账号
@@ -1344,7 +1337,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
     await delegationOutbox.initialize();
     const delegationUsage = new SqlDelegationUsageStore(postgresEngine(pool, { detached: true }));
     await delegationUsage.initialize();
-    registerDelegationViewRoutes(app, {
+    d.product.delegationViews({
       readDeps: { delegations: unifiedDelegationStore, outbox: delegationOutbox },
       usage: delegationUsage,
       resolvePrincipal: (request) => {
@@ -1432,7 +1425,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
         devices,
         authorization: userAuthorization
       });
-      registerDelegationTransportRoutes(app, {
+      d.product.delegationTransport({
         service: delegationTarget,
         deviceSubjects: delegationDeviceJudge({
           devices,
@@ -1595,7 +1588,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
       });
     }
     if (d.creatorServices)
-      registerSessionCreatorRoutes(app, {
+      d.product.sessionCreator({
         registry: d.creatorRegistry,
         additionalCommands: () =>
           optimizationRegistry.list().map((s) => ({
@@ -1615,13 +1608,11 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
           })),
         service: d.creatorServices.service,
         authorizeCommands: d.creatorServices.authorizeActor,
-        hasOtherInteraction: d.creatorServices.hasOtherInteraction,
-        resolveActor: host.actor
+        hasOtherInteraction: d.creatorServices.hasOtherInteraction
       });
     if (d.optimizationServices && d.creatorServices)
-      registerSessionOptimizationRoutes(app, {
+      d.product.sessionOptimization({
         host: d.optimizationServices,
-        resolveActor: host.actor,
         hasOtherInteraction: d.creatorServices.hasOtherInteraction
       });
     const sessionGoalRoutes = {

@@ -13,6 +13,8 @@ import {
 import { newEntityId } from '@keeco/ids';
 import { openLocalPluginHost } from '../apps/api/src/local-plugin-platform.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
+import { registerPluginMarketRoutes } from '../apps/api/src/plugin-market.js';
+import { registerStandardPluginRoutes } from '../apps/api/src/standard-plugin-import.js';
 
 // What the creator center saves for a hand-written plugin: a manifest that names its own package.
 const text = (content: string) => Buffer.from(content).toString('base64');
@@ -60,6 +62,10 @@ beforeEach(async () => {
   app = Fastify();
   const meta = await openSqliteArtifactMetaStore(db);
   await openLocalPluginHost({
+    product: {
+      standardPlugins: (options) => registerStandardPluginRoutes(app, options),
+      pluginMarket: (options) => registerPluginMarketRoutes(app, options)
+    },
     app,
     database: db,
     artifacts: (references) =>

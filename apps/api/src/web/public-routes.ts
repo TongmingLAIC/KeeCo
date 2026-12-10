@@ -1,12 +1,11 @@
+import { registerCoreMemoryRoutes } from '../core-memory.js';
 import { CapabilityPermissions } from '@keeco/execution-plane';
 import { resolveSessionPluginComposition } from '../cordis-session-binding.js';
 import { PluginUnavailableError } from '../plugin-errors.js';
 import { AccountMergeStore } from '@keeco/identity';
 import { postgresEngine } from '@keeco/storage';
-import { registerCoreMemoryRoutes } from '../core-memory.js';
 import type { FastifyRequest } from 'fastify';
 import { registerAccountContextRoutes } from '../account-contexts.js';
-import { registerAgentPluginRoutes } from '../agent-plugins.js';
 import { registerEnterpriseAccess } from '../enterprise-access.js';
 import { httpExecutionPrincipal } from '../execution-binding.js';
 import { registerImportRoutes } from '../imports.js';
@@ -242,7 +241,7 @@ export async function mountPublicRoutes(d: LifecycleScope) {
       };
     }
   });
-  registerAgentPluginRoutes(app, {
+  d.product.agentPlugins({
     catalog: agentPluginCatalog,
     cordis: d.readCordisCatalog,
     authorize: (actor, permission) =>

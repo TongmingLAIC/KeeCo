@@ -32,7 +32,6 @@ import {
 import { createAgentOptimizerPlugin, agentOptimizerContribution } from '@keeco/agent-optimizer';
 import { createSkillOptimizerPlugin, skillOptimizerContribution } from '@keeco/skill-optimizer';
 import { openSqliteOptimizationStore } from './local-optimization-store.js';
-import { registerSessionOptimizationRoutes } from './session-optimizations.js';
 import {
   createAgentCreatorPlugin,
   agentCreatorContribution,
@@ -64,7 +63,6 @@ import {
   type SqlAkoStore
 } from '@keeco/plugins/skills';
 import { openSqliteCreatorStore } from './local-creator-store.js';
-import { registerSessionCreatorRoutes } from './session-creators.js';
 import { workflowAuthoringTools } from '@keeco/plugins/workflows';
 import type {
   Composition,
@@ -92,8 +90,10 @@ import {
 } from './keeco-creation-templates.js';
 import { workflowEditingCatalog } from '@keeco/plugins/agents';
 import { isConnectedModel, type LocalConnectedModels } from './local-connected-models.js';
+import type { ProductDomains } from './shared-domains.js';
 
 export async function openLocalAuthoring(options: {
+  product: Pick<ProductDomains, 'sessionCreator' | 'sessionOptimization'>;
   composition: Composition;
   controls: RuntimePluginControls;
   publishCreationTools(tools: ReturnType<typeof ownKeeCoCreationTools>): void;
@@ -747,12 +747,11 @@ export async function openLocalAuthoring(options: {
       }
     }
   });
-  registerSessionCreatorRoutes(app, {
+  options.product.sessionCreator({
     registry,
     service: host.service,
     authorizeCommands: host.authorizeActor,
     hasOtherInteraction: host.hasOtherInteraction,
-    resolveActor: (req) => req.localActor ?? null,
     additionalCommands: () =>
       optimizers.list().map((s) => ({
         id: s.command,
@@ -770,9 +769,8 @@ export async function openLocalAuthoring(options: {
         })
       }))
   });
-  registerSessionOptimizationRoutes(app, {
+  options.product.sessionOptimization({
     host: optimization,
-    resolveActor: (req) => req.localActor ?? null,
     hasOtherInteraction: host.hasOtherInteraction
   });
   const workflowTools = workflowAuthoringTools({
