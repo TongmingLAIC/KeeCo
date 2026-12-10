@@ -68,6 +68,11 @@
   font-size: var(--keeco-font-label);
   color: var(--keeco-color-text-secondary);
 }
+/* No per-project count exists in the catalog payload, so the memory entry reads
+   as a secondary action instead of a stat missing its value. */
+.project-management-row-actions a.project-management-row-secondary {
+  color: var(--keeco-color-text-secondary);
+}
 .project-management a:hover {
   color: var(--keeco-color-primary);
 }

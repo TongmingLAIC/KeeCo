@@ -11,7 +11,7 @@
   flex: 1;
   min-width: 0;
   min-height: 0;
-  background: var(--keeco-color-bg-container, #fff);
+  background: var(--keeco-color-bg-container);
 }
 
 .workspace-container-subtabs {
@@ -21,9 +21,9 @@
 
 .workspace-container-launcher {
   padding: 12px;
-  background: var(--keeco-color-bg-elevated, #fff);
+  background: var(--keeco-color-bg-elevated);
   border-radius: var(--keeco-radius-md, 8px);
-  box-shadow: var(--keeco-shadow-popup, 0 6px 16px rgb(0 0 0 / 12%));
+  box-shadow: var(--keeco-shadow-popup);
 }
 
 .workspace-container-body {
@@ -58,7 +58,7 @@
   min-height: 0;
   overflow: auto;
   border-left: 1px solid var(--sess-border);
-  background: var(--keeco-color-bg-container, #fff);
+  background: var(--keeco-color-bg-container);
 }
 
 .workspace-terminal-panel {
@@ -68,7 +68,7 @@
   flex: none;
   min-height: 0;
   border-top: 1px solid var(--sess-border);
-  background: var(--keeco-color-bg-container, #fff);
+  background: var(--keeco-color-bg-container);
 }
 
 .workspace-terminal-content {
@@ -91,4 +91,182 @@
 .workspace-terminal-resize {
   position: absolute;
   inset: 0 0 auto 0;
+}
+
+/* Layered tab hierarchy: the session strip is the page-level structure bar —
+   a rail one step deeper than bg-fill where inactive tabs melt away and the
+   selected tab floats as a white block; container strips stay flat white
+   underline tabs. Overrides stay above the shared card chrome and reference
+   existing tokens only. */
+:is(.workspace-main-tabs, .workspace-container-subtabs).keeco-editor-tab-header[data-variant='card']
+  :is(.keeco-editor-tab, .keeco-editor-tab .keeco-editor-tab-select[role='tab']) {
+  transition:
+    background-color 150ms,
+    color 150ms;
+}
+
+.workspace-main-tabs.keeco-editor-tab-header[data-variant='card'] {
+  flex: 0 0 52px;
+  padding: var(--keeco-space-1) var(--keeco-space-2);
+  background: color-mix(in srgb, var(--keeco-color-text-tertiary) 10%, var(--keeco-color-bg-fill));
+}
+
+.workspace-main-tabs.keeco-editor-tab-header[data-variant='card'] .keeco-editor-tab {
+  height: 44px;
+  min-width: calc(var(--keeco-space-12) * 2 + var(--keeco-space-8));
+  padding-inline: var(--keeco-space-4);
+  border-radius: var(--keeco-radius-md);
+  background: transparent;
+}
+
+@media (hover: hover) {
+  .workspace-main-tabs.keeco-editor-tab-header[data-variant='card']
+    .keeco-editor-tab:not([data-active='true']):hover {
+    background: color-mix(in srgb, var(--keeco-color-bg-container) 50%, transparent);
+  }
+}
+
+/* Icon and label read as one centered group inside the wide tab. */
+.workspace-main-tabs.keeco-editor-tab-header[data-variant='card'] .keeco-editor-tab-select {
+  justify-content: center;
+  color: var(--keeco-color-text-secondary);
+}
+
+.workspace-main-tabs.keeco-editor-tab-header[data-variant='card']
+  .keeco-editor-tab-select[aria-selected='true'] {
+  color: var(--keeco-color-text-heading);
+  font-weight: var(--keeco-weight-medium);
+}
+
+.workspace-main-tabs.keeco-editor-tab-header[data-variant='card']
+  .keeco-editor-tab[data-active='true'] {
+  border-color: var(--keeco-color-split);
+  background: var(--keeco-color-bg-container);
+  box-shadow: var(--keeco-shadow-card);
+}
+
+.workspace-container-subtabs.keeco-editor-tab-header[data-variant='card'] {
+  flex: 0 0 36px;
+  padding: var(--keeco-space-2) var(--keeco-space-2) 0;
+  background: var(--keeco-color-bg-container);
+}
+
+/* The sub strip sits inside the content area, so its rule reads lighter than
+   the split line under the primary strip. */
+.workspace-container-subtabs.keeco-editor-tab-header[data-variant='card']::before {
+  border-bottom-style: dashed;
+}
+
+.workspace-container-subtabs.keeco-editor-tab-header[data-variant='card'] .keeco-editor-tab {
+  height: 28px;
+  min-width: calc(var(--keeco-space-8) * 2);
+  border-radius: var(--keeco-radius-sm) var(--keeco-radius-sm) 0 0;
+}
+
+.workspace-container-subtabs.keeco-editor-tab-header[data-variant='card']
+  .keeco-editor-tab::before {
+  content: '';
+  position: absolute;
+  right: var(--keeco-space-2);
+  bottom: 0;
+  left: var(--keeco-space-2);
+  height: 2px;
+  border-radius: var(--keeco-radius-pill);
+  background: var(--keeco-color-primary);
+  opacity: 0;
+  transition: opacity 150ms;
+}
+
+.workspace-container-subtabs.keeco-editor-tab-header[data-variant='card']
+  .keeco-editor-tab
+  .keeco-editor-tab-select {
+  font-size: var(--keeco-font-caption);
+}
+
+.workspace-container-subtabs.keeco-editor-tab-header[data-variant='card']
+  .keeco-editor-tab
+  .keeco-editor-tab-select[aria-selected='true'] {
+  color: var(--keeco-color-primary);
+  font-weight: var(--keeco-weight-medium);
+}
+
+.workspace-container-subtabs.keeco-editor-tab-header[data-variant='card']
+  .keeco-editor-tab[data-active='true'] {
+  border-color: transparent;
+  background: transparent;
+}
+
+.workspace-container-subtabs.keeco-editor-tab-header[data-variant='card']
+  .keeco-editor-tab[data-active='true']::before {
+  opacity: 1;
+}
+
+/* Narrow workspace panes collapse the primary strip to its icons; the 44px
+   hit target stays and the container strip keeps its own horizontal scroll.
+   Ultra-narrow rails additionally shed padding so every tab keeps its full
+   hit target while the scroll affordances stay reachable. */
+@container workspace (max-width: 420px) {
+  .workspace-main-tabs.keeco-editor-tab-header[data-variant='card'] .keeco-editor-tab {
+    min-width: 0;
+    padding-inline: var(--keeco-space-1);
+  }
+  .workspace-main-tabs .keeco-editor-tab-label {
+    display: none;
+  }
+  .workspace-main-tabs .keeco-editor-tab-select {
+    gap: 0;
+  }
+}
+
+@container workspace (max-width: 320px) {
+  .workspace-main-tabs.keeco-editor-tab-header[data-variant='card'] {
+    padding-inline: var(--keeco-space-1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(
+      .workspace-main-tabs,
+      .workspace-container-subtabs
+    ).keeco-editor-tab-header[data-variant='card']
+    :is(.keeco-editor-tab, .keeco-editor-tab .keeco-editor-tab-select[role='tab']),
+  .workspace-container-subtabs .keeco-editor-tab::before {
+    transition: none;
+  }
+}
+
+/* Narrow windows show the editor area only; the tree returns through the strip
+   entry (显示文件树), matching the breakpoint where resize handles hide. */
+@media (max-width: 800px) {
+  .workspace-container-tree {
+    display: none;
+  }
+  .workspace-strip-tree-entry {
+    display: inline-flex;
+  }
+}
+
+/* The collapse control is an IDE-style edge tab: it hangs off the tree's left
+   edge near the top, styled as part of the tree rather than floating in the seam. */
+.workspace-container-tree {
+  position: relative;
+}
+
+.workspace-tree-seam {
+  position: absolute;
+  top: 10px;
+  left: 0;
+  transform: translateX(-100%);
+  z-index: 5;
+  border: 1px solid var(--sess-border);
+  border-right: none;
+  border-radius: var(--keeco-radius-sm, 6px) 0 0 var(--keeco-radius-sm, 6px);
+  background: var(--keeco-color-bg-container);
+  box-shadow: var(--keeco-shadow-card);
+}
+
+/* Wide windows collapse the tree from the seam control; the strip entry stays
+   hidden until the tree is collapsed or the window turns narrow. */
+.workspace-strip-tree-entry {
+  display: none;
 }
