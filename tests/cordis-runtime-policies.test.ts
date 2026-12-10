@@ -1,6 +1,13 @@
 import { createReferenceAssembly, projectReferenceAssembly } from '@keeco/agent-protocol';
 import { SystemPrompt } from '@keeco/harness/runtime/context';
-import { ToolRuntime, toolResultContext } from '@keeco/harness/runtime/tools';
+import {
+  TOOL_FAILURE_STREAK_LIMIT,
+  ToolFailureStreak,
+  ToolRuntime,
+  toolFailureStreakGuidance,
+  toolResultContext,
+  type ToolExecutionFailure
+} from '@keeco/harness/runtime/tools';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import {
@@ -620,6 +627,66 @@ it.each([
     expect(content).toHaveLength(1);
   }
 );
+
+const failedCall = (code: string): ToolExecutionFailure => ({
+  isError: true,
+  error: { message: 'original failure', info: { name: 'DispatchError', code } },
+  content: [{ type: 'text', text: 'original failure' }]
+});
+
+it('counts consecutive same-tool same-code failures and resets on success or a different code', () => {
+  const streak = new ToolFailureStreak();
+  for (let index = 1; index <= TOOL_FAILURE_STREAK_LIMIT; index++)
+    expect(streak.record('fixture.write', failedCall('EXTERNAL_UNKNOWN'))).toBe(index);
+  // A different error code starts its own streak for the same tool.
+  expect(streak.record('fixture.write', failedCall('INVALID_ARGS'))).toBe(1);
+  // Reaching the limit again after a code change still trips the blocker.
+  expect(streak.record('fixture.write', failedCall('INVALID_ARGS'))).toBe(2);
+  expect(streak.record('fixture.write', failedCall('INVALID_ARGS'))).toBe(
+    TOOL_FAILURE_STREAK_LIMIT
+  );
+  // A successful call ends the streak; the next failure counts from one.
+  expect(streak.record('fixture.write', { isError: false, value: null, content: [] })).toBe(0);
+  expect(streak.record('fixture.write', failedCall('EXTERNAL_UNKNOWN'))).toBe(1);
+});
+
+it('never counts caller cancellation as a tool failure', () => {
+  const streak = new ToolFailureStreak();
+  expect(streak.record('fixture.write', failedCall('ABORTED_BEFORE_DISPATCH'))).toBe(0);
+  expect(
+    streak.record('fixture.write', {
+      isError: true,
+      error: { message: 'cancelled', info: { name: 'AbortError', code: 'ABORTED' } },
+      content: []
+    })
+  ).toBe(0);
+  expect(streak.record('fixture.write', failedCall('EXTERNAL_UNKNOWN'))).toBe(1);
+});
+
+it('replaces corrective guidance with the stop hint once the streak trips', () => {
+  const content = [{ type: 'text' as const, text: 'original failure' }];
+  const corrective = toolResultContext(failedCall('EXTERNAL_UNKNOWN'));
+  expect(corrective).toEqual([
+    ...content,
+    { type: 'text', text: expect.stringContaining('original operation status') }
+  ]);
+  const blocked = toolResultContext(
+    failedCall('EXTERNAL_UNKNOWN'),
+    toolFailureStreakGuidance('fixture.write', 'EXTERNAL_UNKNOWN', TOOL_FAILURE_STREAK_LIMIT)
+  );
+  expect(blocked).toEqual([
+    ...content,
+    {
+      type: 'text',
+      text: expect.stringContaining(
+        `Tool "fixture.write" has now failed ${TOOL_FAILURE_STREAK_LIMIT} consecutive times`
+      )
+    }
+  ]);
+  expect(blocked.at(-1)).toMatchObject({
+    text: expect.not.stringContaining('original operation status')
+  });
+});
 
 it('records a missing website tab as a tool error and accepts a later observation', async () => {
   const ctx = new Context();

@@ -1957,9 +1957,11 @@ function materializePresentation(candidate: unknown): JsonValue {
  * Project corrective instructions into model history. The original receipt,
  * public failure reason and dispatch outcome remain available independently.
  */
-export function toolResultContext(result: ToolExecutionResult): ContentBlock[] {
+export function toolResultContext(result: ToolExecutionResult, blocked?: string): ContentBlock[] {
   if (!result.isError) return result.content;
-  const next = toolFailureGuidance(result.error.info);
+  // A streak blocker replaces corrective guidance: prompting another
+  // self-correction of a persistently failing tool is the loop itself.
+  const next = blocked ?? toolFailureGuidance(result.error.info);
   return next ? [...result.content, { type: 'text', text: next }] : result.content;
 }
 
@@ -1972,6 +1974,42 @@ export function toolFailureGuidance(
     return 'Use the declared schema and the reported field violations to correct this call.';
   if (info?.name === 'CapabilityPolicyError' || info?.code === 'TOOL_APPROVAL_REJECTED')
     return 'This route is unavailable under the current policy. Explain the blocker once if required for the task. A different tool under the same permission cannot resolve it.';
+}
+
+/** Consecutive same-(tool, code) failures before the streak guidance replaces
+ * self-correction prompts. */
+export const TOOL_FAILURE_STREAK_LIMIT = 3;
+
+/**
+ * Consecutive same-failure tracking for one live tool loop, per tool name with
+ * its last error code. Guidance only: the durable recovery budget (decision
+ * loop) still bounds the run; this only stops endless self-correction against
+ * a tool that keeps failing the same way.
+ */
+export class ToolFailureStreak {
+  private readonly last = new Map<string, { code: string; count: number }>();
+
+  /** Record one settled call; returns its consecutive same-(tool, code) failure count. */
+  record(toolName: string, result: ToolExecutionResult): number {
+    if (!result.isError) {
+      this.last.delete(toolName);
+      return 0;
+    }
+    const code = result.error.info?.code;
+    // Caller cancellation is not the tool failing; it never counts or resets.
+    if (code === undefined || code === TOOL_ABORTED || code === TOOL_ABORTED_BEFORE_DISPATCH)
+      return 0;
+    const previous = this.last.get(toolName);
+    const count = previous?.code === code ? previous.count + 1 : 1;
+    this.last.set(toolName, { code, count });
+    return count;
+  }
+}
+
+/** One actionable stop for a tool that keeps failing the same way, in the same
+ * corrective style as {@link toolFailureGuidance} but without inviting a retry. */
+export function toolFailureStreakGuidance(toolName: string, code: string, count: number): string {
+  return `Tool "${toolName}" has now failed ${count} consecutive times with the same error (${code}). Stop retrying it with corrections. Verify the underlying resource or configuration manually, continue through a different tool or path, or report the blocker if no alternative exists.`;
 }
 
 /** Structured `{ name, code }` for a thrown HarnessError, else undefined. */

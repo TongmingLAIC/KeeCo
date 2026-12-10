@@ -114,7 +114,10 @@ import {
 import type { AssistantStreamRecord, LlmCallConfig, PreparedLlmCall } from './models.js';
 import {
   TOOL_ABORTED_BEFORE_DISPATCH,
+  TOOL_FAILURE_STREAK_LIMIT,
   TOOL_RUNTIME_SCHEDULER,
+  ToolFailureStreak,
+  toolFailureStreakGuidance,
   toolResultContext
 } from './tools.js';
 import type {
@@ -1080,6 +1083,18 @@ function appendToolCall(
   return event.seq;
 }
 
+/** Per-session consecutive-failure streaks. Guidance-only state that survives
+ * only the live loop; recovery budgets stay durable in the decision records. */
+const sessionFailureStreaks = new WeakMap<Session, ToolFailureStreak>();
+function failureStreak(session: Session): ToolFailureStreak {
+  let streak = sessionFailureStreaks.get(session);
+  if (!streak) {
+    streak = new ToolFailureStreak();
+    sessionFailureStreaks.set(session, streak);
+  }
+  return streak;
+}
+
 /** Append a model-ordered result linked to its call event. */
 function appendToolResult(
   session: Session,
@@ -1089,9 +1104,14 @@ function appendToolResult(
   result: ToolExecutionResult,
   callSeq: SessionSeq
 ): void {
+  const count = failureStreak(session).record(block.name, result);
+  const blocked =
+    count >= TOOL_FAILURE_STREAK_LIMIT && result.isError
+      ? toolFailureStreakGuidance(block.name, result.error.info?.code ?? 'UNKNOWN', count)
+      : undefined;
   const message = createToolResultMessage({
     callId: block.id,
-    content: toolResultContext(result),
+    content: toolResultContext(result, blocked),
     isError: result.isError
   });
   session.append(
