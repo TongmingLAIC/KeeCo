@@ -29,6 +29,7 @@ import {
   InMemoryA2AProtocolStore,
   SSE_DRAIN_TIMEOUT_MS,
   createA2AHttpHandler,
+  isA2ATransportPrincipal,
   sessionExecutionPrincipalOf,
   writeSseFrame,
   type A2AAuthorizationPort,
@@ -654,6 +655,84 @@ describe('P25b inbound: card endpoint', () => {
       await inbound.close();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+
+  it('isA2ATransportPrincipal enforces exact machine-fact presence and string scope arrays', () => {
+    const validMachine = {
+      credentialId: 'cred-1',
+      scopes: { protocol: { a2a: true } },
+      account: {
+        id: 'svc-1',
+        status: 'active',
+        scopes: ['a2a'],
+        endpointScope: ['/a2a'],
+        modelScope: [],
+        workspaceScope: ['ws-1'],
+        ipAllowlist: []
+      }
+    };
+
+    expect(
+      isA2ATransportPrincipal({
+        kind: 'user',
+        id: 'alice',
+        tenantId: 'tenant-a',
+        workspaceId: 'ws-1',
+        authenticatedBy: 'http-session'
+      })
+    ).toBe(true);
+
+    expect(
+      isA2ATransportPrincipal({
+        kind: 'service',
+        id: 'svc-1',
+        tenantId: 'tenant-a',
+        workspaceId: 'ws-1',
+        authenticatedBy: 'http-api-key',
+        machine: validMachine
+      })
+    ).toBe(true);
+
+    // http-api-key principal without machine credential facts must be rejected.
+    expect(
+      isA2ATransportPrincipal({
+        kind: 'service',
+        id: 'svc-1',
+        tenantId: 'tenant-a',
+        workspaceId: 'ws-1',
+        authenticatedBy: 'http-api-key'
+      })
+    ).toBe(false);
+
+    // http-session principal must not carry machine credential facts.
+    expect(
+      isA2ATransportPrincipal({
+        kind: 'user',
+        id: 'alice',
+        tenantId: 'tenant-a',
+        workspaceId: 'ws-1',
+        authenticatedBy: 'http-session',
+        machine: validMachine
+      })
+    ).toBe(false);
+
+    // Non-string entries inside machine account scope arrays must be rejected.
+    expect(
+      isA2ATransportPrincipal({
+        kind: 'service',
+        id: 'svc-1',
+        tenantId: 'tenant-a',
+        workspaceId: 'ws-1',
+        authenticatedBy: 'http-api-key',
+        machine: {
+          ...validMachine,
+          account: {
+            ...validMachine.account,
+            scopes: [123]
+          }
+        }
+      })
+    ).toBe(false);
   });
 });
 
