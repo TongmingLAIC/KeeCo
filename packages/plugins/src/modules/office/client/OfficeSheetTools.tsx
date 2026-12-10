@@ -106,6 +106,7 @@ export function OfficeSheetTools({
   onCalcMode,
   calcMode,
   onQuickName,
+  onFunctionLibrary,
   onPrint
 }: {
   format?: XlsxCellFormat;
@@ -156,6 +157,8 @@ export function OfficeSheetTools({
   calcMode?: 'auto' | 'manual';
   /** Open the quick-name dialog to name the current selection (公式 → 快速创建). */
   onQuickName?: () => void;
+  /** Open the function library (公式 → 函数库…); absent keeps it a placeholder. */
+  onFunctionLibrary?: () => void;
   /** Open the print preview; absent keeps 打印 as a roadmap placeholder. */
   onPrint?: () => void;
   session: OfficeSession;
@@ -972,6 +975,12 @@ export function OfficeSheetTools({
                     ? {
                         open: onQuickName,
                         disabled: locked || !selected || !commands.includes('setDefinedName')
+                      }
+                    : undefined,
+                  onFunctionLibrary
+                    ? {
+                        open: onFunctionLibrary,
+                        disabled: locked || !commands.includes('setCellFormula')
                       }
                     : undefined
                 )

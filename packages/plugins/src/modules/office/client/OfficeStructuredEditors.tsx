@@ -148,6 +148,7 @@ import { OfficeSheetTools } from './OfficeSheetTools';
 import { OfficeSheetConditionalFormatDialog } from './OfficeSheetConditionalFormatDialog';
 import { OfficeSheetNameManagerDialog } from './OfficeSheetNameManagerDialog';
 import { OfficeSheetQuickNameDialog } from './OfficeSheetQuickNameDialog';
+import { OfficeSheetFunctionDialog } from './OfficeSheetFunctionDialog';
 import { OfficeSheetPrintPreview } from './OfficeSheetPrintPreview';
 import { OfficeSheetDataValidationDialog } from './OfficeSheetDataValidationDialog';
 import { OfficeSheetLinkDialog } from './OfficeSheetLinkDialog';
@@ -5140,6 +5141,7 @@ export function OfficeSheetEditor({
   const [linkCell, setLinkCell] = useState<string>();
   const [nameManagerOpen, setNameManagerOpen] = useState(false);
   const [quickNameOpen, setQuickNameOpen] = useState(false);
+  const [functionLibraryOpen, setFunctionLibraryOpen] = useState(false);
   const [sheetPrinting, setSheetPrinting] = useState(false);
   /** Find is a local scan of the loaded window, not a document query. */
   const [findText, setFindText] = useState('');
@@ -6137,6 +6139,11 @@ export function OfficeSheetEditor({
         onQuickName={
           !cellLocked && xlsxCommands?.includes('setDefinedName')
             ? () => setQuickNameOpen(true)
+            : undefined
+        }
+        onFunctionLibrary={
+          !cellLocked && xlsxCommands?.includes('setCellFormula')
+            ? () => setFunctionLibraryOpen(true)
             : undefined
         }
         calcMode={inspect?.calcMode ?? 'auto'}
@@ -7585,6 +7592,12 @@ export function OfficeSheetEditor({
           names={definedNames}
           disabled={cellLocked || !xlsxCommands?.includes('setDefinedName')}
           onClose={() => setQuickNameOpen(false)}
+        />
+      ) : null}
+      {functionLibraryOpen ? (
+        <OfficeSheetFunctionDialog
+          onPick={(draft) => beginCellEdit(activeCell, draft)}
+          onClose={() => setFunctionLibraryOpen(false)}
         />
       ) : null}
       {sheetPrinting ? (
