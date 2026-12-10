@@ -227,6 +227,7 @@ export const shippedResourcePermissions = {
     'klein.inspect',
     'klein.install',
     'klein.observe',
+    'klein.rehearse',
     'klein.validate'
   ],
   'knowledge-subscription': [

@@ -3378,6 +3378,22 @@ export class SqlRunStore {
     });
   }
 
+  async listSessionNativeToolCalls(runId: string, tools: readonly string[]) {
+    if (!tools.length) return [];
+    const { rows } = await this.engine.query(
+      `SELECT provider_or_tool, intent FROM agent_call_correlations
+       WHERE kind = 'tool' AND dispatch_state = 'completed' AND receipt_outcome = 'succeeded'
+         AND provider_or_tool IN (${placeholders(tools.length)})
+         AND (run_id = ? OR run_id IN (SELECT id FROM agent_runs WHERE session_id =
+           (SELECT session_id FROM agent_runs WHERE id = ?)))`,
+      [...tools, runId, runId]
+    );
+    return rows.map((row) => ({
+      tool: text(row['provider_or_tool']),
+      arguments: parse<{ arguments?: Record<string, unknown> }>(row['intent'])?.arguments ?? {}
+    }));
+  }
+
   async listNativeToolResults(runId: string, tools?: readonly string[]) {
     if (tools?.length === 0) return [];
     const { rows } = await this.engine.query(

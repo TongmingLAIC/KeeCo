@@ -471,6 +471,11 @@ export interface RunStore {
   ): Promise<import('../tool-evidence.js').RunToolEvidence | null>;
   /** Only names returned by committed native tools.load discovery calls, newest first. */
   listNativeDiscoveredTools?(runId: string): Promise<string[]>;
+  /** Arguments of the successful native calls of these tools in every Run of the Run's Session. */
+  listSessionNativeToolCalls?(
+    runId: string,
+    tools: readonly string[]
+  ): Promise<Array<{ tool: string; arguments: Record<string, unknown> }>>;
   /** Read-only successful native dispatch receipts from the same Run ledger. */
   listNativeToolResults?(
     runId: string,

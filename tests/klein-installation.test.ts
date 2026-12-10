@@ -7,6 +7,7 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it, vi } from 'vitest';
+import { kleinAnalysisPending, kleinAnalysisTools } from '@keeco/plugins/klein/host/tools';
 import { KleinWorkflowHost } from '@keeco/plugins/klein/host/workflow';
 import { BrowserHumanPort } from '@keeco/plugins/browser';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
@@ -139,6 +140,7 @@ it.skipIf(!workflowRoot)(
       const { selection: author } = await plugin('klein');
       const { installationId } = await hostPluginBinding(runtime, 'klein');
       let sessionId: string | undefined;
+      let lastRun = '';
       const invoke = (name: string, args: object) =>
         invokeNativePeerTool(
           {
@@ -146,15 +148,30 @@ it.skipIf(!workflowRoot)(
             headers,
             ...(sessionId ? { sessionId } : { projectId: project.id }),
             installationId,
-            plugins: [{ ...author, operations: [name] }]
+            plugins: [{ ...author, operations: [...new Set([name, 'klein.draft'])] }]
           },
           name,
           args,
-          (_runId, id) => {
+          (runId, id) => {
+            lastRun = runId;
             sessionId = id;
           }
         );
+      // What the host asks before it offers the project file tools to a run of this session.
+      const analysisPending = async () =>
+        kleinAnalysisPending(
+          (await runtime.runs!.store.getRun(lastRun))!.binding?.tools.map(
+            (tool) => tool.capability
+          ) ?? [],
+          await runtime.runs!.store.listSessionNativeToolCalls!(lastRun, kleinAnalysisTools)
+        );
 
+      // Nothing is validated or compiled before the static analysis has run for the project.
+      expect(await invoke('klein.validate', { workflowDirectory: 'klein/records' })).toMatchObject({
+        status: 'analysis_required',
+        next: { tool: 'klein.draft' }
+      });
+      expect(await analysisPending()).toBe(true);
       const extracted = (await invoke('klein.inspect', { discover: true })) as {
         tools: { name: string; runtime: { entry: { request: { path: string } } } }[];
       };
@@ -300,7 +317,13 @@ it.skipIf(!workflowRoot)(
       ).toMatchObject({
         compiledPluginId: expect.any(String),
         tools: ['run_workflow'],
-        validation: 'requires_live_acceptance'
+        validation: 'requires_live_acceptance',
+        // Every interface of this draft came out of the static analysis.
+        interfaces: [
+          { tool: draft.identityTool, origin: 'compiled' },
+          { tool: draft.workflow.nodes[0]!.tool, origin: 'drafted' },
+          { tool: reader, origin: 'drafted' }
+        ]
       });
       const workflow = {
         schema: 'mcp.workflow/2',
@@ -342,6 +365,7 @@ it.skipIf(!workflowRoot)(
           {
             kind: 'source',
             id: 'source',
+            path: 'index.html',
             text: html,
             sha256: createHash('sha256').update(html).digest('hex')
           }
@@ -416,16 +440,36 @@ it.skipIf(!workflowRoot)(
           artifactDigest: string;
           proposal: unknown;
         }>;
+      // A later run of the session inherits the analysis of an earlier one.
+      expect(await analysisPending()).toBe(false);
       const candidate = await compile();
       expect(candidate).toMatchObject({
         tools: ['run_workflow'],
         validation: 'requires_live_acceptance',
-        proposal
+        proposal,
+        // The author rewrote the create request; the other two are the analyzer's.
+        interfaces: [
+          { tool: 'me', origin: 'compiled' },
+          { tool: 'create', origin: 'amended' },
+          { tool: 'read', origin: 'drafted' }
+        ]
       });
       // The saved proposal rebuilds the same package without another model call.
       const replay = await compile();
       expect(replay.artifactDigest).toBe(candidate.artifactDigest);
       expect(replay.compiledPluginId).not.toBe(candidate.compiledPluginId);
+      // The author tries the candidate on the tab first: the form is filled, nothing is saved.
+      expect(
+        await invoke('klein.rehearse', {
+          compiledPluginId: candidate.compiledPluginId,
+          input: { title: 'Rehearsed record' }
+        })
+      ).toMatchObject({
+        status: 'rehearsed',
+        steps: [{ id: 'record', status: 'ready_to_write' }],
+        requests: []
+      });
+      expect(records).toHaveLength(1);
       expect(
         await invoke('klein.install', { compiledPluginId: candidate.compiledPluginId, resourceId })
       ).toMatchObject({ state: 'active', artifactDigest: candidate.artifactDigest });

@@ -1,3 +1,4 @@
+import { kleinAnalysisPending, kleinAnalysisTools } from '@keeco/plugins/klein/host/tools';
 import {
   createModelMediaOperation,
   modelToolContributions,
@@ -457,7 +458,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
               destination: (id) =>
                 id === 'klein.install'
                   ? '当前项目的编译产物'
-                  : id === 'klein.observe'
+                  : id === 'klein.observe' || id === 'klein.rehearse'
                     ? '当前会话网站标签'
                     : '当前会话授权的项目源码',
               capabilities: applicationDomains.klein
@@ -2624,6 +2625,11 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       instructions: () => d.localBindingAuthority ?? null,
       workspaceSkills: (authorize) => workspaceSkillProvider(localBuiltins.projectFiles, authorize),
       sessionFileScope: localBuiltins.sessionFileScope,
+      sourceToolsDeferred: async (run) =>
+        kleinAnalysisPending(
+          run.binding?.tools.map((tool) => tool.capability) ?? [],
+          (await runs.store.listSessionNativeToolCalls?.(run.id, kleinAnalysisTools)) ?? []
+        ),
       availableAutomaticTools: (binding, capabilities) =>
         d.localBindingAuthority?.availableAutomaticTools(binding, capabilities) ??
         Promise.resolve(new Set()),

@@ -81,6 +81,9 @@ import type { AgentMemoryContexts, AgentMemorySource } from '@keeco/plugins/memo
 import type { MemoryCommands } from '@keeco/plugins/memory';
 
 export interface NativeAgentToolOptions {
+  /** True while a selected plugin has to analyse the project before its files are browsed.
+   * The file tools are neither offered nor discoverable until it turns false. */
+  sourceToolsDeferred?(run: RunRecord): Promise<boolean>;
   sessionFileScope?(
     actor: { tenantId: string; userId: string },
     sessionId: string
@@ -475,6 +478,14 @@ export class NativeAgentTools implements ExecutionTarget {
   ): Promise<ReadonlySet<string>> {
     if (!this.permissions || run.input.principal?.subject.kind !== 'user') return new Set(ids);
     const visible = new Set(await this.permissions.discoverable(run, ids));
+    if (await this.options.sourceToolsDeferred?.(run))
+      for (const id of [
+        'project.files.list',
+        'project.files.glob',
+        'project.files.search',
+        'project.files.read'
+      ])
+        visible.delete(id);
     if (
       this.options.runtimeCatalog &&
       (visible.has('skill.read') || visible.has('catalog.consult'))
@@ -645,6 +656,8 @@ export class NativeAgentTools implements ExecutionTarget {
                 { tenantId: principal.tenantId, userId: principal.subject.id },
                 session.sessionId
               );
+              if (scope === 'workspace' && (await this.options.sourceToolsDeferred?.(run)))
+                return [];
               if (scope === 'workspace')
                 return [
                   'project.files.list',

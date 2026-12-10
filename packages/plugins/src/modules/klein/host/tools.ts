@@ -13,11 +13,13 @@ const operations = {
     capabilities: []
   },
   'klein.validate': { title: '校验工作流', capabilities: ['projects.source'] },
+  'klein.rehearse': { title: '演练编译产物', capabilities: [] },
   'klein.install': {
     title: '安装编译产物',
     capabilities: ['projects.source', 'plugins.validate', 'plugins.install']
   }
 };
+const tab = new Set<string>(['klein.observe', 'klein.rehearse']);
 const reading = new Set(['klein.inspect', 'klein.draft', 'klein.observe', 'klein.validate']);
 
 export function kleinTools(options: ProducerToolContext) {
@@ -38,10 +40,23 @@ export function kleinTools(options: ProducerToolContext) {
       schema: z.fromJSONSchema(inputSchema) as z.ZodObject,
       sideEffect: reading.has(name) ? 'none' : 'external-unknown',
       display: { provider: 'Klein', operation: operations[name].title },
-      resources: name === 'klein.observe' ? 'browser' : 'host',
-      useUniqueBrowser: name === 'klein.observe',
-      readOnlyBrowser: () => true,
+      resources: tab.has(name) ? 'browser' : 'host',
+      useUniqueBrowser: tab.has(name),
+      readOnlyBrowser: () => name !== 'klein.rehearse',
       capabilities: operations[name].capabilities
     }))
+  );
+}
+
+/** The static analysis goes first: with Klein selected, a session browses project files only
+ * after klein.draft or a discovering klein.inspect has succeeded in it. */
+export const kleinAnalysisTools = ['klein.draft', 'klein.inspect'] as const;
+export function kleinAnalysisPending(
+  capabilities: readonly string[],
+  calls: readonly { tool: string; arguments: Record<string, unknown> }[]
+) {
+  return (
+    capabilities.includes('klein.draft') &&
+    !calls.some((call) => call.tool === 'klein.draft' || call.arguments.discover === true)
   );
 }
