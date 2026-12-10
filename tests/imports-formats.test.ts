@@ -66,6 +66,31 @@ describe('ecosystem format parsing (P11 batch 1)', () => {
     expect(report.capabilities.every((c) => !c.accepted)).toBe(true);
   });
 
+  it('blocks DSH releases whose hostMin exceeds baseline on minor or patch version', () => {
+    const baseRelease = JSON.parse(
+      readFileSync(resolve(FIXTURES, 'dsh/dsh-memory-1.0.0.release.json'), 'utf8')
+    ) as { compatibility: { hostMin?: string; platforms?: string[] } };
+
+    for (const hostMin of ['1.2.0', '1.0.1']) {
+      const { report } = mustInspect({
+        market: 'dsh',
+        files: [
+          {
+            path: 'release.json',
+            content: new TextEncoder().encode(
+              JSON.stringify({
+                ...baseRelease,
+                compatibility: { ...baseRelease.compatibility, hostMin }
+              })
+            )
+          }
+        ]
+      });
+      expect(report.verdict).toBe('rejected');
+      expect(report.findings?.map((f) => f.code)).toContain('unsupported_host');
+    }
+  });
+
   it('rejects a DSH document with an unknown schema version', () => {
     const inspected = inspectEcosystemBundle({
       market: 'dsh',
