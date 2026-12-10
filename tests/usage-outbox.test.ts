@@ -1,4 +1,4 @@
-import { migrateTestSchema } from './helpers/bounded-test-database.js';
+import { migrateTestSchema, dropTestSchema } from './helpers/bounded-test-database.js';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

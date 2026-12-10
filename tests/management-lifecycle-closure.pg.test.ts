@@ -1,4 +1,4 @@
-import { migrateTestSchema } from './helpers/bounded-test-database.js';
+import { migrateTestSchema, dropTestSchema } from './helpers/bounded-test-database.js';
 /**
  * R05 management lifecycle closure over migration 0148: intent-digest
  * bound idempotency, heartbeat liveness, adoption CAS, fenced settlement,

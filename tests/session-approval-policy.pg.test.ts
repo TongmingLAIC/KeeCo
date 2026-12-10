@@ -1,4 +1,4 @@
-import { migrateTestSchema } from './helpers/bounded-test-database.js';
+import { migrateTestSchema, dropTestSchema } from './helpers/bounded-test-database.js';
 /** D7: latest committed revision provenance. Written for unified verification; not run during development. */
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';

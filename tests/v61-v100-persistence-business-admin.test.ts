@@ -1,4 +1,4 @@
-import { migrateTestSchema } from './helpers/bounded-test-database.js';
+import { migrateTestSchema, dropTestSchema } from './helpers/bounded-test-database.js';
 /**
  * V61–V80 verification cases: persistence, drain, publication and fault
  * recovery; V81–V100 business and admin.

@@ -163,26 +163,38 @@ async function recycle(pool: Pool, schema: string): Promise<boolean> {
       );
       if (busy.rows.length) throw new Error('A statement of the test still runs in the schema');
       const seed = `keeco_test_seed_${digest}`;
-      const tables = await client.query<{ name: string; columns: string | null }>(
-        `SELECT c.relname AS name,
+      const seedState = await client.query<{ present: boolean }>(
+        'SELECT to_regnamespace($1) IS NOT NULL AS present',
+        [seed]
+      );
+      if (!seedState.rows[0]?.present) throw new Error('The migration seed no longer exists');
+      const tables = await client.query<{
+        name: string;
+        columns: string | null;
+        populated: boolean;
+      }>(
+        `SELECT c.relname AS name, pg_relation_size(c.oid) > 0 AS populated,
            (SELECT string_agg(quote_ident(a.attname), ',' ORDER BY a.attnum)
             FROM pg_class s JOIN pg_attribute a ON a.attrelid = s.oid
             WHERE s.relnamespace = to_regnamespace($2) AND s.relname = c.relname
               AND pg_relation_size(s.oid) > 0
               AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = '') AS columns
          FROM (${RELATIONS}) c
-         WHERE c.relkind = 'r' AND pg_relation_size(c.oid) > 0`,
+         WHERE c.relkind = 'r'`,
         [spare, seed]
       );
       await client.query('SET LOCAL session_replication_role = replica');
-      const statements = tables.rows.flatMap(({ name, columns }) => [
-        `DELETE FROM "${spare}"."${name}"`,
-        ...(columns
-          ? [
-              `INSERT INTO "${spare}"."${name}" (${columns}) OVERRIDING SYSTEM VALUE SELECT ${columns} FROM "${seed}"."${name}"`
-            ]
-          : [])
-      ]);
+      const statements = tables.rows.flatMap(({ name, columns, populated }) => {
+        const table = `"${name.replaceAll('"', '""')}"`;
+        return [
+          ...(populated ? [`DELETE FROM "${spare}".${table}`] : []),
+          ...(columns
+            ? [
+                `INSERT INTO "${spare}".${table} (${columns}) OVERRIDING SYSTEM VALUE SELECT ${columns} FROM "${seed}".${table}`
+              ]
+            : [])
+        ];
+      });
       if (statements.length) await client.query(statements.join(';'));
       await client.query(
         `SELECT setval(c.oid, s.seqstart, false) FROM (${RELATIONS}) c
@@ -222,7 +234,7 @@ export async function migrateTestSchema(pool: Pool, schema: string): Promise<voi
 /** Release only this test's schema in bounded batches to limit PostgreSQL locks. */
 export async function dropTestSchema(pool: Pool, schema: string): Promise<void> {
   if (!SCHEMA_NAME.test(schema)) throw new Error('Invalid private test schema');
-  if (await recycle(pool, schema)) return;
+  if (process.env.KEECO_TEST_FRESH_SCHEMA !== '1' && (await recycle(pool, schema))) return;
   const tables = await pool.query<{ tablename: string }>(
     'SELECT tablename FROM pg_tables WHERE schemaname=$1',
     [schema]
