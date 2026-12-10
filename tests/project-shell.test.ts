@@ -208,3 +208,49 @@ it('returns incremental output at stable offsets across split Unicode and trunca
     truncated: true
   });
 });
+
+it('refuses private IP literals and case/trailing-dot internal hosts before tunneling through an upstream proxy', async () => {
+  const { createServer } = await import('node:http');
+  const { openShellTunnel } =
+    await import('../packages/execution-plane/src/project-shell-network.js');
+  const received: string[] = [];
+  const upstream = createServer();
+  upstream.on('connect', (req, clientSocket) => {
+    received.push(req.url ?? '');
+    clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+    clientSocket.end();
+  });
+  await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const address = upstream.address();
+  if (!address || typeof address === 'string') throw new Error('unexpected_address');
+  const proxyUrl = `http://127.0.0.1:${address.port}`;
+  const controller = new AbortController();
+  try {
+    for (const host of [
+      '127.0.0.1',
+      '10.0.0.1',
+      '192.168.1.1',
+      '127.1',
+      '::1',
+      '[::1]',
+      '[::ffff:127.0.0.1]',
+      'LOCALHOST',
+      'localhost.',
+      'api.INTERNAL',
+      'svc.local.'
+    ]) {
+      await expect(openShellTunnel(host, { proxyUrl }, controller.signal)).rejects.toThrow(
+        'internal_address_refused'
+      );
+    }
+    expect(received).toEqual([]);
+
+    const socket = await openShellTunnel('registry.npmjs.org', { proxyUrl }, controller.signal);
+    socket.destroy();
+    expect(received).toEqual(['registry.npmjs.org:443']);
+  } finally {
+    controller.abort();
+    upstream.closeAllConnections?.();
+    await new Promise<void>((resolve) => upstream.close(() => resolve()));
+  }
+});
