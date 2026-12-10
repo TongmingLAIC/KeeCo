@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { textDigest, type DataInvocation } from '@keeco/plugins/data';
 import { localDataAttachments } from '@keeco/plugins/data/host/attachments';
+import { localDataProjectFiles } from '@keeco/plugins/data/host/project-files';
 
 const inv: DataInvocation = {
   subjectId: newEntityId(),
@@ -129,3 +130,57 @@ it.each(['tenantId', 'userId'] as const)(
     );
   }
 );
+
+// "名称,值\n张三,1" encoded in GBK, UTF-16LE (with FF FE BOM), and UTF-16BE (with FE FF BOM)
+const GBK_CSV = Buffer.from('c3fbb3c62cd6b50ad5c5c8fd2c31', 'hex');
+const UTF16LE_CSV = Buffer.from('fffe0d54f0792c003c500a00205f094e2c003100', 'hex');
+const UTF16BE_CSV = Buffer.from('feff540d79f0002c503c000a5f204e09002c0031', 'hex');
+
+it.each([
+  ['GBK', GBK_CSV],
+  ['UTF-16LE with BOM', UTF16LE_CSV],
+  ['UTF-16BE with BOM', UTF16BE_CSV]
+])('decodes %s CSV attachments and project files', async (_label, bytes) => {
+  const f = fixture();
+  f.file.name = 'sales.csv';
+  f.file.mediaType = 'text/csv';
+  f.file.content = bytes;
+  const attachment = await f.owner.read(f.file.id);
+  expect(attachment.text).toBe('名称,值\n张三,1');
+
+  const actor = { tenantId: newEntityId(), userId: inv.subjectId };
+  const projectId = newEntityId();
+  const fileId = newEntityId();
+  const projectFiles = localDataProjectFiles({
+    port: {
+      target: async () => ({ projectId }),
+      extract: async () => {
+        throw new Error('unexpected_extract');
+      },
+      files: {
+        readBytes: async () => ({
+          fileId,
+          bytes,
+          file: { version: 1, digest: 'a'.repeat(64) } as never
+        }),
+        sourcePath: async () => 'sales.csv',
+        list: async () => [] as never
+      }
+    },
+    actor,
+    sessionId: newEntityId(),
+    subjectId: inv.subjectId,
+    signal: new AbortController().signal,
+    authorize: async () => {}
+  });
+  const projectFile = await projectFiles.read('sales.csv');
+  expect(projectFile.text).toBe('名称,值\n张三,1');
+});
+
+it('rejects binary or undecodable text bytes with data_source_format_unsupported', async () => {
+  const f = fixture();
+  f.file.name = 'bad.csv';
+  f.file.mediaType = 'text/csv';
+  f.file.content = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01, 0x02]);
+  await expect(f.owner.read(f.file.id)).rejects.toThrow('data_source_format_unsupported');
+});

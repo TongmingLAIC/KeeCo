@@ -7,6 +7,7 @@ import {
   type DataInvocation,
   type VersionRef
 } from '@keeco/plugins/data';
+import { decodeDataTextBytes } from './text-decoding.js';
 
 /** The current owner proved the same file identity at a newer revision. Digest,
  * parser and identity mismatches remain ordinary integrity failures. */
@@ -85,8 +86,7 @@ export function localDataProjectFiles(options: {
       source.extraction = extracted.extraction;
       text = extracted.text;
     } else {
-      if (file.bytes.includes(0)) throw new Error('data_source_format_unsupported');
-      text = new TextDecoder('utf-8', { fatal: true }).decode(file.bytes);
+      text = decodeDataTextBytes(file.bytes);
     }
     await options.authorize(path);
     if ((await target()).projectId !== projectId) throw new Error('data_project_changed');
