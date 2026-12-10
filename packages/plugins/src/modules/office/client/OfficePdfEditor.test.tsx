@@ -606,6 +606,23 @@ it('deletes the current PDF page only after the destructive confirmation', async
   );
 });
 
+it('inserts a blank page after the current PDF page without a destructive confirmation', async () => {
+  documentView.result!.inspect!.pageStructureEditable = true;
+  await openPDF();
+  fireEvent.click(screen.getByRole('button', { name: '插入页面' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        documentId: 'pdf',
+        commands: [{ type: 'insertPdfPage', page: 1 }]
+      }),
+      expect.any(String)
+    )
+  );
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
 it('references the selected native annotation rather than widening to its whole PDF page', async () => {
   const note = documentView.result!.inspect!.pages![0]!.annotations[0]!;
   note.annotationId = '9R';

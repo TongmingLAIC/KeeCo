@@ -344,9 +344,18 @@ export class PdfFormatEngine {
             type: { const: 'deletePdfPage' },
             page: { type: 'integer', minimum: 1 }
           }
+        },
+        insertPdfPage: {
+          type: 'object',
+          required: ['type', 'page'],
+          additionalProperties: false,
+          properties: {
+            type: { const: 'insertPdfPage' },
+            page: { type: 'integer', minimum: 1 }
+          }
         }
       },
-      note: 'PDF supports native Text notes, page rotation and deleting a page. xPt/yPt are PDF crop-page coordinates in points, with the native bottom-left origin. Use page and annotationId from inspect for updates/removal. Signed/encrypted files are read-only. Deleting the last remaining page is refused. Body editing, OCR and PDF creation are not supported.'
+      note: 'PDF supports native Text notes, page rotation, deleting a page and inserting a blank page after a page (sized to match it). xPt/yPt are PDF crop-page coordinates in points, with the native bottom-left origin. Use page and annotationId from inspect for updates/removal. Signed/encrypted files are read-only. Deleting the last remaining page is refused. Body editing, OCR and PDF creation are not supported.'
     };
   }
 
@@ -517,7 +526,7 @@ export class PdfFormatEngine {
           ...writable,
           annotationEditable: writable.editable,
           pageRotationEditable: writable.editable,
-          pageStructureEditable: writable.editable && pdf.numPages > 1,
+          pageStructureEditable: writable.editable,
           ...(target === null ? { text: text.join('').trim() } : { partial: true, target }),
           textExtraction:
             target === null

@@ -23,7 +23,8 @@ export const PDF_NOTE_COMMANDS = [
   'setPdfNote',
   'removePdfNote',
   'rotatePdfPage',
-  'deletePdfPage'
+  'deletePdfPage',
+  'insertPdfPage'
 ] as const;
 
 export type PdfWriteState = { editable: boolean; readOnlyCode?: string; readOnlyReason?: string };
@@ -180,7 +181,7 @@ export async function applyPdfEdits(
           ? ['type', 'page', 'annotationId', 'text']
           : type === 'removePdfNote'
             ? ['type', 'page', 'annotationId']
-            : type === 'deletePdfPage'
+            : type === 'deletePdfPage' || type === 'insertPdfPage'
               ? ['type', 'page']
               : ['type', 'page', 'degrees'];
     if (Object.keys(value).some((key) => !fields.includes(key)))
@@ -196,6 +197,13 @@ export async function applyPdfEdits(
     if (type === 'deletePdfPage') {
       if (pdf.getPageCount() <= 1) unsupported('A PDF must keep at least one page.');
       pdf.removePage(number - 1);
+      continue;
+    }
+    if (type === 'insertPdfPage') {
+      // Insert a blank page after the referenced page, matching its size so the
+      // new page fits the document; the caret then lands on the blank page.
+      const anchor = pdf.getPage(number - 1);
+      pdf.insertPage(number, [anchor.getWidth(), anchor.getHeight()]);
       continue;
     }
     const page = pdf.getPage(number - 1);
