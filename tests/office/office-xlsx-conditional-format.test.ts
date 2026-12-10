@@ -312,3 +312,43 @@ test('rejects a between operator missing value2 and an unknown operator', () => 
     ])
   ).toThrow();
 });
+
+test('writes a duplicate-values rule with no formulas', () => {
+  const saved = engine.apply(fixture(), [
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'B2:B10',
+      rule: { preset: 'duplicate', fill: '#FF0000' }
+    }
+  ]);
+  const sheet = sheetXml(saved.document);
+  expect(sheet).toContain('<cfRule type="duplicateValues" dxfId="0" priority="1"/>');
+  expect(sheet).not.toContain('<formula>');
+  expect(stylesXml(saved.document)).toContain('<bgColor rgb="FFFF0000"/>');
+});
+
+test('writes a unique-values rule', () => {
+  const saved = engine.apply(fixture(), [
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'C1:C5',
+      rule: { preset: 'unique', fill: '#00FF00' }
+    }
+  ]);
+  expect(sheetXml(saved.document)).toContain('type="uniqueValues"');
+});
+
+test('rejects an unknown preset', () => {
+  expect(() =>
+    engine.apply(fixture(), [
+      {
+        type: 'setConditionalFormat',
+        sheetId: 's1',
+        range: 'B2',
+        rule: { preset: 'rare' as never, fill: '#FF0000' }
+      }
+    ])
+  ).toThrow();
+});

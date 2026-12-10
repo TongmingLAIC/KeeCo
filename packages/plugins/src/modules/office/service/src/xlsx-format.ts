@@ -395,6 +395,7 @@ type CellEdit =
             value2?: string;
             fill: string;
           }
+        | { preset: 'duplicate' | 'unique'; fill: string }
         | 'none';
     }
   | {
@@ -838,14 +839,18 @@ function parseCellEdits(raw: unknown): CellEdit[] {
             command['rule'] === 'none' ||
             (typeof command['rule'] === 'object' &&
               command['rule'] !== null &&
-              CONDITIONAL_OPERATORS.has(
-                (command['rule'] as Record<string, unknown>)['operator'] as string
-              ) &&
-              typeof (command['rule'] as Record<string, unknown>)['value1'] === 'string' &&
-              (!CONDITIONAL_TWO_BOUND.has(
-                (command['rule'] as Record<string, unknown>)['operator'] as string
-              ) ||
-                typeof (command['rule'] as Record<string, unknown>)['value2'] === 'string') &&
+              ((command['rule'] as Record<string, unknown>)['preset'] !== undefined
+                ? ['duplicate', 'unique'].includes(
+                    (command['rule'] as Record<string, unknown>)['preset'] as string
+                  )
+                : CONDITIONAL_OPERATORS.has(
+                    (command['rule'] as Record<string, unknown>)['operator'] as string
+                  ) &&
+                  typeof (command['rule'] as Record<string, unknown>)['value1'] === 'string' &&
+                  (!CONDITIONAL_TWO_BOUND.has(
+                    (command['rule'] as Record<string, unknown>)['operator'] as string
+                  ) ||
+                    typeof (command['rule'] as Record<string, unknown>)['value2'] === 'string')) &&
               typeof (command['rule'] as Record<string, unknown>)['fill'] === 'string' &&
               /^#[0-9A-Fa-f]{6}$/.test(
                 (command['rule'] as Record<string, unknown>)['fill'] as string
@@ -5610,12 +5615,16 @@ const CONDITIONAL_TWO_BOUND = new Set<string>(['between', 'notBetween']);
 
 /** A cellIs conditional-format rule: the fill applies when the cell value
  *  compares as `operator` against `value1` (and `value2` for between/notBetween). */
-type ConditionalFormatRule = {
+type CellIsFormatRule = {
   operator: ConditionalOperator;
   value1: string;
   value2?: string;
   fill: string;
 };
+
+type PresetFormatRule = { preset: 'duplicate' | 'unique'; fill: string };
+
+type ConditionalFormatRule = CellIsFormatRule | PresetFormatRule;
 
 /** Write numeric inputs as numbers and all other inputs as escaped Excel text literals. */
 function conditionalFormulaLiteral(value: string): string {
@@ -5752,15 +5761,16 @@ function patchConditionalFormat(
     existingPriority !== undefined && priorityCounts.get(existingPriority) === 1
       ? existingPriority
       : maxPriority + 1;
-  const formulas = CONDITIONAL_TWO_BOUND.has(rule.operator)
-    ? `<${name('formula')}>${escapeXmlText(conditionalFormulaLiteral(rule.value1))}</${name('formula')}>` +
-      `<${name('formula')}>${escapeXmlText(conditionalFormulaLiteral(rule.value2 ?? rule.value1))}</${name('formula')}>`
-    : `<${name('formula')}>${escapeXmlText(conditionalFormulaLiteral(rule.value1))}</${name('formula')}>`;
-  const markup =
-    `<${name('conditionalFormatting')} sqref="${ref}">` +
-    `<${name('cfRule')} type="cellIs" dxfId="${dxfId}" priority="${priority}" operator="${rule.operator}">` +
-    formulas +
-    `</${name('cfRule')}></${name('conditionalFormatting')}>`;
+  const cfRule =
+    'preset' in rule
+      ? `<${name('cfRule')} type="${rule.preset === 'duplicate' ? 'duplicateValues' : 'uniqueValues'}" dxfId="${dxfId}" priority="${priority}"/>`
+      : `<${name('cfRule')} type="cellIs" dxfId="${dxfId}" priority="${priority}" operator="${rule.operator}">` +
+        (CONDITIONAL_TWO_BOUND.has(rule.operator)
+          ? `<${name('formula')}>${escapeXmlText(conditionalFormulaLiteral(rule.value1))}</${name('formula')}>` +
+            `<${name('formula')}>${escapeXmlText(conditionalFormulaLiteral(rule.value2 ?? rule.value1))}</${name('formula')}>`
+          : `<${name('formula')}>${escapeXmlText(conditionalFormulaLiteral(rule.value1))}</${name('formula')}>`) +
+        `</${name('cfRule')}>`;
+  const markup = `<${name('conditionalFormatting')} sqref="${ref}">${cfRule}</${name('conditionalFormatting')}>`;
   if (blocks.length)
     return {
       sheet: applyBytePatches(
@@ -11899,7 +11909,7 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
     required: ['type', 'sheetId', 'range', 'rule'],
     additionalProperties: false,
     description:
-      'Add a cellIs conditional-format rule over a range, or clear the rules on it with rule "none". The rule compares the cell value with operator (greaterThan, lessThan, between, notBetween, greaterThanOrEqual, lessThanOrEqual, equal, notEqual) against value1 (and value2 for between/notBetween) and paints the fill "#RRGGBB" when it matches. Re-applying to the same range replaces its rule.',
+      'Add a conditional-format rule over a range, or clear the rules on it with rule "none". A cellIs rule compares the cell value with operator (greaterThan, lessThan, between, notBetween, greaterThanOrEqual, lessThanOrEqual, equal, notEqual) against value1 (and value2 for between/notBetween); a preset rule with preset "duplicate" or "unique" marks cells whose value repeats or does not repeat in the range. Either paints the fill "#RRGGBB" when it matches. Re-applying to the same range replaces its rule.',
     properties: {
       type: { const: 'setConditionalFormat' },
       sheetId: { type: 'string' },
@@ -11927,6 +11937,15 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
               },
               value1: { type: 'string' },
               value2: { type: 'string' },
+              fill: { type: 'string', pattern: '^#[0-9A-Fa-f]{6}$' }
+            }
+          },
+          {
+            type: 'object',
+            required: ['preset', 'fill'],
+            additionalProperties: false,
+            properties: {
+              preset: { type: 'string', enum: ['duplicate', 'unique'] },
               fill: { type: 'string', pattern: '^#[0-9A-Fa-f]{6}$' }
             }
           }
