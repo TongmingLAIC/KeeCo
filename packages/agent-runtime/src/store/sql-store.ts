@@ -2123,7 +2123,11 @@ export class SqlRunStore {
         "UPDATE agent_calls SET status = 'failed', error = ?, updated_at = ? WHERE id = ?",
         [json({ code: 'deadline_exceeded', message: 'Run deadline exceeded' }), now, call.id]
       );
-      return failRun({ code: 'budget_exhausted', message: 'Run deadline exceeded' });
+      return failRun({
+        code: 'budget_exhausted',
+        message:
+          'Run deadline exceeded; declare a larger submission.budget.runDeadlineMs for this lane to continue longer'
+      });
     }
     if (!checkAttemptBudget(run, call, input.now).ok) {
       await tx.query(
@@ -2278,7 +2282,8 @@ export class SqlRunStore {
           [
             json({
               code: 'budget_exhausted',
-              message: 'Run deadline expired while awaiting tool approval'
+              message:
+                'Run deadline expired while awaiting tool approval; declare a larger submission.budget.runDeadlineMs for this lane to continue longer'
             }),
             now,
             runId
