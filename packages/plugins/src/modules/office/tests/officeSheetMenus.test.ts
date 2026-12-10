@@ -10,6 +10,7 @@ vi.mock('@keeco/shared/interfaceCopy', async (importOriginal) => {
 });
 import {
   officeSheetCommonFunctionItems,
+  officeSheetFormulaItems,
   officeSheetFreezeItems,
   officeSheetRangeHidden,
   officeSheetInsertItems,
@@ -761,4 +762,28 @@ it('marks the data-label toggle on its label because the menu has no checked sta
   expect(onToggleShowValues).toHaveBeenLastCalledWith(true);
   const on = chartOf(true).children!.find((item) => item.key === 'insert-chart:labels')!;
   expect(String(on.label)).toBe('✓ 显示数据标签');
+});
+
+it('keeps 名称管理 pending without a handler and live with one', () => {
+  const pending = officeSheetFormulaItems(vi.fn(), false) as Array<
+    Item & { key?: string; onClick?: () => void }
+  >;
+  const pendingEntry = pending.find((item) => item.key === 'formula-tools:name-manager')!;
+  expect(pendingEntry.disabled).toBe(true);
+  expect(pendingEntry.onClick).toBeUndefined();
+
+  const open = vi.fn();
+  const live = officeSheetFormulaItems(vi.fn(), false, { open, disabled: false }) as Array<
+    Item & { key?: string }
+  >;
+  const liveEntry = live.find((item) => item.key === 'formula-tools:name-manager')!;
+  expect(liveEntry.disabled).toBe(false);
+  liveEntry.onClick!();
+  expect(open).toHaveBeenCalledTimes(1);
+
+  const locked = officeSheetFormulaItems(vi.fn(), false, {
+    open: vi.fn(),
+    disabled: true
+  }) as Array<Item & { key?: string }>;
+  expect(locked.find((item) => item.key === 'formula-tools:name-manager')!.disabled).toBe(true);
 });

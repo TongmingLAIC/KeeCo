@@ -673,6 +673,10 @@ export interface OfficeInspectResult {
   sheets?: XlsxSheet[];
   /** Named cell styles stored in the workbook (Header, Total, …). */
   cellStyles?: { name: string; note?: string }[];
+  /** Workbook defined names (名称管理器): each name and what it points at. The
+   *  filter database is omitted; built-in `_xlnm.*` print names remain for the
+   *  print commands and template manifest. */
+  definedNames?: { name: string; refersTo: string }[];
   pageCount?: number;
   text?: string;
   statistics?: Record<string, number>;

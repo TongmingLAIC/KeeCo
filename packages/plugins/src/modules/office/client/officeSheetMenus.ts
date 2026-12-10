@@ -279,7 +279,8 @@ export function officeSheetCommonFunctionItems(
 
 export function officeSheetFormulaItems(
   insert?: (functionName: string) => void,
-  disabled = false
+  disabled = false,
+  nameManager?: { open: () => void; disabled: boolean }
 ): Items {
   return [
     {
@@ -304,7 +305,15 @@ export function officeSheetFormulaItems(
       '特色函数'
     ]),
     { type: 'divider' },
-    ...pendingItems('formula-tools', ['名称管理', '快速创建', '计算选项'])
+    nameManager
+      ? {
+          key: 'formula-tools:name-manager',
+          label: interfaceCopy('名称管理'),
+          disabled: nameManager.disabled,
+          onClick: nameManager.open
+        }
+      : pending('formula-tools:name-manager', interfaceCopy('名称管理')),
+    ...pendingItems('formula-tools', ['快速创建', '计算选项'])
   ];
 }
 

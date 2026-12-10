@@ -146,6 +146,7 @@ import {
 } from './officeSheetEditing';
 import { OfficeSheetTools } from './OfficeSheetTools';
 import { OfficeSheetConditionalFormatDialog } from './OfficeSheetConditionalFormatDialog';
+import { OfficeSheetNameManagerDialog } from './OfficeSheetNameManagerDialog';
 import { OfficeSheetPrintPreview } from './OfficeSheetPrintPreview';
 import { OfficeSheetDataValidationDialog } from './OfficeSheetDataValidationDialog';
 import { OfficeSheetLinkDialog } from './OfficeSheetLinkDialog';
@@ -5136,6 +5137,7 @@ export function OfficeSheetEditor({
   const [conditionalFormatOpen, setConditionalFormatOpen] = useState(false);
   /** The cell whose hyperlink is being edited, when the link dialog is open. */
   const [linkCell, setLinkCell] = useState<string>();
+  const [nameManagerOpen, setNameManagerOpen] = useState(false);
   const [sheetPrinting, setSheetPrinting] = useState(false);
   /** Find is a local scan of the loaded window, not a document query. */
   const [findText, setFindText] = useState('');
@@ -5150,6 +5152,7 @@ export function OfficeSheetEditor({
   )?.commands;
   const styleLocked = !xlsxCommands?.includes('setCellStyle');
   const cellStyles = inspect?.cellStyles ?? [];
+  const definedNames = inspect?.definedNames ?? [];
   // Rename follows charts, tables, pivots and external links, so it is blocked
   // per sheet only by protection. Delete is per sheet too: the objects the
   // sheet owns, and the charts or pivot caches that name it, state their own
@@ -6122,6 +6125,11 @@ export function OfficeSheetEditor({
         onHyperlink={
           !cellLocked && xlsxCommands?.includes('setHyperlink')
             ? (cell) => setLinkCell(cell)
+            : undefined
+        }
+        onNameManager={
+          !cellLocked && xlsxCommands?.includes('setDefinedName')
+            ? () => setNameManagerOpen(true)
             : undefined
         }
         clearFormatAction={
@@ -7546,6 +7554,14 @@ export function OfficeSheetEditor({
           current={cells.get(linkCell)?.hyperlink}
           session={session}
           onClose={() => setLinkCell(undefined)}
+        />
+      ) : null}
+      {nameManagerOpen ? (
+        <OfficeSheetNameManagerDialog
+          session={session}
+          names={definedNames}
+          disabled={cellLocked || !xlsxCommands?.includes('setDefinedName')}
+          onClose={() => setNameManagerOpen(false)}
         />
       ) : null}
       {sheetPrinting ? (
