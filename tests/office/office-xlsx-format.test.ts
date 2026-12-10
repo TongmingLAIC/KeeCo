@@ -4372,13 +4372,13 @@ describe('XLSX worksheet structure edits', () => {
   test('invalidates the surviving control that addresses the deleted sheet', () => {
     const engine = new XlsxFormatEngine();
     // The surviving control's linked cell sits on the deleted sheet, so its
-    // formula follows the delete to #REF! exactly like a cell formula, while
-    // the control itself and its own sheet's references stay.
+    // formula follows the delete to a bare #REF! exactly like a cell formula
+    // (#1026), while the control itself and its own sheet's references stay.
     const source = formControlsWorkbook('Data!$A$9');
     const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
     const archive = new OoxmlPackage(result.document);
     const control = new TextDecoder().decode(archive.part('xl/ctrlProps/ctrlProp2.xml'));
-    expect(control).toContain('fmlaLink="#REF!$A$9"');
+    expect(control).toContain('fmlaLink="#REF!"');
     expect(control).toContain('objectType="Checkbox"');
     expectPackageConsistent(archive);
   });
