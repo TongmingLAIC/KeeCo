@@ -873,3 +873,27 @@ it('keeps 快速创建 pending without a handler and live with one', () => {
   }) as Array<Item & { key?: string }>;
   expect(locked.find((item) => item.key === 'formula-tools:quick-create')!.disabled).toBe(true);
 });
+
+it('offers 函数库 instead of the pending categories when a handler is supplied', () => {
+  const pending = officeSheetFormulaItems(vi.fn(), false) as Array<Item & { key?: string }>;
+  // Without a handler the categories stay separate placeholders.
+  expect(pending.some((item) => item.key === 'formula-category:0')).toBe(true);
+  expect(pending.some((item) => item.key === 'formula-category:library')).toBe(false);
+
+  const open = vi.fn();
+  const live = officeSheetFormulaItems(vi.fn(), false, undefined, undefined, undefined, {
+    open,
+    disabled: false
+  }) as Array<Item & { key?: string; onClick?: () => void }>;
+  const entry = live.find((item) => item.key === 'formula-category:library')!;
+  expect(entry.disabled).toBe(false);
+  expect(String(entry.label)).toBe('函数库…');
+  entry.onClick!();
+  expect(open).toHaveBeenCalledTimes(1);
+
+  const locked = officeSheetFormulaItems(vi.fn(), false, undefined, undefined, undefined, {
+    open: vi.fn(),
+    disabled: true
+  }) as Array<Item & { key?: string }>;
+  expect(locked.find((item) => item.key === 'formula-category:library')!.disabled).toBe(true);
+});

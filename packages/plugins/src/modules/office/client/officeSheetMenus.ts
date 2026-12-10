@@ -303,7 +303,8 @@ export function officeSheetFormulaItems(
     set: (mode: 'auto' | 'manual') => void;
     disabled: boolean;
   },
-  quickName?: { open: () => void; disabled: boolean }
+  quickName?: { open: () => void; disabled: boolean },
+  functionLibrary?: { open: () => void; disabled: boolean }
 ): Items {
   return [
     {
@@ -313,20 +314,29 @@ export function officeSheetFormulaItems(
       },
       children: officeSheetCommonFunctionItems(insert, disabled)
     },
-    ...pendingItems('formula-category', [
-      '财务',
-      '日期与时间',
-      '数学与三角函数',
-      '统计',
-      '查找与引用',
-      '文本',
-      '逻辑',
-      '信息',
-      '工程',
-      '数据库',
-      '兼容性',
-      '特色函数'
-    ]),
+    ...(functionLibrary
+      ? [
+          {
+            key: 'formula-category:library',
+            label: interfaceCopy('函数库…'),
+            disabled: functionLibrary.disabled,
+            onClick: functionLibrary.open
+          }
+        ]
+      : pendingItems('formula-category', [
+          '财务',
+          '日期与时间',
+          '数学与三角函数',
+          '统计',
+          '查找与引用',
+          '文本',
+          '逻辑',
+          '信息',
+          '工程',
+          '数据库',
+          '兼容性',
+          '特色函数'
+        ])),
     { type: 'divider' },
     nameManager
       ? {
