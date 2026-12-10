@@ -6,7 +6,6 @@ import type { RunBudget } from '@keeco/contracts';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
-  SqliteSessionAdmission,
   type AcceptSubmissionInput,
   type SessionAdmissionRunPort,
   type SessionInputRecord,
@@ -14,16 +13,18 @@ import {
   type SqlSessionStore
 } from '@keeco/session';
 import { buildExecutionBinding, type SubmitRunInput } from '@keeco/agent-runtime';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { dispatchedEarlierSql } from '../packages/agent-runtime/src/store/queue-position.js';
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
 import { PgMirroringSessionLedgerQueries } from '../packages/agent-runtime/src/store/session-ledger.js';
-import { SqliteSessionDelegationStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-sqlite.js';
 import {
   queueRunAdmissionCases,
   type QueueRunAdmissionBackend,
   type QueuedMessage
 } from './helpers/session-queue-run-admission.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
+import { localSessionAdmission, localSessionDelegations } from './helpers/local-stores.js';
+import { applySessionDelegationSchema } from '@keeco/local-schema';
+import type { LocalSessionAdmission, SqlSessionDelegationStore } from '@keeco/session';
 
 const T0 = new Date();
 const after = (ms: number) => new Date(T0.getTime() + ms);
@@ -37,8 +38,8 @@ const scope = { tenantId: 'tenant-a' };
 let directory: string;
 let database: SqliteDatabase;
 let sessions: SqlSessionStore;
-let admission: SqliteSessionAdmission;
-let delegations: SqliteSessionDelegationStore;
+let admission: LocalSessionAdmission;
+let delegations: SqlSessionDelegationStore;
 let runs: SqliteRunStore;
 let tokens = 0;
 
@@ -293,9 +294,9 @@ beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'keeco-queue-run-admission-'));
   database = await SqliteDatabase.open(join(directory, 'owner.db'));
   sessions = await openSqliteSessionStore(database);
-  delegations = new SqliteSessionDelegationStore(database);
-  await delegations.initialize();
-  admission = new SqliteSessionAdmission(database, port());
+  delegations = localSessionDelegations(database);
+  await applySessionDelegationSchema(database);
+  admission = localSessionAdmission(database, port());
   runs = await SqliteRunStore.open(database, {
     sessions: new PgMirroringSessionLedgerQueries(database)
   });
@@ -324,7 +325,7 @@ it('dispatches a released task and its descendants through the native ledger unt
   if (child.outcome !== 'created') throw new Error(child.outcome);
   const grandchild = await backend.submitChild({ ...parent, runId: child.run.id });
   if (grandchild.outcome !== 'created') throw new Error(grandchild.outcome);
-  const ledger = new SqliteRunLedgerPort(database, { now: () => after(60_000) });
+  const ledger = localRunLedger(database, { now: () => after(60_000) });
   const dispatches = [];
   for (const runId of [parent.runId, child.run.id, grandchild.run.id]) {
     const mapping = {

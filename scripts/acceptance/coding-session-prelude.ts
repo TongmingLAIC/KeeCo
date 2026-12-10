@@ -1,7 +1,7 @@
 import { SqliteDocumentStore } from '@keeco/document';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import type { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 import { codingDocumentApprovalAllowed } from './coding-operation-approvals.js';
+import { localRunLedger } from '../../apps/api/src/local-run-ledger.js';
 
 export const discussionMarker = '晨雾-37';
 export const discussionText = `先讨论需求，不修改任何文件：我要修复项目的 mergeRanges。区间需要排序并合并重叠或相邻项，支持负数和空数组，不能修改输入数组或内部区间，返回的区间不能引用输入。只能修改 ranges.mjs，不能修改测试和说明，也不要提交 Git。请用两句话确认理解，并记住这份需求的校验标记是「${discussionMarker}」。`;
@@ -71,7 +71,7 @@ export async function runCodingSessionPrelude(options: {
   projectUnchanged: () => Promise<boolean>;
 }) {
   const { call, host, check } = options;
-  const ledger = new SqliteRunLedgerPort(host.runtime.context.sqliteDatabase);
+  const ledger = localRunLedger(host.runtime.context.sqliteDatabase);
   let sessionId: string | undefined;
   let document: Version | undefined;
   for (const [name, text, taskMode] of [

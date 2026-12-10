@@ -6,10 +6,11 @@ import { SqliteDatabase } from '@keeco/storage';
 // Pending A01 export requests (same note as the other personal-local
 // suites): deep-src imports until the sessions service index exports land.
 import { openSqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
-import { SqliteSessionDelegationStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-sqlite.js';
-import { SqliteAdmissionRunPort } from '../packages/plugins/src/modules/sessions/service/src/delegation-admission-run-port-sqlite.js';
 import type { CreateDelegationInput } from '../packages/plugins/src/modules/sessions/service/src/delegation.js';
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
+import { localAdmissionRunPort, localSessionDelegations } from './helpers/local-stores.js';
+import { applySessionDelegationSchema } from '@keeco/local-schema';
+import type { SqlSessionDelegationStore, SqlAdmissionRunPort } from '@keeco/session';
 
 const T0 = new Date();
 const SCOPE = { tenantId: 'tenant-a' };
@@ -25,8 +26,8 @@ const SCOPE = { tenantId: 'tenant-a' };
 describe('sqlite admission run port (A2 real ledger)', () => {
   let directory: string;
   let database: SqliteDatabase;
-  let port: SqliteAdmissionRunPort;
-  let delegations: SqliteSessionDelegationStore;
+  let port: SqlAdmissionRunPort;
+  let delegations: SqlSessionDelegationStore;
   let clock: number;
 
   /** Strictly increasing ISO timestamps — ORDER BY created_at DESC stays
@@ -107,11 +108,11 @@ describe('sqlite admission run port (A2 real ledger)', () => {
       title: 'A2 port suite',
       now: T0
     });
-    delegations = new SqliteSessionDelegationStore(database);
-    await delegations.initialize();
+    delegations = localSessionDelegations(database);
+    await applySessionDelegationSchema(database);
     // Sessions domain first, then the run ledger (T09 prepare-time order).
     await SqliteRunStore.open(database);
-    port = new SqliteAdmissionRunPort(database);
+    port = localAdmissionRunPort(database);
     clock = T0.getTime();
   });
 

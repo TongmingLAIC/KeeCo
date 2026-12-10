@@ -36,8 +36,8 @@ export {
 // byte-length) are ported to the shared hash port / portable codec — no Node
 // builtin remains in this closure, and Node behavior is byte-identical
 // (parity pinned by the existing sqlite suites).
-export { SqliteAdmissionRunPort } from './delegation-admission-run-port-sqlite.js';
-export { SqliteSessionAdmission } from './admission-sqlite.js';
+export { SqlAdmissionRunPort } from './delegation-admission-run-port.js';
+export { LocalSessionAdmission } from './admission-local.js';
 export type {
   SessionAdmissionStore,
   SessionActorRef,
@@ -104,7 +104,7 @@ export {
 export type { SessionDelegationStore } from './delegation.js';
 export { SessionResources } from './resources.js';
 export type { SessionTenantScope } from './ports.js';
-export { SqliteSessionDelegationStore } from './delegation-sqlite.js';
+export { SqlSessionDelegationStore } from './delegation-store.js';
 export { SqlSessionResourceStore, openSqliteSessionResourceStore } from './resources-store.js';
 
 export * from './peer-access-sqlite.js';

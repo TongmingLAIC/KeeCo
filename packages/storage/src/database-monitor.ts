@@ -1,8 +1,54 @@
 import type { Pool, QueryResultRow } from 'pg';
-import type { MetricDefinition } from '../ops-service-monitor.js';
-import type { DatabaseMonitor } from './database-monitor.js';
+import type { SqliteDatabase } from './sqlite.js';
 
-const POSTGRES_METRICS: MetricDefinition[] = [
+export interface DatabaseMetric {
+  key: string;
+  title: string;
+  unit: '%' | 'MB' | 'count' | 'qps';
+  group: 'main' | 'more';
+}
+
+/** Observes the application's existing connection; never opens another database. */
+export interface DatabaseMonitor {
+  readonly id: string;
+  readonly containerServices: string[];
+  readonly metrics: DatabaseMetric[];
+  metadata(): Promise<{ version: string | null; startedAt: string | null }>;
+  reachable(): Promise<boolean>;
+  sample(): Promise<Record<string, number>>;
+}
+
+export class SqliteDatabaseMonitor implements DatabaseMonitor {
+  readonly id = 'sqlite';
+  readonly containerServices: string[] = [];
+  readonly metrics: DatabaseMetric[] = [
+    { key: 'dbsize', title: '数据库页大小', unit: 'MB', group: 'main' },
+    { key: 'freepages', title: '可复用页', unit: 'count', group: 'more' }
+  ];
+  constructor(private readonly database: SqliteDatabase) {}
+  async metadata() {
+    const row = (await this.database.query('SELECT sqlite_version() AS version')).rows[0];
+    return { version: String(row!.version), startedAt: null };
+  }
+  async reachable() {
+    return this.database.query('SELECT 1').then(
+      () => true,
+      () => false
+    );
+  }
+  async sample() {
+    const row = (
+      await this.database.query(`SELECT page_count, page_size, freelist_count
+      FROM pragma_page_count(), pragma_page_size(), pragma_freelist_count()`)
+    ).rows[0]!;
+    return {
+      dbsize: (Number(row.page_count) * Number(row.page_size)) / 1048576,
+      freepages: Number(row.freelist_count)
+    };
+  }
+}
+
+const POSTGRES_METRICS: DatabaseMetric[] = [
   { key: 'conns', title: '连接数', unit: 'count', group: 'main' },
   { key: 'active', title: '活跃连接数', unit: 'count', group: 'main' },
   { key: 'txn', title: '事务速率', unit: 'qps', group: 'main' },

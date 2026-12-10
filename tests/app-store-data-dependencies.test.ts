@@ -8,13 +8,10 @@ import { newEntityId } from '@keeco/ids';
 import type { StandardResourceContext } from '@keeco/plugin-platform';
 import {
   DataPublications,
-  openSqliteDataRepository,
-  UnifiedDataStore,
   dataChatEntry,
   dataChatSchemas,
   dataCollections,
   encodeDataArchive,
-  initializeDataDirectory,
   mutateDataGraph,
   syncDataDirectory,
   textDigest,
@@ -34,6 +31,12 @@ import { expect, it } from 'vitest';
 import { dataSourceDependencies } from '../apps/api/src/data-dependencies.js';
 import { createDataDirectoryCallCompletion } from '../apps/api/src/local-data-directory-call.js';
 import { openTestLocalOwner } from './helpers/local-owner.js';
+import {
+  openSqliteDataRepository,
+  openUnifiedDataStore,
+  openDataPublications
+} from './helpers/local-stores.js';
+import { applyDataSchema } from '@keeco/local-schema';
 
 async function fixture(
   legacy = false,
@@ -192,7 +195,7 @@ async function fixture(
       ['', []]
     ]);
     let directoryListsRead = 0;
-    if (operations.includes('data.directory.sync')) await initializeDataDirectory(db);
+    if (operations.includes('data.directory.sync')) await applyDataSchema(db);
     const directoryOrigin = {
       kind: 'executing' as const,
       callId: 'tool:directory',
@@ -303,7 +306,7 @@ async function fixture(
       return value;
     };
     const prepare = async (rows: Representation[], collection = false) => {
-      const data = await UnifiedDataStore.open(
+      const data = await openUnifiedDataStore(
         db,
         {
           read: async () => '',
@@ -325,7 +328,7 @@ async function fixture(
         })) as { collectionId: string };
         inv = { ...inv, collectionId: created.collectionId };
       }
-      const publications = await DataPublications.open(db, data);
+      const publications = await openDataPublications(db, data);
       const build = (await publications.call(inv, 'data.workspace.prepare', {
         generationIds: rows.map((row) => row.id)
       })) as { buildId: string } & Record<string, unknown>;

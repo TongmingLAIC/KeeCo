@@ -13,16 +13,12 @@ import {
 } from '@keeco/agent-runtime';
 import type { ExecutionCommand } from '@keeco/contracts';
 import { createAgentRunSessionExecutionPort, NativeAgentTools } from '@keeco/execution-plane';
-import {
-  SessionService,
-  SqliteAdmissionRunPort,
-  SqliteSessionAdmission,
-  migrateSqliteSessions
-} from '@keeco/session';
+import { SessionService, migrateSqliteSessions } from '@keeco/session';
 import type { MemoryCommands } from '@keeco/memory';
 import { wireProbeCommand } from './execution-binding/fixtures.js';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 import { unmigratedSessionStore } from './helpers/unmigrated-session-store.js';
+import { localAdmissionRunPort, localSessionAdmission } from './helpers/local-stores.js';
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -307,7 +303,7 @@ it('revokes legacy Run bindings at upgrade and cancels pending work through Sess
   });
   const service = new SessionService({
     store: sessions,
-    admission: new SqliteSessionAdmission(database, new SqliteAdmissionRunPort(database)),
+    admission: localSessionAdmission(database, localAdmissionRunPort(database)),
     execution: createAgentRunSessionExecutionPort({
       workspaceId,
       runStore: runs,

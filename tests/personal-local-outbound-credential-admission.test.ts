@@ -12,7 +12,7 @@ import {
   createConnectorPlugin,
   createInMemoryTestConnector
 } from '@keeco/connections';
-import { openSqliteCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
+import { createCredentialsPlugin } from '@keeco/credentials';
 import { CONNECTION_TRANSPORT_PROTOCOL_VERSION } from '@keeco/contracts';
 import { SqliteDatabase } from '@keeco/storage';
 import {
@@ -33,6 +33,7 @@ import {
   type MasterKeyMaterial,
   type MasterKeyState
 } from '@keeco/secrets';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 /**
  * A05 admission source for the user-inspection P1 on outbound credentials

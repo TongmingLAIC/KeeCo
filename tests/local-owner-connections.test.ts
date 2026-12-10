@@ -10,7 +10,7 @@ import {
   openSqliteAccountIdentityStore,
   openSqliteLocalOwnerStore
 } from '@keeco/identity';
-import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { credentialKey } from '@keeco/credentials';
 import {
   ConnectionsService,
   migrateSqliteProviderAppOwners,
@@ -19,6 +19,7 @@ import {
 } from '@keeco/connections';
 import { newEntityId } from '@keeco/ids';
 import { migrateLocalConnectorCredentials } from '../apps/api/src/local-connector-migration.js';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 let root: string;
 let db: SqliteDatabase;

@@ -12,19 +12,21 @@ import {
   SkillHubClient,
   SkillService,
   openSqliteSkillStore,
-  openSqliteSkillPublicationStore,
   SkillPublicationService,
-  openSqliteSkillHubStore,
   SkillHubAcquisitionService,
   hubArchiveDigest,
   communityI18n,
   hubCompatibility,
   hubVersionIsNewer,
-  exportCommunitySkill,
-  openSqliteHubContributionStore
+  exportCommunitySkill
 } from '@keeco/skills';
 import { zipFromParts } from '../packages/plugins/src/modules/office/kernel/src/zip.js';
 import { registerSkillRoutes } from '../apps/api/src/skill.js';
+import {
+  openSqliteHubContributionStore,
+  openSqliteSkillHubStore,
+  openSqliteSkillPublicationStore
+} from './helpers/local-stores.js';
 
 describe('community Skill adapter', () => {
   it('uses trusted platform parameters for agent search and exposes only human-reviewed installation', async () => {

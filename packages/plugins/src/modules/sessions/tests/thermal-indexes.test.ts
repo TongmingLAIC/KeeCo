@@ -10,7 +10,7 @@ import {
   openSqliteSyncReplicas
 } from '@keeco/session';
 import { SqliteDatabase, type SqliteValue } from '@keeco/storage/local';
-import { openSqliteGenuiStore } from '../../interactions/genui/src/sqlite.js';
+import { applyGenuiSchema } from '@keeco/local-schema';
 
 const cleanups: Array<() => Promise<unknown>> = [];
 afterEach(async () => {
@@ -131,10 +131,10 @@ describe('Sessions, sync-replicas, and GenUI SQLite forward-only indexes', () =>
       .mockImplementation(async (domain, version, steps) => {
         if (domain !== 'genui' || version < 2) await migrate(domain, version, steps);
       });
-    await openSqliteGenuiStore(db);
+    await applyGenuiSchema(db);
     beforeIndex.mockRestore();
-    await openSqliteGenuiStore(db);
-    await openSqliteGenuiStore(db);
+    await applyGenuiSchema(db);
+    await applyGenuiSchema(db);
 
     expect(
       Number(

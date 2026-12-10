@@ -8,4 +8,4 @@
 
 底层存储接口面向受信宿主/业务适配器。智能体只能得到连接状态与业务结果，不能获得原文读取工具。新外部服务应由连接插件管理连接事实、校验绑定并调用适配器，避免在执行端自行获取凭据。
 
-`openSqliteCredentialStore` 在本地主库执行独立的 credentials 领域迁移，使用宿主传入的 SecretsBox，不另建密钥文件。跨实例刷新共享数据库所有者的记录锁。
+本地主库的 credentials 领域迁移由 `@keeco/local-schema` 的 `applyCredentialsSchema` 执行；存储使用宿主传入的 SecretsBox，不另建密钥文件。跨实例刷新共享数据库所有者的记录锁。

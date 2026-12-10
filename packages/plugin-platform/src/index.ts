@@ -79,14 +79,10 @@ export {
   type SessionOwnership,
   type SessionPersistenceOptions
 } from './session-persistence.js';
-// A04 edge-cloud B batch: local run-ledger + tool-approval ports over the
-// same SQLite database. sqliteRunCoordinateKey is the single coordinate-key
-// literal shared with agent-runtime — never fork it.
-export {
-  SqliteRunLedgerPort,
-  sqliteRunCoordinateKey,
-  type SqliteRunLedgerOptions
-} from './run-ledger-sqlite.js';
+// runLedgerKey is the one coordinate key every local writer of a run takes,
+// the run store's included; never fork it.
+export { runLedgerKey } from './run-ledger-store.js';
+export { LocalRunLedger, type LocalRunLedgerOptions } from './run-ledger-local.js';
 
 export * from './human-decisions.js';
 export * from './human-decision-routes.js';

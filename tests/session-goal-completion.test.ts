@@ -11,7 +11,6 @@ import {
   createMemorySessionCore,
   InMemorySessionStore,
   InMemorySessionAdmission,
-  SqliteSessionAdmission,
   SessionService,
   SessionGoalContinuation,
   type SessionDelegationRecord,
@@ -22,6 +21,7 @@ import { SessionAdvance, type RunFacts } from '@keeco/execution-plane';
 import { reconcileSessionGoalCompletion } from '../packages/execution-plane/src/session-goal-completion.js';
 import { createGoalCompletionPreflight } from '../packages/execution-plane/src/goal-completion-preflight.js';
 import { goalCompletionEvidence } from '../packages/plugins/src/modules/sessions/goal-completion-evidence.js';
+import { localSessionAdmission } from './helpers/local-stores.js';
 
 it('keeps an unavailable Git preview as observation without rejecting valid staging metadata', async () => {
   const report = {
@@ -105,7 +105,7 @@ async function fixture(sqlite = false) {
   }
   const store = db ? await openSqliteSessionStore(db) : new InMemorySessionStore(core);
   if (db) await SqliteRunStore.open(db);
-  const admission = db ? new SqliteSessionAdmission(db, idle) : new InMemorySessionAdmission(core);
+  const admission = db ? localSessionAdmission(db, idle) : new InMemorySessionAdmission(core);
   const scope = { tenantId: newEntityId(), workspaceId: newEntityId() },
     actor = { type: 'human' as const, id: newEntityId() };
   const runId = newEntityId();

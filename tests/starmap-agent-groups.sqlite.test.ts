@@ -5,7 +5,8 @@ import Fastify from 'fastify';
 import { expect, it } from 'vitest';
 import { isEntityId } from '@keeco/ids';
 import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
-import { openLocalStarmapGroups, starmapLocalScope } from '@keeco/plugins/starmap/store';
+import { applyStarmapSchema } from '@keeco/local-schema';
+import { StarmapAgentGroups, starmapLocalScope } from '@keeco/plugins/starmap/store';
 import { registerStarmapGroupRoutes } from '../apps/api/src/starmap-agent-groups.js';
 
 it('projects live group membership and fences edits to the host owner and observed version', async () => {
@@ -13,7 +14,8 @@ it('projects live group membership and fences edits to the host owner and observ
   const db = await SqliteDatabase.open(join(dir, 'host.sqlite'));
   const app = Fastify();
   try {
-    const groups = await openLocalStarmapGroups(db, sqliteEngine(db));
+    await applyStarmapSchema(db);
+    const groups = new StarmapAgentGroups(sqliteEngine(db));
     let scope = starmapLocalScope('tenant', 'first');
     const available = [
       { id: 'agent:a', name: '研究' },

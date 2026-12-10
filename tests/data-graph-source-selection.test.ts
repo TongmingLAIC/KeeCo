@@ -7,7 +7,6 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   selectDataGraphSources,
-  UnifiedDataStore,
   dataCollections,
   mutateDataGraph,
   textDigest,
@@ -20,6 +19,7 @@ import {
   recordedDataSourceRetention,
   validateRecordedDataSource
 } from '@keeco/plugins/data/host/source-consumption';
+import { openUnifiedDataStore } from './helpers/local-stores.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -53,7 +53,7 @@ async function world() {
     },
     authorizeRead: async (_inv, source) => access(path(source))
   };
-  const store = await UnifiedDataStore.open(db, resources, {}, { authorize: async () => {} });
+  const store = await openUnifiedDataStore(db, resources, {}, { authorize: async () => {} });
   const source: VersionRef = {
     resource: { kind: 'keeco', owner: 'test-file', entityId: newEntityId() },
     revision: '1',

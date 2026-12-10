@@ -8,7 +8,6 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { openSqliteProjects } from '@keeco/session';
 import { openSqliteSessionStore } from '@keeco/plugins/sessions';
-import { openSqliteCoreMemory } from '@keeco/plugins/memory';
 import { openLocalMemoryOwner } from '@keeco/execution-plane/memory-portable';
 import {
   CapabilityPermissions,
@@ -28,6 +27,7 @@ import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 import { createLocalMemoryMaintenanceAuthorizer } from '../apps/api/src/local-memory-maintenance-evidence.js';
 import { withDataMaintenanceEvidence } from '../apps/api/src/local-data-history-evidence.js';
+import { openSqliteCoreMemory } from './helpers/local-stores.js';
 
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

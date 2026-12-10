@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { applyDomainMigrations } from '@keeco/storage/driver';
-import { openSqliteGenuiStore } from '@keeco/genui';
 import { newEntityId } from '@keeco/ids';
+import { openSqliteGenuiStore } from './helpers/local-stores.js';
 
 it('persists surface revisions, claims and outcomes across reopen; fences conflicting actions and foreign tenants', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-genui-store-'));

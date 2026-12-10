@@ -21,16 +21,15 @@ import {
   SqlModelCatalogStore,
   openSqliteModelCatalogStore,
   SqlModelPublicationRevisionStore,
-  openSqliteModelPublicationRevisionStore,
   type CatalogOwnerResolver
 } from '@keeco/model-gateway';
 import {
   createAgentRunDelegationExecution,
-  SqliteAdmissionRunPort,
-  SqliteSessionAdmission,
+  LocalSessionAdmission,
+  SqlAdmissionRunPort,
+  SqlSessionDelegationStore,
   sqliteProjects,
   migrateSqliteProjects,
-  SqliteSessionDelegationStore,
   openSqliteSessionResourceStore,
   type SqlSessionResourceStore,
   openSqliteSessionStore,
@@ -40,6 +39,11 @@ import {
   type SessionExecutionPort,
   type SessionSqliteDatabase
 } from '@keeco/session';
+import {
+  applySessionDelegationSchema,
+  applyModelPublicationRevisionSchema
+} from '@keeco/local-schema';
+import { sqliteEngine } from '@keeco/storage/driver';
 import { createCompositionPlugin, createCompositionRevision } from './preset.js';
 import { personalLocalProfile, type CompositionEntry } from './profiles/index.js';
 import { sqliteOwnerRegistration } from './sqlite-owner.js';
@@ -56,10 +60,10 @@ import type { PluginRegistration } from './mount.js';
 
 export interface PersonalLocalSessionServices {
   readonly store: SqlSessionStore;
-  readonly admission: SqliteSessionAdmission;
+  readonly admission: LocalSessionAdmission;
   readonly resources: SqlSessionResourceStore;
   /** EC-06a first slice: durable local delegation storage. */
-  readonly delegations: SqliteSessionDelegationStore;
+  readonly delegations: SqlSessionDelegationStore;
 }
 
 export interface PersonalLocalModelCatalogServices {
@@ -172,7 +176,7 @@ export interface PersonalLocalPluginOptions {
   readonly runPorts?: PersonalLocalRunPorts;
   /**
    * A2 switch (A04 request 9, rounds 10/11): compose the REAL ledger port
-   * over this owner's SQLite database — `SqliteAdmissionRunPort` for
+   * over this owner's SQLite database — `SqlAdmissionRunPort` for
    * admission CAS. Ignored when runPorts is given explicitly (the host stays
    * in charge of its own ports).
    */
@@ -410,23 +414,26 @@ export function personalLocalRegistrations(
             options.runPorts ??
             (options.admissionRuns === true
               ? {
-                  admission: new SqliteAdmissionRunPort(ctx.sqliteDatabase)
+                  admission: new SqlAdmissionRunPort(sqliteEngine(ctx.sqliteDatabase))
                 }
               : unavailableSessionRunPorts());
           const store = await openSqliteSessionStore(ctx.sqliteDatabase);
           const projects = sqliteProjects(ctx.sqliteDatabase);
-          const admission = new SqliteSessionAdmission(
-            ctx.sqliteDatabase,
+          const admission = new LocalSessionAdmission(
+            sqliteEngine(ctx.sqliteDatabase),
             runPorts.admission,
             projects
           );
-          const delegations = new SqliteSessionDelegationStore(ctx.sqliteDatabase);
+          const delegations = new SqlSessionDelegationStore(
+            sqliteEngine(ctx.sqliteDatabase),
+            projects.sessionGate()
+          );
           await migrateSqliteProjects(database);
           const resources = await openSqliteSessionResourceStore(ctx.sqliteDatabase);
-          // Sessions-domain v2 DDL must exist first; the delegation store
+          // Sessions-domain v2 DDL must exist first; the delegation schema
           // fail-closes (DelegationStoreUnavailableError) when the three
-          // tables are missing (interfaces.md §10 collision ruling).
-          await delegations.initialize();
+          // tables are missing.
+          await applySessionDelegationSchema(database);
           ctx.provide('personalLocalSessions', {
             store,
             admission,
@@ -450,7 +457,8 @@ export function personalLocalRegistrations(
             ctx.sqliteDatabase,
             options.catalogAccounts
           );
-          const revisions = await openSqliteModelPublicationRevisionStore(ctx.sqliteDatabase);
+          await applyModelPublicationRevisionSchema(ctx.sqliteDatabase);
+          const revisions = new SqlModelPublicationRevisionStore(sqliteEngine(ctx.sqliteDatabase));
           ctx.provide('personalLocalModelCatalog', {
             catalog,
             revisions

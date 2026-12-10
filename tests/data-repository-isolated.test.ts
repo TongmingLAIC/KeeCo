@@ -12,7 +12,6 @@ import { newEntityId, isEntityId } from '@keeco/ids';
 import {
   UnifiedDataStore,
   SqlDataRepository,
-  openSqliteDataRepository,
   textDigest,
   encodeDataArchive,
   type DataRepository,
@@ -25,6 +24,7 @@ import {
   dropTestSchema,
   migrateTestSchema
 } from './helpers/bounded-test-database.js';
+import { openSqliteDataRepository } from './helpers/local-stores.js';
 
 for (const driver of ['sqlite', 'postgres'] as const) {
   const test = driver === 'postgres' && !existsSync('.local/test-database.yaml') ? it.skip : it;

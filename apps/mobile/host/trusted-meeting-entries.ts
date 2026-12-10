@@ -1,20 +1,22 @@
 import type { Composition } from '@keeco/plugins/composition/portable';
-import { meetingProjection } from '@keeco/plugins/meeting/portable';
+import { meetingProjection, interruptLocalMeetings } from '@keeco/plugins/meeting/portable';
 import { mobileMeetingPayloads } from '@keeco/contracts/mobile-native-bridge';
 import { meetingRoutes, type MeetingRouteContext } from '@keeco/contracts/meeting-routes';
 import {
   createMeetingService,
-  createSqliteMeetingStore,
+  createMeetingStore,
   type MeetingActor
 } from '@keeco/plugins/meeting/portable';
 import { createMeetingTaskPort } from '@keeco/plugins/meeting/portable';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform/portable';
+import { localRunLedger } from './local-run-ledger.js';
 import type { MobileSqliteDriver } from './sqlite-driver.js';
 import type { TrustedLocalOwnerView } from './trusted-entries.js';
 import type { TrustedChatServices } from './trusted-chat-entries.js';
 import type { TrustedSessionStores } from './trusted-session-entries.js';
 import type { TrustedEntryHandler } from './trusted-engine-core.js';
 import { trustedRouteEntry } from './trusted-route-entry.js';
+import { applyMeetingSchema } from '@keeco/local-schema';
+import { sqliteEngine } from '@keeco/storage/driver';
 
 export async function openTrustedMeetings(
   composition: Pick<Composition, 'mount'>,
@@ -57,8 +59,10 @@ async function openMeetingEntries(
       userId: account.scope.userId
     };
   };
+  await applyMeetingSchema(driver);
+  await interruptLocalMeetings(sqliteEngine(driver));
   const service = await createMeetingService({
-    store: await createSqliteMeetingStore(driver),
+    store: createMeetingStore(sqliteEngine(driver)),
     sessions: stores.sessions,
     sessionProjects: (actor, ids) => stores.projects.sessionProjects(actor, ids),
     validateActor: async (expected) => {
@@ -81,7 +85,7 @@ async function openMeetingEntries(
       admission: stores.admission,
       runs: () => stores.runs,
       workspaceId: 'personal',
-      ledger: () => new SqliteRunLedgerPort(driver),
+      ledger: () => localRunLedger(driver),
       ceiling: async (expected) => {
         const current = await actor();
         if (current.ownerId !== expected.ownerId)

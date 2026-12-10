@@ -16,11 +16,11 @@ import {
   firstPartyOfficeAuthorizer,
   OFFICE_DEPLOYMENT_INSTALLATION,
   membershipVisibleTenants,
-  sqliteOfficeTemplateCatalog,
-  sqliteTemplateBlobs,
+  localOfficeTemplateCatalog,
+  localTemplateBlobs,
   OfficeServiceError,
   openOfficeUseWrites,
-  createSqliteOfficeUseTool,
+  createLocalOfficeUseTool,
   officeBuiltinTools,
   type OfficeNativeAuthorizer,
   type createOfficeUseTarget
@@ -28,7 +28,7 @@ import {
 import { builtinTemplateManifest, parseInvocation, withThemeVariants } from '@keeco/office';
 import { createOfficePluginToolInvoker } from './office-invoker.js';
 import { FileError } from './files.js';
-import { openSqliteDocumentCollaboration } from './document-collaboration.js';
+import { DocumentCollaboration } from './document-collaboration.js';
 import { SqliteFileCatalog, PersonalFilesService, type FileAdmission } from '@keeco/files';
 import { createCoreFileService } from '@keeco/files';
 import type { ResourceEvaluator } from '@keeco/identity';
@@ -42,6 +42,8 @@ import { join } from 'node:path';
 import { lstat, mkdir } from 'node:fs/promises';
 import type { LocalActor } from './app-core.js';
 import type { ProductDomains } from './shared-domains.js';
+import { sqliteEngine } from '@keeco/storage/driver';
+import { applyDocumentCollaborationSchema, applyOfficeTemplateSchema } from '@keeco/local-schema';
 
 type OfficeHost = Context['office'];
 
@@ -113,11 +115,12 @@ export async function mountLocalDocumentFiles(input: {
     if (!(await lstat(templateHistory)).isDirectory())
       throw new Error('local_template_history_invalid');
   }
-  const templateBlobs = sqliteTemplateBlobs(
+  await applyOfficeTemplateSchema(db);
+  const templateBlobs = localTemplateBlobs(
     db,
     templateHistory ? new FsObjectStore(templateHistory) : undefined
   );
-  const templates = await sqliteOfficeTemplateCatalog(
+  const templates = localOfficeTemplateCatalog(
     db,
     templateBlobs,
     membershipVisibleTenants(
@@ -176,7 +179,8 @@ export async function mountLocalDocumentFiles(input: {
       canReadSession: officeUse.canReadSession,
       available: () => officeLive() !== undefined
     });
-  const reviewState = await openSqliteDocumentCollaboration(db, documents);
+  await applyDocumentCollaborationSchema(db);
+  const reviewState = new DocumentCollaboration(sqliteEngine(db), documents);
   input.product.documentCollaboration({
     store: reviewState,
     resolveActor: (request) => {
@@ -430,7 +434,7 @@ export async function mountLocalDocumentFiles(input: {
         { invokeWithContext: (...args) => requireOffice().invokeWithContext(...args) },
         input.authorizeTool
       ),
-      createSqliteOfficeUseTool(db, invoke, input.authorizeTool)
+      createLocalOfficeUseTool(sqliteEngine(db), invoke, input.authorizeTool)
     ],
     extractAttachmentText,
     extractFileText,

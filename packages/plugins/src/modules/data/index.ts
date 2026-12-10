@@ -2,7 +2,7 @@ export * from './contracts.js';
 export * from './ports.js';
 export * from './store.js';
 export * from './repository.js';
-export * from './repository-sqlite.js';
+export { selectDataGraphSources } from './generation-sources.js';
 export * from './repository-sql.js';
 export * from './executor.js';
 export * from './models.js';

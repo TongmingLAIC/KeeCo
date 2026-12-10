@@ -1,5 +1,6 @@
+import { applyStarmapSchema } from '@keeco/local-schema';
 import {
-  openLocalStarmapGroups,
+  StarmapAgentGroups,
   starmapCandidateMembers,
   starmapLocalScope
 } from '@keeco/plugins/starmap/store';
@@ -180,12 +181,14 @@ export async function composeSessionPlugins(d: AgentRuntimeScope) {
     configurable: true,
     writable: true
   });
-  let openingGroups: ReturnType<typeof openLocalStarmapGroups> | undefined;
+  let openingGroups: Promise<StarmapAgentGroups> | undefined;
   const openGroups = () =>
-    (openingGroups ??= openLocalStarmapGroups(d.database, d.host.engine).catch((error) => {
-      openingGroups = undefined;
-      throw error;
-    }));
+    (openingGroups ??= applyStarmapSchema(d.database)
+      .then(() => new StarmapAgentGroups(d.host.engine))
+      .catch((error) => {
+        openingGroups = undefined;
+        throw error;
+      }));
   const groupAccess = async (ownerId: string) => {
     const actor = await resolveActor();
     if (!actor || actor.ownerId !== ownerId) return null;

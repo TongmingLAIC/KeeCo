@@ -10,7 +10,7 @@ import {
 } from '@keeco/connections';
 import type { AuthStep, HostFacts, Principal } from '@keeco/contracts';
 import { Context } from '@keeco/cordis';
-import { SqlCredentialStore, openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { SqlCredentialStore, credentialKey } from '@keeco/credentials';
 import { AuthorizationPortService, openSqliteLocalOwnerStore } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -30,6 +30,7 @@ import {
   openRuntimePluginControls,
   registerRuntimePluginManagement
 } from '../apps/api/src/runtime-plugin-management.js';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 /**
  * 个人提供方应用的使用闭环（2026-10-30 设计 §5/§6，任务 3）：

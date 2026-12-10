@@ -7,7 +7,7 @@ import { saveScopedMemorySchema } from '@keeco/contracts';
 import { sha256Hex } from '@keeco/contracts/sha256';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { openSqliteCoreMemory } from '@keeco/memory';
+import { openSqliteCoreMemory } from './helpers/local-stores.js';
 
 it('keeps current Markdown, versions and receipts durable; enforces CAS, authorization and erasure', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-core-memory-sqlite-'));

@@ -1,9 +1,4 @@
-import {
-  DataPublications,
-  UnifiedDataStore,
-  exploreData,
-  type DataInvocation
-} from '@keeco/plugins/data';
+import { exploreData, type DataInvocation } from '@keeco/plugins/data';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -24,6 +19,7 @@ import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { localProjectContextSource } from '../apps/api/src/local-project-context.js';
 import { localDataProjectFiles } from '@keeco/plugins/data/host/project-files';
 import { validateRecordedDataSource } from '@keeco/plugins/data/host/source-consumption';
+import { openUnifiedDataStore, openDataPublications } from './helpers/local-stores.js';
 
 let runtime: PersonalLocalRuntime, root: string, folder: string;
 let selectedFolder: string;
@@ -511,14 +507,9 @@ it('reads a frozen project publication after editing without relaxing live sourc
     signal: new AbortController().signal
   };
   const db = runtime.runtime.context.sqliteDatabase;
-  const data = await UnifiedDataStore.open(
-    db,
-    project.resources,
-    {},
-    { authorize: async () => {} }
-  );
+  const data = await openUnifiedDataStore(db, project.resources, {}, { authorize: async () => {} });
   const stored = await data.store(invocation, original.source, 'document', null, path);
-  const publications = await DataPublications.open(db, data);
+  const publications = await openDataPublications(db, data);
   const prepared = (await publications.call(invocation, 'data.workspace.prepare', {
     generationIds: [stored.generationId]
   })) as { buildId: string };

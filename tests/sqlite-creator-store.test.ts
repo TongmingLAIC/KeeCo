@@ -5,7 +5,7 @@ import { expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { creatorDigest, type CreatorJob } from '@keeco/creator-runtime';
-import { openSqliteCreatorStore } from '../apps/api/src/local-creator-store.js';
+import { openSqliteCreatorStore } from './helpers/local-stores.js';
 it('keeps Creator checkpoints, cancellation and resumption under the same SQLite owner across services and restart', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-creator-store-'));
   let db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));

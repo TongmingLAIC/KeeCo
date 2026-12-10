@@ -6,7 +6,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { postgresEngine, SqliteDatabase } from '@keeco/storage';
-import { openSqliteCoreMemory } from '@keeco/plugins/memory';
 import { enableMemoryHighlightRetention, openSqliteHighlights } from '@keeco/highlights';
 import {
   SqlSessionResourceStore,
@@ -23,6 +22,7 @@ import {
 import { memoryWithdrawalRule } from '../packages/highlights/src/retention.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { migrateTestSchema, openMigratedTestPool } from './helpers/bounded-test-database.js';
+import { openSqliteCoreMemory } from './helpers/local-stores.js';
 
 const pgConfig = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
 

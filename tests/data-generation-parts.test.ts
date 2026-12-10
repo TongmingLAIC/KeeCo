@@ -7,14 +7,13 @@ import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
 import {
-  dataGenerationColumnsMigration,
-  dataGenerationPartsMigration,
   dataGenerationInsert,
   readDataGeneration
 } from '../packages/plugins/src/modules/data/generations.js';
 import { textDigest, type Representation } from '../packages/plugins/src/modules/data/store.js';
 import { encodeDataArchive } from '../packages/plugins/src/modules/data/archive.js';
 import { parseDataTables } from '../packages/plugins/src/modules/data/tables.js';
+import { dataGenerationColumnsMigration, dataGenerationPartsMigration } from '@keeco/local-schema';
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'keeco-generation-parts-'));

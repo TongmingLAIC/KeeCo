@@ -1,4 +1,4 @@
-import { sqliteEngine } from '@keeco/storage/driver';
+import type { StorageEngine } from '@keeco/storage/driver';
 import {
   SqlSessionAdmission,
   type SessionAdmissionProjectPort,
@@ -6,16 +6,14 @@ import {
 } from './admission-store.js';
 import { peerAccessGuard } from './peer-access.js';
 
-export type { SessionAdmissionProjectPort, SessionAdmissionRunPort } from './admission-store.js';
-
-/** The desktop and mobile hosts' admission over their SQLite database. */
-export class SqliteSessionAdmission extends SqlSessionAdmission {
+/** The admission of a personal host (desktop or mobile), whose peers are fenced by its access guard. */
+export class LocalSessionAdmission extends SqlSessionAdmission {
   constructor(
-    database: Parameters<typeof sqliteEngine>[0],
+    engine: StorageEngine,
     runs: SessionAdmissionRunPort,
     project?: SessionAdmissionProjectPort
   ) {
-    super(sqliteEngine(database), {
+    super(engine, {
       runs,
       ...(project ? { project } : {}),
       peerGuard: peerAccessGuard,

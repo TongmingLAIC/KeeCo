@@ -3,11 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it, expect } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
-import { openSqliteCredentialStore } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { newEntityId } from '@keeco/ids';
 import { ExternalAppData } from '../apps/api/src/external-app-data.js';
 import { openSqliteExternalAppDataStorage } from '../apps/api/src/external-app-data-storage.js';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 it('persists only sealed content and isolated keys across restart, then retains the revocation tombstone', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-external-data-'));

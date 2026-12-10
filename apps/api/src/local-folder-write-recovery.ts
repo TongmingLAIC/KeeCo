@@ -5,7 +5,9 @@ import {
   type RunStore
 } from '@keeco/agent-runtime';
 import type { RunLedgerPort, SessionOwnershipRecord } from '@keeco/harness';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
+import { LocalRunLedger } from '@keeco/plugin-platform';
+import { sqliteEngine } from '@keeco/storage';
+import { localRunLedgerOptions } from './local-run-ledger.js';
 import type { SqliteDatabase } from '@keeco/storage';
 import { discardLocalWriteStage } from '@keeco/plugins/project-files';
 
@@ -57,12 +59,12 @@ export async function originalFolderWrite(
 
 type Begin = Parameters<RunLedgerPort['beginDispatch']>[0];
 
-export class LocalFolderRunLedger extends SqliteRunLedgerPort {
+export class LocalFolderRunLedger extends LocalRunLedger {
   constructor(
     private readonly db: SqliteDatabase,
     private readonly runs: RunStore
   ) {
-    super(db);
+    super(sqliteEngine(db), localRunLedgerOptions(db));
   }
 
   async listRecoverableResourceCalls(
@@ -173,9 +175,7 @@ export class LocalFolderRunLedger extends SqliteRunLedgerPort {
     ).rows[0];
     if (row) discardLocalWriteStage(String(row.evidence));
   }
-  override async recordReceipt(
-    ...[record, receipt]: Parameters<SqliteRunLedgerPort['recordReceipt']>
-  ) {
+  override async recordReceipt(...[record, receipt]: Parameters<LocalRunLedger['recordReceipt']>) {
     if (
       record.kind === 'tool' &&
       (record.intent?.executionPin?.capability === 'project.files.write' ||

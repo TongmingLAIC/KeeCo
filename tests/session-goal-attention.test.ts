@@ -7,7 +7,6 @@ import { SqliteDatabase } from '@keeco/storage';
 import { SqliteRunStore } from '@keeco/agent-runtime';
 import { insertLedgerRun } from './helpers/session-ledger-run.js';
 import {
-  SqliteSessionAdmission,
   SessionService,
   SessionGoalContinuation,
   type SessionAdmissionRunPort,
@@ -16,6 +15,7 @@ import {
   migrateSqliteSessions,
   openSqliteSessionStore
 } from '@keeco/session';
+import { localSessionAdmission } from './helpers/local-stores.js';
 
 const idle: SessionAdmissionRunPort = {
   ownsExecution: async () => true,
@@ -31,7 +31,7 @@ const idle: SessionAdmissionRunPort = {
 };
 async function assemble(db: SqliteDatabase, clock: () => Date) {
   const store = await openSqliteSessionStore(db);
-  const admission = new SqliteSessionAdmission(db, idle);
+  const admission = localSessionAdmission(db, idle);
   const preflight = vi.fn<SessionExecutionPort['preflight']>(async () => ({
     ok: false,
     reason: 'model_not_authorized'

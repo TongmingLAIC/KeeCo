@@ -41,7 +41,8 @@ import {
   sessionResultHistoryStrategy
 } from '@keeco/execution-plane';
 import { PersonalLocalModelAccessPolicy, ProviderCredentialResolver } from '@keeco/model-gateway';
-import { SqliteRunLedgerPort, SqlRunToolApprovalPort } from '@keeco/plugin-platform';
+import { SqlRunToolApprovalPort } from '@keeco/plugin-platform';
+import { localRunLedger } from '../local-run-ledger.js';
 import { permissionSource } from '@keeco/plugins/catalog';
 import { isDataSelection } from '@keeco/plugins/data';
 import { projectExternalActivity } from '@keeco/plugins/external-agents';
@@ -75,10 +76,7 @@ import {
   createLocalSessionAutoCompaction,
   createLocalSessionMaintenanceSourceValidator
 } from '../local-session-compaction.js';
-import {
-  createSqliteOfficeUseAuthorizer,
-  verifySessionDocumentReferences
-} from '@keeco/plugins/documents';
+import { officeUseAuthorizer, verifySessionDocumentReferences } from '@keeco/plugins/documents';
 import { memoryChangeSourcePlugin } from '../memory-changes.js';
 import {
   createSessionTitleDispatchGuard,
@@ -149,7 +147,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
               officeEvidenceAuthorizer(
                 null,
                 d.sessionDocuments,
-                createSqliteOfficeUseAuthorizer(d.database),
+                officeUseAuthorizer(sqliteEngine(d.database)),
                 documentAccess,
                 runsLedger.store,
                 d.sessionAttachments.metadata,
@@ -1216,7 +1214,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
       // projection passthrough rides the same store the routes read).
       runFacts: createLedgerRunFactsPort({
         runs: runsLedger.store,
-        ledger: new SqliteRunLedgerPort(d.database),
+        ledger: localRunLedger(d.database),
         approvals: new SqlRunToolApprovalPort(sqliteEngine(d.database)),
         skills: {
           describe: async (tenantId, ids) =>

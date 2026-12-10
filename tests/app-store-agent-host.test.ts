@@ -7,7 +7,6 @@ import type { ExecutionCommand } from '@keeco/contracts';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import { Context } from '@keeco/cordis';
 import { AgentContextService, agentContextConfigSchema } from '@keeco/agent-context';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import {
@@ -22,12 +21,7 @@ import {
   AgentLifecycleService,
   openSqliteAgentPlatformStore
 } from '@keeco/agent-platform';
-import {
-  SkillService,
-  openSqliteSkillStore,
-  SkillPublicationService,
-  openSqliteSkillPublicationStore
-} from '@keeco/skills';
+import { SkillService, openSqliteSkillStore, SkillPublicationService } from '@keeco/skills';
 import {
   AgentRunService,
   SqliteRunStore,
@@ -55,16 +49,13 @@ import {
   type CapabilityPermissions
 } from '@keeco/execution-plane';
 import { AgentPublicationSource, SkillPublicationSource } from '@keeco/plugins/composition';
-import {
-  SessionService,
-  SqliteSessionAdmission,
-  type SessionActorRef,
-  openSqliteSessionStore
-} from '@keeco/session';
-import { SqliteAdmissionRunPort } from '@keeco/session/portable';
+import { SessionService, type SessionActorRef, openSqliteSessionStore } from '@keeco/session';
 import { AgentInstallationHost } from '../packages/plugins/dist/modules/agents/installation-host.js';
 import { localResourceInsights } from '../apps/api/src/plugin-resource-insights.js';
 import { openSqliteModelCatalogStore } from '@keeco/model-gateway';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
+import { localAdmissionRunPort, localSessionAdmission } from './helpers/local-stores.js';
+import { openSqliteSkillPublicationStore } from './helpers/local-stores.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -410,7 +401,7 @@ async function acceptedRunningFixture(tool = false, legacy = false) {
       }),
     { newAdmission: true }
   );
-  const ledger = new SqliteRunLedgerPort(w.db);
+  const ledger = localRunLedger(w.db);
   if (legacy) {
     const queued = (await runs.getRun(runId))!;
     expect(
@@ -1395,7 +1386,7 @@ it('carries the selected store instance through actual Session admission and Run
     sessions: new PgMirroringSessionLedgerQueries(w.db)
   });
   const sessions = await openSqliteSessionStore(w.db);
-  const admission = new SqliteSessionAdmission(w.db, new SqliteAdmissionRunPort(w.db));
+  const admission = localSessionAdmission(w.db, localAdmissionRunPort(w.db));
   const runService = new AgentRunService({
     store: runs,
     targets: [],
@@ -1519,7 +1510,7 @@ it('commissions one signed statement through the native named Agent, and stops q
     sessions: new PgMirroringSessionLedgerQueries(w.db)
   });
   const store = await openSqliteSessionStore(w.db);
-  const admission = new SqliteSessionAdmission(w.db, new SqliteAdmissionRunPort(w.db));
+  const admission = localSessionAdmission(w.db, localAdmissionRunPort(w.db));
   const scope = { tenantId: w.scope.tenantId, workspaceId: w.execution.workspaceId };
   const actor: SessionActorRef = {
     type: 'human',
@@ -1542,7 +1533,7 @@ it('commissions one signed statement through the native named Agent, and stops q
     resolveAgent: createSessionAgentResolver(w.lifecycle, w.pins),
     messages: new SessionModelMessages(
       new SqlSessionMessageEvidenceSource(sqliteEngine(w.db)),
-      new SqliteRunLedgerPort(w.db),
+      localRunLedger(w.db),
       store
     ),
     session: { store, admission }
@@ -1789,7 +1780,7 @@ it.each([
       sessions: new PgMirroringSessionLedgerQueries(w.db)
     });
     const sessions = await openSqliteSessionStore(w.db);
-    const admission = new SqliteSessionAdmission(w.db, new SqliteAdmissionRunPort(w.db));
+    const admission = localSessionAdmission(w.db, localAdmissionRunPort(w.db));
     const runService = new AgentRunService({
       store: runs,
       targets: [],

@@ -7,7 +7,7 @@ import {
   type OfficeTemplateFormat,
   type OfficeTemplateKind
 } from '@keeco/office';
-import type { sqliteOfficeTemplateCatalog, TemplateBlobPort } from '@keeco/plugins/documents';
+import type { OfficeTemplateCatalog, TemplateBlobPort } from '@keeco/plugins/documents';
 import type { LocalActor } from './app-core.js';
 import { mountResourceDirectory, resourceFileName } from './local-resource-directory.js';
 
@@ -15,7 +15,7 @@ export async function mountLocalTemplateDirectory(options: {
   app: FastifyInstance;
   db: SqliteDatabase;
   root: string;
-  catalog: Awaited<ReturnType<typeof sqliteOfficeTemplateCatalog>>;
+  catalog: OfficeTemplateCatalog;
   blobs: TemplateBlobPort;
   owner(): Promise<LocalActor | null>;
 }) {

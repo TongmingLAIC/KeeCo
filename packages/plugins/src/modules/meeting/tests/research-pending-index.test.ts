@@ -6,7 +6,9 @@ import type { SessionMeeting } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
 import { openSqliteLocalOwnerStore } from '@keeco/identity';
-import { createSqliteMeetingStore, meetingResearchDueAt } from '@keeco/plugins/meeting';
+import { applyMeetingSchema } from '@keeco/local-schema';
+import { createMeetingStore, meetingResearchDueAt } from '@keeco/plugins/meeting';
+import { sqliteEngine } from '@keeco/storage/driver';
 
 function sampleMeeting(sessionId: string, overrides: Partial<SessionMeeting> = {}): SessionMeeting {
   return {
@@ -71,7 +73,7 @@ describe('session_meetings research delivery columns', () => {
       .mockImplementation(async (domain, version, steps) => {
         if (domain !== 'session-meetings' || version !== 5) await migrate(domain, version, steps);
       });
-    await createSqliteMeetingStore(db);
+    await applyMeetingSchema(db);
     beforeColumns.mockRestore();
     const readMigrations = async () =>
       (
@@ -135,8 +137,9 @@ describe('session_meetings research delivery columns', () => {
         )
       ).rows;
 
-    const store = await createSqliteMeetingStore(db);
-    await createSqliteMeetingStore(db);
+    await applyMeetingSchema(db);
+    const store = createMeetingStore(sqliteEngine(db));
+    await applyMeetingSchema(db);
     const migrations = await readMigrations();
     expect(migrations.map((row) => row['version'])).toEqual([1, 2, 3, 4, 5]);
     expect(migrations.slice(0, 4)).toEqual(legacyMigrations);

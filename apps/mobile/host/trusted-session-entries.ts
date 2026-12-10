@@ -5,7 +5,7 @@ import {
   mobileSessionListSchema
 } from '@keeco/contracts/mobile-native-bridge';
 import { hydrateSessionItems } from '@keeco/execution-plane/portable';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform/portable';
+import { localRunLedger } from './local-run-ledger.js';
 /**
  * Trusted-bundle session/Run/model-settings entries (phase 5b, 2026-10-23;
  * repaired round 2026-10-23 after the in-progress review).
@@ -79,14 +79,16 @@ import {
 import {
   openSqliteSessionStore,
   type SqlSessionStore,
-  SqliteSessionDelegationStore,
+  SqlSessionDelegationStore,
   SqlProjects,
   openSqliteProjects,
-  SqliteSessionAdmission,
-  SqliteAdmissionRunPort,
+  LocalSessionAdmission,
+  SqlAdmissionRunPort,
   SessionItemProjection,
   setDefaultSessionsHash
 } from '@keeco/session/portable';
+import { applySessionDelegationSchema } from '@keeco/local-schema';
+import { sqliteEngine } from '@keeco/storage/driver';
 import {
   SqlModelCatalogStore,
   openSqliteModelCatalogStore,
@@ -132,7 +134,7 @@ export interface TrustedSessionFacilities {
 }
 
 export interface TrustedSessionStores {
-  readonly admission: SqliteSessionAdmission;
+  readonly admission: LocalSessionAdmission;
   readonly hydrateItems: (
     scope: { tenantId: string },
     items: SessionItemView[]
@@ -186,13 +188,14 @@ export async function openTrustedSessionStores(
   });
   const sessions = await openSqliteSessionStore(driver);
   const projects = await openSqliteProjects(driver);
-  const admission = new SqliteSessionAdmission(
-    driver,
-    new SqliteAdmissionRunPort(driver),
+  const admission = new LocalSessionAdmission(
+    sqliteEngine(driver),
+    new SqlAdmissionRunPort(sqliteEngine(driver)),
     projects
   );
-  const ledger = new SqliteRunLedgerPort(driver);
-  const questions = await SqliteSessionDelegationStore.open(driver);
+  const ledger = localRunLedger(driver);
+  await applySessionDelegationSchema(driver);
+  const questions = new SqlSessionDelegationStore(sqliteEngine(driver), projects.sessionGate());
   const hydrateItems = (scope: { tenantId: string }, items: SessionItemView[]) =>
     hydrateSessionItems(scope, items, {
       questions,

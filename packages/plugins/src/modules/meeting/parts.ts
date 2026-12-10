@@ -26,30 +26,3 @@ export function splitMeetingParts(
     throw new Error('meeting_revision_position_invalid');
   return { body: { ...record, sources: [], revisions: [] }, sources, revisions };
 }
-
-/** One atomic migration: either every legacy part is preserved or nothing changes. */
-export const meetingPartsSqliteMigration = [
-  {
-    sql: `CREATE TABLE session_meeting_sources (
-    session_id TEXT NOT NULL REFERENCES session_meetings(session_id) ON DELETE CASCADE,
-    position INTEGER NOT NULL CHECK(position > 0), body TEXT NOT NULL,
-    PRIMARY KEY(session_id, position))`
-  },
-  {
-    sql: `CREATE TABLE session_meeting_revisions (
-    session_id TEXT NOT NULL REFERENCES session_meetings(session_id) ON DELETE CASCADE,
-    revision INTEGER NOT NULL CHECK(revision > 0), body TEXT NOT NULL,
-    PRIMARY KEY(session_id, revision))`
-  },
-  {
-    sql: `INSERT INTO session_meeting_sources SELECT m.session_id,json_extract(part.value,'$.position'),part.value
-    FROM session_meetings m,json_each(m.body,'$.sources') part`
-  },
-  {
-    sql: `INSERT INTO session_meeting_revisions SELECT m.session_id,json_extract(part.value,'$.revision'),part.value
-    FROM session_meetings m,json_each(m.body,'$.revisions') part`
-  },
-  {
-    sql: `UPDATE session_meetings SET body=json_set(body,'$.sources',json('[]'),'$.revisions',json('[]'))`
-  }
-];

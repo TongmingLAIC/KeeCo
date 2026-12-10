@@ -62,7 +62,6 @@ import {
   skillUpgradeApproval,
   skillUpgradeRegistration
 } from '../skill-upgrades.js';
-import { openSqliteAkoStore } from '../local-ako-store.js';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { installedMemoryGuide } from '../memory-guide.js';
 import { catalogActor, sessionRuntimeSummaries } from '../session-catalog.js';
@@ -185,7 +184,7 @@ import { createLocalOfficePublicationReview } from '../local-office-publication-
 import { officeUseRunReader, officeUseSessionReader } from '../office-use-writes.js';
 import { localProjectContextSource } from '../local-project-context.js';
 import { LocalRevisionTasks } from '../local-revision-tasks.js';
-import { createSqliteOfficeUseAuthorizer } from '@keeco/plugins/documents';
+import { officeUseAuthorizer } from '@keeco/plugins/documents';
 import { createLocalSkillServices, openLocalSkills } from '../local-skills.js';
 import { openLocalStandardPlugins } from '../local-standard-plugins.js';
 import { pluginPermissionScope } from '../plugin-permission-scope.js';
@@ -197,6 +196,8 @@ import {
   registerProtocolAgentRoutes
 } from '../protocol-agent-registry.js';
 import type { ApplicationsScope } from './applications.js';
+import { applyAkoSchema, applyDataSchema } from '@keeco/local-schema';
+import { SqlAkoStore } from '@keeco/plugins/skills';
 
 /** Declared by a later part; read only once that part has run. */
 type Later = {
@@ -239,6 +240,8 @@ type Later = {
 
 /** @internal */
 export async function composeAgentRuntime(d: ApplicationsScope) {
+  // Before anything that reads the data plugin's tables.
+  await applyDataSchema(d.database);
   let knowledgeService: Awaited<ReturnType<typeof openKnowledge>>['service'] | undefined;
   const {
     agendaPlugin,
@@ -586,7 +589,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
     d.localPermissions.bindSessionOwnership(
       sessionOwnershipPolicy({
         runs: runs.store,
-        officeUse: createSqliteOfficeUseAuthorizer(d.database),
+        officeUse: officeUseAuthorizer(sqliteEngine(d.database)),
         sessionOwnedTools: () => [
           ...(d.localAuthoring?.sessionOwnedTools() ?? []),
           ...ownerItemSessionOwnedTools
@@ -1534,7 +1537,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         extract: localDocuments.extractFileText,
         wholeDocument: async (run) => {
           const principal = run.input.principal!;
-          const scopes = await createSqliteOfficeUseAuthorizer(d.database)({
+          const scopes = await officeUseAuthorizer(sqliteEngine(d.database))({
             runId: run.id,
             principal: {
               tenantId: run.tenantId,
@@ -2188,7 +2191,8 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       );
       const authorizeSkill = (actor: HostActor) => host.permits(actor, '');
       const canApproveSkillUpgrade = skillUpgradeApproval(authorizeSkill, sessions.store);
-      const akoStore = await openSqliteAkoStore(d.database);
+      await applyAkoSchema(d.database);
+      const akoStore = new SqlAkoStore(sqliteEngine(d.database));
       await d.runtime.composition.mount(
         skillUpgradeRegistration({
           store: akoStore,
@@ -2274,7 +2278,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
                   waiver: (input) =>
                     createSessionToolApprovalPolicy({
                       runs: d.runtime.context.personalLocalRuns!.store,
-                      officeUse: createSqliteOfficeUseAuthorizer(d.database),
+                      officeUse: officeUseAuthorizer(sqliteEngine(d.database)),
                       sessionOwnedTools: () => [],
                       ...(d.localPermissions ? { permissions: d.localPermissions } : {})
                     }).waiver(input)
@@ -2832,7 +2836,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
                       officeEvidenceAuthorizer(
                         null,
                         d.sessionDocuments,
-                        createSqliteOfficeUseAuthorizer(d.database),
+                        officeUseAuthorizer(sqliteEngine(d.database)),
                         documentAccess,
                         runs.store,
                         d.sessionAttachments.metadata,

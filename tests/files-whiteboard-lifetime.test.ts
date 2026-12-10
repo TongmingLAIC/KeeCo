@@ -12,8 +12,8 @@ import {
   WhiteboardService,
   type BoardActor
 } from '../packages/plugins/src/modules/whiteboard/service.js';
-import { openSqliteWhiteboardStore } from '../packages/plugins/src/modules/whiteboard/store.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
+import { openSqliteWhiteboardStore } from './helpers/local-stores.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

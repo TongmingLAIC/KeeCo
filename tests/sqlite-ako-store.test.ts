@@ -5,7 +5,7 @@ import { expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import type { AkoSuite, SkillUpgradeRequest } from '@keeco/plugins/skills';
-import { openSqliteAkoStore } from '../apps/api/src/local-ako-store.js';
+import { openSqliteAkoStore } from './helpers/local-stores.js';
 it('persists AKO owner scopes and fences promotion claims across SQLite reopen', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-ako-store-'));
   let db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));

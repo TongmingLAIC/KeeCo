@@ -5,10 +5,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   SqlModelPublicationRevisionStore,
-  openSqliteModelPublicationRevisionStore,
   modelPublicationRevisionOf,
   type ModelPublicationRevision
 } from '@keeco/model-gateway';
+import { openSqliteModelPublicationRevisionStore } from './helpers/local-stores.js';
 
 /**
  * Desktop publication revisions. A revision row is written once and every

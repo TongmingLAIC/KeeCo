@@ -1,19 +1,36 @@
 import { migrateLocalOwnerTables } from '@keeco/identity/portable';
-import { sqliteEngine } from '@keeco/storage/driver';
-import type { SqliteDatabase } from '@keeco/storage/local';
-import type { SessionMeeting } from '@keeco/contracts';
-import type { MeetingStore } from './store.js';
-import { meetingPartsSqliteMigration } from './parts.js';
-import { createMeetingStore } from './sql-store.js';
+import type { SqliteDriverPort } from '@keeco/storage/driver';
 
-export type MeetingSqliteDatabase = Pick<
-  SqliteDatabase,
-  'query' | 'migrate' | 'coordinate' | 'transaction' | 'transact'
->;
+/** One atomic migration: either every legacy part is preserved or nothing changes. */
+export const meetingPartsSqliteMigration = [
+  {
+    sql: `CREATE TABLE session_meeting_sources (
+    session_id TEXT NOT NULL REFERENCES session_meetings(session_id) ON DELETE CASCADE,
+    position INTEGER NOT NULL CHECK(position > 0), body TEXT NOT NULL,
+    PRIMARY KEY(session_id, position))`
+  },
+  {
+    sql: `CREATE TABLE session_meeting_revisions (
+    session_id TEXT NOT NULL REFERENCES session_meetings(session_id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL CHECK(revision > 0), body TEXT NOT NULL,
+    PRIMARY KEY(session_id, revision))`
+  },
+  {
+    sql: `INSERT INTO session_meeting_sources SELECT m.session_id,json_extract(part.value,'$.position'),part.value
+    FROM session_meetings m,json_each(m.body,'$.sources') part`
+  },
+  {
+    sql: `INSERT INTO session_meeting_revisions SELECT m.session_id,json_extract(part.value,'$.revision'),part.value
+    FROM session_meetings m,json_each(m.body,'$.revisions') part`
+  },
+  {
+    sql: `UPDATE session_meetings SET body=json_set(body,'$.sources',json('[]'),'$.revisions',json('[]'))`
+  }
+];
 
-/** A SQLite host creates its meeting schema when it opens; the Web host's comes from `migrations/`. */
-
-export async function createSqliteMeetingStore(db: MeetingSqliteDatabase): Promise<MeetingStore> {
+export async function applyMeetingSchema(
+  db: Pick<SqliteDriverPort, 'query' | 'coordinate' | 'migrate'>
+): Promise<void> {
   await db.coordinate('session-meetings:initialize', async () => {
     const version = Number(
       (
@@ -98,26 +115,4 @@ export async function createSqliteMeetingStore(db: MeetingSqliteDatabase): Promi
       }
     ]);
   });
-  await db.query(
-    "UPDATE session_meeting_calls SET status='interrupted', finished_at=? WHERE status='running'",
-    [new Date().toISOString()]
-  );
-  for (const row of (await db.query('SELECT session_id,body FROM session_meetings', [])).rows) {
-    const record = JSON.parse(String(row['body'])) as SessionMeeting;
-    if (
-      !['recording', 'paused'].includes(record.status) &&
-      !(record.analysis === 'running' && !record.task)
-    )
-      continue;
-    if (record.status === 'recording' || record.status === 'paused') record.status = 'interrupted';
-    if (record.analysis === 'running' && !record.task) {
-      record.analysis = 'failed';
-      record.error = '上次整理被中断，可以重新整理。';
-    }
-    await db.query('UPDATE session_meetings SET body=? WHERE session_id=?', [
-      JSON.stringify(record),
-      String(row['session_id'])
-    ]);
-  }
-  return createMeetingStore(sqliteEngine(db));
 }

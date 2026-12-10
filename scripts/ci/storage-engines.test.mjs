@@ -14,7 +14,8 @@ test('a new single-database store and an over-stated record each fail', async (t
     'packages/notes/src/store.ts': `// PgNoteStore\nexport class SqlNoteStore {}\n`,
     'packages/notes/src/pg.test.ts': `export class PgFixture {}\n`,
     'packages/storage/src/sqlite.ts': `export class SqliteDatabase {}\n`,
-    'apps/mobile/host/drafts.ts': `export function createSqliteDrafts() {}\n`
+    'apps/mobile/host/drafts.ts': `export function createSqliteDrafts() {}\n`,
+    'apps/api/src/residents.ts': `export function sqliteResidents() {}\nconst pgResidents = () => {};\nexport function sqlitely() {}\n`
   })) {
     mkdirSync(dirname(join(root, file)), { recursive: true });
     writeFileSync(join(root, file), content);
@@ -22,13 +23,15 @@ test('a new single-database store and an over-stated record each fail', async (t
   const record = {
     'packages/notes/src/pg.ts': ['PgNoteStore'],
     'packages/notes/src/sqlite.ts': ['openSqliteNoteStore'],
-    'apps/mobile/host/drafts.ts': ['createSqliteDrafts']
+    'apps/mobile/host/drafts.ts': ['createSqliteDrafts'],
+    'apps/api/src/residents.ts': ['pgResidents', 'sqliteResidents']
   };
   assert.deepEqual((await runStorageEngineCheck(root, record)).failures, []);
 
   const drifted = await runStorageEngineCheck(root, {
     'packages/notes/src/pg.ts': ['PgNoteStore', 'PgRemovedStore'],
-    'apps/mobile/host/drafts.ts': ['createSqliteDrafts']
+    'apps/mobile/host/drafts.ts': ['createSqliteDrafts'],
+    'apps/api/src/residents.ts': ['pgResidents', 'sqliteResidents']
   });
   assert.deepEqual(
     drifted.failures.map((failure) => failure.split(' ').slice(0, 4).join(' ')),
@@ -55,9 +58,9 @@ export const tagsTable = defineTable({\n  name: 'note_tags',\n  columns: {}\n});
     writeFileSync(join(root, file), content);
   }
   const failures = async (undeclared) =>
-    (await runStorageEngineCheck(root, {}, undeclared)).failures.map((failure) =>
-      failure.split(' ').slice(0, 3).join(' ')
-    );
+    (
+      await runStorageEngineCheck(root, {}, undeclared, ['packages/notes/src/open.ts'])
+    ).failures.map((failure) => failure.split(' ').slice(0, 3).join(' '));
   assert.deepEqual(await failures({ 'packages/notes/src/open.ts': ['drafts', 'notes'] }), [
     'packages/notes/src/store.ts declares note_tags,',
     'packages/notes/src/open.ts no longer'
@@ -65,5 +68,31 @@ export const tagsTable = defineTable({\n  name: 'note_tags',\n  columns: {}\n});
   assert.deepEqual(await failures({}), [
     'packages/notes/src/store.ts declares note_tags,',
     'packages/notes/src/open.ts creates drafts'
+  ]);
+});
+
+test('SQLite schema outside packages/local-schema is recorded', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'keeco-storage-engines-test-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const [file, content] of Object.entries({
+    'migrations/0001_notes.sql': `CREATE TABLE notes (id text PRIMARY KEY);\n`,
+    'packages/notes/src/store.ts': `export const notesTable = defineTable({ name: 'notes', columns: {} });\n`,
+    'packages/local-schema/src/notes.ts': `export async function applyNotesSchema(db) {
+  await db.migrate('notes', 1, [{ sql: 'CREATE TABLE notes(id TEXT)' }]);\n}\n`,
+    'packages/drafts/src/open.ts': `export async function open(db) {
+  await applyDomainMigrations(db, 'drafts', [{ version: 1, statements: [{ sql: 'CREATE TABLE drafts(id TEXT)' }] }]);\n}\n`
+  })) {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), content);
+  }
+  const undeclared = { 'packages/drafts/src/open.ts': ['drafts'] };
+  const failures = async (schemas) =>
+    (await runStorageEngineCheck(root, {}, undeclared, schemas)).failures.map((failure) =>
+      failure.split(' ').slice(0, 3).join(' ')
+    );
+  assert.deepEqual(await failures(['packages/drafts/src/open.ts']), []);
+  assert.deepEqual(await failures([]), ['packages/drafts/src/open.ts applies SQLite']);
+  assert.deepEqual(await failures(['packages/drafts/src/open.ts', 'packages/notes/src/open.ts']), [
+    'packages/notes/src/open.ts no longer'
   ]);
 });

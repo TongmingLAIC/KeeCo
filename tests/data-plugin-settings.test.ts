@@ -6,20 +6,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
+import { dataCosine, type DataInvocation } from '../packages/plugins/src/modules/data/index.js';
 import {
-  DataSettingsStore,
-  DataSemanticIndex,
-  UnifiedDataStore,
-  dataCosine,
-  type DataInvocation
-} from '../packages/plugins/src/modules/data/index.js';
+  openUnifiedDataStore,
+  openDataSemanticIndex,
+  openDataSettingsStore
+} from './helpers/local-stores.js';
 
 it('persists account defaults, detects lost updates and preserves previously captured settings', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-data-settings-'));
   let db = await SqliteDatabase.open(join(root, 'data.sqlite'));
   try {
     await ensureTestLocalOwner(db);
-    let store = await DataSettingsStore.open(db);
+    let store = await openDataSettingsStore(db);
     const subjectId = newEntityId(),
       modelId = newEntityId();
     expect(await store.read(subjectId)).toEqual({ embeddingModelId: null, revision: 0 });
@@ -30,7 +29,7 @@ it('persists account defaults, detects lost updates and preserves previously cap
     expect(await store.read(newEntityId())).toEqual({ embeddingModelId: null, revision: 0 });
     await db.close();
     db = await SqliteDatabase.open(join(root, 'data.sqlite'));
-    store = await DataSettingsStore.open(db);
+    store = await openDataSettingsStore(db);
     expect(await store.read(subjectId)).toEqual(bound);
     expect(await store.save(subjectId, { embeddingModelId: null, revision: 1 })).toEqual({
       embeddingModelId: null,
@@ -54,7 +53,7 @@ it('refuses semantic operations without a configured embedding model; no lexical
       releaseDigest: 'sha256:' + 'a'.repeat(64),
       signal: new AbortController().signal
     };
-    const data = await UnifiedDataStore.open(
+    const data = await openUnifiedDataStore(
       db,
       {
         read: async () => {
@@ -64,7 +63,7 @@ it('refuses semantic operations without a configured embedding model; no lexical
       {},
       { authorize: async () => {} }
     );
-    const semantic = await DataSemanticIndex.open(db);
+    const semantic = await openDataSemanticIndex(db);
     await expect(
       semantic.call(data, {}, inv, 'data.search.semantic', {
         query: '验收',

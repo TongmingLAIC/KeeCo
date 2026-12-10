@@ -39,9 +39,8 @@ export { InMemorySessionResourceStore } from './resources-memory.js';
 // Stage A local persistence: SQLite adapters over the same neutral
 // ports; the shared host owns the single SqliteDatabase (interfaces.md §4).
 export * from './sqlite.js';
-export * from './admission-sqlite.js';
+export * from './admission-local.js';
 export * from './resources-store.js';
-export * from './delegation-sqlite.js';
 export * from './recovery/store.js';
 
 // EC-06a durable delegation base: the target-side inbox (sole writer of
@@ -81,7 +80,6 @@ export * from './delegation-budget-ledger.js';
 // RemoteDelegationService is both-or-neither.
 export * from './delegation-authority-fence.js';
 // A2 real-ledger adapter: admission CAS backed by the agent-runtime tables in the same SQLite owner.
-export * from './delegation-admission-run-port-sqlite.js';
 export * from './delegation-admission-run-port.js';
 export * from './delegation-store.js';
 // A05 read seam (A04 二十三轮): joined delegation rows for product-page

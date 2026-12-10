@@ -37,23 +37,30 @@ import {
   ProviderCredentialResolver,
   ProviderProbe
 } from '@keeco/model-gateway';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
+import type { LocalRunLedger } from '@keeco/plugin-platform';
+import {
+  applyMeetingAgendaSchema,
+  applyWhiteboardSchema,
+  applyMeetingSchema
+} from '@keeco/local-schema';
 import {
   createAgendaMeetingPort,
-  createMeetingAgendaPlugin,
-  openSqliteAgendaStore
+  createAgendaStore,
+  createMeetingAgendaPlugin
 } from '@keeco/plugins/agenda';
 import { DesktopExternalAgentSetup, openExternalAgentStore } from '@keeco/plugins/external-agents';
 import { createFeishuAppAuthMethod, createFeishuPlugin } from '@keeco/plugins/feishu';
 import {
   createMeetingPlugin,
-  createSqliteMeetingStore,
+  createMeetingStore,
   meetingProjection,
-  createMeetingTaskPort
+  createMeetingTaskPort,
+  interruptLocalMeetings
 } from '@keeco/plugins/meeting';
 import { effectiveRole } from '@keeco/plugins/sessions';
 import { createTencentMeetingConnectionPlugin } from '@keeco/plugins/tencent-meeting';
-import { openSqliteWhiteboardStore, createWhiteboardPlugin } from '@keeco/plugins/whiteboard';
+import { createWhiteboardStore, createWhiteboardPlugin } from '@keeco/plugins/whiteboard';
+import { sqliteEngine } from '@keeco/storage/driver';
 import { join } from 'node:path';
 import process from 'node:process';
 import { type LocalActor } from '../app-core.js';
@@ -92,7 +99,7 @@ import type { SessionResourcesScope } from './session-resources.js';
 /** Declared by a later part; read only once that part has run. */
 type Later = {
   sessionService: import('@keeco/plugins/sessions').SessionService;
-  messageLedger: SqliteRunLedgerPort;
+  messageLedger: LocalRunLedger;
 };
 
 /** @internal */
@@ -163,10 +170,11 @@ export async function composeApplications(d: SessionResourcesScope) {
       return businessPermissions.withApplicationPolicy(actor.userId, capability, action);
     }
   });
+  await applyWhiteboardSchema(d.database);
   await d.runtime.composition.mountAll([
     {
       name: '@keeco/plugins/whiteboard',
-      plugin: createWhiteboardPlugin(await openSqliteWhiteboardStore(d.database), {
+      plugin: createWhiteboardPlugin(createWhiteboardStore(sqliteEngine(d.database)), {
         application: (actor, permission, action) =>
           d.database.withReadConsumerGuard(() => whiteboardApplication(actor, permission, action)),
         session: async (actor, write, action) => {
@@ -379,6 +387,8 @@ export async function composeApplications(d: SessionResourcesScope) {
       return businessPermissions.withApplicationPolicy(actor.userId, capability, action);
     }
   });
+  await applyMeetingSchema(d.database);
+  await interruptLocalMeetings(sqliteEngine(d.database));
   await d.runtime.composition.mountAll([
     {
       name: '@keeco/plugins/meeting',
@@ -405,7 +415,7 @@ export async function composeApplications(d: SessionResourcesScope) {
             action
           ),
         ...(meetingSkillService ? { skills: meetingSkillService } : {}),
-        store: await createSqliteMeetingStore(d.database),
+        store: createMeetingStore(sqliteEngine(d.database)),
         sessions: d.runtime.context.personalLocalSessions.store,
         sessionProjects: (actor, ids) => projects.sessionProjects(actor, ids),
         verifyAudio: (actor, id) => d.sessionAttachments.metadata(actor, id),
@@ -542,7 +552,8 @@ export async function composeApplications(d: SessionResourcesScope) {
       })
     });
   }
-  const agendaStore = await openSqliteAgendaStore(d.database);
+  await applyMeetingAgendaSchema(d.database);
+  const agendaStore = createAgendaStore(sqliteEngine(d.database), { personalCalendar: true });
   const installedAgenda =
     d.runtime.context.pluginResources.feishuHost && d.resourceCredentialAuthority && connectorRuns
       ? await localFeishuAgenda({

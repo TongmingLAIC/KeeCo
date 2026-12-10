@@ -30,7 +30,7 @@ import {
 } from '@keeco/plugins/sessions';
 import {
   createGenuiPlugin,
-  openSqliteGenuiStore,
+  SqlGenuiStore,
   createGenuiActionHandlers
 } from '@keeco/plugins/interactions';
 import {
@@ -44,6 +44,7 @@ import {
 import { openSqliteSessionMemoryStore, registerSessionMemoryPortRoutes } from './session-memory.js';
 import { createSessionDocumentChangePort } from './session-document-changes.js';
 import type { ProductDomains } from './shared-domains.js';
+import { applyGenuiSchema } from '@keeco/local-schema';
 
 /** Same Session/GenUI services and HTTP adapters as the PostgreSQL root. */
 export async function openLocalSessionCapabilities(options: {
@@ -84,7 +85,8 @@ export async function openLocalSessionCapabilities(options: {
   const fiber = context.plugin(createGenuiPlugin());
   await fiber;
   app.addHook('onClose', () => fiber.dispose());
-  const surfaces = await openSqliteGenuiStore(db);
+  await applyGenuiSchema(db);
+  const surfaces = new SqlGenuiStore(sqliteEngine(db));
   const authority = new SessionResourceAuthority(
     {
       artifacts: options.artifacts,

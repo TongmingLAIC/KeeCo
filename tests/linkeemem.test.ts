@@ -5,10 +5,11 @@ import { expect, it } from 'vitest';
 import { memoryScopeSchema } from '@keeco/contracts';
 import { Context } from '@keeco/cordis';
 import { contextPolicyPlugin, LINKEEMEM_RECALL } from '@keeco/harness';
-import { openLinkeeMem, openSqliteCoreMemory } from '@keeco/memory';
+import { openLinkeeMem } from '@keeco/memory';
 import { previewMemoryRecall } from '@keeco/plugins/memory';
 import { SqliteDatabase } from '@keeco/storage';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
+import { openSqliteCoreMemory } from './helpers/local-stores.js';
 
 it('edits existing KeeCoMem documents in place and preserves scope, retries, and erasure across engines', async () => {
   const root = await mkdtemp(join(tmpdir(), 'linkeemem-'));

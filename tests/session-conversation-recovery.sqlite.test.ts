@@ -6,7 +6,6 @@ import { SqliteDatabase } from '@keeco/storage';
 import { SqliteRunStore } from '@keeco/agent-runtime';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import {
-  SqliteSessionAdmission,
   openSqliteSessionStore,
   recoveryCommandKey,
   recoveryDedupeKey,
@@ -16,6 +15,8 @@ import {
   type SqlSessionStore
 } from '@keeco/session';
 import { insertLedgerRun } from './helpers/session-ledger-run.js';
+import { localSessionAdmission } from './helpers/local-stores.js';
+import type { LocalSessionAdmission } from '@keeco/session';
 
 const T0 = new Date('2026-10-18T00:00:00.000Z');
 const scope = { tenantId: 'tenant-a' };
@@ -35,7 +36,7 @@ const idle: SessionAdmissionRunPort = {
 let directory: string;
 let database: SqliteDatabase;
 let sessions: SqlSessionStore;
-let admission: SqliteSessionAdmission;
+let admission: LocalSessionAdmission;
 let turns = 0;
 
 beforeEach(async () => {
@@ -43,7 +44,7 @@ beforeEach(async () => {
   database = await SqliteDatabase.open(join(directory, 'owner.db'));
   sessions = await openSqliteSessionStore(database);
   await SqliteRunStore.open(database);
-  admission = new SqliteSessionAdmission(database, idle);
+  admission = localSessionAdmission(database, idle);
 });
 
 afterEach(async () => {

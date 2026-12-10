@@ -2,7 +2,7 @@
 export * from './core-memory.js';
 export * from './materials.js';
 export * from './commands.js';
-export * from './core-memory-sqlite.js';
+export { localCoreMemory } from './core-memory-local.js';
 export { CallGate } from './admission.js';
 export { PortableCallGate } from './admission-portable.js';
 

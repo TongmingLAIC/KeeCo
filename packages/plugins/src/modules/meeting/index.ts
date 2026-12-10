@@ -13,7 +13,7 @@ import {
 export * from './service.js';
 export { isMeetingContextSection } from './context-source.js';
 export * from './store.js';
-export { createSqliteMeetingStore } from './sqlite.js';
+export { interruptLocalMeetings } from './local-recovery.js';
 export {
   createMeetingStore,
   meetingResearchDueAt,

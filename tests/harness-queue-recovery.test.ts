@@ -12,7 +12,7 @@ import {
 } from '@keeco/agent-runtime';
 import { peerAccessGuard, SqliteSessionPeerAccess } from '@keeco/session';
 import { SqlRunToolApprovalPort } from '../packages/plugin-platform/src/run-tool-approvals.js';
-import { SqliteRunLedgerPort } from '../packages/plugin-platform/src/run-ledger-sqlite.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 
 // Storage-only verification: no model implementation or model response substitutes.
 it('seals peer provenance only with complete device evidence and preserves credential proof', () => {
@@ -85,7 +85,7 @@ it('renews after sleep while rejecting the old fence after takeover and after re
       history: null,
       now: now()
     });
-    const ledger = new SqliteRunLedgerPort(db, { now, leaseMs: 30000 });
+    const ledger = localRunLedger(db, { now, leaseMs: 30000 });
     const input = {
       tenantId,
       conversationId: newEntityId(),

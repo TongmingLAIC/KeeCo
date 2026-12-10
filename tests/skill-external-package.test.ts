@@ -1,17 +1,13 @@
 import { itWithExternalScanner as it } from './helpers/real-external-scanner.js';
 import { expect, vi } from 'vitest';
-import {
-  SkillService,
-  openSqliteSkillStore,
-  openSqliteSkillPublicationStore,
-  SkillPublicationService
-} from '@keeco/skills';
+import { SkillService, openSqliteSkillStore, SkillPublicationService } from '@keeco/skills';
 import * as composition from '@keeco/plugins/composition';
 import { ExecutionBindingAuthority, buildExecutionBinding } from '@keeco/agent-runtime';
 import { skillAuthorityOf } from '@keeco/execution-plane';
 import { openSqliteAppStoreInstallations } from '@keeco/plugin-platform/resources';
 import { newEntityId } from '@keeco/ids';
 import { externalWorld } from './helpers/external-publication-world.js';
+import { openSqliteSkillPublicationStore } from './helpers/local-stores.js';
 
 it('imports the full scanned encrypted package idempotently and reads its original relative references after reopening', async () => {
   const w = await externalWorld();

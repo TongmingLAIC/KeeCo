@@ -1,9 +1,8 @@
-import type { SqliteDatabase } from '@keeco/storage';
-import { applyDomainMigrations, sqliteEngine } from '@keeco/storage/driver';
-import { SqlGenuiStore } from './sql-store.js';
+import { applyDomainMigrations, type SqliteDriverPort } from '@keeco/storage/driver';
 
-/** A SQLite host creates the GenUI schema when it opens; the Web host's comes from `migrations/`. */
-export async function openSqliteGenuiStore(db: SqliteDatabase): Promise<SqlGenuiStore> {
+export async function applyGenuiSchema(
+  db: Pick<SqliteDriverPort, 'query' | 'coordinate' | 'migrate'>
+): Promise<void> {
   await db.coordinate('genui:initialize', async () => {
     await applyDomainMigrations(db, 'genui', [
       {
@@ -55,5 +54,4 @@ CREATE INDEX genui_pending_unprojected_actions_idx ON surface_action_executions(
       sql: 'CREATE TABLE genui_surface_identities(tenant_id TEXT NOT NULL,session_id TEXT NOT NULL,source_call_id TEXT NOT NULL,surface_id TEXT NOT NULL UNIQUE,PRIMARY KEY(tenant_id,session_id,source_call_id))'
     }
   ]);
-  return new SqlGenuiStore(sqliteEngine(db));
 }

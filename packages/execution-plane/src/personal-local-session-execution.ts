@@ -156,7 +156,7 @@ export interface PersonalLocalSessionLoopOptions {
   /** Run facts over the same SQLite owner (T11: createLedgerRunFactsPort). */
   readonly runFacts: RunFactsPort;
   /**
-   * Delegation projection passthrough (SqliteSessionDelegationStore
+   * Delegation projection passthrough (SqlSessionDelegationStore
    * satisfies this structurally). Absent ⇒ delegation trace projection is an
    * honest no-op this composition — the durable rows stay untouched.
    */

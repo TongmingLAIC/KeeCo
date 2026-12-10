@@ -1,16 +1,6 @@
-import { applyDomainMigrations, sqliteEngine, type SqliteDriverPort } from '@keeco/storage/driver';
-import {
-  SqlCredentialStore,
-  type CredentialCommitChecks,
-  type CredentialSecretsSource
-} from './sql-store.js';
+import { applyDomainMigrations, type SqliteDriverPort } from '@keeco/storage/driver';
 
-/** The device host creates the table the store reads and writes. */
-export async function openSqliteCredentialStore(
-  db: SqliteDriverPort,
-  source: CredentialSecretsSource,
-  checks?: CredentialCommitChecks
-): Promise<SqlCredentialStore> {
+export async function applyCredentialsSchema(db: SqliteDriverPort): Promise<void> {
   await applyDomainMigrations(db, 'credentials', [
     {
       version: 1,
@@ -31,5 +21,4 @@ export async function openSqliteCredentialStore(
       ]
     }
   ]);
-  return new SqlCredentialStore(sqliteEngine(db), source, checks);
 }

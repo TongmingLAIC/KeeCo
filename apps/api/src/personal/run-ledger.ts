@@ -31,9 +31,10 @@ import {
 } from '@keeco/model-gateway';
 import {
   HumanDecisions,
-  SqliteRunLedgerPort,
-  SqlRunToolApprovalPort
+  SqlRunToolApprovalPort,
+  type LocalRunLedger
 } from '@keeco/plugin-platform';
+import { localRunLedger } from '../local-run-ledger.js';
 import { isDataSelection } from '@keeco/plugins/data';
 import { SessionPreviewHub } from '@keeco/plugins/sessions';
 import { sqliteEngine } from '@keeco/storage/driver';
@@ -50,7 +51,7 @@ import { officeHistoryInputGuard } from '../local-office-history-input.js';
 import { createLocalOfficeMaintenanceAuthorizer } from '../local-office-maintenance-evidence.js';
 import { createLocalOfficeWorkingResourceContributor } from '../local-office-working-context.js';
 import { createLocalRunCompaction } from '../local-session-compaction.js';
-import { createSqliteOfficeUseAuthorizer } from '@keeco/plugins/documents';
+import { officeUseAuthorizer } from '@keeco/plugins/documents';
 import { openLocalWorkflowExecution } from '../local-workflow-execution.js';
 import { runBindingReader, type HostRuns, type RunOrchestration } from '../run-orchestration.js';
 import type { SessionPluginsScope } from './session-plugins.js';
@@ -80,7 +81,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
   let hostRuns: HostRuns | null = null;
   let localRuns: {
     runs: NonNullable<typeof d.runtime.context.personalLocalRuns>;
-    ledger: SqliteRunLedgerPort;
+    ledger: LocalRunLedger;
     humanDecisions: HumanDecisions;
     governedProviders: Set<string>;
     applyCatalogRoutes: () => Promise<void>;
@@ -88,7 +89,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
   } | null = null;
   if (options.admissionRuns === true && d.runtime.context.personalLocalRuns) {
     const runs = d.runtime.context.personalLocalRuns;
-    const sqliteRunLedger = d.localFolderRunLedger ?? new SqliteRunLedgerPort(d.database);
+    const localLedger = d.localFolderRunLedger ?? localRunLedger(d.database);
     const validateNativeFileModelInputs = createLocalFileModelInputValidator({
       metadataMany: fileMetadataMany,
       session: guardSessionModelInputs,
@@ -96,7 +97,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
         if (!d.localData) throw new Error('data_application_authority_required');
         await d.localData.validateModelSources(run, messages, signal);
       },
-      nativeLedger: () => sqliteRunLedger,
+      nativeLedger: () => localLedger,
       store: () => d.runtime.context.personalLocalRuns?.store,
       owner: requireFileOwner,
       getInput: (run, id) =>
@@ -147,7 +148,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
     const governedProviders = new Set<string>();
     const invocation = catalogInvocationResolver({
       nativeModelDispatch: true,
-      ledger: sqliteRunLedger,
+      ledger: localLedger,
       runs: runBindingReader(runs.store)
     });
     // ONE route-application path for the desktop host: the catalog-change
@@ -259,7 +260,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
     const previewHub = new SessionPreviewHub();
     localRuns = {
       runs,
-      ledger: sqliteRunLedger,
+      ledger: localLedger,
       humanDecisions,
       governedProviders,
       applyCatalogRoutes,
@@ -331,13 +332,13 @@ export async function composeRunLedger(d: SessionPluginsScope) {
         sessions: sessions.store,
         decisions: humanDecisions,
         orchestrator: {
-          ledger: sqliteRunLedger,
+          ledger: localLedger,
           preview: createPersonalLocalSessionPreviewPort({ hub: previewHub, runs: runs.store }),
           approvals: d.localPermissions
             ? {
                 port: new SqlRunToolApprovalPort(sqliteEngine(d.database)),
                 runs: runs.store,
-                officeUse: createSqliteOfficeUseAuthorizer(d.database),
+                officeUse: officeUseAuthorizer(sqliteEngine(d.database)),
                 sessionOwnedTools: () => [
                   ...(d.localAuthoring?.sessionOwnedTools() ?? []),
                   ...ownerItemSessionOwnedTools
@@ -414,7 +415,7 @@ export async function composeRunRouting(
   if (d.localRuns && d.runOrchestration?.orchestrator) {
     const {
       runs,
-      ledger: sqliteRunLedger,
+      ledger: localLedger,
       humanDecisions,
       governedProviders,
       applyCatalogRoutes,
@@ -489,12 +490,12 @@ export async function composeRunRouting(
             : new Map()
       },
       waitingForDecision: (runId) => humanDecisions.waiting(runId),
-      ledger: sqliteRunLedger,
+      ledger: localLedger,
       runs: runs.store,
       // F01.5 adoption scan: ONLY the ledger's bridge-recoverable face —
       // listActiveRunIds deliberately hides sealed runs from the legacy loop,
       // which is exactly the set adoption exists to re-find.
-      scanRecoverable: (limit) => sqliteRunLedger.scanBridgeRecoverableRunIds({ limit }),
+      scanRecoverable: (limit) => localLedger.scanBridgeRecoverableRunIds({ limit }),
       generation: () => d.runtime.harness.activeGeneration ?? null,
       agentOptionsOf: async (binding) => {
         const services = catalogServices.get();
@@ -666,7 +667,7 @@ export async function composeRunRouting(
   // is mounted, sessionLoop drives both the session scheduler and the
   // execution-pump passes on one timer instead of running a duplicate idle pump.
   const runsLedger = d.runtime.context.personalLocalRuns;
-  const messageLedger = new SqliteRunLedgerPort(d.database);
+  const messageLedger = localRunLedger(d.database);
   Object.defineProperty(d, 'messageLedger', {
     value: messageLedger,
     enumerable: true,
@@ -694,7 +695,7 @@ export async function composeRunRouting(
           runs: runsLedger.store,
           reader: lineage.reader,
           documents: d.sessionDocuments,
-          sourceScopes: createSqliteOfficeUseAuthorizer(d.database),
+          sourceScopes: officeUseAuthorizer(sqliteEngine(d.database)),
           documentAccess,
           attachmentMetadata: d.sessionAttachments.metadata,
           owner: () => d.owners.current(),
@@ -748,7 +749,7 @@ export async function composeRunRouting(
               ? officeEvidenceAuthorizer(
                   null,
                   d.sessionDocuments,
-                  createSqliteOfficeUseAuthorizer(d.database),
+                  officeUseAuthorizer(sqliteEngine(d.database)),
                   documentAccess,
                   runsLedger.store,
                   d.sessionAttachments.metadata,

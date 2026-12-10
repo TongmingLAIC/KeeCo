@@ -1,11 +1,8 @@
-import type { SqliteDatabase } from '@keeco/storage';
-import { applyDomainMigrations, sqliteEngine } from '@keeco/storage/driver';
-import { SqlOptimizationStore } from '@keeco/optimization-runtime';
+import { applyDomainMigrations, type SqliteDriverPort } from '@keeco/storage/driver';
 
-/** A SQLite host creates the optimization schema when it opens; the Web host's comes from `migrations/`. */
-export async function openSqliteOptimizationStore(
-  db: SqliteDatabase
-): Promise<SqlOptimizationStore> {
+export async function applyOptimizationSchema(
+  db: Pick<SqliteDriverPort, 'query' | 'coordinate' | 'migrate'>
+): Promise<void> {
   await applyDomainMigrations(db, 'session-optimizations', [
     {
       version: 1,
@@ -31,5 +28,4 @@ export async function openSqliteOptimizationStore(
       ]
     }
   ]);
-  return new SqlOptimizationStore(sqliteEngine(db));
 }
