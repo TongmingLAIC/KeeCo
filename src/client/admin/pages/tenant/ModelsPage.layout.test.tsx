@@ -244,7 +244,7 @@ describe('ModelsPage layout', () => {
         expect.objectContaining({ search: 'qwen', page: 1 })
       )
     );
-    expect(getButton('清除筛选')).toBeTruthy();
+    await waitFor(() => expect(getButton('清除筛选')).toBeTruthy());
   });
 
   it('sets a library default from the model row without editing user preferences', async () => {
