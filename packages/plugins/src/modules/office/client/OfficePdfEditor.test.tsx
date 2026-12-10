@@ -12,6 +12,17 @@ import { OfficePdfReadingBar } from './OfficePdfReadingBar';
 import { EditorDraftScope } from './editorDraftStorage';
 import { OfficeViewActive } from './officeViewState';
 
+vi.mock('@keeco/shared/interfaceCopy', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/interfaceCopy')>();
+  return {
+    ...actual,
+    interfaceCopy: (
+      message: string,
+      values: Record<string, string | number | null | undefined> = {}
+    ) => message.replace(/{{(\w+)}}/g, (match, key: string) => String(values[key] ?? match))
+  };
+});
+
 const pdfEngine = vi.hoisted(() => ({
   getDocument: vi.fn(),
   render: vi.fn(),
@@ -433,6 +444,33 @@ it('keeps note drafts across page navigation and saves the captured PDF coordina
             text: '请核对合计'
           })
         ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('rotates the current PDF page both clockwise and counter-clockwise', async () => {
+  documentView.result!.inspect!.pageRotationEditable = true;
+  await openPDF();
+  fireEvent.click(screen.getByRole('button', { name: '逆时针旋转页面' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        documentId: 'pdf',
+        commands: [{ type: 'rotatePdfPage', page: 1, degrees: -90 }]
+      }),
+      expect.any(String)
+    )
+  );
+  fireEvent.click(screen.getByRole('button', { name: '旋转页面' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        documentId: 'pdf',
+        commands: [{ type: 'rotatePdfPage', page: 1, degrees: 90 }]
       }),
       expect.any(String)
     )

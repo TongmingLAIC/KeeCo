@@ -9,6 +9,7 @@ import {
   ChevronUp,
   MessageSquarePlus,
   Quote,
+  RotateCcw,
   RotateCw,
   Search,
   Undo2,
@@ -920,23 +921,41 @@ export default function OfficePdfEditor({
           </TextButton>
         ) : null}
         {inspect?.editable !== false && inspect?.pageRotationEditable ? (
-          <TextButton
-            autoInsertSpace={false}
-            htmlType="button"
-            disabled={locked || session.dirty}
-            aria-label={interfaceCopy('旋转页面')}
-            size="small"
-            title={interfaceCopy('顺时针旋转页面 90°')}
-            onClick={() =>
-              void session.run('transact', {
-                commands: [{ type: 'rotatePdfPage', page: currentPage, degrees: 90 }]
-              })
-            }
-            type="text"
-          >
-            <RotateCw size={14} />
-            <span className="office-pdf-command-label">{interfaceCopy('旋转')}</span>
-          </TextButton>
+          <span className="office-pdf-rotate-group" role="group" aria-label={interfaceCopy('旋转')}>
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              disabled={locked || session.dirty}
+              aria-label={interfaceCopy('逆时针旋转页面')}
+              size="small"
+              title={interfaceCopy('逆时针旋转页面 90°')}
+              onClick={() =>
+                void session.run('transact', {
+                  commands: [{ type: 'rotatePdfPage', page: currentPage, degrees: -90 }]
+                })
+              }
+              type="text"
+            >
+              <RotateCcw size={14} />
+            </TextButton>
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              disabled={locked || session.dirty}
+              aria-label={interfaceCopy('旋转页面')}
+              size="small"
+              title={interfaceCopy('顺时针旋转页面 90°')}
+              onClick={() =>
+                void session.run('transact', {
+                  commands: [{ type: 'rotatePdfPage', page: currentPage, degrees: 90 }]
+                })
+              }
+              type="text"
+            >
+              <RotateCw size={14} />
+              <span className="office-pdf-command-label">{interfaceCopy('旋转')}</span>
+            </TextButton>
+          </span>
         ) : null}
         {inspect?.editable !== false && count > 1 && inspect?.pageStructureEditable ? (
           <ConfirmActionButton
