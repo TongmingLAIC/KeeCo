@@ -3291,3 +3291,47 @@ it('opens the dropdown-validation dialog only when the host wires the command', 
   expect(onDataValidation).toHaveBeenCalledOnce();
   vi.unstubAllGlobals();
 });
+
+it('sets the workbook calculation mode from the formula menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setCalcMode'] }] },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="A1:B3"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+      calcMode="auto"
+      onCalcMode={(mode) =>
+        void session.run('transact', { commands: [{ type: 'setCalcMode', mode }] })
+      }
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '公式' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '计算选项' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '手动计算' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setCalcMode', mode: 'manual' }]
+  });
+  vi.unstubAllGlobals();
+});
