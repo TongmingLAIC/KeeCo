@@ -12,6 +12,17 @@ import { OfficePdfReadingBar } from './OfficePdfReadingBar';
 import { EditorDraftScope } from './editorDraftStorage';
 import { OfficeViewActive } from './officeViewState';
 
+vi.mock('@keeco/shared/interfaceCopy', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/interfaceCopy')>();
+  return {
+    ...actual,
+    interfaceCopy: (
+      message: string,
+      values: Record<string, string | number | null | undefined> = {}
+    ) => message.replace(/{{(\w+)}}/g, (match, key: string) => String(values[key] ?? match))
+  };
+});
+
 const pdfEngine = vi.hoisted(() => ({
   getDocument: vi.fn(),
   render: vi.fn(),
