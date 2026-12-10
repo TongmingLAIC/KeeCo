@@ -105,6 +105,7 @@ export function OfficeSheetTools({
   onNameManager,
   onCalcMode,
   calcMode,
+  onQuickName,
   onPrint
 }: {
   format?: XlsxCellFormat;
@@ -153,6 +154,8 @@ export function OfficeSheetTools({
   onCalcMode?: (mode: 'auto' | 'manual') => void;
   /** Current calculation mode from the workbook, for the 计算选项 checkmark. */
   calcMode?: 'auto' | 'manual';
+  /** Open the quick-name dialog to name the current selection (公式 → 快速创建). */
+  onQuickName?: () => void;
   /** Open the print preview; absent keeps 打印 as a roadmap placeholder. */
   onPrint?: () => void;
   session: OfficeSession;
@@ -963,6 +966,12 @@ export function OfficeSheetTools({
                         current: calcMode ?? 'auto',
                         set: onCalcMode,
                         disabled: locked || !commands.includes('setCalcMode')
+                      }
+                    : undefined,
+                  onQuickName
+                    ? {
+                        open: onQuickName,
+                        disabled: locked || !selected || !commands.includes('setDefinedName')
                       }
                     : undefined
                 )

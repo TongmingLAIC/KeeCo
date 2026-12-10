@@ -147,6 +147,7 @@ import {
 import { OfficeSheetTools } from './OfficeSheetTools';
 import { OfficeSheetConditionalFormatDialog } from './OfficeSheetConditionalFormatDialog';
 import { OfficeSheetNameManagerDialog } from './OfficeSheetNameManagerDialog';
+import { OfficeSheetQuickNameDialog } from './OfficeSheetQuickNameDialog';
 import { OfficeSheetPrintPreview } from './OfficeSheetPrintPreview';
 import { OfficeSheetDataValidationDialog } from './OfficeSheetDataValidationDialog';
 import { OfficeSheetLinkDialog } from './OfficeSheetLinkDialog';
@@ -5090,6 +5091,7 @@ export function OfficeSheetEditor({
   /** The cell whose hyperlink is being edited, when the link dialog is open. */
   const [linkCell, setLinkCell] = useState<string>();
   const [nameManagerOpen, setNameManagerOpen] = useState(false);
+  const [quickNameOpen, setQuickNameOpen] = useState(false);
   const [sheetPrinting, setSheetPrinting] = useState(false);
   /** Find is a local scan of the loaded window, not a document query. */
   const [findText, setFindText] = useState('');
@@ -6082,6 +6084,11 @@ export function OfficeSheetEditor({
         onNameManager={
           !cellLocked && xlsxCommands?.includes('setDefinedName')
             ? () => setNameManagerOpen(true)
+            : undefined
+        }
+        onQuickName={
+          !cellLocked && xlsxCommands?.includes('setDefinedName')
+            ? () => setQuickNameOpen(true)
             : undefined
         }
         calcMode={inspect?.calcMode ?? 'auto'}
@@ -7520,6 +7527,16 @@ export function OfficeSheetEditor({
           names={definedNames}
           disabled={cellLocked || !xlsxCommands?.includes('setDefinedName')}
           onClose={() => setNameManagerOpen(false)}
+        />
+      ) : null}
+      {quickNameOpen && sheet && range ? (
+        <OfficeSheetQuickNameDialog
+          session={session}
+          sheetName={sheet.name}
+          range={range}
+          names={definedNames}
+          disabled={cellLocked || !xlsxCommands?.includes('setDefinedName')}
+          onClose={() => setQuickNameOpen(false)}
         />
       ) : null}
       {sheetPrinting ? (
