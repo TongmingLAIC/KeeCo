@@ -679,6 +679,8 @@ export interface OfficeInspectResult {
    *  filter database is omitted; built-in `_xlnm.*` print names remain for the
    *  print commands and template manifest. */
   definedNames?: { name: string; refersTo: string }[];
+  /** Workbook calculation mode from calcPr@calcMode; absent means automatic. */
+  calcMode?: 'auto' | 'manual';
   pageCount?: number;
   text?: string;
   statistics?: Record<string, number>;

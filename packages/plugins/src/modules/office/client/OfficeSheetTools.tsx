@@ -103,6 +103,8 @@ export function OfficeSheetTools({
   onConditionalFormat,
   onHyperlink,
   onNameManager,
+  onCalcMode,
+  calcMode,
   onPrint
 }: {
   format?: XlsxCellFormat;
@@ -147,6 +149,10 @@ export function OfficeSheetTools({
   onHyperlink?: (cell: string) => void;
   /** Open the workbook name-manager dialog (公式 → 名称管理). */
   onNameManager?: () => void;
+  /** Set the workbook calculation mode; absent keeps 计算选项 a placeholder. */
+  onCalcMode?: (mode: 'auto' | 'manual') => void;
+  /** Current calculation mode from the workbook, for the 计算选项 checkmark. */
+  calcMode?: 'auto' | 'manual';
   /** Open the print preview; absent keeps 打印 as a roadmap placeholder. */
   onPrint?: () => void;
   session: OfficeSession;
@@ -942,6 +948,13 @@ export function OfficeSheetTools({
                     ? {
                         open: onNameManager,
                         disabled: locked || !commands.includes('setDefinedName')
+                      }
+                    : undefined,
+                  onCalcMode
+                    ? {
+                        current: calcMode ?? 'auto',
+                        set: onCalcMode,
+                        disabled: locked || !commands.includes('setCalcMode')
                       }
                     : undefined
                 )

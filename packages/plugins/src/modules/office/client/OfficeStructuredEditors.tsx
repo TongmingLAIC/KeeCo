@@ -6084,6 +6084,12 @@ export function OfficeSheetEditor({
             ? () => setNameManagerOpen(true)
             : undefined
         }
+        calcMode={inspect?.calcMode ?? 'auto'}
+        onCalcMode={
+          !cellLocked && xlsxCommands?.includes('setCalcMode')
+            ? (mode) => void session.run('transact', { commands: [{ type: 'setCalcMode', mode }] })
+            : undefined
+        }
         clearFormatAction={
           <TextButton
             type="text"
