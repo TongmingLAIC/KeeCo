@@ -1,7 +1,8 @@
 import { selectApplicationStorage } from '@keeco/config';
 import { composeFoundation } from './web/foundation.js';
 import { composeIdentity } from './web/identity.js';
-import { composeRunLedger } from './web/run-ledger.js';
+import { composeRunLedger, composeRunRouting } from './web/run-ledger.js';
+import { composeRunOrchestration } from './run-orchestration.js';
 import { composeStorage } from './web/storage.js';
 import { composePluginPlatform } from './web/plugin-platform.js';
 import { composeCatalogs } from './web/catalogs.js';
@@ -108,6 +109,8 @@ export async function buildApp(config: AppConfig, options: BuildAppOptions = {})
       foundation: composeFoundation,
       identity: composeIdentity,
       runLedger: composeRunLedger,
+      runOrchestration: composeRunOrchestration,
+      runRouting: composeRunRouting,
       storage: composeStorage,
       pluginPlatform: composePluginPlatform,
       catalogs: composeCatalogs,

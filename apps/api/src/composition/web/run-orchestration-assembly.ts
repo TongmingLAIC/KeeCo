@@ -13,24 +13,19 @@ import {
 import type { AppConfig } from '@keeco/config';
 import type { CreatorRegistry } from '@keeco/creator-runtime';
 import {
-  AgentRunOrchestrator,
   CapabilityPermissions,
   ConnectorToolPreparation,
-  GraphSessionCompositions,
   QueuedRunClaimError,
   adoptBridgeRecoverableRuns,
   boundRunModelOptions,
   createConnectorRunAuthorityPlugin,
   createGovernedAdHocModelCall,
   createNativeRunCompaction,
-  createRunToolApprovalPolicy,
-  createSessionModelReceiptProjector,
   createSkillMetadataSource,
   describeSessionSkills,
   nativeSessionHistoryContext,
   recordSessionSkillAdoption,
   scanBridgeRecoverableRuns,
-  sessionOwnershipPolicy,
   sessionPluginComposition,
   type InstallationLifecycleSurface,
   type RunBindingReader,
@@ -49,17 +44,14 @@ import type { Composition } from '@keeco/plugins';
 import { creatorSessionOwnedTools, optimizationSessionOwnedTools } from '@keeco/plugins/authoring';
 import { authorizeOfficeUse } from '@keeco/plugins/documents';
 import { pgSessionStore } from '@keeco/plugins/sessions';
-import { PluginLifecycleWriter } from '@keeco/session';
 import { postgresEngine, type createPool } from '@keeco/storage';
 import type { FastifyInstance } from 'fastify';
 import type { BundleSession } from '../../bundle-session.js';
-import { readCatalogOnce } from '../../catalog-read-once.js';
 import type { CordisPluginDocument } from '../../cordis-plugin-catalog.js';
 import { resolveSealedSessionModule } from '../../cordis-session-binding.js';
 import type { ExecutionBindingService } from '../../execution-binding.js';
-import { humanDecisionHooks, runBindingReader, runUnfinished } from '../../run-orchestration.js';
+import { runBindingReader, type HostRuns, type RunOrchestration } from '../../run-orchestration.js';
 import type { PlatformRuntime } from '../../runtime.js';
-import { pluginLifecycleSource } from '../../session-plugin-lifecycle.js';
 import { SharedSessionPreviewHub } from '../../shared-session-preview.js';
 import type { ApiStartupCleanup } from '../../startup-cleanup.js';
 import type { ModelCatalogCore } from './model-catalog-assembly.js';
@@ -92,28 +84,6 @@ export interface RunOrchestrationAssemblyDeps {
   readonly optimizationServices: () => ReturnType<typeof createPersonalOptimizationServices> | null;
 }
 
-export interface RunOrchestrationAssembly {
-  readonly apiRunLedger: PgRunLedgerPort | null;
-  readonly humanDecisions: HumanDecisions | null;
-  readonly apiToolApprovals: SqlRunToolApprovalPort | null;
-  readonly sessionPreviewHub: SharedSessionPreviewHub;
-  readonly apiRunBindingReader: RunBindingReader | null;
-  readonly graphSessionCompositions: GraphSessionCompositions;
-  readonly runActorActive: (principal: ExecutionPrincipal) => Promise<boolean>;
-  readonly preparedConnectorAuthority: {
-    current?: ReturnType<typeof createConnectorRunAuthorityPlugin>;
-  };
-  readonly pluginLifecycle: PluginLifecycleWriter | undefined;
-  readonly apiRunOrchestrator: AgentRunOrchestrator | null;
-  readonly apiRouteRun:
-    | ((run: {
-        readonly id: string;
-        readonly tenantId: string;
-      }) => Promise<'bridge' | 'legacy' | 'unrouted'>)
-    | undefined;
-  readonly adoptRecoverableApiRuns: () => Promise<void>;
-}
-
 /**
  * B08: the API's run-path orchestrator — the unified submission surface
  * (/api/v1/runs: plain runs; collaboration inner runs route through
@@ -125,21 +95,9 @@ export interface RunOrchestrationAssembly {
  * tracked-pending (the R09 audit finding is closed by composition, not by
  * relaxing the loop's guards). Pool-gated; absent = all legacy.
  */
-export function assembleRunOrchestration(
-  deps: RunOrchestrationAssemblyDeps
-): RunOrchestrationAssembly {
-  const {
-    pool,
-    config,
-    runStore,
-    composition,
-    app,
-    monitor,
-    startupCleanup,
-    runtime,
-    installationLifecycle,
-    assemblyModelCapacity
-  } = deps;
+export function assembleRunLedger(deps: RunOrchestrationAssemblyDeps) {
+  const { pool, config, runStore, composition, startupCleanup, runtime, installationLifecycle } =
+    deps;
   const apiRunLedger = pool ? new PgRunLedgerPort(pool, { leaseMs: 30_000 }) : null;
   const humanDecisions = pool
     ? new HumanDecisions(postgresEngine(pool), runStore, undefined, 'account')
@@ -196,68 +154,6 @@ export function assembleRunOrchestration(
     : undefined;
   /** R03.1 lean reader: the run's scope + sealed binding from the run store. */
   const apiRunBindingReader: RunBindingReader | null = runStore ? runBindingReader(runStore) : null;
-  const loadSessionComposition = (
-    binding: ExecutionBinding,
-    lifecycle?: Parameters<typeof sessionPluginComposition>[5]
-  ) => {
-    // Every entry in one composition resolves against the same actor-scoped
-    // catalog, and the projection is a full directory recompute per call.
-    // Read it once per composition load: the memo lives and dies with this
-    // run's binding, so admission revalidation on later runs still sees
-    // fresh install/config/version state.
-    const readCompositionCatalog = readCatalogOnce(deps.readCordisCatalog());
-    return sessionPluginComposition(
-      binding,
-      deps.targets(),
-      deps.nativeRunResolver(),
-      async (entry) => {
-        const actor = {
-          tenantId: binding.principal.tenantId,
-          subjectId: binding.principal.subject.id,
-          subjectKind: binding.principal.subject.kind
-        };
-        const bundleSession = deps.bundleSession();
-        if (
-          entry.native &&
-          bundleSession &&
-          (await bundleSession.handles(actor, entry.selection))
-        ) {
-          const owned = await bundleSession.owned(actor, entry.native.installationId);
-          if (!owned || owned.generation.id !== entry.native.generationId)
-            throw new Error('Bundle generation unavailable');
-          return resolveSealedSessionModule(entry, composition, { bootstrap: runtime.harness });
-        }
-        const registration = await resolveSealedSessionModule(
-          entry,
-          composition,
-          deps.nativeTextOptions()
-        );
-        const documents = await readCompositionCatalog({
-          tenantId: binding.principal.tenantId,
-          userId: binding.principal.subject.id
-        });
-        const current = documents.find((row) => row.sessionModule?.entryId === entry.entry.id);
-        if (
-          !registration ||
-          (!entry.native && current?.sessionExecution?.version !== entry.version)
-        )
-          throw new Error('Sealed Cordis module is unavailable');
-        return registration;
-      },
-      (sealed, task, options) => {
-        const authority = runtime.context.get('executionBinding');
-        if (!authority) throw new Error('execution_binding_authority_unavailable');
-        return authority.withBindingCommitGuard(sealed, task, options);
-      },
-      lifecycle
-    );
-  };
-  const graphSessionCompositions = new GraphSessionCompositions({
-    owner: runtime.context,
-    plugins: loadSessionComposition,
-    active: runUnfinished(runStore)
-  });
-  startupCleanup.borrow('graph-session-compositions', () => graphSessionCompositions.close());
   const runActorActive = async (principal: ExecutionPrincipal) =>
     Boolean(
       pool &&
@@ -270,65 +166,135 @@ export function assembleRunOrchestration(
   const preparedConnectorAuthority: {
     current?: ReturnType<typeof createConnectorRunAuthorityPlugin>;
   } = {};
-  const connectorPreparation = new ConnectorToolPreparation({
-    store: runStore,
-    invocation: () => preparedConnectorAuthority.current?.invocationOf() ?? null,
-    principalOf: async (runId) =>
-      (await preparedConnectorAuthority.current?.principalOf(runId)) ?? null
-  });
-  // Execution and interrupted-run recovery share the writer's per-row queue. A checkpoint
-  // that fails to be written is logged and never fails the run.
-  const pluginLifecycle = pool ? new PluginLifecycleWriter(pgSessionStore(pool)) : undefined;
-  const apiRunOrchestrator =
-    installationLifecycle && apiRunLedger
-      ? new AgentRunOrchestrator({
-          preparation: connectorPreparation,
-          executionSlots: executionCapacity(
-            config.runtime.authority,
-            config.runtime.maxConcurrentAttempts + (config.runtime.maxConcurrentDebugAttempts ?? 1)
-          ),
-          bootstrap: runtime.harness,
-          ledger: apiRunLedger,
-          committedModel: createSessionModelReceiptProjector(
-            pgSessionStore(pool!),
-            runStore!,
-            apiRunLedger
-          ),
-          ...humanDecisionHooks(humanDecisions!, runStore, pgSessionStore(pool!)),
-          sessionPlugins: loadSessionComposition,
-          pluginLifecycle: pluginLifecycleSource(pluginLifecycle!, app.log),
-          // P11/V94: the bridge mounts the approval service on the generation
-          // (ask decisions persist as agent_run_tool_approvals rows and replay
-          // across holder restarts); settlement/cancel converge pending asks.
-          ...(apiToolApprovals
-            ? {
-                approvals: {
-                  port: apiToolApprovals,
-                  policy: createRunToolApprovalPolicy(
-                    new PgRunStore(pool!),
-                    sessionOwnershipPolicy({
-                      runs: new PgRunStore(pool!),
-                      officeUse: (invocation) =>
-                        authorizeOfficeUse(postgresEngine(pool!, { detached: true }), invocation),
-                      sessionOwnedTools: () => {
-                        const optimizationServices = deps.optimizationServices();
-                        return [
-                          ...creatorSessionOwnedTools(deps.creatorRegistry()),
-                          ...(optimizationServices
-                            ? optimizationSessionOwnedTools(optimizationServices)
-                            : [])
-                        ];
-                      }
-                    }),
-                    new CapabilityPermissions(pool!, runtime.harness.capabilityCatalog.list)
-                  )
-                }
-              }
-            : {}),
-          // US06: transient preview frames for session-bound bridged runs.
-          ...(sessionPreviewPort ? { preview: sessionPreviewPort } : {})
-        })
-      : null;
+  const runs: HostRuns = {
+    runs: runStore,
+    catalog: (actor) => deps.readCordisCatalog()(actor),
+    targets: () => deps.targets(),
+    nativeRun: (input) => deps.nativeRunResolver()(input),
+    module: async (entry, binding, catalog) => {
+      const actor = {
+        tenantId: binding.principal.tenantId,
+        subjectId: binding.principal.subject.id,
+        subjectKind: binding.principal.subject.kind
+      };
+      const bundleSession = deps.bundleSession();
+      if (entry.native && bundleSession && (await bundleSession.handles(actor, entry.selection))) {
+        const owned = await bundleSession.owned(actor, entry.native.installationId);
+        if (!owned || owned.generation.id !== entry.native.generationId)
+          throw new Error('Bundle generation unavailable');
+        return resolveSealedSessionModule(entry, composition, { bootstrap: runtime.harness });
+      }
+      const registration = await resolveSealedSessionModule(
+        entry,
+        composition,
+        deps.nativeTextOptions()
+      );
+      const documents = await catalog({
+        tenantId: binding.principal.tenantId,
+        userId: binding.principal.subject.id
+      });
+      const current = documents.find((row) => row.sessionModule?.entryId === entry.entry.id);
+      if (!registration || (!entry.native && current?.sessionExecution?.version !== entry.version))
+        throw new Error('Sealed Cordis module is unavailable');
+      return registration;
+    },
+    guard: (sealed, task, options) => {
+      const authority = runtime.context.get('executionBinding');
+      if (!authority) throw new Error('execution_binding_authority_unavailable');
+      return authority.withBindingCommitGuard(sealed, task, options);
+    },
+    release: (close) => startupCleanup.borrow('graph-session-compositions', close),
+    durable:
+      pool && humanDecisions
+        ? {
+            sessions: pgSessionStore(pool),
+            decisions: humanDecisions,
+            orchestrator:
+              installationLifecycle && apiRunLedger
+                ? {
+                    ledger: apiRunLedger,
+                    // US06: transient preview frames for session-bound bridged runs.
+                    ...(sessionPreviewPort ? { preview: sessionPreviewPort } : {}),
+                    // P11/V94: the bridge mounts the approval service on the generation
+                    // (ask decisions persist as agent_run_tool_approvals rows and replay
+                    // across holder restarts); settlement/cancel converge pending asks.
+                    approvals: apiToolApprovals
+                      ? {
+                          port: apiToolApprovals,
+                          runs: new PgRunStore(pool),
+                          officeUse: (invocation) =>
+                            authorizeOfficeUse(
+                              postgresEngine(pool, { detached: true }),
+                              invocation
+                            ),
+                          sessionOwnedTools: () => {
+                            const optimizationServices = deps.optimizationServices();
+                            return [
+                              ...creatorSessionOwnedTools(deps.creatorRegistry()),
+                              ...(optimizationServices
+                                ? optimizationSessionOwnedTools(optimizationServices)
+                                : [])
+                            ];
+                          },
+                          permissions: (
+                            (permissions) => () =>
+                              permissions
+                          )(new CapabilityPermissions(pool, runtime.harness.capabilityCatalog.list))
+                        }
+                      : null,
+                    own: {
+                      preparation: new ConnectorToolPreparation({
+                        store: runStore,
+                        invocation: () =>
+                          preparedConnectorAuthority.current?.invocationOf() ?? null,
+                        principalOf: async (runId) =>
+                          (await preparedConnectorAuthority.current?.principalOf(runId)) ?? null
+                      }),
+                      executionSlots: executionCapacity(
+                        config.runtime.authority,
+                        config.runtime.maxConcurrentAttempts +
+                          (config.runtime.maxConcurrentDebugAttempts ?? 1)
+                      )
+                    }
+                  }
+                : null
+          }
+        : null
+  };
+  return {
+    apiRunLedger,
+    humanDecisions,
+    apiToolApprovals,
+    sessionPreviewHub,
+    apiRunBindingReader,
+    runActorActive,
+    preparedConnectorAuthority,
+    hostRuns: runs
+  };
+}
+
+/** Routes accepted runs onto the orchestrator the runOrchestration stage built. */
+export function assembleRunRouting(
+  deps: RunOrchestrationAssemblyDeps &
+    Pick<ReturnType<typeof assembleRunLedger>, 'apiRunLedger' | 'humanDecisions'> & {
+      readonly orchestration: RunOrchestration;
+    }
+) {
+  const {
+    pool,
+    config,
+    runStore,
+    monitor,
+    runtime,
+    assemblyModelCapacity,
+    apiRunLedger,
+    humanDecisions
+  } = deps;
+  const {
+    compositions: graphSessionCompositions,
+    pluginLifecycle,
+    orchestrator: apiRunOrchestrator
+  } = deps.orchestration;
   /**
    * B08: the single routing callback every API entry shares. The run's own
    * sealed composition is the routing authority (§27.3 R09.2/R09.3):
@@ -703,14 +669,7 @@ export function assembleRunOrchestration(
     }
   };
   return {
-    apiRunLedger,
-    humanDecisions,
-    apiToolApprovals,
-    sessionPreviewHub,
-    apiRunBindingReader,
     graphSessionCompositions,
-    runActorActive,
-    preparedConnectorAuthority,
     pluginLifecycle,
     apiRunOrchestrator,
     apiRouteRun,

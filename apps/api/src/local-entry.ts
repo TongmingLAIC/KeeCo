@@ -15,7 +15,8 @@ import { composeSessionResources } from './personal/session-resources.js';
 import { composeApplications } from './personal/applications.js';
 import { composeAgentRuntime } from './personal/agent-runtime.js';
 import { composeSessionPlugins } from './personal/session-plugins.js';
-import { composeRunLedger } from './personal/run-ledger.js';
+import { composeRunLedger, composeRunRouting } from './personal/run-ledger.js';
+import { composeRunOrchestration } from './run-orchestration.js';
 import { mountSessionRoutes } from './personal/session-routes.js';
 import { mountAccountRoutes } from './personal/account-routes.js';
 import { type AppWeaveToolchain } from '@keeco/plugins/appweave/host/generated-plugins';
@@ -620,6 +621,8 @@ export async function startPersonalLocal(
       agentRuntime: composeAgentRuntime,
       sessionPlugins: composeSessionPlugins,
       runLedger: composeRunLedger,
+      runOrchestration: composeRunOrchestration,
+      runRouting: composeRunRouting,
       management: composeManagement,
       workspaceRoutes: mountSessionRoutes,
       accountRoutes: mountAccountRoutes,

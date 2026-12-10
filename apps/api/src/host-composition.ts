@@ -15,6 +15,8 @@ export const STAGES = [
   'agentRuntime',
   'sessionPlugins',
   'runLedger',
+  'runOrchestration',
+  'runRouting',
   'storage',
   'pluginPlatform',
   'catalogs',

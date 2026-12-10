@@ -1,12 +1,8 @@
 import { localizedAssetField } from '@keeco/contracts';
 import { createSkillMetadataSource } from '@keeco/execution-plane';
 import { newEntityId } from '@keeco/ids';
-import { PluginLifecycleWriter } from '@keeco/session';
 import { createLocalFileModelInputValidator } from '../local-file-model-input.js';
-import { pluginLifecycleSource } from '../session-plugin-lifecycle.js';
 import {
-  AgentRunOrchestrator,
-  GraphSessionCompositions,
   SessionEvidenceReader,
   SessionModelMessages,
   SqlSessionMessageEvidenceSource,
@@ -18,15 +14,11 @@ import {
   createPersonalLocalBridgedRunRouter,
   createPersonalLocalModelClient,
   createPersonalLocalSessionPreviewPort,
-  createRunToolApprovalPolicy,
-  sessionOwnershipPolicy,
-  createSessionModelReceiptProjector,
   documentModelMediaReader,
   documentModelOutputWriter,
   nativeCurrentRunContext,
   nativeSessionHistoryContext,
   officeEvidenceAuthorizer,
-  sessionPluginComposition,
   withCoreMemoryEvidence
 } from '@keeco/execution-plane';
 import { ModuleResolver } from '@keeco/harness';
@@ -45,7 +37,6 @@ import { isDataSelection } from '@keeco/plugins/data';
 import { SessionPreviewHub } from '@keeco/plugins/sessions';
 import { sqliteEngine } from '@keeco/storage/driver';
 import { resolveSealedSessionModule } from '../cordis-session-binding.js';
-import { readCatalogOnce } from '../catalog-read-once.js';
 import {
   withDataHistoryEvidence,
   withDataMaintenanceEvidence
@@ -60,7 +51,7 @@ import { createLocalOfficeWorkingResourceContributor } from '../local-office-wor
 import { createLocalRunCompaction } from '../local-session-compaction.js';
 import { createSqliteOfficeUseAuthorizer } from '@keeco/plugins/documents';
 import { openLocalWorkflowExecution } from '../local-workflow-execution.js';
-import { humanDecisionHooks, runBindingReader, runUnfinished } from '../run-orchestration.js';
+import { runBindingReader, type HostRuns, type RunOrchestration } from '../run-orchestration.js';
 import type { SessionPluginsScope } from './session-plugins.js';
 
 /** @internal */
@@ -68,11 +59,9 @@ export async function composeRunLedger(d: SessionPluginsScope) {
   const {
     actorResolution,
     app,
-    authorityCeilingSource,
     catalogRouteRefresh,
     catalogServices,
     config,
-    connectionActorActive,
     delegation,
     delegationBilling,
     documentAccess,
@@ -81,17 +70,21 @@ export async function composeRunLedger(d: SessionPluginsScope) {
     guardSessionModelInputs,
     options,
     requireFileOwner,
-    resolveActor,
-    runInHostContext,
-    sandbox,
-    sandboxLane,
     secrets,
     sessionKick,
     sessions,
-    submissionWake,
     validateMeetingModelContext,
     withLocalBindingCommitGuard
   } = d;
+  let hostRuns: HostRuns | null = null;
+  let localRuns: {
+    runs: NonNullable<typeof d.runtime.context.personalLocalRuns>;
+    ledger: SqliteRunLedgerPort;
+    humanDecisions: HumanDecisions;
+    governedProviders: Set<string>;
+    applyCatalogRoutes: () => Promise<void>;
+    previewHub: SessionPreviewHub;
+  } | null = null;
   if (options.admissionRuns === true && d.runtime.context.personalLocalRuns) {
     const runs = d.runtime.context.personalLocalRuns;
     const sqliteRunLedger = d.localFolderRunLedger ?? new SqliteRunLedgerPort(d.database);
@@ -263,88 +256,168 @@ export async function composeRunLedger(d: SessionPluginsScope) {
     // lane) consumes this same instance. Single process, so the plain hub
     // suffices (the API lane's Redis-relay subclass is cross-process only).
     const previewHub = new SessionPreviewHub();
-    const loadLocalSessionComposition = (
-      binding: Parameters<typeof sessionPluginComposition>[0],
-      lifecycle?: Parameters<typeof sessionPluginComposition>[5]
-    ) => {
-      // Every entry in one composition resolves against the same actor-scoped
-      // catalog, and the projection is a full directory recompute per call.
-      // Read it once per composition load: the memo lives and dies with this
-      // run's binding, so admission revalidation on later runs still sees
-      // fresh install/config/version state.
-      const readCompositionCatalog = readCatalogOnce(
-        (actor: { tenantId: string; userId: string }) =>
-          d.readLocalCordisCatalog(actor, false, true)
-      );
-      return sessionPluginComposition(
-        binding,
-        [
-          ...(d.localTools ? [d.localTools] : []),
-          ...(d.localConnectorTarget ? [d.localConnectorTarget] : []),
-          ...(d.localData ? [d.localData.target] : []),
-          ...(d.localMcp ? [d.localMcp.target] : []),
-          ...(d.localBundles ? [d.localBundles.target] : [])
-        ],
-        async (input) => {
-          input.signal.throwIfAborted();
-          if (!input.runtimeSessionId) throw new Error('native_run_context_required');
-          const mapping = (
-            await d.database.query(
-              'SELECT run_id FROM agent_session_mappings WHERE runtime_session_id=?',
-              [input.runtimeSessionId]
-            )
-          ).rows[0];
-          const run = mapping ? await runs.store.getRun(String(mapping.run_id)) : null;
-          if (!run?.binding || run.status !== 'running')
-            throw new Error('native_run_context_required');
-          if (run.input.sessionContext && !(await runs.store.revalidateSessionRun?.(run.id))?.ok)
-            throw new Error('session_authorization_revoked');
-          return run;
-        },
-        async (entry) => {
-          if (isDataSelection(entry.selection)) {
-            if (!d.localData) throw new Error('Data plugin unavailable');
-            // Recheck current admission while loading the sealed release, never the new version.
-            await d.localData.validateBinding(entry, binding.principal);
-            return d.localData.registration(entry, binding);
-          }
-          if (entry.native) {
-            const owned = await d.localBundles?.owned(
-              {
-                tenantId: binding.principal.tenantId,
-                subjectId: binding.principal.subject.id,
-                subjectKind: binding.principal.subject.kind
-              },
-              entry.native.installationId
-            );
-            if (!owned || owned.generation.id !== entry.native.generationId)
-              throw new Error('Bundle generation unavailable');
-            return resolveSealedSessionModule(entry, d.runtime.composition, {
-              bootstrap: d.runtime.harness
-            });
-          }
-          const registration = await resolveSealedSessionModule(entry, d.runtime.composition, null);
-          const documents = await readCompositionCatalog({
-            tenantId: binding.principal.tenantId,
-            userId: binding.principal.subject.id
-          });
-          const current = documents.find(
-            (document) => document.sessionModule?.entryId === entry.entry.id
-          );
-          if (current?.sessionExecution?.version !== entry.version)
-            throw new Error('Sealed Cordis module is unavailable');
-          return registration;
-        },
-        withLocalBindingCommitGuard,
-        lifecycle
-      );
+    localRuns = {
+      runs,
+      ledger: sqliteRunLedger,
+      humanDecisions,
+      governedProviders,
+      applyCatalogRoutes,
+      previewHub
     };
-    d.localGraphCompositions = new GraphSessionCompositions({
-      owner: d.runtime.context,
-      plugins: loadLocalSessionComposition,
-      active: runUnfinished(runs.store)
-    });
-    app.addHook('onClose', () => d.localGraphCompositions!.close());
+    hostRuns = {
+      runs: runs.store,
+      catalog: (actor) => d.readLocalCordisCatalog(actor, false, true),
+      targets: () => [
+        ...(d.localTools ? [d.localTools] : []),
+        ...(d.localConnectorTarget ? [d.localConnectorTarget] : []),
+        ...(d.localData ? [d.localData.target] : []),
+        ...(d.localMcp ? [d.localMcp.target] : []),
+        ...(d.localBundles ? [d.localBundles.target] : [])
+      ],
+      nativeRun: async (input) => {
+        input.signal.throwIfAborted();
+        if (!input.runtimeSessionId) throw new Error('native_run_context_required');
+        const mapping = (
+          await d.database.query(
+            'SELECT run_id FROM agent_session_mappings WHERE runtime_session_id=?',
+            [input.runtimeSessionId]
+          )
+        ).rows[0];
+        const run = mapping ? await runs.store.getRun(String(mapping.run_id)) : null;
+        if (!run?.binding || run.status !== 'running')
+          throw new Error('native_run_context_required');
+        if (run.input.sessionContext && !(await runs.store.revalidateSessionRun?.(run.id))?.ok)
+          throw new Error('session_authorization_revoked');
+        return run;
+      },
+      module: async (entry, binding, catalog) => {
+        if (isDataSelection(entry.selection)) {
+          if (!d.localData) throw new Error('Data plugin unavailable');
+          // Recheck current admission while loading the sealed release, never the new version.
+          await d.localData.validateBinding(entry, binding.principal);
+          return d.localData.registration(entry, binding);
+        }
+        if (entry.native) {
+          const owned = await d.localBundles?.owned(
+            {
+              tenantId: binding.principal.tenantId,
+              subjectId: binding.principal.subject.id,
+              subjectKind: binding.principal.subject.kind
+            },
+            entry.native.installationId
+          );
+          if (!owned || owned.generation.id !== entry.native.generationId)
+            throw new Error('Bundle generation unavailable');
+          return resolveSealedSessionModule(entry, d.runtime.composition, {
+            bootstrap: d.runtime.harness
+          });
+        }
+        const registration = await resolveSealedSessionModule(entry, d.runtime.composition, null);
+        const documents = await catalog({
+          tenantId: binding.principal.tenantId,
+          userId: binding.principal.subject.id
+        });
+        const current = documents.find(
+          (document) => document.sessionModule?.entryId === entry.entry.id
+        );
+        if (current?.sessionExecution?.version !== entry.version)
+          throw new Error('Sealed Cordis module is unavailable');
+        return registration;
+      },
+      guard: withLocalBindingCommitGuard,
+      release: (close) => app.addHook('onClose', close),
+      durable: {
+        sessions: sessions.store,
+        decisions: humanDecisions,
+        orchestrator: {
+          ledger: sqliteRunLedger,
+          preview: createPersonalLocalSessionPreviewPort({ hub: previewHub, runs: runs.store }),
+          approvals: d.localPermissions
+            ? {
+                port: new SqlRunToolApprovalPort(sqliteEngine(d.database)),
+                runs: runs.store,
+                officeUse: createSqliteOfficeUseAuthorizer(d.database),
+                sessionOwnedTools: () => d.localAuthoring?.sessionOwnedTools() ?? [],
+                permissions: () => d.localPermissions,
+                admit: async (input) => {
+                  await delegation.peer?.assertRun(input.runId, input.tenantId);
+                  return {
+                    ...input,
+                    mandatoryReason: (await delegation.peer?.requiresApproval(
+                      input.runId,
+                      input.tenantId
+                    ))
+                      ? '设备任务授权要求逐次批准此操作。'
+                      : input.mandatoryReason
+                  };
+                }
+              }
+            : null,
+          own: {
+            ...(d.restoreBrowserPage ? { restoreBrowserPage: d.restoreBrowserPage } : {}),
+            ...(d.localConnectionPreparation ? { preparation: d.localConnectionPreparation } : {}),
+            maxConcurrentRuns: config.runtime.maxConcurrentAttempts,
+            onReleased: sessionKick,
+            onCapacityAvailable: sessionKick,
+            plainReplyContinuation: async (runId) => d.revisionTasks?.plainReplyContinuation(runId),
+            completionGuard: async (runId) => {
+              const run = await runs.store.getRun(runId);
+              const provider = run?.input.sessionContext?.externalAgent;
+              if (!provider) return undefined;
+              if (!d.externalStore) return 'external_agent_result_missing';
+              const calls = await d.externalStore.forProvider(provider).forRun(runId);
+              return calls.some(
+                (call) =>
+                  call.state === 'completed' &&
+                  call.sessionId === run.input.sessionContext?.sessionId
+              )
+                ? undefined
+                : 'external_agent_result_unconfirmed';
+            }
+          }
+        }
+      }
+    };
+  }
+  return { hostRuns, localRuns };
+}
+
+/** @internal */
+export type RunLedgerPartScope = SessionPluginsScope & Awaited<ReturnType<typeof composeRunLedger>>;
+
+/** @internal */
+export async function composeRunRouting(
+  d: RunLedgerPartScope & { runOrchestration: RunOrchestration | null }
+) {
+  const {
+    actorResolution,
+    app,
+    authorityCeilingSource,
+    catalogServices,
+    config,
+    connectionActorActive,
+    delegationBilling,
+    documentAccess,
+    options,
+    resolveActor,
+    runInHostContext,
+    sandbox,
+    sandboxLane,
+    secrets,
+    sessions,
+    submissionWake
+  } = d;
+  if (d.localRuns && d.runOrchestration?.orchestrator) {
+    const {
+      runs,
+      ledger: sqliteRunLedger,
+      humanDecisions,
+      governedProviders,
+      applyCatalogRoutes,
+      previewHub
+    } = d.localRuns;
+    const { orchestrator } = d.runOrchestration;
+    d.localGraphCompositions = d.runOrchestration.compositions;
     if (d.localAgents) {
       d.localWorkflows = await openLocalWorkflowExecution({
         app,
@@ -371,68 +444,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
       });
     }
 
-    // Where a run's plugins record how they stand in their session. Each checkpoint is a
-    // record of the run: one that fails to be written is logged and never fails the run.
-    d.pluginLifecycle = new PluginLifecycleWriter(sessions.store);
-    const orchestrator = new AgentRunOrchestrator({
-      ...(d.restoreBrowserPage ? { restoreBrowserPage: d.restoreBrowserPage } : {}),
-      ...(d.localConnectionPreparation ? { preparation: d.localConnectionPreparation } : {}),
-      maxConcurrentRuns: config.runtime.maxConcurrentAttempts,
-      onReleased: sessionKick,
-      onCapacityAvailable: sessionKick,
-      bootstrap: d.runtime.harness,
-      ledger: sqliteRunLedger,
-      sessionPlugins: loadLocalSessionComposition,
-      pluginLifecycle: pluginLifecycleSource(d.pluginLifecycle, app.log),
-      plainReplyContinuation: async (runId) => d.revisionTasks?.plainReplyContinuation(runId),
-      completionGuard: async (runId) => {
-        const run = await runs.store.getRun(runId);
-        const provider = run?.input.sessionContext?.externalAgent;
-        if (!provider) return undefined;
-        if (!d.externalStore) return 'external_agent_result_missing';
-        const calls = await d.externalStore.forProvider(provider).forRun(runId);
-        return calls.some(
-          (call) =>
-            call.state === 'completed' && call.sessionId === run.input.sessionContext?.sessionId
-        )
-          ? undefined
-          : 'external_agent_result_unconfirmed';
-      },
-      committedModel: createSessionModelReceiptProjector(
-        sessions.store,
-        runs.store,
-        sqliteRunLedger
-      ),
-      ...humanDecisionHooks(humanDecisions, runs.store, sessions.store),
-      ...(d.localPermissions
-        ? {
-            approvals: {
-              port: new SqlRunToolApprovalPort(sqliteEngine(d.database)),
-              policy: async (input) => {
-                await delegation.peer?.assertRun(input.runId, input.tenantId);
-                return createRunToolApprovalPolicy(
-                  runs.store,
-                  sessionOwnershipPolicy({
-                    runs: runs.store,
-                    officeUse: createSqliteOfficeUseAuthorizer(d.database),
-                    sessionOwnedTools: () => d.localAuthoring?.sessionOwnedTools() ?? []
-                  }),
-                  d.localPermissions
-                )({
-                  ...input,
-                  mandatoryReason: (await delegation.peer?.requiresApproval(
-                    input.runId,
-                    input.tenantId
-                  ))
-                    ? '设备任务授权要求逐次批准此操作。'
-                    : input.mandatoryReason
-                });
-              }
-            }
-          }
-        : {}),
-      preview: createPersonalLocalSessionPreviewPort({ hub: previewHub, runs: runs.store })
-    });
+    d.pluginLifecycle = d.runOrchestration.pluginLifecycle;
     const router = createPersonalLocalBridgedRunRouter({
       orchestrator,
       historyContext: nativeSessionHistoryContext(
@@ -788,4 +800,4 @@ export async function composeRunLedger(d: SessionPluginsScope) {
 }
 
 /** @internal */
-export type RunLedgerScope = SessionPluginsScope & Awaited<ReturnType<typeof composeRunLedger>>;
+export type RunLedgerScope = RunLedgerPartScope & Awaited<ReturnType<typeof composeRunRouting>>;
