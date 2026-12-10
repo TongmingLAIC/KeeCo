@@ -1942,6 +1942,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
     });
     d.dataRetainer = localDataArtifactRetainer(d.database);
     d.localSkills = await openLocalSkills({
+      routes: d.product.skills,
       ...(options.hostProfile !== 'mobile' ? { directory: layout.skillsDir } : {}),
       publicSkillNetwork: pluginNetwork,
       community: resolveCommunity,
