@@ -5617,6 +5617,13 @@ type ConditionalFormatRule = {
   fill: string;
 };
 
+/** Write numeric inputs as numbers and all other inputs as escaped Excel text literals. */
+function conditionalFormulaLiteral(value: string): string {
+  const trimmed = value.trim();
+  if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed)) return trimmed;
+  return `"${trimmed.replaceAll('"', '""')}"`;
+}
+
 /** Append a `dxf` (differential format) with the given solid fill to
  *  `xl/styles.xml`, or reuse an identical one. Returns the patched styles
  *  bytes and the 0-based `dxfId` the rule references. */
@@ -5746,9 +5753,9 @@ function patchConditionalFormat(
       ? existingPriority
       : maxPriority + 1;
   const formulas = CONDITIONAL_TWO_BOUND.has(rule.operator)
-    ? `<${name('formula')}>${escapeXmlText(rule.value1)}</${name('formula')}>` +
-      `<${name('formula')}>${escapeXmlText(rule.value2 ?? rule.value1)}</${name('formula')}>`
-    : `<${name('formula')}>${escapeXmlText(rule.value1)}</${name('formula')}>`;
+    ? `<${name('formula')}>${escapeXmlText(conditionalFormulaLiteral(rule.value1))}</${name('formula')}>` +
+      `<${name('formula')}>${escapeXmlText(conditionalFormulaLiteral(rule.value2 ?? rule.value1))}</${name('formula')}>`
+    : `<${name('formula')}>${escapeXmlText(conditionalFormulaLiteral(rule.value1))}</${name('formula')}>`;
   const markup =
     `<${name('conditionalFormatting')} sqref="${ref}">` +
     `<${name('cfRule')} type="cellIs" dxfId="${dxfId}" priority="${priority}" operator="${rule.operator}">` +

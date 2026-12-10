@@ -254,6 +254,42 @@ test('writes the extended single-bound operators', () => {
   }
 });
 
+test('quotes text operands in equal and between rules', () => {
+  const equal = engine.apply(fixture(), [
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'B2:B10',
+      rule: { operator: 'equal', value1: 'open', fill: '#FF0000' }
+    }
+  ]);
+  expect(sheetXml(equal.document)).toContain('<formula>"open"</formula>');
+
+  const between = engine.apply(fixture(), [
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'C1:C5',
+      rule: { operator: 'between', value1: 'open', value2: '10', fill: '#00FF00' }
+    }
+  ]);
+  const sheet = sheetXml(between.document);
+  expect(sheet).toContain('<formula>"open"</formula>');
+  expect(sheet).toContain('<formula>10</formula>');
+});
+
+test('escapes double quotes inside text operands', () => {
+  const saved = engine.apply(fixture(), [
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'B2:B10',
+      rule: { operator: 'equal', value1: 'say "hi"', fill: '#FF0000' }
+    }
+  ]);
+  expect(sheetXml(saved.document)).toContain('<formula>"say ""hi"""</formula>');
+});
+
 test('rejects a between operator missing value2 and an unknown operator', () => {
   expect(() =>
     engine.apply(fixture(), [
