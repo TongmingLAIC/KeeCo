@@ -4,14 +4,13 @@ import { Button, Popover, Tooltip } from '@keeco/components/basic';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import { ChartColumn, ChevronDown, LayoutTemplate, Table2, Type, ArrowDownAZ } from 'lucide-react';
 import { OfficeChartComposer, type OfficeChartDraft } from './OfficeChartComposer';
-import { OfficePendingCommand } from './OfficeToolbarChrome';
 
 export function OfficePptTextBoxTools({
   disabled,
   onInsert
 }: {
   disabled: boolean;
-  onInsert: () => void;
+  onInsert: (vert?: 'vert') => void;
 }) {
   useInterfaceLanguage();
   const [open, setOpen] = useState(false);
@@ -22,7 +21,7 @@ export function OfficePptTextBoxTools({
         disabled={disabled}
         aria-label={interfaceCopy('插入文本框')}
         title={interfaceCopy('插入文本框')}
-        onClick={onInsert}
+        onClick={() => onInsert()}
       >
         <Type size={18} aria-hidden />
         <span>{interfaceCopy('文本框')}</span>
@@ -50,7 +49,17 @@ export function OfficePptTextBoxTools({
               <Type size={15} aria-hidden />
               {interfaceCopy('横排文本框')}
             </Button>
-            <OfficePendingCommand label={interfaceCopy('竖排文本框')} icon={ArrowDownAZ} />
+            <Button
+              type="text"
+              disabled={disabled}
+              onClick={() => {
+                onInsert('vert');
+                setOpen(false);
+              }}
+            >
+              <ArrowDownAZ size={15} aria-hidden />
+              {interfaceCopy('竖排文本框')}
+            </Button>
           </div>
         }
       >

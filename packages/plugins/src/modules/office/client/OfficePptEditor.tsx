@@ -96,7 +96,11 @@ import { OfficePptLineTransparency } from './OfficePptLineTransparency';
 import { OfficePptTextInsets } from './OfficePptTextInsets';
 import { OfficePptTextAutoFit } from './OfficePptTextAutoFit';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
-import { OfficePptLineDashMenu, OfficePptSoftEdgeMenu, officePptSlideSize } from './OfficePptStartMenus';
+import {
+  OfficePptLineDashMenu,
+  OfficePptSoftEdgeMenu,
+  officePptSlideSize
+} from './OfficePptStartMenus';
 import {
   OfficeColorPicker,
   OFFICE_THEME_EA_FONTS,
@@ -1344,7 +1348,7 @@ export function OfficePptEditor({
   const textBoxAction = (
     <OfficePptTextBoxTools
       disabled={locked}
-      onInsert={() =>
+      onInsert={(vert) =>
         add({
           type: 'insertTextBox',
           slideId: slide.slideId,
@@ -1353,7 +1357,8 @@ export function OfficePptEditor({
           xEmu: Math.round(pageWidth * 0.1),
           yEmu: Math.round(pageHeight * 0.4),
           cxEmu: Math.round(pageWidth * 0.5),
-          cyEmu: Math.round(pageHeight * 0.2)
+          cyEmu: Math.round(pageHeight * 0.2),
+          ...(vert ? { vert } : {})
         })
       }
     />

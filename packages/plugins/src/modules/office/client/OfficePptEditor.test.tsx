@@ -1563,12 +1563,23 @@ it('reuses horizontal text insertion from the split menu and inserts a table fro
   const directions = await screen.findByRole('group', { name: '文本框方向' });
   expect(
     (within(directions).getByRole('button', { name: '竖排文本框' }) as HTMLButtonElement).disabled
-  ).toBe(true);
+  ).toBe(false);
   fireEvent.click(within(directions).getByRole('button', { name: '横排文本框' }));
   expect(session.apply).toHaveBeenCalledWith(
     expect.any(String),
     expect.arrayContaining([
       expect.objectContaining({ type: 'insertTextBox', slideId: 'slide-1', text: '输入文字' })
+    ])
+  );
+  vi.mocked(session.apply).mockClear();
+  // The vertical variant carries the bodyPr direction so the box renders rotated.
+  fireEvent.click(screen.getByRole('button', { name: '文本框更多选项' }));
+  const verticalMenu = await screen.findByRole('group', { name: '文本框方向' });
+  fireEvent.click(within(verticalMenu).getByRole('button', { name: '竖排文本框' }));
+  expect(session.apply).toHaveBeenCalledWith(
+    expect.any(String),
+    expect.arrayContaining([
+      expect.objectContaining({ type: 'insertTextBox', slideId: 'slide-1', vert: 'vert' })
     ])
   );
   vi.mocked(session.apply).mockClear();
