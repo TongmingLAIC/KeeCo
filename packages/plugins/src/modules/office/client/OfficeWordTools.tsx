@@ -1296,7 +1296,7 @@ function WordCountDialog({
       tables += 1;
       continue;
     }
-    if (block.type !== 'paragraph') continue;
+    if (block.type !== 'paragraph' && block.type !== 'cell') continue;
     paragraphs += 1;
     const text = textOf(block);
     characters += text.length;
