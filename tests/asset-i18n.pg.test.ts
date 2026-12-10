@@ -11,7 +11,6 @@ import { SqlSkillStore, SkillService } from '@keeco/skills';
 import { SqlTags } from '../apps/api/src/storage/tag-store.js';
 import { localizedAssetField } from '@keeco/contracts';
 import { SqlTagUsageReader } from '@keeco/tags';
-import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 const configPath = resolve('.local/test-database.yaml');
 it.skipIf(!existsSync(configPath))(
   'migrates real-format asset rows with a recovery copy and retains translations in partial SQL edits',

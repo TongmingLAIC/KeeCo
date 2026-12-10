@@ -12005,5 +12005,8 @@
   "未能确认新会话，请检查设备连接后重试。": "Could not confirm the new conversation. Check the device connection and retry.",
   "还没有会话": "No conversations yet",
   "会话文件": "Conversation files",
-  "文件列表读取失败": "Could not load the file list."
+  "文件列表读取失败": "Could not load the file list.",
+  "本机会话": "Sessions on this device",
+  "其他会话": "Other sessions",
+  "更多文件": "More files"
 }

@@ -65,7 +65,8 @@ export async function effectiveTrustNow(
   reader: Pick<TrustClockDatabase, 'query'> = db
 ): Promise<EffectiveTrustTime> {
   const wall = now().toISOString();
-  const row = (await reader.query('SELECT floor FROM identity_trust_clock WHERE singleton=1')).rows[0];
+  const row = (await reader.query('SELECT floor FROM identity_trust_clock WHERE singleton=1'))
+    .rows[0];
   const persisted = rememberPersistedFloor(db, row ? isoInstant(row['floor']) : '');
   const observed = observedExpiryFloor.get(db) ?? '';
   const floor = persisted > observed ? persisted : observed;

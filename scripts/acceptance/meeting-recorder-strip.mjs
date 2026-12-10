@@ -170,7 +170,10 @@ try {
     await strip.getByRole('button', { name: /继续录音|重试录音/, exact: true }).click();
     await strip.getByRole('button', { name: '重试录音', exact: true }).waitFor();
     assert.equal(await strip.getByRole('alert').count(), 1);
-    assert.equal(await page.getByRole('region', { name: '实时转写与友声', exact: true }).count(), 0);
+    assert.equal(
+      await page.getByRole('region', { name: '实时转写与友声', exact: true }).count(),
+      0
+    );
     assert.equal((await api(path)).meeting.status, 'interrupted');
     assert.equal((await api(path)).meeting.sources.length, 0);
     await until(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

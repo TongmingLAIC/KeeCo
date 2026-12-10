@@ -10,7 +10,6 @@ import { SqlDocumentStore } from '@keeco/document';
 import { SqlFileCatalog } from '@keeco/files';
 import { createPool, postgresEngine } from '@keeco/storage';
 import { registerFileRoutes } from '../apps/api/src/files.js';
-import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 const configPath = resolve('.local/test-database.yaml');
 const actor = { tenantId: 'tenant-a', userId: 'user-a' };
 const suite = existsSync(configPath) ? describe : describe.skip;

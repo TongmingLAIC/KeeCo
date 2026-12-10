@@ -26,7 +26,6 @@ import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import type { SqlControlGate } from '@keeco/plugin-platform';
-import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const databaseConfig = resolve('.local/test-database.yaml');
 const runPg = existsSync(databaseConfig);

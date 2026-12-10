@@ -7,7 +7,6 @@ import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, postgresEngine } from '@keeco/storage';
 import { SqlIdentityStore } from '@keeco/identity';
-import { migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /**
  * Tenant kind fractal (target design D7, migration 0073) against real

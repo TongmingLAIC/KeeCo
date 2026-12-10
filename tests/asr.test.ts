@@ -8,13 +8,16 @@ import { loadConfig } from '@keeco/config';
 import {
   SqliteDatabase,
   createPool,
-  migrate,
   postgresEngine,
   sqliteEngine,
   type StorageEngine
 } from '@keeco/storage';
 import { SecretsBox } from '@keeco/secrets';
-import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { ensureTestLocalOwner, seedLegacyLocalAccount } from './helpers/local-owner.js';
 import {
   ASR_DEFAULT_MODE,

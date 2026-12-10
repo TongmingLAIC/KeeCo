@@ -23,7 +23,6 @@ import {
   type UsageStore
 } from '@keeco/usage';
 import { openSqliteUsageStore } from '../apps/api/src/storage/usage-store-sqlite.js';
-import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /**
  * P09 batch 3: metering outbox contract. The same suite runs over in-memory

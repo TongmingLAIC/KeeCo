@@ -9,7 +9,6 @@ import { createPool, postgresEngine } from '@keeco/storage';
 import type { Pool } from 'pg';
 import { newEntityId } from '@keeco/ids';
 import { SqlIdentityStore, hashPassword } from '@keeco/identity';
-import { migrateTestSchema } from '../helpers/bounded-test-database.js';
 
 /**
  * Migration 0263 behavior (AGENTS.md accountId 边界): legacy USER-space

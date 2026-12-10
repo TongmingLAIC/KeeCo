@@ -10,7 +10,6 @@ import { pgSessionStore } from '@keeco/session';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { CapabilityPermissions, createSessionToolApprovalPolicy } from '@keeco/execution-plane';
 import { authorizeOfficeUse } from '@keeco/plugins/documents';
-import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
