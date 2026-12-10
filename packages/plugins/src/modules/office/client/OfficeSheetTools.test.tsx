@@ -3335,3 +3335,51 @@ it('sets the workbook calculation mode from the formula menu', async () => {
   });
   vi.unstubAllGlobals();
 });
+
+it('inserts cells right and down from the selection when the engine supports insertCells', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  try {
+    const run = vi.fn();
+    const session = {
+      capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['insertCells'] }] },
+      run
+    } as unknown as OfficeSession;
+    render(
+      <OfficeSheetTools
+        session={session}
+        sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+        activeCell="B2"
+        range="B2:C4"
+        onRange={vi.fn()}
+        onFormula={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '表格插入' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '单元格' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '插入单元格，现有单元格右移' }));
+    expect(run).toHaveBeenLastCalledWith('transact', {
+      commands: [{ type: 'insertCells', sheetId: 's1', range: 'B2:C4', shift: 'right' }]
+    });
+    fireEvent.click(screen.getByRole('button', { name: '表格插入' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '单元格' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '插入单元格，现有单元格下移' }));
+    expect(run).toHaveBeenLastCalledWith('transact', {
+      commands: [{ type: 'insertCells', sheetId: 's1', range: 'B2:C4', shift: 'down' }]
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

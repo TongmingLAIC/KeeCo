@@ -342,6 +342,7 @@ type CellEdit =
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
   | { type: 'insertRows'; sheetId: string; atRow: number; count: number }
   | { type: 'insertColumns'; sheetId: string; atCol: number; count: number }
+  | { type: 'insertCells'; sheetId: string; range: string; shift: 'right' | 'down' }
   | { type: 'deleteRows'; sheetId: string; atRow: number; count: number }
   | { type: 'deleteColumns'; sheetId: string; atCol: number; count: number }
   | { type: 'setDefaultRowHeight'; sheetId: string; height: number }
@@ -489,6 +490,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setRowHeight',
         'insertRows',
         'insertColumns',
+        'insertCells',
         'deleteRows',
         'deleteColumns',
         'setDefaultRowHeight',
@@ -792,7 +794,8 @@ function parseCellEdits(raw: unknown): CellEdit[] {
       command['type'] === 'setDataValidation' ||
       command['type'] === 'setConditionalFormat' ||
       command['type'] === 'reorderRangeRows' ||
-      command['type'] === 'setRangeValues'
+      command['type'] === 'setRangeValues' ||
+      command['type'] === 'insertCells'
     ) {
       const bounds = typeof command['range'] === 'string' ? rangeBounds(command['range']) : null;
       if (
@@ -806,10 +809,14 @@ function parseCellEdits(raw: unknown): CellEdit[] {
               ...(command['type'] === 'setAutoFilter' ? ['enabled'] : []),
               ...(command['type'] === 'setDataValidation' ? ['kind', 'values'] : []),
               ...(command['type'] === 'setConditionalFormat' ? ['rule'] : []),
-              ...(command['type'] === 'setRangeValues' ? ['values', 'parseFormulas'] : [])
+              ...(command['type'] === 'setRangeValues' ? ['values', 'parseFormulas'] : []),
+              ...(command['type'] === 'insertCells' ? ['shift'] : [])
             ].includes(key)
         ) ||
         (command['type'] === 'setAutoFilter' && typeof command['enabled'] !== 'boolean') ||
+        (command['type'] === 'insertCells' &&
+          command['shift'] !== 'right' &&
+          command['shift'] !== 'down') ||
         (command['type'] === 'setConditionalFormat' &&
           !(
             command['rule'] === 'none' ||
@@ -10030,6 +10037,280 @@ function patchDeleteColumns(source: Uint8Array, at: number, count: number): Uint
   );
 }
 
+/** Decide how `bounds` moves when `count` cells at/after `at` (on one axis) are
+ *  shifted by `count`. A range wholly before `at` stays; one wholly at/after
+ *  `at` moves by `count`; a single-cell range sitting exactly at `at` (inside the
+ *  band) is ambiguous but handled by the caller; a range that partly overlaps
+ *  the band straddles it and cannot be rewritten safely. `axis` selects column
+ *  or row. Returns the shifted bounds, or 'straddle' to refuse. */
+function shiftBandBounds(
+  bounds: RangeBounds,
+  at: number,
+  count: number,
+  axis: 'column' | 'row'
+): RangeBounds | 'straddle' {
+  const lo = axis === 'column' ? bounds.left : bounds.top;
+  const hi = axis === 'column' ? bounds.right : bounds.bottom;
+  const move = (value: number): number => (value >= at ? value + count : value);
+  if (hi < at) return bounds; // wholly before the band
+  if (lo >= at) {
+    // wholly at/after the band
+    return axis === 'column'
+      ? { ...bounds, left: move(bounds.left), right: move(bounds.right) }
+      : { ...bounds, top: move(bounds.top), bottom: move(bounds.bottom) };
+  }
+  // lo < at <= hi: the band cuts through the range. The band is [at, sheetEnd]
+  // on this axis, so the range necessarily spills past it — rewriting one edge
+  // would silently change what the reference covers.
+  return 'straddle';
+}
+
+/** Refuse if any worksheet reference straddles the band, so insertCells never
+ *  rewrites a reference it cannot keep faithful. `at` is the first row/column
+ *  the cells are pushed away from. */
+function refuseStraddlingReferences(root: XmlElement, at: number, axis: 'column' | 'row'): void {
+  const check = (value: string | undefined, what: string): void => {
+    if (!value) return;
+    for (const token of value.split(/\s+/).filter(Boolean)) {
+      const bounds = rangeBounds(token);
+      if (bounds && shiftBandBounds(bounds, at, 1, axis) === 'straddle')
+        throw new OfficeError(
+          'operationUnsupported',
+          `工作表含有跨越插入区域的${what}，插入单元格无法安全改写，原文件未修改。`
+        );
+    }
+  };
+  for (const merge of directChildren(child(root, 'mergeCells') ?? root, SHEET, 'mergeCell'))
+    check(attr(merge, 'ref'), '合并单元格');
+  for (const block of directChildren(root, SHEET, 'conditionalFormatting'))
+    check(attr(block, 'sqref'), '条件格式区域');
+  for (const validation of directChildren(
+    child(root, 'dataValidations') ?? root,
+    SHEET,
+    'dataValidation'
+  ))
+    check(attr(validation, 'sqref'), '数据验证区域');
+  for (const link of directChildren(child(root, 'hyperlinks') ?? root, SHEET, 'hyperlink'))
+    check(attr(link, 'ref'), '超链接');
+  const autoFilter = child(root, 'autoFilter');
+  check(autoFilter ? attr(autoFilter, 'ref') : undefined, '筛选区域');
+}
+
+/** Insert blank cells for `range`, pushing existing cells aside. `shift:'right'`
+ *  moves every cell in the range's rows from its left column across by the
+ *  range's width; `shift:'down'` moves every cell in the range's columns from
+ *  its top row down by the range's height. Cells that would leave the sheet or
+ *  the loaded window are dropped, matching Excel; the dimension grows to the new
+ *  extent. References (merges, conditional formats, validations, hyperlinks,
+ *  auto filter) wholly before the band stay, wholly after it move, and one that
+ *  straddles refuses the command. Refuses formulas and drawing objects like the
+ *  row/column inserts. */
+function patchInsertCells(
+  source: Uint8Array,
+  bounds: RangeBounds,
+  shift: 'right' | 'down'
+): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  refuseInsertDrawing(root, '单元格');
+  refuseInsertInlineReferences(root, '单元格');
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const decoder = new TextDecoder();
+  const shiftOpen = (element: XmlElement, attribute: string, value: string): void => {
+    patches.push({
+      start: element.start,
+      end: element.openEnd,
+      bytes: encode(openMarkup(element, { [attribute]: value }))
+    });
+  };
+  const count = shift === 'right' ? bounds.right - bounds.left + 1 : bounds.bottom - bounds.top + 1;
+  const at = shift === 'right' ? bounds.left : bounds.top;
+  const axis: 'column' | 'row' = shift === 'right' ? 'column' : 'row';
+  const limit = shift === 'right' ? 16_384 : 1_048_576;
+  if (at + count - 1 > limit)
+    throw new OfficeError('operationInvalid', '插入单元格超出工作表边界，原文件未修改。');
+
+  // Refuse before any bytes change: a straddling reference cannot be rewritten.
+  refuseStraddlingReferences(root, at, axis);
+
+  const data = child(root, 'sheetData');
+  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  if (
+    data.children.some((node) =>
+      node.kind === 'element'
+        ? node.ns !== SHEET || node.localName !== 'row'
+        : node.kind !== 'text' || node.text.trim() !== ''
+    )
+  )
+    throw new OfficeError('operationUnsupported', 'Worksheet data has unsupported content.');
+
+  // Map the old cell position to its new one, or drop it.
+  const relocate = (row: number, column: number): { row: number; column: number } | null => {
+    if (shift === 'right') {
+      if (row < bounds.top || row > bounds.bottom) return { row, column };
+      if (column < bounds.left) return { row, column };
+      const next = column + count;
+      return next > limit ? null : { row, column: next };
+    }
+    if (column < bounds.left || column > bounds.right) return { row, column };
+    if (row < bounds.top) return { row, column };
+    const next = row + count;
+    return next > limit ? null : { row: next, column };
+  };
+
+  // Rebuild sheetData. Rows never move on either axis — right-shift reorders
+  // each row's cells, down-shift pushes only the rows' in-band cells down — so
+  // every row keeps its own number and attributes; a cell's ride on its `<c>`.
+  interface RowBuilder {
+    source: XmlElement | null;
+    cells: Array<{ column: number; cell: XmlElement; inner: string }>;
+  }
+  const rows = new Map<number, RowBuilder>();
+  const builderFor = (number: number): RowBuilder => {
+    let entry = rows.get(number);
+    if (!entry) {
+      entry = { source: null, cells: [] };
+      rows.set(number, entry);
+    }
+    return entry;
+  };
+  let previousRow = 0;
+  for (const row of directChildren(data, SHEET, 'row')) {
+    const number = attr(row, 'r') === undefined ? previousRow + 1 : Number(attr(row, 'r'));
+    if (!Number.isInteger(number) || number <= previousRow || number > 1_048_576)
+      throw new OfficeError('packageInvalid', 'Worksheet row index is invalid.');
+    previousRow = number;
+    if (
+      row.children.some((node) =>
+        node.kind === 'element'
+          ? node.ns !== SHEET || node.localName !== 'c'
+          : node.kind !== 'text' || node.text.trim() !== ''
+      )
+    )
+      throw new OfficeError('operationUnsupported', 'Worksheet row has unsupported content.');
+    // Rows never move on either axis: right-shift reorders each row's cells,
+    // and down-shift pushes only the rows' in-band cells down while the row
+    // heights, hidden flags and out-of-band cells stay. So the row keeps its
+    // own number and attributes throughout.
+    const dest = builderFor(number);
+    if (!dest.source) dest.source = row;
+    let previousColumn = 0;
+    for (const cell of directChildren(row, SHEET, 'c')) {
+      const reference = attr(cell, 'r');
+      const position = reference ? cellPosition(reference) : null;
+      if (reference && (!position || position.row !== number))
+        throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
+      const column = position ? position.column : previousColumn + 1;
+      if (column <= previousColumn)
+        throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
+      previousColumn = column;
+      const target = relocate(number, column);
+      if (!target) continue;
+      const inner =
+        cell.end === cell.openEnd ? '' : decoder.decode(source.subarray(cell.openEnd, cell.end));
+      builderFor(target.row).cells.push({ column: target.column, cell, inner });
+    }
+  }
+
+  const output: string[] = [];
+  for (const number of [...rows.keys()].sort((a, b) => a - b)) {
+    const entry = rows.get(number)!;
+    if (entry.cells.length === 0 && !entry.source) continue;
+    const name = entry.source ? entry.source.rawName : 'row';
+    const open = entry.source
+      ? openMarkup(entry.source, { r: String(number) })
+      : `<${name} r="${number}">`;
+    const body = entry.cells
+      .sort((a, b) => a.column - b.column)
+      .map(
+        (item) =>
+          openMarkupWithout(item.cell, [], { r: cellName(number, item.column) }) + item.inner
+      )
+      .join('');
+    output.push(`${open}${body}</${name}>`);
+  }
+  if (data.end === data.openEnd)
+    patches.push({
+      start: data.start,
+      end: data.end,
+      bytes: encode(`${openMarkup(data, {}).slice(0, -2)}>${output.join('')}</${data.rawName}>`)
+    });
+  else patches.push({ start: data.openEnd, end: data.closeStart, bytes: encode(output.join('')) });
+
+  // dimension grows to the new extent (advisory but cheap to keep consistent).
+  const dimension = child(root, 'dimension');
+  if (dimension) {
+    const ref = attr(dimension, 'ref');
+    const existing = ref ? rangeBounds(ref) : null;
+    if (existing) {
+      const next =
+        shift === 'right'
+          ? { ...existing, right: Math.min(limit, existing.right + count) }
+          : { ...existing, bottom: Math.min(limit, existing.bottom + count) };
+      const value = `${cellName(next.top, next.left)}:${cellName(next.bottom, next.right)}`;
+      if (value !== ref) shiftOpen(dimension, 'ref', value);
+    }
+  }
+
+  // Shift references wholly after the band; straddlers already refused.
+  const moveRange = (value: string): string | null => {
+    const b = rangeBounds(value);
+    if (!b) return null;
+    const next = shiftBandBounds(b, at, count, axis);
+    if (next === 'straddle') return null;
+    return `${cellName(next.top, next.left)}:${cellName(next.bottom, next.right)}`;
+  };
+  for (const merge of directChildren(child(root, 'mergeCells') ?? root, SHEET, 'mergeCell')) {
+    const ref = attr(merge, 'ref');
+    if (!ref) continue;
+    const next = moveRange(ref);
+    if (next && next !== ref) shiftOpen(merge, 'ref', next);
+  }
+  const autoFilter = child(root, 'autoFilter');
+  const filterRef = autoFilter ? attr(autoFilter, 'ref') : undefined;
+  if (autoFilter && filterRef) {
+    const next = moveRange(filterRef);
+    if (next && next !== filterRef) shiftOpen(autoFilter, 'ref', next);
+  }
+  for (const block of directChildren(root, SHEET, 'conditionalFormatting')) {
+    const sqref = attr(block, 'sqref');
+    if (!sqref) continue;
+    const moved = sqref
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((token) => moveRange(token) ?? token);
+    const joined = moved.join(' ');
+    if (joined !== sqref) shiftOpen(block, 'sqref', joined);
+  }
+  for (const validation of directChildren(
+    child(root, 'dataValidations') ?? root,
+    SHEET,
+    'dataValidation'
+  )) {
+    const sqref = attr(validation, 'sqref');
+    if (!sqref) continue;
+    const moved = sqref
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((token) => moveRange(token) ?? token);
+    const joined = moved.join(' ');
+    if (joined !== sqref) shiftOpen(validation, 'sqref', joined);
+  }
+  for (const link of directChildren(child(root, 'hyperlinks') ?? root, SHEET, 'hyperlink')) {
+    const ref = attr(link, 'ref');
+    if (!ref) continue;
+    const next = moveRange(ref);
+    if (next && next !== ref) shiftOpen(link, 'ref', next);
+  }
+
+  return applyBytePatches(
+    source,
+    patches.sort((left, right) => left.start - right.start)
+  );
+}
+
 function refreshFormulaCaches(
   source: Uint8Array,
   calculated: Map<string, CalculatedCell>
@@ -12315,6 +12596,19 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       atCol: { type: 'integer', minimum: 1, maximum: 16384 },
       count: { type: 'integer', minimum: 1, maximum: 16384 }
     }
+  },
+  insertCells: {
+    type: 'object',
+    required: ['type', 'sheetId', 'range', 'shift'],
+    additionalProperties: false,
+    description:
+      'Insert blank cells for range, pushing the existing cells aside: shift "right" moves the cells in the range’s rows from its left column onward across the sheet, shift "down" moves the cells in the range’s columns from its top row down. Cells that would leave the loaded window or the sheet edge are dropped, matching Excel. Merged cells, conditional formats, validations, hyperlinks, the auto filter and the used range shift only when they sit wholly outside the affected band; one that straddles it refuses the command. Refuses a sheet that contains formulas or drawing objects, and a workbook that carries named or print areas, charts, tables or pivots, because those references cannot be shifted safely.',
+    properties: {
+      type: { const: 'insertCells' },
+      sheetId: { type: 'string' },
+      range: { type: 'string' },
+      shift: { type: 'string', enum: ['right', 'down'] }
+    }
   }
 };
 
@@ -12376,6 +12670,7 @@ export class XlsxFormatEngine {
         'setRowHeight',
         'insertRows',
         'insertColumns',
+        'insertCells',
         'deleteRows',
         'deleteColumns',
         'setDefaultRowHeight',
@@ -13717,6 +14012,46 @@ export class XlsxFormatEngine {
           );
           updated = archive.replaceParts({ [entry.part]: sheet, 'xl/workbook.xml': workbook });
         } else updated = archive.replace(entry.part, sheet);
+        continue;
+      } else if (command.type === 'insertCells') {
+        const bounds = rangeBounds(command.range)!;
+        refuseInsertFormulas(parsed, '单元格');
+        if (safety.namedReferences)
+          throw new OfficeError(
+            'operationUnsupported',
+            '工作簿含有命名区域或打印区域，插入单元格未改写这些引用，原文件未修改。'
+          );
+        assertDocumentResources((parsed.cells.length + 1) * 128, 'Excel 插入单元格');
+        const sheet = patchInsertCells(archive.part(entry.part), bounds, command.shift);
+        // The auto filter's _FilterDatabase name follows its range; a filter that
+        // sits wholly after the band moves, one before it stays. A straddler was
+        // already refused inside patchInsertCells.
+        const filterBounds = parsed.autoFilter ? rangeBounds(parsed.autoFilter) : null;
+        if (filterBounds) {
+          const count =
+            command.shift === 'right'
+              ? bounds.right - bounds.left + 1
+              : bounds.bottom - bounds.top + 1;
+          const at = command.shift === 'right' ? bounds.left : bounds.top;
+          const moved = shiftBandBounds(
+            filterBounds,
+            at,
+            count,
+            command.shift === 'right' ? 'column' : 'row'
+          );
+          if (moved !== 'straddle') {
+            const workbook = patchFilterName(
+              archive.part('xl/workbook.xml'),
+              catalog.findIndex((item) => item.id === entry.id),
+              entry.name,
+              moved,
+              true
+            );
+            updated = archive.replaceParts({ [entry.part]: sheet, 'xl/workbook.xml': workbook });
+            continue;
+          }
+        }
+        updated = archive.replace(entry.part, sheet);
         continue;
       } else if (command.type === 'deleteRows' || command.type === 'deleteColumns') {
         const axis = command.type === 'deleteRows' ? 'row' : 'column';

@@ -819,3 +819,32 @@ it('keeps 计算选项 pending without a setter and live with one', () => {
   }) as Array<Item & { key?: string }>;
   expect(locked.find((item) => item.key === 'formula-tools:calc-mode')!.disabled).toBe(true);
 });
+
+it('inserts cells right or down with a handler and stays pending without one', () => {
+  const insertCells = vi.fn();
+  const live = officeSheetInsertItems(
+    'B2:C4',
+    false,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    insertCells
+  ) as Array<{ key?: string; children?: Item[] }>;
+  const cells = live.find((item) => item.key === 'insert-cells')!;
+  expect(cells.children!.map((item) => String(item.label))).toEqual([
+    '插入单元格，现有单元格右移',
+    '插入单元格，现有单元格下移'
+  ]);
+  expect(cells.children!.every((item) => item.disabled === false)).toBe(true);
+  cells.children![0]!.onClick!();
+  expect(insertCells).toHaveBeenLastCalledWith('right');
+  cells.children![1]!.onClick!();
+  expect(insertCells).toHaveBeenLastCalledWith('down');
+
+  const pending = officeSheetInsertItems('B2:C4') as Array<{ key?: string; children?: Item[] }>;
+  const pendingCells = pending.find((item) => item.key === 'insert-cells')!;
+  expect(pendingCells.children!.every((item) => item.disabled === true)).toBe(true);
+  expect(pendingCells.children!.every((item) => item.onClick === undefined)).toBe(true);
+});
