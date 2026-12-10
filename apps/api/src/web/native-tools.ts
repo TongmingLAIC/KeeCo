@@ -35,15 +35,10 @@ import {
   computerNativeToolSpecs,
   createInteractionPermissionBoundary
 } from '../interaction-compose.js';
-import { LocalArtifactHandoff } from '../local-artifact-handoff.js';
-import { LocalDocumentHandoff } from '../local-document-handoff.js';
-import { LocalMemoryHandoff } from '../local-memory-handoff.js';
-import type { HandoffKind, LocalResourceHandoff } from '../local-resource-handoff.js';
 import { PluginUnavailableError } from '../plugin-errors.js';
 import { sessionRuntimeSummaries } from '../session-catalog.js';
 import { workspaceSkillProvider } from '../workspace-skill-provider.js';
 import { invocationOf } from '@keeco/agent-runtime';
-import type { OwnerScopeRef } from '@keeco/contracts';
 import {
   bindTrustedInvocation,
   createProjectFileToolsAccess,
@@ -51,15 +46,11 @@ import {
   pgProjectFileToolStorage,
   type NativeAgentTools
 } from '@keeco/execution-plane';
-import { DeviceTrustStore, SqlHandoffGovernance } from '@keeco/identity';
-import { pgTransaction, postgresEngine } from '@keeco/storage';
 import { join } from 'node:path';
 import { type NotificationRouteOptions } from '../notifications.js';
 import { WebPluginAdmission } from '../web-plugin-admission.js';
 import { webPluginPolicy } from '../web-plugin-policy.js';
-import { DeviceAccess } from '@keeco/identity';
-import { SqlHandoffStore, pgSessionStore } from '@keeco/plugins/sessions';
-import { SecretsBoxOutboundSealer } from '../outbound-enrollment.js';
+import { pgSessionStore } from '@keeco/plugins/sessions';
 import type { SkillsAndSandboxScope } from './skills-sandbox.js';
 
 /** Declared by a later part; read only once that part has run. */
@@ -79,8 +70,6 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
     composition,
     config,
     coreMemory,
-    deviceTrustForPrincipal,
-    documentStore,
     hasTenantPermission,
     knowledge,
     modelPolicy,
@@ -602,115 +591,6 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
     subtasks: () => workflowSubtasksRef.current,
     wake: () => later.kickExecution()
   });
-  // The same Cordis registry supplies discovery, account management and execution.
-  // Without encrypted storage no connection can be created (no in-memory credential fallback).
-  // EC-06b cloud device trust (A02's DeviceTrustStore): the durable pairing
-  // registry, device-credential authority and sealed outbound registry in
-  // ONE PG object. Four surfaces read it, none of them owns a second copy:
-  // the devices connector's device list, the connection-transport proof
-  // faces (pairing issue/consume, credential rotate/status, lease/release),
-  // the delegation transport's deviceSubjects judge, and the outbound
-  // enrollment write path. Sealing rides the SAME host keyring as provider
-  // credentials (`secretsBox`); an absent box leaves outbound writes/reads
-  // typed-unavailable — deliberately no plaintext fallback.
-  const deviceTrust = pool
-    ? new DeviceTrustStore(postgresEngine(pool, { detached: true }), {
-        ...(secretsBox ? { outboundSealer: new SecretsBoxOutboundSealer(secretsBox) } : {}),
-        principalEngine: postgresEngine(pool),
-        pairingAdmission: async (accountId) => {
-          if (!nativePluginAdmission) throw new PluginUnavailableError();
-          const admitted = await nativePluginAdmission.devicePairing(accountId);
-          // The admission lock and the pairing write commit in one transaction.
-          return (work) =>
-            pgTransaction(pool, async (client) => {
-              await admitted(client);
-              return postgresEngine(pool).transact(work);
-            });
-        }
-      })
-    : null;
-  // 主体服务里的设备 facet 从这里取信任库（§7.5 云端设备通道）。
-  if (deviceTrust) deviceTrustForPrincipal.current = deviceTrust;
-  const cloudNodeId =
-    pool && deviceTrust
-      ? await new DeviceAccess(postgresEngine(pool, { detached: true }), deviceTrust).instanceId()
-      : null;
-  const cloudHandoffStore = pool
-    ? new SqlHandoffStore(postgresEngine(pool), { owner: 'account' })
-    : null;
-  const cloudHandoffGovernance = pool
-    ? new SqlHandoffGovernance(postgresEngine(pool, { detached: true }))
-    : null;
-  const cloudResourceHandoffs = new Map<HandoffKind, LocalResourceHandoff>();
-  if (pool && cloudHandoffStore && cloudHandoffGovernance && cloudNodeId) {
-    const common = {
-      store: cloudHandoffStore,
-      nodeId: () => cloudNodeId,
-      governance: cloudHandoffGovernance
-    };
-    if (documentStore?.authorityHandoff)
-      cloudResourceHandoffs.set(
-        'document',
-        new LocalDocumentHandoff({ ...common, documents: documentStore })
-      );
-    if (artifacts?.authorityHandoff)
-      cloudResourceHandoffs.set('artifact', new LocalArtifactHandoff({ ...common, artifacts }));
-    if (coreMemory)
-      cloudResourceHandoffs.set(
-        'memory',
-        new LocalMemoryHandoff({
-          ...common,
-          core: () => coreMemory.core,
-          bindAccess: (check) => coreMemory.bindHandoffAccess(check),
-          actor: async (actor, source) => {
-            if (!source && !actor) return null;
-            const identity = await readResourceIdentity(
-              pool,
-              source ?? { user: { id: actor!.userId, tenantId: actor!.tenantId } }
-            );
-            if (!identity?.personal || !identity.accountId) return null;
-            const owner = (
-              await pool.query<{ id: string; tenant_id: string }>(
-                `SELECT u.id,u.tenant_id FROM identity_accounts a
-           JOIN identity_users u ON u.id=a.owner_user_id AND u.status='active'
-           JOIN identity_account_memberships m ON m.account_id=a.id AND m.user_id=u.id AND m.tenant_id=u.tenant_id AND m.status='linked'
-           WHERE a.id=$1 AND a.status='active'`,
-                [identity.accountId]
-              )
-            ).rows[0];
-            if (
-              !owner ||
-              !identity.members.some(
-                (member) => member.id === owner.id && member.tenant_id === owner.tenant_id
-              )
-            )
-              return null;
-            if (actor && (actor.userId !== owner.id || actor.tenantId !== owner.tenant_id))
-              return null;
-            return { userId: owner.id, tenantId: owner.tenant_id, accountId: identity.accountId };
-          }
-        })
-      );
-  }
-  // §7.5.3 设备归属映射：device 主体 → 它代表的账号归属（目录核验，
-  // 失败即 null，绝不猜）。调用面、默认评估器与远端路由共用同一映射。
-  const deviceOwnerScopeOf = async (
-    principal: Principal & { kind: 'device' }
-  ): Promise<OwnerScopeRef | null> => {
-    if (!pool || principal.onBehalfOf.kind !== 'account') return null;
-    const rows = (
-      await pool
-        .query<{ tenant_id: string; user_id: string }>(
-          `SELECT u.tenant_id,u.id AS user_id FROM identity_accounts a
-           JOIN identity_users u ON u.id=a.owner_user_id
-           WHERE a.id=$1 AND a.status='active' LIMIT 1`,
-          [principal.onBehalfOf.accountId]
-        )
-        .catch(() => null)
-    )?.rows;
-    const row = rows?.[0];
-    return row ? { tenantId: String(row.tenant_id), userId: String(row.user_id) } : null;
-  };
   return {
     nativePluginAdmission,
     applicationPolicy,
@@ -723,13 +603,7 @@ export async function composeNativeTools(d: SkillsAndSandboxScope) {
     nativeToolsHost,
     recordRunObservation,
     workflowSubtasksRef,
-    workflowTaskTarget,
-    deviceTrust,
-    cloudNodeId,
-    cloudHandoffStore,
-    cloudHandoffGovernance,
-    cloudResourceHandoffs,
-    deviceOwnerScopeOf
+    workflowTaskTarget
   };
 }
 
