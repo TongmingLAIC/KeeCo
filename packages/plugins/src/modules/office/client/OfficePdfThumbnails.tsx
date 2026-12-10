@@ -22,6 +22,15 @@ export function OfficePdfThumbnails({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const [open, setOpen] = useState(false);
+  // When the strip opens on a long document, bring the current page into view so
+  // the reader does not start at page one. The popover content mounts in a
+  // portal after `open` flips, so reveal from the nav's mount callback.
+  const revealCurrent = (list: HTMLElement | null) => {
+    list?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView?.({
+      block: 'nearest',
+      inline: 'nearest'
+    });
+  };
   return (
     <OfficeToolbarPopover
       open={open}
@@ -40,7 +49,11 @@ export function OfficePdfThumbnails({
         </Button>
       )}
     >
-      <nav className="office-pdf-thumbnails" aria-label={interfaceCopy('PDF 页面缩略图')}>
+      <nav
+        className="office-pdf-thumbnails"
+        aria-label={interfaceCopy('PDF 页面缩略图')}
+        ref={revealCurrent}
+      >
         <ol>
           {Array.from({ length: count }, (_, index) => {
             const number = index + 1;

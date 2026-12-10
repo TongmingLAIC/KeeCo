@@ -43,6 +43,24 @@ it('opens a thumbnail strip, marks the current page and jumps on click', async (
   expect(onPageChange).toHaveBeenCalledWith(3);
 });
 
+it('scrolls the current page into view when the strip opens on a long document', async () => {
+  const reveal = vi.fn();
+  const original = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = reveal;
+  try {
+    render(<OfficePdfThumbnails pdf={pdf} count={20} page={12} onPageChange={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: '缩略图' }));
+    await screen.findByRole('navigation', { name: 'PDF 页面缩略图' });
+    await waitFor(() => expect(reveal).toHaveBeenCalled());
+    const current = within(screen.getByRole('navigation', { name: 'PDF 页面缩略图' }))
+      .getAllByRole('button')
+      .find((button) => button.getAttribute('aria-current') === 'page');
+    expect(reveal.mock.contexts[0]).toBe(current);
+  } finally {
+    Element.prototype.scrollIntoView = original;
+  }
+});
+
 it('cancels an unfinished canvas render when the thumbnails unmount', async () => {
   const cancel = vi.fn();
   renderPage.mockReturnValue({ promise: new Promise(() => {}), cancel });
