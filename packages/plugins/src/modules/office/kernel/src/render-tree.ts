@@ -92,6 +92,8 @@ export interface DisplayItem {
         insetR: number;
         insetB: number;
         autofitScale: number;
+        /** bodyPr@vert; when "vert" glyphs rotate 90° clockwise (vertical box). */
+        vert?: 'vert' | 'vert270' | 'eaVert' | undefined;
       }
     | undefined;
   table?: DisplayTable | undefined;
@@ -1954,13 +1956,18 @@ function convertShape(
     const autofit = bodyPr && elementsByNs(bodyPr, NS.drawing, 'normAutofit')[0];
     const autofitScale = autofit ? Number(attr(autofit!, 'fontScale') ?? '100000') / 100000 : 1;
     const anchor = ((bodyPr && attr(bodyPr, 'anchor')) as 't' | 'ctr' | 'b' | undefined) ?? 't';
+    const vert = bodyPr && attr(bodyPr, 'vert');
     item.body = {
       anchor,
       insetL: px(Number((bodyPr && attr(bodyPr, 'lIns')) ?? '91440')),
       insetT: px(Number((bodyPr && attr(bodyPr, 'tIns')) ?? '45720')),
       insetR: px(Number((bodyPr && attr(bodyPr, 'rIns')) ?? '91440')),
       insetB: px(Number((bodyPr && attr(bodyPr, 'bIns')) ?? '45720')),
-      autofitScale
+      autofitScale,
+      vert:
+        vert && ['vert', 'vert270', 'eaVert'].includes(vert)
+          ? (vert as 'vert' | 'vert270' | 'eaVert')
+          : undefined
     };
     const textColor = styleRef.fontColor ?? `#${resolveSchemeSlot(theme, 'tx1') ?? '000000'}`;
     const defaults: TextDefaults = {
