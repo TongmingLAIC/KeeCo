@@ -145,7 +145,6 @@ import {
   SessionItemProjection,
   SessionParticipants,
   SessionResources,
-  SessionService,
   SessionTitles,
   contentVisible,
   createAgentRunDelegationExecution,
@@ -168,6 +167,7 @@ import { registerSessionGoalRoutes } from '../session-goals.js';
 import { hydratePgSessionItems } from '../session-item-hydration.js';
 import { registerSessionMemberRoutes } from '../session-members.js';
 import { registerSessionSurfaceRoutes } from '../session-surfaces.js';
+import { createSessionService, sessionRouteOptions } from '../session-host.js';
 import { createAgentRunSessionExecutionPort, registerSessionRoutes } from '../sessions.js';
 import type { PublicRoutesScope } from './public-routes.js';
 
@@ -679,10 +679,8 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
     // G1: late-bound fan-out — SessionDelegation is composed below (it
     // consumes this service), while the hooks here fire only at runtime.
     const sessionDelegationRef: { current: SessionDelegation | null } = { current: null };
-    const createSessionService = (admission: PgSessionAdmission) =>
-      new SessionService({
-        onDeliveryError: (error, input) =>
-          app.log.error({ err: error, ...input }, 'Session input delivery failed'),
+    const sessionServiceFor = (admission: PgSessionAdmission) =>
+      createSessionService(app, {
         store: unifiedSessionStore,
         admission,
         execution: sessionExecutionPort,
@@ -695,18 +693,9 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
           sessionDelegationRef.current
             ? sessionDelegationRef.current.fanoutAgentSelections(scope, sessionId, hint)
             : Promise.resolve(),
-        ...(standardPlugins
-          ? {
-              leadingCommands: (actor: { tenantId: string; userId: string }) =>
-                commandPlugins.enabled({
-                  tenantId: actor.tenantId,
-                  subjectId: actor.userId,
-                  subjectKind: 'user'
-                })
-            }
-          : {})
+        ...(standardPlugins ? { commandPlugins } : {})
       });
-    const unifiedSessions = createSessionService(unifiedSessionAdmission);
+    const unifiedSessions = sessionServiceFor(unifiedSessionAdmission);
     boundSessionEntryRef.current = new BoundSessionEntry({
       sessions: unifiedSessions,
       store: unifiedSessionStore,
@@ -996,7 +985,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
           )
       }
     );
-    const peerSessionRoutes: import('../sessions.js').SessionRouteOptions = {
+    const peerSessionRoutes = sessionRouteOptions(host, {
       automationSessions,
       applicationForRequest: sessionPolicyForRequest,
       ...(standardPlugins ? { commandPlugins } : {}),
@@ -1033,10 +1022,8 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
       titles: sessionTitles,
       service: unifiedSessions,
       store: unifiedSessionStore,
-      admission: unifiedSessionAdmission,
-      workspaceId: scope.workspaceId,
-      resolveActor: host.actor
-    };
+      admission: unifiedSessionAdmission
+    });
     registerSessionRoutes(app, peerSessionRoutes);
     d.product.runningAgents({
       service: RunningAgents.postgres(pool)

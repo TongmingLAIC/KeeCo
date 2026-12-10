@@ -1,7 +1,11 @@
 import type { AutomationHost } from '@keeco/automation';
 import { configurationDeprecations } from '@keeco/config';
 import { NativeAutomationExecution, SqlAutomationExecutionRecords } from '@keeco/execution-plane';
-import { createAccountManagementSessions } from '@keeco/identity';
+import { createAccountManagementSessions, type AccountAuthentication } from '@keeco/identity';
+import type { HostManagement, ManagementTx } from '../management.js';
+import { managementRequestContext } from '../management-credentials.js';
+import { PluginUnavailableError } from '../plugin-errors.js';
+import { readSessionToken } from '../session-auth.js';
 import { registerLoginDevices } from '../login-devices.js';
 import type { Fiber } from '@keeco/cordis';
 import { SqlBudgetReservations } from '@keeco/quota';
@@ -489,7 +493,75 @@ export async function composeDispatch(d: ExecutionScope) {
     identityEngine && roleDirectory
       ? createAccountManagementSessions(identityEngine, roleDirectory)
       : null;
+  const { accountIdentity, hasTenantPermission, identity, secretsBox } = d;
+  const platformPermits = async (userId: string, permission: string) =>
+    Boolean(
+      d.resourceAuthorization &&
+      (
+        await d.resourceAuthorization.authorize({
+          subjectId: userId,
+          scope: { kind: 'platform' },
+          permission
+        })
+      ).allowed
+    );
+  const management: HostManagement<
+    AccountAuthentication,
+    ManagementTx<NonNullable<typeof managementStores>>
+  > | null =
+    pool && identity && accountIdentity && managementSessionService && managementStores
+      ? {
+          stores: managementStores,
+          sessions: managementSessionService,
+          tagPermits: ({ tenantId, userId, permission }) =>
+            hasTenantPermission({ id: userId, tenantId }, permission),
+          usage: {
+            resolveActor: (request) => request.sessionPrincipal?.user ?? null,
+            authorize: hasTenantPermission,
+            authorizePlatform: async (userId) => {
+              const scope = managementRequestContext.getStore()?.scope;
+              return (
+                !!scope &&
+                scope.tenantId === '' &&
+                scope.userId === userId &&
+                (await platformPermits(userId, 'tenant.manage'))
+              );
+            }
+          },
+          orgSyncProvider: async (tenantId, provider) => {
+            if (!secretsBox || !d.directoryReader(provider)) return;
+            try {
+              await d.captureFeishu(tenantId);
+              return 'feishu';
+            } catch (error) {
+              if (!(error instanceof PluginUnavailableError)) throw error;
+            }
+          },
+          ...(secretsBox ? { loginHostSecrets: secretsBox } : {}),
+          credentials: {
+            resolvePrincipal: async (request) => {
+              const token = readSessionToken(request.headers.cookie, config.identity.cookieName);
+              return token ? accountIdentity.resolve(token) : null;
+            },
+            // The scope's user replaces the session user, so later hooks judge the scope's tenant.
+            applyScope: async (request, scope) => {
+              const user = await identity.userById(scope.userId);
+              if (!user || user.status !== 'active' || user.tenantId !== scope.tenantId)
+                return false;
+              if (request.sessionPrincipal)
+                request.sessionPrincipal = { ...request.sessionPrincipal, user };
+              return true;
+            }
+          },
+          tenants: {
+            authorize: async (actor, permission) =>
+              hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
+            authorizePlatform: (actor, permission) => platformPermits(actor.userId, permission)
+          }
+        }
+      : null;
   return {
+    management,
     get sessionPumpSettled() {
       return sessionPumpSettled;
     },

@@ -20,18 +20,8 @@ import type { LocalRuntimeStatus } from '@keeco/contracts';
 import { readSessionToken } from './session-auth.js';
 import { registerLocalHostAuth, type LocalBootstrapProofs } from './local-host-auth.js';
 import type { LocalOwnerStore } from '@keeco/identity';
-import { registerSessionRoutes, type SessionAuthorityCeilingProvider } from './sessions.js';
 import { registerArtifactRoutes } from './artifacts.js';
 import { registerReportRoutes, type ReportReadPolicy } from './reports.js';
-import {
-  SessionService,
-  type SessionAdmissionStore,
-  type SessionExecutionPort,
-  type SessionStore,
-  type SessionTitles,
-  type SessionServiceOptions
-} from '@keeco/plugins/sessions';
-import { unavailableSessionRunPorts } from '@keeco/plugins/composition';
 
 /**
  * Shared HTTP base for the personal-local entrypoint (edge-cloud stage A,
@@ -457,96 +447,6 @@ export function createLocalHttpApp(options: LocalHttpAppOptions): FastifyInstanc
     });
   }
   return app;
-}
-
-export interface LocalSessionRouteOptions {
-  readonly scenarioSkills?: import('./sessions.js').SessionRouteOptions['scenarioSkills'];
-  readonly onRoutesReady?: (options: import('./sessions.js').SessionRouteOptions) => void;
-  readonly commandPlugins?: import('./sessions.js').SessionRouteOptions['commandPlugins'];
-  readonly compactAutomatically?: import('./sessions.js').SessionRouteOptions['compactAutomatically'];
-  readonly context?: import('./sessions.js').SessionRouteOptions['context'];
-  readonly automationSessions?: import('./sessions.js').SessionRouteOptions['automationSessions'];
-  readonly nativeSources?: import('./sessions.js').SessionRouteOptions['nativeSources'];
-  readonly projects?: import('@keeco/plugins/sessions').ProjectRepository;
-  readonly store: SessionStore;
-  readonly admission: SessionAdmissionStore;
-  /** A1: the unavailable port (structured refusals). A2: the real ledger port. */
-  readonly execution?: SessionExecutionPort;
-  readonly workspaceId: string;
-  /** E-CEIL: typed ceiling facts provider; absent = hand-built ceiling. */
-  readonly authorityCeiling?: SessionAuthorityCeilingProvider;
-  /**
-   * A04 request 15c (A2 session execution lane, 2026-10-18): fired after a
-   * session input is durably accepted, so the composition's session loop
-   * claims it immediately instead of waiting its pump interval. The entry
-   * wires it to the loop's kick; absent keeps SessionService's own no-op —
-   * A1 hosts and the two existing test mounts are unchanged.
-   */
-  readonly kick?: () => void;
-  readonly titles?: SessionTitles;
-  readonly onInputAccepted?: SessionServiceOptions['onInputAccepted'];
-  readonly defaultAgent?: SessionServiceOptions['defaultAgent'];
-  /**
-   * Task8 §4: current Sessions application authorization. Absent keeps the
-   * original Session authority only (a composition that has not integrated
-   * the App Store policy); the desktop local entry passes the guard built
-   * from the live application policy.
-   */
-  readonly application?: import('./sessions.js').SessionRouteOptions['application'];
-}
-
-/**
- * Returns the mounted SessionService so the caller can hand the SAME service
- * instance to its session loop (A04 request 15c) — state lives in the stores,
- * but one instance means one kick seam and one draft TTL owner. Callers that
- * ignore the return keep working.
- */
-export function mountLocalSessionRoutes(
-  app: FastifyInstance,
-  options: LocalSessionRouteOptions
-): SessionService {
-  const execution = options.execution ?? unavailableSessionRunPorts().execution;
-  const service = new SessionService({
-    onDeliveryError: (error, input) =>
-      app.log.error({ err: error, ...input }, 'Session input delivery failed'),
-    store: options.store,
-    admission: options.admission,
-    execution,
-    ...(options.defaultAgent ? { defaultAgent: options.defaultAgent } : {}),
-    ...(options.application ? { application: options.application } : {}),
-    ...(options.onInputAccepted ? { onInputAccepted: options.onInputAccepted } : {}),
-    ...(options.kick === undefined ? {} : { kick: options.kick }),
-    ...(options.commandPlugins
-      ? {
-          leadingCommands: (actor: { tenantId: string; userId: string }) =>
-            options.commandPlugins!.enabled({
-              tenantId: actor.tenantId,
-              subjectId: actor.userId,
-              subjectKind: 'user'
-            })
-        }
-      : {})
-  });
-  const routeOptions: import('./sessions.js').SessionRouteOptions = {
-    ...(options.scenarioSkills ? { scenarioSkills: options.scenarioSkills } : {}),
-    service,
-    store: options.store,
-    admission: options.admission,
-    workspaceId: options.workspaceId,
-    resolveActor: (request) => request.localActor,
-    ...(options.context ? { context: options.context } : {}),
-    ...(options.commandPlugins ? { commandPlugins: options.commandPlugins } : {}),
-    ...(options.compactAutomatically ? { compactAutomatically: options.compactAutomatically } : {}),
-    ...(options.titles ? { titles: options.titles } : {}),
-    ...(options.projects ? { projects: options.projects } : {}),
-    ...(options.automationSessions ? { automationSessions: options.automationSessions } : {}),
-    ...(options.nativeSources ? { nativeSources: options.nativeSources } : {}),
-    ...(options.authorityCeiling ? { authorityCeiling: options.authorityCeiling } : {}),
-    ...(options.application ? { application: options.application } : {})
-  };
-  registerSessionRoutes(app, routeOptions);
-  options.onRoutesReady?.(routeOptions);
-  return service;
 }
 
 export interface LocalArtifactRouteOptions {

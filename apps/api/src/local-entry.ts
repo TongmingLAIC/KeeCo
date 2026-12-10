@@ -4,6 +4,7 @@ import {
   type LocalHostStartupStage
 } from '@keeco/contracts/local-browser-access';
 import { startHost } from './host-composition.js';
+import { composeManagement } from './management.js';
 import { composeBoot } from './personal/boot.js';
 import { composeRuntime } from './personal/runtime.js';
 import { composeIdentity } from './personal/identity.js';
@@ -617,6 +618,7 @@ export async function startPersonalLocal(
       agentRuntime: composeAgentRuntime,
       sessionPlugins: composeSessionPlugins,
       runLedger: composeRunLedger,
+      management: composeManagement,
       workspaceRoutes: mountSessionRoutes,
       accountRoutes: mountAccountRoutes
     },
