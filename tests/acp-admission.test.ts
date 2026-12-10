@@ -117,6 +117,22 @@ describe('AcpAdmissionAuthority (host-minted, protocol-stream-unforgeable handle
     expect(authority.sweep()).toBe(2);
     expect(() => authority.mint({ subject: SUBJECT })).not.toThrow();
   });
+
+  it('refuses binding a claimed handle once it has expired', () => {
+    let clock = 1_000_000;
+    const authority = new AcpAdmissionAuthority({ now: () => new Date(clock) });
+    const grant = authority.mint({ subject: SUBJECT, ttlMs: 10_000 });
+    expect(authority.claim(grant.handle).ok).toBe(true);
+    clock += 10_000;
+    expect(authority.bind(grant.handle, 'conn-expired')).toMatchObject({
+      ok: false,
+      reason: 'expired'
+    });
+    expect(authority.revalidate(grant.handle, 'conn-expired')).toMatchObject({
+      ok: false,
+      reason: 'connection-mismatch'
+    });
+  });
 });
 
 /** Harness pieces shared with tests/acp-protocol.test.ts (kept local here). */
