@@ -203,9 +203,10 @@ describe('Word format computation', () => {
     const xml = new TextDecoder().decode(
       new OoxmlPackage(applied.document).part('word/document.xml')
     );
-    expect(xml).toContain(
-      '<w:ruby><w:rubyPr><w:rubyAlign w:val="center"/><w:hps w:val="0"/><w:hpsRaise w:val="0"/><w:hpsBaseText w:val="0"/><w:lid w:val="zh-CN"/></w:rubyPr><w:rt><w:r><w:t xml:space="preserve">wén zì</w:t></w:r></w:rt><w:rubyBase><w:r><w:t>文字</w:t></w:r></w:rubyBase></w:ruby>'
-    );
+    expect(xml).toMatch(/<w:r[^>]*><w:ruby>/);
+    expect(xml).toContain('<w:hps w:val="11"/>');
+    expect(xml).toContain('<w:hpsBaseText w:val="22"/>');
+    expect(xml).toContain('<w:rubyBase><w:r><w:t>文字</w:t></w:r></w:rubyBase>');
     const readback = (
       engine.inspect(applied.document).metadata['blocks'] as Array<Record<string, unknown>>
     )[0]!;
@@ -219,7 +220,7 @@ describe('Word format computation', () => {
       new OoxmlPackage(removed.document).part('word/document.xml')
     );
     expect(removedXml).not.toContain('<w:ruby>');
-    expect(removedXml).toContain('<w:r><w:t>文字</w:t></w:r>');
+    expect(removedXml).toMatch(/<w:r[^>]*><w:t>文字<\/w:t><\/w:r>/);
     expect(
       (engine.inspect(removed.document).metadata['blocks'] as Array<Record<string, unknown>>)[0]![
         'editable'
@@ -4294,5 +4295,62 @@ describe('Word right indent in characters', () => {
     expect(() =>
       engine.apply(doc, [{ type: 'setParagraphStyle', blockId, rightChars: 21 } as never])
     ).toThrow();
+  });
+});
+
+test('reads and removes standard run-contained ruby without losing adjacent text or base styles', () => {
+  const engine = new DocxFormatEngine();
+  const source = zipFromParts({
+    'word/document.xml': bytes(
+      `<w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>前😀</w:t></w:r><w:r><w:rPr><w:i/></w:rPr><w:t>甲</w:t><w:ruby><w:rt><w:r><w:t>zhōng wén</w:t></w:r></w:rt><w:rubyBase><w:r><w:rPr><w:b/></w:rPr><w:t>中文</w:t></w:r></w:rubyBase></w:ruby><w:t>乙</w:t></w:r></w:p></w:body></w:document>`
+    )
+  });
+  expect(engine.inspect(source).metadata).toMatchObject({
+    blocks: [
+      {
+        text: '前😀甲中文乙',
+        editable: false,
+        ruby: [{ text: '中文', rubyText: 'zhōng wén', start: 3 }]
+      }
+    ]
+  });
+  const removed = engine.apply(source, [
+    { type: 'setRuby', blockId: 'p1', start: 3, count: 2, expectedText: '中文', rubyText: null }
+  ]);
+  expect(removed.metadata).toMatchObject({ blocks: [{ text: '前😀甲中文乙', editable: true }] });
+  const xml = new TextDecoder().decode(
+    new OoxmlPackage(removed.document).part('word/document.xml')
+  );
+  expect(xml).not.toContain('<w:ruby>');
+  expect(xml).toContain('<w:rPr><w:b/></w:rPr><w:t>中文</w:t>');
+  expect(xml).toContain('<w:rPr><w:i/></w:rPr><w:t>乙</w:t>');
+});
+
+test('rejects removing a guide when the expected base text is stale', () => {
+  const engine = new DocxFormatEngine();
+  const source = zipFromParts({
+    'word/document.xml': bytes(
+      `<w:document xmlns:w="${WORD}"><w:body><w:p><w:ruby><w:rt><w:r><w:t>xīn</w:t></w:r></w:rt><w:rubyBase><w:r><w:t>新</w:t></w:r></w:rubyBase></w:ruby></w:p></w:body></w:document>`
+    )
+  });
+  expect(() =>
+    engine.apply(source, [
+      { type: 'setRuby', blockId: 'p1', start: 0, count: 1, expectedText: '旧', rubyText: null }
+    ])
+  ).toThrow(/expectedText/);
+});
+
+test('preserves ruby base namespace bindings when removing an imported guide', () => {
+  const engine = new DocxFormatEngine();
+  const source = zipFromParts({
+    'word/document.xml': bytes(
+      `<w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:ruby xmlns:x="${WORD}"><w:rt><w:r><w:t>zì</w:t></w:r></w:rt><w:rubyBase><x:r><x:rPr><x:b/></x:rPr><x:t>字</x:t></x:r></w:rubyBase></w:ruby></w:r></w:p></w:body></w:document>`
+    )
+  });
+  const removed = engine.apply(source, [
+    { type: 'setRuby', blockId: 'p1', start: 0, count: 1, expectedText: '字', rubyText: null }
+  ]);
+  expect(removed.metadata).toMatchObject({
+    blocks: [{ text: '字', editable: true, runs: [{ text: '字', format: { bold: true } }] }]
   });
 });

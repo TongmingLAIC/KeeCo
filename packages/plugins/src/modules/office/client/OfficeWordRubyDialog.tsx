@@ -12,6 +12,8 @@ import './OfficeWordRubyDialog.css';
 export interface WordRubySelection extends WordTextRange {
   blockId: string;
   paragraphText: string;
+  /** True when the range already carries a guide; only removal is offered. */
+  existing?: boolean;
   text: string;
 }
 
@@ -85,7 +87,7 @@ export function OfficeWordRubyDialog({
       okText={interfaceCopy('应用')}
       cancelText={interfaceCopy('取消')}
       confirmLoading={saving}
-      okButtonProps={{ disabled: locked || !pinyin.trim() }}
+      okButtonProps={{ disabled: locked || Boolean(selection.existing) || !pinyin.trim() }}
       cancelButtonProps={{ disabled: saving }}
       closable={!saving}
       keyboard={!saving}
@@ -101,7 +103,7 @@ export function OfficeWordRubyDialog({
             placeholder={interfaceCopy('例如：wén zì')}
             value={pinyin}
             maxLength={256}
-            disabled={locked}
+            disabled={locked || selection.existing}
             onChange={(event) => setPinyin(event.target.value)}
           />
         </label>

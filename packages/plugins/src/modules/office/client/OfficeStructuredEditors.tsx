@@ -1377,25 +1377,31 @@ export function OfficeTextEditor({
     if (pageBreakUnavailable || !selectedBlock) return;
     setTextBoxDialog({ afterBlockId: selectedBlock.blockId });
   };
+  const existingRuby =
+    selectedBlock?.ruby?.find((guide) => guide.start === textRange.start) ??
+    selectedBlock?.ruby?.[0];
   const rubyUnavailable =
-    formatLocked ||
     locked ||
+    textLocked ||
     !active ||
     !session.document ||
     !selectedBlock ||
     selectedBlock.type !== 'paragraph' ||
     Boolean(selectedBlock.table) ||
-    selectedBlock.editable === false ||
     Boolean(selectedBlock.truncated) ||
-    textRange.count === 0;
+    multiSelection.length > 1 ||
+    (!existingRuby && (formatLocked || textRange.count === 0));
   const openRuby = () => {
     if (rubyUnavailable || !selectedBlock) return;
     setRubyDialog({
       blockId: selectedBlock.blockId,
-      start: textRange.start,
-      count: textRange.count,
+      start: existingRuby?.start ?? textRange.start,
+      count: existingRuby ? [...existingRuby.text].length : textRange.count,
       paragraphText: selectedText,
-      text: [...selectedText].slice(textRange.start, textRange.start + textRange.count).join('')
+      text:
+        existingRuby?.text ??
+        [...selectedText].slice(textRange.start, textRange.start + textRange.count).join(''),
+      existing: Boolean(existingRuby)
     });
   };
   const tocUnavailable =

@@ -201,6 +201,49 @@ function wordCheckboxState(paragraph: XmlElement): { checked: boolean } | undefi
   return { checked: ['1', 'true', 'on'].includes(value) };
 }
 
+// Annotation text never advances body offsets, including in imported run-contained guides.
+function paragraphRuby(paragraph: XmlElement, scopes?: WeakMap<XmlElement, Map<string, string>>) {
+  const guides: Array<{
+    node: XmlElement;
+    parent: XmlElement;
+    base: XmlElement;
+    baseText: string;
+    rubyText: string;
+    start: number;
+  }> = [];
+  let offset = 0;
+  const visit = (node: XmlElement, parent: XmlElement) => {
+    if (node.ns === MARKUP_COMPAT && node.localName === 'AlternateContent') {
+      const branch = activeAlternateBranch(node, scopes ?? new Map());
+      if (branch) visit(branch, node);
+      return;
+    }
+    if (node.ns === WORD && node.localName === 'ruby') {
+      const base = child(node, 'rubyBase');
+      const annotation = child(node, 'rt');
+      const baseText = base ? wordText(base, scopes) : '';
+      if (base)
+        guides.push({
+          node,
+          parent,
+          base,
+          baseText,
+          rubyText: annotation ? wordText(annotation, scopes) : '',
+          start: offset
+        });
+      offset += [...baseText].length;
+      return;
+    }
+    if (node.ns === WORD && ['t', 'tab', 'br', 'cr'].includes(node.localName)) {
+      offset += [...wordText(node)].length;
+      return;
+    }
+    for (const part of node.children) if (part.kind === 'element') visit(part, node);
+  };
+  visit(paragraph, paragraph);
+  return guides;
+}
+
 function editableParagraph(paragraph: XmlElement): boolean {
   for (const node of paragraph.children) {
     if (node.kind !== 'element') continue;
@@ -954,27 +997,9 @@ function paragraphView(
     directChildren(run, WORD, 'br').some((br) => attribute(br, 'type') === 'column')
   );
   const columnBreak = hasColumnBreak && text.replaceAll('\n', '') === '';
-  // Phonetic guides sit as paragraph-level siblings of runs. Record each base
-  // run's body offset so the client can paint the annotation above it; the
-  // ruby text itself never counts toward `text`. Only walk the children when a
-  // guide is present, so ordinary paragraphs pay nothing extra.
-  const ruby: Array<{ text: string; rubyText: string; start: number }> = [];
-  if (directChildren(paragraph, WORD, 'ruby').length) {
-    let rubyOffset = 0;
-    for (const node of paragraph.children) {
-      if (node.kind !== 'element') continue;
-      if (node.ns === WORD && node.localName === 'ruby') {
-        const base = child(node, 'rubyBase');
-        const annotation = child(node, 'rt');
-        const baseText = base ? wordText(base, scopes) : '';
-        const rubyText = annotation ? wordText(annotation, scopes) : '';
-        if (baseText && rubyText) ruby.push({ text: baseText, rubyText, start: rubyOffset });
-        rubyOffset += [...baseText].length;
-        continue;
-      }
-      rubyOffset += [...wordText(node, scopes)].length;
-    }
-  }
+  const ruby = paragraphRuby(paragraph, scopes).flatMap(({ baseText, rubyText, start }) =>
+    baseText && rubyText ? [{ text: baseText, rubyText, start }] : []
+  );
   return {
     blockId: id,
     type,
@@ -6210,18 +6235,20 @@ function applyRuby(documentPart: Uint8Array, command: SetRubyCommand): Uint8Arra
     );
   // Keep the run's own properties; rubyBase wraps the original run verbatim.
   const original = decode(documentPart.subarray(target.start, target.end));
+  const baseSize = Math.round(Number(runFormat(target)['fontSizePt'] ?? 11) * 2);
   const properties =
     `<${name('rubyAlign')}${attr('val', 'center')}/>` +
-    `<${name('hps')}${attr('val', '0')}/>` +
-    `<${name('hpsRaise')}${attr('val', '0')}/>` +
-    `<${name('hpsBaseText')}${attr('val', '0')}/>` +
+    `<${name('hps')}${attr('val', String(Math.max(2, Math.round(baseSize / 2))))}/>` +
+    `<${name('hpsRaise')}${attr('val', String(baseSize))}/>` +
+    `<${name('hpsBaseText')}${attr('val', String(baseSize))}/>` +
     `<${name('lid')}${attr('val', 'zh-CN')}/>`;
+  // The guide must sit inside a run: Word discards a paragraph-level `w:ruby`.
   const markup =
-    `<${name('ruby')}>` +
+    `<${name('r')} xmlns:${attributes.prefix}="${WORD}"><${name('ruby')}>` +
     `<${name('rubyPr')}>${properties}</${name('rubyPr')}>` +
     `<${name('rt')}><${name('r')}>${textParts(command.rubyText, paragraph.prefix)}</${name('r')}></${name('rt')}>` +
     `<${name('rubyBase')}>${original}</${name('rubyBase')}>` +
-    `</${name('ruby')}>`;
+    `</${name('ruby')}></${name('r')}>`;
   return applyBytePatches(documentPart, [
     { start: target.start, end: target.end, bytes: encode(markup) }
   ]);
@@ -6231,28 +6258,51 @@ function applyRuby(documentPart: Uint8Array, command: SetRubyCommand): Uint8Arra
  *  base run, restoring editability. Used by the remove path (a ruby paragraph is
  *  not editable, so it cannot rely on editableParagraph). */
 function applyRemoveRuby(documentPart: Uint8Array, command: SetRubyCommand): Uint8Array {
-  const { paragraph } = paragraphById(documentPart, command.blockId);
-  const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  const guide = paragraphRuby(paragraph).find(
+    ({ start, baseText }) => start === command.start && [...baseText].length === command.count
+  );
+  if (!guide)
+    throw new OfficeError(
+      'targetMissing',
+      'Word phonetic guide does not cover the requested range.'
+    );
+  if (command.expectedText !== undefined && guide.baseText !== command.expectedText)
+    throw new OfficeError('operationInvalid', 'Word phonetic range does not match expectedText.');
+  const { node, parent, base } = guide;
   const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
-  let cursor = 0;
-  for (const node of paragraph.children) {
-    if (node.kind !== 'element' || node.ns !== WORD) continue;
-    if (node.localName !== 'ruby') {
-      cursor += [...wordText(node)].length;
-      continue;
-    }
-    const base = child(node, 'rubyBase');
-    const baseText = base ? wordText(base) : '';
-    const from = cursor;
-    cursor += [...baseText].length;
-    if (base && from === command.start && cursor === command.start + command.count) {
-      const inner = decode(documentPart.subarray(base.openEnd, base.closeStart));
-      return applyBytePatches(documentPart, [
-        { start: node.start, end: node.end, bytes: encode(inner) }
-      ]);
-    }
+  const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
+  // Unwrapped base runs must retain bindings declared on the removed ruby/run containers.
+  const bindings = new Map<string, string>();
+  for (const element of xmlAncestors(root, base))
+    for (const item of element.attrs)
+      if (item.rawName === 'xmlns' || item.rawName.startsWith('xmlns:'))
+        bindings.set(item.rawName, item.value);
+  // Apply insertions locally so byte offsets in the original document remain authoritative.
+  const baseBytes = documentPart.subarray(base.openEnd, base.closeStart);
+  const localPatches = base.children.flatMap((part) => {
+    if (part.kind !== 'element') return [];
+    const declarations = [...bindings]
+      .filter(([name]) => !part.attrs.some((item) => item.rawName === name))
+      .map(([name, value]) => ` ${name}="${escapedWordAttribute(value)}"`)
+      .join('');
+    const tag = decode(documentPart.subarray(part.start, part.openEnd)).match(/^<[^\s/>]+/)![0];
+    const at = part.start - base.openEnd + encode(tag).length;
+    return [{ start: at, end: at, bytes: encode(declarations) }];
+  });
+  const baseMarkup = decode(applyBytePatches(baseBytes, localPatches));
+  if (parent.ns === WORD && parent.localName === 'r') {
+    const open = decode(documentPart.subarray(parent.start, parent.openEnd));
+    const props = child(parent, 'rPr');
+    const properties = props ? decode(documentPart.subarray(props.start, props.end)) : '';
+    const close = `</${xmlName(parent.prefix, 'r')}>`;
+    return applyBytePatches(documentPart, [
+      { start: node.start, end: node.end, bytes: encode(close + baseMarkup + open + properties) }
+    ]);
   }
-  throw new OfficeError('targetMissing', 'Word phonetic guide does not cover the requested range.');
+  return applyBytePatches(documentPart, [
+    { start: node.start, end: node.end, bytes: encode(baseMarkup) }
+  ]);
 }
 
 function applyRangeRunStyle(documentPart: Uint8Array, command: RunStyleCommand): Uint8Array {
