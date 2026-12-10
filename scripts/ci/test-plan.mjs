@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { globSync, mkdirSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, matchesGlob, resolve } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { isPluginPath, productTestPaths } from './system-scope.mjs';
@@ -174,6 +174,19 @@ export function validatePlan(plan) {
     .filter(([group]) => group !== 'scanner-macos')
     .flatMap(([, files]) => files);
   assert.equal(new Set(linuxFiles).size, linuxFiles.length, 'Test file assigned to multiple jobs');
+  const deferredPlugin = plan.deferredPluginTests ?? [];
+  assert.equal(
+    new Set(deferredPlugin).size,
+    deferredPlugin.length,
+    'Duplicate deferred plugin test'
+  );
+  // Deferring a plugin test is only allowed for a test the ownership list claims.
+  // An unclaimed one is run by nobody: the system suites skip it and no plugin
+  // suite schedules it, so it would silently rot outside every CI job.
+  const unclaimed = deferredPlugin.filter(
+    (file) => !productTestPaths.some((path) => path === file || matchesGlob(file, path))
+  );
+  assert.deepEqual(unclaimed, [], `Deferred plugin test has no owner: ${unclaimed[0]}`);
   const deferred = plan.deferredSystemTests ?? [];
   assert.equal(new Set(deferred).size, deferred.length, 'Duplicate out-of-scope test');
   assert(!deferred.some((file) => linuxFiles.includes(file)), 'Scheduled test marked out of scope');

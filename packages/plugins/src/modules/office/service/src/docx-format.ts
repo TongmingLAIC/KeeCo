@@ -542,6 +542,12 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
   };
   if (border && ['top', 'left', 'bottom', 'right'].every(ruled)) format['border'] = 'box';
   else if (ruled('bottom')) format['border'] = 'horizontal';
+  if (format['border']) {
+    const bottom = child(border!, 'bottom');
+    const color = bottom ? attribute(bottom, 'color') : '';
+    if (/^[0-9a-f]{6}$/i.test(color) && color.toLowerCase() !== 'auto')
+      format['borderColor'] = `#${color.toUpperCase()}`;
+  }
   // Pagination flags are on/off elements; an explicit off is the default.
   for (const [key, name] of [
     ['keepNext', 'keepNext'],
@@ -580,6 +586,35 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
     format['paragraphShading'] = `#${shadingFill.toUpperCase()}`;
   else if (paragraphShading && shadingFill?.toLowerCase() === 'auto')
     format['paragraphShading'] = 'none';
+  // Paragraph tab stops: w:tabs/w:tab, each with a val, position (twips) and
+  // optional leader. Read them in document order so the editor can show them.
+  const tabsNode = child(properties, 'tabs');
+  if (tabsNode) {
+    const stops = directChildren(tabsNode, WORD, 'tab')
+      .map((tab) => {
+        const val = attribute(tab, 'val').toLowerCase();
+        const pos = Number(attribute(tab, 'pos'));
+        if (!['left', 'right', 'center', 'decimal', 'bar'].includes(val)) return undefined;
+        if (!Number.isFinite(pos) || pos < 0) return undefined;
+        const leader = attribute(tab, 'leader').toLowerCase();
+        return {
+          posPt: pos / 20,
+          align: val as 'left' | 'right' | 'center' | 'decimal' | 'bar',
+          ...(['dot', 'hyphen', 'underscore'].includes(leader) ? { leader } : {})
+        };
+      })
+      .filter(
+        (
+          stop
+        ): stop is {
+          posPt: number;
+          align: 'left' | 'right' | 'center' | 'decimal' | 'bar';
+          leader?: 'dot' | 'hyphen' | 'underscore';
+        } => stop !== undefined
+      )
+      .slice(0, 64);
+    if (stops.length) format['tabStops'] = stops;
+  }
   const suppressLineNumbers = child(properties, 'suppressLineNumbers');
   if (
     suppressLineNumbers &&
@@ -950,6 +985,14 @@ function paragraphView(
   };
 }
 
+/** The document background fill from `w:background/@w:color`, as #RRGGBB; absent
+ *  when the document has no page background or it is `auto`. */
+function documentBackground(root: XmlElement): string | undefined {
+  const background = directChildren(root, WORD, 'background')[0];
+  const color = background ? attribute(background, 'color').toLowerCase() : '';
+  return /^[0-9a-f]{6}$/.test(color) ? `#${color.toUpperCase()}` : undefined;
+}
+
 function pageLayout(body: XmlElement): Record<string, unknown> {
   const view: Record<string, unknown> = {
     pageSize: 'A4',
@@ -984,15 +1027,63 @@ function pageLayout(body: XmlElement): Record<string, unknown> {
       ['marginTopPt', 'top'],
       ['marginBottomPt', 'bottom'],
       ['marginLeftPt', 'left'],
-      ['marginRightPt', 'right']
+      ['marginRightPt', 'right'],
+      ['headerDistancePt', 'header'],
+      ['footerDistancePt', 'footer']
     ] as const) {
       const value = Number(attribute(margins, name));
       if (Number.isFinite(value) && attribute(margins, name) !== '') view[key] = value / 20;
     }
+    // `w:gutter` is the binding allowance added to the inner margin.
+    const gutter = Number(attribute(margins, 'gutter'));
+    if (Number.isFinite(gutter) && gutter > 0 && attribute(margins, 'gutter') !== '')
+      view['gutterPt'] = gutter / 20;
   }
   const columnsNode = child(section, 'cols');
   const columnCount = Number(attribute(columnsNode ?? section, 'num'));
   view['columns'] = Number.isFinite(columnCount) && columnCount > 0 ? columnCount : 1;
+  if (margins && ['1', 'true'].includes(attribute(margins, 'mirrorMargins')))
+    view['mirrorMargins'] = true;
+  view['differentFirstPage'] = child(section, 'titlePg') !== undefined;
+  const gridNode = child(section, 'docGrid');
+  const linePitch = Number(attribute(gridNode ?? section, 'linePitch'));
+  if (gridNode && Number.isFinite(linePitch) && linePitch > 0) view['lineGridPt'] = linePitch / 20;
+  const columnSpace = Number(attribute(columnsNode ?? section, 'space'));
+  if (columnsNode && Number.isFinite(columnSpace) && columnSpace >= 0)
+    view['columnSpacePt'] = columnSpace / 20;
+  // `w:pgNumType` sets the page-number format and the first number for the
+  // section's PAGE fields.
+  const pageNumberType = child(section, 'pgNumType');
+  if (pageNumberType) {
+    const format = attribute(pageNumberType, 'fmt');
+    if (['decimal', 'upperRoman', 'lowerRoman', 'upperLetter', 'lowerLetter'].includes(format))
+      view['pageNumberFormat'] = format;
+    const start = Number(attribute(pageNumberType, 'start'));
+    if (Number.isInteger(start) && start >= 1 && start <= 32767) view['pageNumberStart'] = start;
+  }
+  // `w:lnNumType` turns on line numbering for the section; its `restart`
+  // attribute chooses where the count resets.
+  const lineNumbering = child(section, 'lnNumType');
+  if (lineNumbering) {
+    view['lineNumbers'] = true;
+    const restart = attribute(lineNumbering, 'restart');
+    view['lineNumberRestart'] = ['newPage', 'newSection', 'continuous'].includes(restart)
+      ? restart
+      : 'newPage';
+  }
+  // A page border is `w:pgBorders` with a rule on all four edges; a single edge
+  // is unusual enough that only the framed page is reported.
+  const pageBorders = child(section, 'pgBorders');
+  const framed = (edge: string): boolean => {
+    const node = pageBorders ? child(pageBorders, edge) : undefined;
+    return Boolean(node) && !['nil', 'none'].includes(attribute(node!, 'val'));
+  };
+  if (pageBorders && ['top', 'left', 'bottom', 'right'].every(framed)) view['pageBorder'] = 'box';
+  // `w:vAlign` centres the section's body text vertically on the page.
+  const sectionVAlign = child(section, 'vAlign');
+  const vAlignValue = sectionVAlign ? attribute(sectionVAlign, 'val') : '';
+  if (['top', 'center', 'both', 'bottom'].includes(vAlignValue))
+    view['pageVerticalAlign'] = vAlignValue;
   return view;
 }
 
@@ -1579,8 +1670,34 @@ interface PageLayoutCommand {
     marginBottomPt?: number;
     marginLeftPt?: number;
     marginRightPt?: number;
+    /** Distance from the page edge to the header in points (pgMar/@header). */
+    headerDistancePt?: number;
+    /** Distance from the page edge to the footer in points (pgMar/@footer). */
+    footerDistancePt?: number;
+    /** Binding allowance added to the inner margin in points; 0 clears it. */
+    gutterPt?: number;
     /** Text columns across the section; 1 restores a single column. */
     columns?: number;
+    /** Swap the left and right margins on facing pages (pgMar mirrorMargins). */
+    mirrorMargins?: boolean;
+    /** Use a different header and footer on the first page (titlePg). */
+    differentFirstPage?: boolean;
+    /** Line grid pitch in points (docGrid@linePitch); 0 removes the grid. */
+    lineGridPt?: number;
+    /** Space between text columns in points (w:cols/@w:space). */
+    columnSpacePt?: number;
+    /** PAGE field number format for the section. */
+    pageNumberFormat?: 'decimal' | 'upperRoman' | 'lowerRoman' | 'upperLetter' | 'lowerLetter';
+    /** First page number for the section (1–32767). */
+    pageNumberStart?: number;
+    /** Number every line of the section; false turns line numbering off. */
+    lineNumbers?: boolean;
+    /** Where line numbering restarts when lineNumbers is on. */
+    lineNumberRestart?: 'newPage' | 'newSection' | 'continuous';
+    /** Frame the whole page with a box border, or 'none' to remove it. */
+    pageBorder?: 'box' | 'none';
+    /** Vertical placement of the section's body text on the page. */
+    pageVerticalAlign?: 'top' | 'center' | 'both' | 'bottom';
   };
 }
 
@@ -1716,6 +1833,8 @@ interface ParagraphStyleCommand extends RunStyleFields {
   /** Paragraph border: 'horizontal' draws a bottom rule, 'box' frames all four
    *  edges, 'none' clears it. */
   border?: 'horizontal' | 'box' | 'none';
+  /** Paragraph border colour as #RRGGBB; applies when border draws a rule. */
+  borderColor?: string;
   /** Allow CJK punctuation to hang past the right margin (overflowPunct) and
    *  allow Latin words to break mid-word when no better line break exists
    *  (wordWrap). */
@@ -1741,6 +1860,13 @@ interface ParagraphStyleCommand extends RunStyleFields {
   paragraphShading?: string;
   /** Mirror left/right indents for facing pages (mirrorIndents). */
   mirrorIndents?: boolean;
+  /** Paragraph tab stops in points; replaces the paragraph's existing stops. An
+   *  empty array clears them. */
+  tabStops?: Array<{
+    posPt: number;
+    align: 'left' | 'right' | 'center' | 'decimal' | 'bar';
+    leader?: 'dot' | 'hyphen' | 'underscore';
+  }>;
 }
 
 interface RunStyleCommand extends RunStyleFields {
@@ -1799,6 +1925,65 @@ interface SetTableCellStyleCommand {
   background?: string;
   /** Vertical anchor of the cell's text. */
   verticalAlign?: 'top' | 'center' | 'bottom';
+  /** Hide the cell's end-of-cell mark (hideMark), e.g. for a merged banner row. */
+  hideMark?: boolean;
+  /** Shrink the cell text to fit its column width (tcFitText). */
+  fitText?: boolean;
+  /** Preferred cell width in points, written as tcPr/tcW (dxa). */
+  widthPt?: number;
+  /** True keeps the cell's text on one line, letting the column widen (tcPr noWrap). */
+  noWrap?: boolean;
+  /** Cell text inset in points, applied to all four edges (tcMar). */
+  cellMarginPt?: number;
+  /** Text flow direction inside the cell: horizontal, rotated clockwise
+   *  (top-to-bottom), or rotated counter-clockwise (bottom-to-top). */
+  textDirection?: 'lrTb' | 'tbRl' | 'btLr';
+  /** Cell border: 'box' frames all four edges, 'none' clears them. */
+  border?: 'box' | 'none';
+  /** Horizontal alignment of the cell's text (tcPr@jc). */
+  horizontalAlign?: 'left' | 'center' | 'right';
+}
+
+interface SetTableShadingCommand {
+  type: 'setTableShading';
+  /** Any paragraph inside the table; the command edits the owning table. */
+  blockId: string;
+  /** Table fill as #RRGGBB, or 'none' to clear it. */
+  background: string;
+}
+
+interface SetTableAutofitCommand {
+  type: 'setTableAutofit';
+  /** Any paragraph inside the table; the command edits the owning table. */
+  blockId: string;
+  /** True lets Word size columns to their content; false fixes the grid. */
+  autofit: boolean;
+}
+
+interface SetTableLayoutCommand {
+  type: 'setTableLayout';
+  /** Any paragraph inside the table; the command edits the owning table. */
+  blockId: string;
+  /** Table alignment within the page margin (w:tblPr/w:jc). */
+  align?: 'left' | 'center' | 'right';
+  /** Table indent from the left margin in points; 0 clears it. */
+  indentPt?: number;
+}
+
+interface SetTableRowStyleCommand {
+  type: 'setTableRowStyle';
+  blockId: string;
+  /** Repeat this row as a header at the top of every page the table spans. */
+  repeatHeader?: boolean;
+  /** Keep the whole row on one page instead of letting it break. */
+  cantSplit?: boolean;
+}
+
+/** Set the whole document's page background fill (`w:background`). */
+interface SetDocumentBackgroundCommand {
+  type: 'setDocumentBackground';
+  /** Background fill as #RRGGBB, or 'none' to remove the background. */
+  color: string;
 }
 
 type WordCommand =
@@ -1810,7 +1995,12 @@ type WordCommand =
   | InsertParagraphCommand
   | InsertColumnBreakCommand
   | SetTableCellStyleCommand
+  | SetTableShadingCommand
+  | SetTableAutofitCommand
+  | SetTableLayoutCommand
+  | SetTableRowStyleCommand
   | SetTodoCommand
+  | SetDocumentBackgroundCommand
   | InsertShapeCommand
   | InsertTextBoxCommand
   | InsertTableOfContentsCommand
@@ -1831,6 +2021,26 @@ type WordCommand =
 
 function validParagraphId(value: unknown): value is string {
   return typeof value === 'string' && /^p[1-9]\d{0,9}$/.test(value);
+}
+
+/** Tab stops: a bounded array (0–64) of stops with a non-negative position in
+ *  points, a known alignment and an optional known leader. */
+function validTabStops(value: unknown): boolean {
+  if (!Array.isArray(value) || value.length > 64) return false;
+  return value.every((stop) => {
+    if (typeof stop !== 'object' || stop === null || Array.isArray(stop)) return false;
+    const item = stop as Record<string, unknown>;
+    return (
+      typeof item['posPt'] === 'number' &&
+      Number.isFinite(item['posPt']) &&
+      item['posPt'] >= 0 &&
+      item['posPt'] <= 22 * 72 &&
+      ['left', 'right', 'center', 'decimal', 'bar'].includes(item['align'] as string) &&
+      (item['leader'] === undefined ||
+        ['dot', 'hyphen', 'underscore'].includes(item['leader'] as string)) &&
+      Object.keys(item).every((key) => ['posPt', 'align', 'leader'].includes(key))
+    );
+  });
 }
 
 /** Deepest table-of-contents level; 1 is the top heading, 9 the deepest. */
@@ -2116,25 +2326,155 @@ function textCommands(raw: unknown): WordCommand[] {
       parsed.push(command as unknown as SetTodoCommand);
       continue;
     }
+    if (command['type'] === 'setDocumentBackground') {
+      const color = command['color'];
+      if (
+        Object.keys(command).some((key) => !['type', 'color'].includes(key)) ||
+        typeof color !== 'string' ||
+        !/^(#[0-9a-fA-F]{6}|none)$/.test(color)
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word document background needs color as #RRGGBB or none.'
+        );
+      parsed.push(command as unknown as SetDocumentBackgroundCommand);
+      continue;
+    }
     if (command['type'] === 'setTableCellStyle') {
       const background = command['background'];
       const verticalAlign = command['verticalAlign'];
+      const hideMark = command['hideMark'];
+      const fitText = command['fitText'];
+      const widthPt = command['widthPt'];
+      const noWrap = command['noWrap'];
+      const cellMarginPt = command['cellMarginPt'];
+      const textDirection = command['textDirection'];
+      const border = command['border'];
+      const horizontalAlign = command['horizontalAlign'];
       if (
         Object.keys(command).some(
-          (key) => !['type', 'blockId', 'background', 'verticalAlign'].includes(key)
+          (key) =>
+            ![
+              'type',
+              'blockId',
+              'background',
+              'verticalAlign',
+              'hideMark',
+              'fitText',
+              'widthPt',
+              'noWrap',
+              'cellMarginPt',
+              'textDirection',
+              'border',
+              'horizontalAlign'
+            ].includes(key)
         ) ||
         !validParagraphId(command['blockId']) ||
         (background !== undefined &&
           !(typeof background === 'string' && SHADING_VALUES.test(background))) ||
         (verticalAlign !== undefined &&
           !['top', 'center', 'bottom'].includes(verticalAlign as string)) ||
-        (background === undefined && verticalAlign === undefined)
+        (hideMark !== undefined && typeof hideMark !== 'boolean') ||
+        (fitText !== undefined && typeof fitText !== 'boolean') ||
+        (widthPt !== undefined &&
+          (typeof widthPt !== 'number' ||
+            !Number.isFinite(widthPt) ||
+            widthPt < 1 ||
+            widthPt > 1584)) ||
+        (noWrap !== undefined && typeof noWrap !== 'boolean') ||
+        (cellMarginPt !== undefined &&
+          (typeof cellMarginPt !== 'number' ||
+            !Number.isFinite(cellMarginPt) ||
+            cellMarginPt < 0 ||
+            cellMarginPt > 288)) ||
+        (textDirection !== undefined &&
+          !['lrTb', 'tbRl', 'btLr'].includes(textDirection as string)) ||
+        (border !== undefined && !['box', 'none'].includes(border as string)) ||
+        (horizontalAlign !== undefined &&
+          !['left', 'center', 'right'].includes(horizontalAlign as string)) ||
+        (background === undefined &&
+          verticalAlign === undefined &&
+          hideMark === undefined &&
+          fitText === undefined &&
+          widthPt === undefined &&
+          noWrap === undefined &&
+          cellMarginPt === undefined &&
+          textDirection === undefined &&
+          border === undefined &&
+          horizontalAlign === undefined)
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word cell style needs blockId plus background (#RRGGBB or none) and/or verticalAlign (top/center/bottom).'
+          'Word cell style needs blockId plus background (#RRGGBB or none), verticalAlign (top/center/bottom), hideMark, fitText, widthPt (1–1584 points), noWrap (boolean), cellMarginPt (0-288), textDirection (lrTb/tbRl/btLr), border (box/none) and/or horizontalAlign (left/center/right).'
         );
       parsed.push(command as unknown as SetTableCellStyleCommand);
+      continue;
+    }
+    if (command['type'] === 'setTableShading') {
+      const background = command['background'];
+      if (
+        Object.keys(command).some((key) => !['type', 'blockId', 'background'].includes(key)) ||
+        !validParagraphId(command['blockId']) ||
+        !(typeof background === 'string' && SHADING_VALUES.test(background))
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word table shading needs blockId and a background (#RRGGBB or none).'
+        );
+      parsed.push(command as unknown as SetTableShadingCommand);
+      continue;
+    }
+    if (command['type'] === 'setTableAutofit') {
+      if (
+        Object.keys(command).some((key) => !['type', 'blockId', 'autofit'].includes(key)) ||
+        !validParagraphId(command['blockId']) ||
+        typeof command['autofit'] !== 'boolean'
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word table autofit needs blockId and a boolean autofit.'
+        );
+      parsed.push(command as unknown as SetTableAutofitCommand);
+      continue;
+    }
+    if (command['type'] === 'setTableLayout') {
+      const align = command['align'];
+      const indentPt = command['indentPt'];
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'blockId', 'align', 'indentPt'].includes(key)
+        ) ||
+        !validParagraphId(command['blockId']) ||
+        (align !== undefined && !['left', 'center', 'right'].includes(align as string)) ||
+        (indentPt !== undefined &&
+          (typeof indentPt !== 'number' ||
+            !Number.isFinite(indentPt) ||
+            indentPt < 0 ||
+            indentPt > 3168)) ||
+        (align === undefined && indentPt === undefined)
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word table layout needs blockId plus align (left/center/right) and/or indentPt (0-3168).'
+        );
+      parsed.push(command as unknown as SetTableLayoutCommand);
+      continue;
+    }
+    if (command['type'] === 'setTableRowStyle') {
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'blockId', 'repeatHeader', 'cantSplit'].includes(key)
+        ) ||
+        !validParagraphId(command['blockId']) ||
+        (command['repeatHeader'] !== undefined && typeof command['repeatHeader'] !== 'boolean') ||
+        (command['cantSplit'] !== undefined && typeof command['cantSplit'] !== 'boolean') ||
+        (command['repeatHeader'] === undefined && command['cantSplit'] === undefined)
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word table row style needs blockId plus repeatHeader and/or cantSplit (booleans).'
+        );
+      parsed.push(command as unknown as SetTableRowStyleCommand);
       continue;
     }
     if (command['type'] === 'insertShape') {
@@ -2420,7 +2760,20 @@ function textCommands(raw: unknown): WordCommand[] {
               'marginBottomPt',
               'marginLeftPt',
               'marginRightPt',
-              'columns'
+              'headerDistancePt',
+              'footerDistancePt',
+              'gutterPt',
+              'columns',
+              'mirrorMargins',
+              'differentFirstPage',
+              'lineGridPt',
+              'columnSpacePt',
+              'pageNumberFormat',
+              'pageNumberStart',
+              'lineNumbers',
+              'lineNumberRestart',
+              'pageBorder',
+              'pageVerticalAlign'
             ].includes(key)
         ) ||
         (fields['pageSize'] !== undefined &&
@@ -2441,7 +2794,14 @@ function textCommands(raw: unknown): WordCommand[] {
         (fields['orientation'] !== undefined &&
           fields['orientation'] !== 'portrait' &&
           fields['orientation'] !== 'landscape') ||
-        ['marginTopPt', 'marginBottomPt', 'marginLeftPt', 'marginRightPt'].some(
+        [
+          'marginTopPt',
+          'marginBottomPt',
+          'marginLeftPt',
+          'marginRightPt',
+          'headerDistancePt',
+          'footerDistancePt'
+        ].some(
           (key) =>
             fields[key] !== undefined &&
             (typeof fields[key] !== 'number' ||
@@ -2453,7 +2813,44 @@ function textCommands(raw: unknown): WordCommand[] {
           (typeof fields['columns'] !== 'number' ||
             !Number.isInteger(fields['columns']) ||
             (fields['columns'] as number) < 1 ||
-            (fields['columns'] as number) > 9))
+            (fields['columns'] as number) > 9)) ||
+        (fields['mirrorMargins'] !== undefined && typeof fields['mirrorMargins'] !== 'boolean') ||
+        (fields['differentFirstPage'] !== undefined &&
+          typeof fields['differentFirstPage'] !== 'boolean') ||
+        (fields['lineGridPt'] !== undefined &&
+          (typeof fields['lineGridPt'] !== 'number' ||
+            !Number.isFinite(fields['lineGridPt']) ||
+            (fields['lineGridPt'] as number) < 0 ||
+            (fields['lineGridPt'] as number) > 1584)) ||
+        (fields['columnSpacePt'] !== undefined &&
+          (typeof fields['columnSpacePt'] !== 'number' ||
+            !Number.isFinite(fields['columnSpacePt']) ||
+            (fields['columnSpacePt'] as number) < 0 ||
+            (fields['columnSpacePt'] as number) > 3168)) ||
+        (fields['gutterPt'] !== undefined &&
+          (typeof fields['gutterPt'] !== 'number' ||
+            !Number.isFinite(fields['gutterPt']) ||
+            (fields['gutterPt'] as number) < 0 ||
+            (fields['gutterPt'] as number) > 288)) ||
+        (fields['pageNumberFormat'] !== undefined &&
+          !['decimal', 'upperRoman', 'lowerRoman', 'upperLetter', 'lowerLetter'].includes(
+            fields['pageNumberFormat'] as string
+          )) ||
+        (fields['pageNumberStart'] !== undefined &&
+          (typeof fields['pageNumberStart'] !== 'number' ||
+            !Number.isInteger(fields['pageNumberStart']) ||
+            (fields['pageNumberStart'] as number) < 1 ||
+            (fields['pageNumberStart'] as number) > 32767)) ||
+        (fields['lineNumbers'] !== undefined && typeof fields['lineNumbers'] !== 'boolean') ||
+        (fields['lineNumberRestart'] !== undefined &&
+          !['newPage', 'newSection', 'continuous'].includes(
+            fields['lineNumberRestart'] as string
+          )) ||
+        (fields['pageBorder'] !== undefined &&
+          fields['pageBorder'] !== 'box' &&
+          fields['pageBorder'] !== 'none') ||
+        (fields['pageVerticalAlign'] !== undefined &&
+          !['top', 'center', 'both', 'bottom'].includes(fields['pageVerticalAlign'] as string))
       )
         throw new OfficeError('operationInvalid', 'Word page layout values are invalid.');
       parsed.push(command as unknown as PageLayoutCommand);
@@ -2560,7 +2957,9 @@ function textCommands(raw: unknown): WordCommand[] {
             'paragraphShading',
             'hangingChars',
             'mirrorIndents',
-            'border'
+            'border',
+            'borderColor',
+            'tabStops'
           ]
         : ['start', 'count', 'fontLatin', 'fontEa'];
       const allowed = paragraph
@@ -2655,6 +3054,11 @@ function textCommands(raw: unknown): WordCommand[] {
               (command['hangingChars'] as number) > 20)) ||
           (command['border'] !== undefined &&
             !['horizontal', 'box', 'none'].includes(command['border'] as string)) ||
+          (command['borderColor'] !== undefined &&
+            !(
+              typeof command['borderColor'] === 'string' &&
+              /^#[0-9a-fA-F]{6}$/.test(command['borderColor'])
+            )) ||
           ['overflowPunct', 'wordWrap', 'rightToLeft'].some(
             (field) => command[field] !== undefined && typeof command[field] !== 'boolean'
           ) ||
@@ -2679,6 +3083,7 @@ function textCommands(raw: unknown): WordCommand[] {
               !/^(#[0-9a-fA-F]{6}|none)$/.test(command['paragraphShading'] as string))) ||
           (command['mirrorIndents'] !== undefined &&
             typeof command['mirrorIndents'] !== 'boolean') ||
+          (command['tabStops'] !== undefined && !validTabStops(command['tabStops'])) ||
           ![
             'style',
             'align',
@@ -2714,6 +3119,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'hangingChars',
             'mirrorIndents',
             'border',
+            'tabStops',
             'fontSizePt',
             'bold',
             'italic',
@@ -4030,21 +4436,58 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
     h: String(hTwips),
     orient: orientation
   };
-  const marginValues = Object.fromEntries(
+  const marginValues: Record<string, string> = Object.fromEntries(
     Object.entries(mTwips).map(([name, value]) => [name, String(value)])
   );
+  // Header/footer distances ride on pgMar too, but only when the command sets
+  // them; a margin-only edit must leave the existing distances untouched.
+  if (layout.headerDistancePt !== undefined)
+    marginValues['header'] = String(Math.round(layout.headerDistancePt * 20));
+  if (layout.footerDistancePt !== undefined)
+    marginValues['footer'] = String(Math.round(layout.footerDistancePt * 20));
+  // A gutter is the binding allowance; only rewrite it when the command sets it
+  // so a plain margin edit keeps whatever the file already stores.
+  if (layout.gutterPt !== undefined)
+    marginValues['gutter'] = String(Math.round(layout.gutterPt * 20));
   const section = child(body, 'sectPr');
   const prefix = section?.prefix ?? body.prefix;
   const name = (local: string): string => xmlName(prefix, local);
   const sizeXml = `<${name('pgSz')} w:w="${sizeValues.w}" w:h="${sizeValues.h}" w:orient="${sizeValues.orient}"/>`;
-  const marginXml = `<${name('pgMar')} w:top="${marginValues['top']}" w:bottom="${marginValues['bottom']}" w:left="${marginValues['left']}" w:right="${marginValues['right']}"/>`;
+  const gutterXml =
+    marginValues['gutter'] !== undefined ? ` w:gutter="${marginValues['gutter']}"` : '';
+  const mirrorAttr = layout.mirrorMargins ? ' w:mirrorMargins="1"' : '';
+  const marginXml = `<${name('pgMar')} w:top="${marginValues['top']}" w:bottom="${marginValues['bottom']}" w:left="${marginValues['left']}" w:right="${marginValues['right']}"${gutterXml}${mirrorAttr}/>`;
+  const numTypeXml =
+    layout.pageNumberFormat !== undefined || layout.pageNumberStart !== undefined
+      ? `<${name('pgNumType')}${
+          layout.pageNumberFormat !== undefined ? ` w:fmt="${layout.pageNumberFormat}"` : ''
+        }${layout.pageNumberStart !== undefined ? ` w:start="${layout.pageNumberStart}"` : ''}/>`
+      : '';
+  const lineXml =
+    layout.lineNumbers === true
+      ? `<${name('lnNumType')} w:countBy="1" w:restart="${layout.lineNumberRestart ?? 'newPage'}" w:distance="360"/>`
+      : '';
+  const borderXml =
+    layout.pageBorder === 'box'
+      ? `<${name('pgBorders')} w:offsetFrom="page">${['top', 'left', 'bottom', 'right']
+          .map((edge) => `<${name(edge)} w:val="single" w:sz="4" w:space="24" w:color="auto"/>`)
+          .join('')}</${name('pgBorders')}>`
+      : '';
+  const vAlignXml =
+    layout.pageVerticalAlign && layout.pageVerticalAlign !== 'top'
+      ? `<${name('vAlign')} w:val="${layout.pageVerticalAlign}"/>`
+      : '';
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const colsXml =
+    layout.columns !== undefined || layout.columnSpacePt !== undefined
+      ? `<${name('cols')}${layout.columns !== undefined ? ` w:num="${layout.columns}"` : ''}${layout.columnSpacePt !== undefined ? ` w:space="${Math.round(layout.columnSpacePt * 20)}"` : ''}/>`
+      : '';
   if (!section)
     return insertAt(
       documentPart,
       body,
       undefined,
-      `<${name('sectPr')}>${sizeXml}${marginXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}</${name('sectPr')}>`
+      `<${name('sectPr')}>${layout.differentFirstPage ? `<${name('titlePg')}/>` : ''}${sizeXml}${marginXml}${numTypeXml}${lineXml}${borderXml}${colsXml}${vAlignXml}</${name('sectPr')}>`
     );
   const size = child(section, 'pgSz');
   const margin = child(section, 'pgMar');
@@ -4057,7 +4500,7 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
       start: section.openEnd - 2,
       end: section.openEnd,
       bytes: encode(
-        `>${sizeXml}${marginXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}</${section.rawName}>`
+        `>${sizeXml}${marginXml}${numTypeXml}${lineXml}${borderXml}${colsXml}${vAlignXml}</${section.rawName}>`
       )
     });
   } else {
@@ -4070,16 +4513,71 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
       patches.push({ start: offset, end: offset, bytes: encode(marginXml) });
     }
   }
-  if (layout.columns !== undefined && documentPart[section.openEnd - 2] !== 47) {
+  if (layout.differentFirstPage !== undefined) {
+    const titlePg = child(section, 'titlePg');
+    if (layout.differentFirstPage && !titlePg) {
+      // titlePg precedes pgSz in CT_SectPr; insert it right before the page size.
+      const offset = size?.start ?? margin?.start ?? section.closeStart;
+      patches.push({ start: offset, end: offset, bytes: encode(`<${name('titlePg')}/>`) });
+    } else if (!layout.differentFirstPage && titlePg) {
+      patches.push({ start: titlePg.start, end: titlePg.end, bytes: encode('') });
+    }
+  }
+  if (
+    (layout.pageNumberFormat !== undefined || layout.pageNumberStart !== undefined) &&
+    documentPart[section.openEnd - 2] !== 47
+  ) {
+    const existing = directChildren(section, WORD, 'pgNumType');
+    if (existing.length > 1)
+      throw new OfficeError('packageInvalid', 'Word section has multiple page number types.');
+    const current = existing[0];
+    if (current) {
+      // Preserve the attribute the command did not set (format or start).
+      const fmt = layout.pageNumberFormat ?? attribute(current, 'fmt') ?? '';
+      const start = layout.pageNumberStart ?? Number(attribute(current, 'start'));
+      const merged = `<${current.rawName}${fmt ? ` w:fmt="${fmt}"` : ''}${
+        Number.isInteger(start) && start >= 1 ? ` w:start="${start}"` : ''
+      }/>`;
+      patches.push({ start: current.start, end: current.end, bytes: encode(merged) });
+    } else {
+      // CT_SectPr order: pgNumType follows pgMar and precedes cols.
+      const offset = child(section, 'cols')?.start ?? section.closeStart;
+      patches.push({ start: offset, end: offset, bytes: encode(numTypeXml) });
+    }
+  }
+  if (layout.pageBorder !== undefined && documentPart[section.openEnd - 2] !== 47) {
+    const borders = directChildren(section, WORD, 'pgBorders');
+    if (borders.length > 1)
+      throw new OfficeError('packageInvalid', 'Word section has multiple page borders.');
+    const current = borders[0];
+    if (layout.pageBorder === 'none') {
+      if (current) patches.push({ start: current.start, end: current.end, bytes: encode('') });
+    } else if (current) {
+      // Rewrite every edge to a single rule in case one was cleared.
+      patches.push({ start: current.start, end: current.end, bytes: encode(borderXml) });
+    } else {
+      // CT_SectPr: pgBorders follows pgMar and precedes cols.
+      const offset = child(section, 'cols')?.start ?? section.closeStart;
+      patches.push({ start: offset, end: offset, bytes: encode(borderXml) });
+    }
+  }
+  if (
+    (layout.columns !== undefined || layout.columnSpacePt !== undefined) &&
+    documentPart[section.openEnd - 2] !== 47
+  ) {
     const cols = child(section, 'cols');
     if (!cols)
       patches.push({
         start: section.closeStart,
         end: section.closeStart,
-        bytes: encode(`<${name('cols')} w:num="${layout.columns}"/>`)
+        bytes: encode(colsXml)
       });
     else {
-      patches.push(...pageAttributePatches(documentPart, cols, { num: String(layout.columns) }));
+      const values: Record<string, string> = {};
+      if (layout.columns !== undefined) values['num'] = String(layout.columns);
+      if (layout.columnSpacePt !== undefined)
+        values['space'] = String(Math.round(layout.columnSpacePt * 20));
+      patches.push(...pageAttributePatches(documentPart, cols, values));
       // CT_Cols: `num` counts the columns while each `w:col` pins one column's
       // width. A themed section ships a single `w:col` sized to the whole text
       // width; raising `num` to 2 would leave column 1 taking all of it and
@@ -4087,10 +4585,78 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
       // nothing. Drop the explicit widths whenever they no longer match the
       // requested count and let Word divide the text width evenly.
       const widths = directChildren(cols, WORD, 'col');
-      if (widths.length !== layout.columns)
+      if (layout.columns !== undefined && widths.length !== layout.columns)
         patches.push(
           ...widths.map((width) => ({ start: width.start, end: width.end, bytes: encode('') }))
         );
+    }
+  }
+  if (layout.mirrorMargins !== undefined && documentPart[section.openEnd - 2] !== 47 && margin) {
+    const mirror = margin.attrs.find(
+      (item) => item.ns === WORD && item.localName === 'mirrorMargins'
+    );
+    if (layout.mirrorMargins) {
+      if (!mirror) {
+        const offset = insertionOffset(documentPart, margin);
+        patches.push({ start: offset, end: offset, bytes: encode(' w:mirrorMargins="1"') });
+      } else if (mirror.value !== '1') {
+        patches.push({ start: mirror.valueStart, end: mirror.valueEnd, bytes: encode('1') });
+      }
+    } else if (mirror) {
+      // Drop the whole attribute, including the leading whitespace.
+      const start = documentPart.subarray(margin.start, mirror.valueStart).lastIndexOf(0x20);
+      const attributeStart = start >= 0 ? margin.start + start : mirror.valueStart;
+      const attributeEnd =
+        documentPart[mirror.valueEnd] === 0x22 ? mirror.valueEnd + 1 : mirror.valueEnd;
+      patches.push({ start: attributeStart, end: attributeEnd, bytes: encode('') });
+    }
+  }
+  // docGrid follows cols in CT_SectPr. lineGridPt 0 removes the grid; a
+  // positive pitch writes a line grid of that spacing.
+  if (layout.lineGridPt !== undefined && documentPart[section.openEnd - 2] !== 47) {
+    const grid = child(section, 'docGrid');
+    if (layout.lineGridPt === 0) {
+      if (grid) patches.push({ start: grid.start, end: grid.end, bytes: encode('') });
+    } else {
+      const pitch = String(Math.round(layout.lineGridPt * 20));
+      if (grid) patches.push(...pageAttributePatches(documentPart, grid, { linePitch: pitch }));
+      else
+        patches.push({
+          start: section.closeStart,
+          end: section.closeStart,
+          bytes: encode(`<${name('docGrid')} w:type="lines" w:linePitch="${pitch}"/>`)
+        });
+    }
+  }
+  if (layout.lineNumbers !== undefined && documentPart[section.openEnd - 2] !== 47) {
+    const existing = directChildren(section, WORD, 'lnNumType');
+    if (existing.length > 1)
+      throw new OfficeError('packageInvalid', 'Word section has multiple line numbering settings.');
+    const current = existing[0];
+    if (layout.lineNumbers === false) {
+      if (current) patches.push({ start: current.start, end: current.end, bytes: encode('') });
+    } else if (current) {
+      patches.push({ start: current.start, end: current.end, bytes: encode(lineXml) });
+    } else {
+      // CT_SectPr order: lnNumType follows pgMar and precedes cols.
+      const offset = child(section, 'cols')?.start ?? section.closeStart;
+      patches.push({ start: offset, end: offset, bytes: encode(lineXml) });
+    }
+  }
+  if (layout.pageVerticalAlign !== undefined && documentPart[section.openEnd - 2] !== 47) {
+    const existing = directChildren(section, WORD, 'vAlign');
+    if (existing.length > 1)
+      throw new OfficeError('packageInvalid', 'Word section has multiple vertical alignments.');
+    const current = existing[0];
+    if (layout.pageVerticalAlign === 'top') {
+      // `top` is the default; drop the element so the section stays clean.
+      if (current) patches.push({ start: current.start, end: current.end, bytes: encode('') });
+    } else {
+      const markup = `<${name('vAlign')} w:val="${layout.pageVerticalAlign}"/>`;
+      if (current) patches.push({ start: current.start, end: current.end, bytes: encode(markup) });
+      // CT_SectPr: vAlign is the last property, before the closing tag.
+      else
+        patches.push({ start: section.closeStart, end: section.closeStart, bytes: encode(markup) });
     }
   }
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
@@ -4737,6 +5303,7 @@ const PARAGRAPH_PROPERTY_ORDER = [
   'overflowPunct',
   'bidi',
   'shd',
+  'tabs',
   'spacing',
   'contextualSpacing',
   'ind',
@@ -4989,7 +5556,7 @@ function wordPropertyPatches(
 function propertyContainerPatches(
   documentPart: Uint8Array,
   owner: XmlElement,
-  containerName: 'pPr' | 'rPr' | 'tcPr',
+  containerName: 'pPr' | 'rPr' | 'tcPr' | 'tblPr' | 'trPr',
   properties: WordProperty[],
   order: string[],
   root?: XmlElement
@@ -5184,8 +5751,16 @@ function runStyleProperties(
 /** A paragraph border element. `horizontal` draws the Word horizontal line as a
  *  single bottom border and `none` clears that bottom border; both leave any
  *  other edges untouched. `box` frames all four edges with a single rule. */
-function paragraphBorderProperty(border: 'horizontal' | 'box' | 'none'): WordProperty {
-  const rule = { val: 'single', sz: '6', space: '1', color: 'auto' };
+function paragraphBorderProperty(
+  border: 'horizontal' | 'box' | 'none',
+  color?: string
+): WordProperty {
+  const rule = {
+    val: 'single',
+    sz: '6',
+    space: '1',
+    color: color ? color.replace(/^#/, '').toUpperCase() : 'auto'
+  };
   const cleared = { val: 'none', sz: '0', space: '0', color: 'auto' };
   if (border === 'box')
     return {
@@ -5231,7 +5806,8 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
     });
   if (command.snapToGrid !== undefined)
     properties.push({ localName: 'snapToGrid', values: { val: command.snapToGrid ? '1' : '0' } });
-  if (command.border !== undefined) properties.push(paragraphBorderProperty(command.border));
+  if (command.border !== undefined)
+    properties.push(paragraphBorderProperty(command.border, command.borderColor));
   for (const [key, name] of [
     ['overflowPunct', 'overflowPunct'],
     ['wordWrap', 'wordWrap']
@@ -5251,6 +5827,22 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
       localName: 'shd',
       values: { val: 'clear', color: 'auto', fill }
     });
+  }
+  if (command.tabStops !== undefined) {
+    if (command.tabStops.length === 0) properties.push({ localName: 'tabs', remove: true });
+    else
+      properties.push({
+        localName: 'tabs',
+        values: {},
+        children: command.tabStops.map((stop) => ({
+          localName: 'tab',
+          values: {
+            val: stop.align,
+            pos: String(Math.round(stop.posPt * 20)),
+            ...(stop.leader ? { leader: stop.leader } : {})
+          }
+        }))
+      });
   }
   const spacing: Record<string, string> = {};
   if (command.lineSpacingPt !== undefined && command.lineSpacingRule !== undefined) {
@@ -5766,6 +6358,52 @@ const TCPR_PROPERTY_ORDER = [
   'tcPrChange'
 ];
 
+/** Set or remove the document page background. `w:background` is the first
+ *  child of `w:document`, before `w:body`; the fill is `@w:color`. */
+function applyDocumentBackground(
+  documentPart: Uint8Array,
+  command: SetDocumentBackgroundCommand
+): Uint8Array {
+  const root = parseXml(documentPart);
+  if (root.ns !== WORD || root.localName !== 'document')
+    throw new OfficeError('packageInvalid', 'Word document root is invalid.');
+  const existing = directChildren(root, WORD, 'background');
+  if (existing.length > 1)
+    throw new OfficeError('packageInvalid', 'Word document has multiple backgrounds.');
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const current = existing[0];
+  if (command.color === 'none') {
+    if (!current) return documentPart;
+    return applyBytePatches(documentPart, [
+      { start: current.start, end: current.end, bytes: new Uint8Array() }
+    ]);
+  }
+  const color = command.color.slice(1).toUpperCase();
+  if (current) {
+    const colorAttr = current.attrs.find((item) => item.ns === WORD && item.localName === 'color');
+    if (colorAttr)
+      return applyBytePatches(documentPart, [
+        { start: colorAttr.valueStart, end: colorAttr.valueEnd, bytes: encode(color) }
+      ]);
+    const offset = insertionOffset(documentPart, current);
+    const prefix = current.prefix || root.prefix || 'w';
+    return applyBytePatches(documentPart, [
+      { start: offset, end: offset, bytes: encode(` ${prefix}:color="${color}"`) }
+    ]);
+  }
+  // `w:background` is the first child of `w:document`, before `w:body`.
+  const prefix =
+    root.prefix ||
+    root.attrs
+      .find((item) => item.rawName.startsWith('xmlns:') && item.value === WORD)
+      ?.rawName.slice(6);
+  if (!prefix) throw new OfficeError('packageInvalid', 'Word namespace prefix is missing.');
+  const body = child(root, 'body');
+  const offset = body ? body.start : root.openEnd;
+  const markup = `<${prefix}:background ${prefix}:color="${color}"/>`;
+  return applyBytePatches(documentPart, [{ start: offset, end: offset, bytes: encode(markup) }]);
+}
+
 function applyTableCellStyle(
   documentPart: Uint8Array,
   command: SetTableCellStyleCommand
@@ -5790,12 +6428,246 @@ function applyTableCellStyle(
   }
   if (command.verticalAlign !== undefined)
     properties.push({ localName: 'vAlign', values: { val: command.verticalAlign } });
+  if (command.hideMark !== undefined)
+    properties.push(
+      command.hideMark
+        ? { localName: 'hideMark', values: { val: '1' } }
+        : { localName: 'hideMark', remove: true }
+    );
+  if (command.fitText !== undefined)
+    properties.push(
+      command.fitText
+        ? { localName: 'tcFitText', values: { val: '1' } }
+        : { localName: 'tcFitText', remove: true }
+    );
+  if (command.widthPt !== undefined)
+    properties.push({
+      localName: 'tcW',
+      values: { w: String(Math.round(command.widthPt * 20)), type: 'dxa' }
+    });
+  // noWrap is an on/off element; false removes it so the cell wraps again.
+  if (command.noWrap === true) properties.push({ localName: 'noWrap', values: { val: '1' } });
+  else if (command.noWrap === false) properties.push({ localName: 'noWrap', remove: true });
+  if (command.cellMarginPt !== undefined) {
+    const twips = String(Math.round(command.cellMarginPt * 20));
+    const edge = { w: twips, type: 'dxa' };
+    properties.push({
+      localName: 'tcMar',
+      values: {},
+      children: (['top', 'left', 'bottom', 'right'] as const).map((name) => ({
+        localName: name,
+        values: edge
+      }))
+    });
+  }
+  if (command.textDirection !== undefined)
+    properties.push({ localName: 'textDirection', values: { val: command.textDirection } });
+  if (command.border !== undefined) {
+    if (command.border === 'none') properties.push({ localName: 'tcBorders', remove: true });
+    else
+      properties.push({
+        localName: 'tcBorders',
+        values: {},
+        children: ['top', 'left', 'bottom', 'right'].map((edge) => ({
+          localName: edge,
+          values: { val: 'single', sz: '4', space: '0', color: 'auto' }
+        }))
+      });
+  }
   const patches = propertyContainerPatches(
     documentPart,
     cell,
     'tcPr',
     properties,
     TCPR_PROPERTY_ORDER,
+    root
+  );
+  // Horizontal alignment is a paragraph property (w:jc), so apply it to every
+  // paragraph in the cell.
+  if (command.horizontalAlign !== undefined) {
+    for (const cellParagraph of directChildren(cell, WORD, 'p'))
+      patches.push(
+        ...propertyContainerPatches(
+          documentPart,
+          cellParagraph,
+          'pPr',
+          [{ localName: 'jc', values: { val: command.horizontalAlign } }],
+          PARAGRAPH_PROPERTY_ORDER,
+          root
+        )
+      );
+  }
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
+/** CT_TblPr child order; `jc`/`tblInd` follow `tblW`, `shd` and `tblLayout` follow `tblBorders`. */
+const TBLPR_PROPERTY_ORDER = [
+  'tblStyle',
+  'tblpPr',
+  'tblOverlap',
+  'bidiVisual',
+  'tblStyleRowBandSize',
+  'tblStyleColBandSize',
+  'tblW',
+  'jc',
+  'tblCellSpacing',
+  'tblInd',
+  'tblBorders',
+  'shd',
+  'tblLayout',
+  'tblCellMar',
+  'tblLook'
+];
+
+function applyTableShading(documentPart: Uint8Array, command: SetTableShadingCommand): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  let table: XmlElement | undefined;
+  for (let node: XmlElement | undefined = paragraph; node; node = parentOf(root, node)) {
+    if (node.ns === WORD && node.localName === 'tbl') {
+      table = node;
+      break;
+    }
+  }
+  if (!table)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table shading requires a paragraph inside a Word table.'
+    );
+  const properties: WordProperty[] =
+    command.background === 'none'
+      ? [{ localName: 'shd', remove: true }]
+      : [
+          {
+            localName: 'shd',
+            values: { val: 'clear', color: 'auto', fill: command.background.slice(1).toUpperCase() }
+          }
+        ];
+  const patches = propertyContainerPatches(
+    documentPart,
+    table,
+    'tblPr',
+    properties,
+    TBLPR_PROPERTY_ORDER,
+    root
+  );
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
+function applyTableAutofit(documentPart: Uint8Array, command: SetTableAutofitCommand): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  let table: XmlElement | undefined;
+  for (let node: XmlElement | undefined = paragraph; node; node = parentOf(root, node)) {
+    if (node.ns === WORD && node.localName === 'tbl') {
+      table = node;
+      break;
+    }
+  }
+  if (!table)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table autofit requires a paragraph inside a Word table.'
+    );
+  const properties: WordProperty[] = [
+    { localName: 'tblLayout', values: { type: command.autofit ? 'autofit' : 'fixed' } }
+  ];
+  const patches = propertyContainerPatches(
+    documentPart,
+    table,
+    'tblPr',
+    properties,
+    TBLPR_PROPERTY_ORDER,
+    root
+  );
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
+function applyTableLayout(documentPart: Uint8Array, command: SetTableLayoutCommand): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  let table: XmlElement | undefined;
+  for (let node: XmlElement | undefined = paragraph; node; node = parentOf(root, node)) {
+    if (node.ns === WORD && node.localName === 'tbl') {
+      table = node;
+      break;
+    }
+  }
+  if (!table)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table layout requires a paragraph inside a Word table.'
+    );
+  const properties: WordProperty[] = [];
+  if (command.align !== undefined)
+    properties.push({ localName: 'jc', values: { val: command.align } });
+  if (command.indentPt !== undefined) {
+    if (command.indentPt === 0) properties.push({ localName: 'tblInd', remove: true });
+    else
+      properties.push({
+        localName: 'tblInd',
+        values: { w: String(Math.round(command.indentPt * 20)), type: 'dxa' }
+      });
+  }
+  const patches = propertyContainerPatches(
+    documentPart,
+    table,
+    'tblPr',
+    properties,
+    TBLPR_PROPERTY_ORDER,
+    root
+  );
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
+/** CT_TrPr child order; `cantSplit` and `tblHeader` precede `trHeight`. */
+const TRPR_PROPERTY_ORDER = [
+  'cnfStyle',
+  'divId',
+  'gridBefore',
+  'gridAfter',
+  'cantSplit',
+  'trHeight',
+  'tblHeader',
+  'tblCellSpacing',
+  'jc',
+  'hidden',
+  'ins',
+  'del',
+  'trPrChange'
+];
+
+function applyTableRowStyle(
+  documentPart: Uint8Array,
+  command: SetTableRowStyleCommand
+): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  const cell = parentOf(root, paragraph);
+  const row = cell && parentOf(root, cell);
+  if (
+    !cell ||
+    cell.ns !== WORD ||
+    cell.localName !== 'tc' ||
+    !row ||
+    row.ns !== WORD ||
+    row.localName !== 'tr'
+  )
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table row style requires a paragraph directly inside a Word table cell.'
+    );
+  const properties: WordProperty[] = [];
+  for (const [key, name] of [
+    ['repeatHeader', 'tblHeader'],
+    ['cantSplit', 'cantSplit']
+  ] as const) {
+    const value = command[key];
+    if (value !== undefined)
+      properties.push({ localName: name, values: { val: value ? '1' : '0' } });
+  }
+  const patches = propertyContainerPatches(
+    documentPart,
+    row,
+    'trPr',
+    properties,
+    TRPR_PROPERTY_ORDER,
     root
   );
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
@@ -6576,6 +7448,7 @@ export class DocxFormatEngine {
         'insertParagraph',
         'insertColumnBreak',
         'setTodo',
+        'setDocumentBackground',
         'insertShape',
         'insertTextBox',
         'splitParagraph',
@@ -6585,6 +7458,10 @@ export class DocxFormatEngine {
         'replaceParagraphRange',
         'insertTable',
         'setTableCellStyle',
+        'setTableShading',
+        'setTableAutofit',
+        'setTableLayout',
+        'setTableRowStyle',
         'insertCaption',
         'insertTableOfContents',
         'updateTableOfContents',
@@ -6630,6 +7507,17 @@ export class DocxFormatEngine {
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             present: { type: 'boolean' },
             checked: { type: 'boolean' }
+          }
+        },
+        setDocumentBackground: {
+          type: 'object',
+          required: ['type', 'color'],
+          additionalProperties: false,
+          description:
+            'Set the whole document page background fill (w:background@color). color is #RRGGBB, or none to remove the background.',
+          properties: {
+            type: { const: 'setDocumentBackground' },
+            color: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' }
           }
         },
         insertShape: {
@@ -6769,7 +7657,7 @@ export class DocxFormatEngine {
           required: ['type', 'pageLayout'],
           additionalProperties: false,
           description:
-            'Update section page size, orientation, margins (points) and columns. Supply either pageSize ("A4" or "Letter") or both widthPt and heightPt (7.2–1584 pt, 0.1–22 in), never both. Margins must be 0–288 pt and leave more than 36 pt of content width and height. Dimensions are swapped when needed to match orientation.',
+            'Update section page size, orientation, margins (points), header/footer distances, gutter, columns, line grid, page numbering, line numbering, page border and vertical text alignment. Supply either pageSize ("A4" or "Letter") or both widthPt and heightPt (7.2–1584 pt, 0.1–22 in), never both. Margins, headerDistancePt and footerDistancePt must be 0–288 pt and margins must leave more than 36 pt of content width and height. Dimensions are swapped when needed to match orientation. gutterPt adds a binding allowance to the inner margin (0–288 pt; 0 clears it). columnSpacePt is the gap between text columns (0–3168 pt). lineGridPt sets the document line grid pitch in points (0 removes the grid). pageNumberFormat sets the PAGE field format (decimal, upperRoman, lowerRoman, upperLetter, lowerLetter); pageNumberStart sets the first page number (1–32767). lineNumbers=true numbers every line of the section; lineNumberRestart picks where the count resets (newPage, newSection, continuous). pageBorder="box" frames the whole page; "none" removes it. pageVerticalAlign places the body text: top (default), center, bottom or both (justified).',
           properties: {
             type: { const: 'setPageLayout' },
             pageLayout: {
@@ -6803,7 +7691,29 @@ export class DocxFormatEngine {
                 marginBottomPt: { type: 'number', minimum: 0, maximum: 288 },
                 marginLeftPt: { type: 'number', minimum: 0, maximum: 288 },
                 marginRightPt: { type: 'number', minimum: 0, maximum: 288 },
-                columns: { type: 'integer', minimum: 1, maximum: 9 }
+                headerDistancePt: { type: 'number', minimum: 0, maximum: 288 },
+                footerDistancePt: { type: 'number', minimum: 0, maximum: 288 },
+                gutterPt: { type: 'number', minimum: 0, maximum: 288 },
+                columns: { type: 'integer', minimum: 1, maximum: 9 },
+                mirrorMargins: { type: 'boolean' },
+                lineGridPt: { type: 'number', minimum: 0, maximum: 1584 },
+                columnSpacePt: { type: 'number', minimum: 0, maximum: 3168 },
+                pageNumberFormat: {
+                  type: 'string',
+                  enum: ['decimal', 'upperRoman', 'lowerRoman', 'upperLetter', 'lowerLetter']
+                },
+                pageNumberStart: { type: 'integer', minimum: 1, maximum: 32767 },
+                lineNumbers: { type: 'boolean' },
+                lineNumberRestart: {
+                  type: 'string',
+                  enum: ['newPage', 'newSection', 'continuous']
+                },
+                pageBorder: { type: 'string', enum: ['box', 'none'] },
+                pageVerticalAlign: {
+                  type: 'string',
+                  enum: ['top', 'center', 'both', 'bottom']
+                },
+                differentFirstPage: { type: 'boolean' }
               }
             }
           }
@@ -6946,12 +7856,70 @@ export class DocxFormatEngine {
           required: ['type', 'blockId'],
           additionalProperties: false,
           description:
-            'Fill or vertically align the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom. Supply at least one of them. The block must be a paragraph directly inside a table cell, not a body paragraph.',
+            'Style the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom; hideMark true hides the cell end-of-cell mark, false shows it; fitText true shrinks the cell text to fit the column width, false clears it; widthPt is the preferred cell width in points (1–1584); noWrap keeps the text on one line; cellMarginPt is the inner margin on every edge in points (0 to 288); textDirection is lrTb (horizontal), tbRl (rotated clockwise) or btLr (rotated counter-clockwise); border is box (single line on all four edges) or none to clear them; horizontalAlign is left, center or right (sets every paragraph in the cell). Supply at least one. The block must be a paragraph directly inside a table cell, not a body paragraph.',
           properties: {
             type: { const: 'setTableCellStyle' },
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             background: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
-            verticalAlign: { type: 'string', enum: ['top', 'center', 'bottom'] }
+            verticalAlign: { type: 'string', enum: ['top', 'center', 'bottom'] },
+            hideMark: { type: 'boolean' },
+            fitText: { type: 'boolean' },
+            widthPt: { type: 'number', minimum: 1, maximum: 1584 },
+            noWrap: { type: 'boolean' },
+            cellMarginPt: { type: 'number', minimum: 0, maximum: 288 },
+            textDirection: { type: 'string', enum: ['lrTb', 'tbRl', 'btLr'] },
+            border: { type: 'string', enum: ['box', 'none'] },
+            horizontalAlign: { type: 'string', enum: ['left', 'center', 'right'] }
+          }
+        },
+        setTableShading: {
+          type: 'object',
+          required: ['type', 'blockId', 'background'],
+          additionalProperties: false,
+          description:
+            'Fill the Word table that contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the table fill (w:tblPr/w:shd). The block must be a paragraph inside a table.',
+          properties: {
+            type: { const: 'setTableShading' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            background: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' }
+          }
+        },
+        setTableAutofit: {
+          type: 'object',
+          required: ['type', 'blockId', 'autofit'],
+          additionalProperties: false,
+          description:
+            'Size the columns of the Word table that contains blockId (a paragraph inside a table) to their content. autofit=true writes tblLayout=autofit; autofit=false fixes the grid (tblLayout=fixed). The block must be a paragraph inside a table.',
+          properties: {
+            type: { const: 'setTableAutofit' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            autofit: { type: 'boolean' }
+          }
+        },
+        setTableLayout: {
+          type: 'object',
+          required: ['type', 'blockId'],
+          additionalProperties: false,
+          description:
+            'Align or indent the Word table that contains blockId (a paragraph inside a table). align places the table left, center or right within the page margin (w:tblPr/w:jc); indentPt sets the left indent from the margin in points (0 to 3168, 0 clears it). Supply at least one. The block must be a paragraph inside a table.',
+          properties: {
+            type: { const: 'setTableLayout' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            align: { type: 'string', enum: ['left', 'center', 'right'] },
+            indentPt: { type: 'number', minimum: 0, maximum: 3168 }
+          }
+        },
+        setTableRowStyle: {
+          type: 'object',
+          required: ['type', 'blockId'],
+          additionalProperties: false,
+          description:
+            'Set page behaviour on the Word table row that contains blockId (a paragraph inside a table cell). repeatHeader=true repeats this row as a header at the top of every page the table spans (tblHeader); cantSplit=true keeps the whole row on one page (cantSplit). Supply at least one boolean. The block must be a paragraph directly inside a table cell.',
+          properties: {
+            type: { const: 'setTableRowStyle' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            repeatHeader: { type: 'boolean' },
+            cantSplit: { type: 'boolean' }
           }
         },
         setParagraphStyle: {
@@ -7008,6 +7976,28 @@ export class DocxFormatEngine {
               enum: ['horizontal', 'box', 'none'],
               description:
                 'Paragraph border: horizontal draws a Word horizontal line (bottom only), box frames all four edges, none clears the bottom border.'
+            },
+            borderColor: {
+              type: 'string',
+              pattern: '^#[0-9a-fA-F]{6}$',
+              description:
+                'Paragraph border colour as #RRGGBB. Applies when border also draws a rule.'
+            },
+            tabStops: {
+              type: 'array',
+              maxItems: 64,
+              description:
+                'Tab stops in points; replaces the paragraph stops. Each is {posPt, align (left/right/center/decimal/bar), leader? (dot/hyphen/underscore)}. An empty array clears them.',
+              items: {
+                type: 'object',
+                required: ['posPt', 'align'],
+                additionalProperties: false,
+                properties: {
+                  posPt: { type: 'number', minimum: 0, maximum: 1584 },
+                  align: { type: 'string', enum: ['left', 'right', 'center', 'decimal', 'bar'] },
+                  leader: { type: 'string', enum: ['dot', 'hyphen', 'underscore'] }
+                }
+              }
             },
             charSpacingPt: { type: 'number', minimum: -10, maximum: 100 },
             fontSizePt: { type: 'number', minimum: 1, maximum: 400, multipleOf: 0.5 },
@@ -7482,6 +8472,10 @@ export class DocxFormatEngine {
         documentPart = applyTodo(documentPart, command);
         continue;
       }
+      if (command.type === 'setDocumentBackground') {
+        documentPart = applyDocumentBackground(documentPart, command);
+        continue;
+      }
       if (command.type === 'insertShape') {
         documentPart = applyShape(documentPart, command);
         continue;
@@ -7521,6 +8515,22 @@ export class DocxFormatEngine {
       }
       if (command.type === 'setTableCellStyle') {
         documentPart = applyTableCellStyle(documentPart, command);
+        continue;
+      }
+      if (command.type === 'setTableShading') {
+        documentPart = applyTableShading(documentPart, command);
+        continue;
+      }
+      if (command.type === 'setTableAutofit') {
+        documentPart = applyTableAutofit(documentPart, command);
+        continue;
+      }
+      if (command.type === 'setTableLayout') {
+        documentPart = applyTableLayout(documentPart, command);
+        continue;
+      }
+      if (command.type === 'setTableRowStyle') {
+        documentPart = applyTableRowStyle(documentPart, command);
         continue;
       }
       if (command.type === 'setParagraphList') {
@@ -7868,6 +8878,7 @@ export class DocxFormatEngine {
           notes: wordNotes(archive),
           styles,
           pageLayout: pageLayout(body),
+          ...(documentBackground(root) ? { documentBackground: documentBackground(root) } : {}),
           statistics: { paragraphs, tables, characters },
           issues: wordIssues(body, scopes),
           styleParts: archive.styleDigests(),

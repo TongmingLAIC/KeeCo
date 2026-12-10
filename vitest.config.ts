@@ -188,7 +188,10 @@ export default defineConfig({
           include: [
             'tests/**/*.test.ts',
             ...(process.env.KEECO_CI_PLUGIN_TEST_EXCLUDES === undefined
-              ? ['packages/plugins/src/modules/*/tests/**/*.test.ts']
+              ? [
+                'packages/plugins/src/modules/*/tests/**/*.test.ts',
+                'packages/plugins/src/modules/*/tests/**/*.test.tsx'
+              ]
               : [])
           ],
           exclude: ['tests/e2e/**', ...SERIAL_FILES, ...systemExclusions, ...dedicatedExclusions],

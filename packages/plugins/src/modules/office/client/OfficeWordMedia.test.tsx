@@ -323,3 +323,32 @@ it('shows a preserved-object placeholder without following external image relati
   await waitFor(() => expect(screen.getByText('外链图片未加载，原件已保留。')).toBeTruthy());
   expect(invokeOffice).not.toHaveBeenCalled();
 });
+
+it('pads a table cell by its native inner margin', () => {
+  const table: DocxBlock = {
+    blockId: 't1',
+    type: 'table',
+    rows: 1,
+    columns: 1,
+    cells: [
+      {
+        row: 0,
+        column: 0,
+        rowSpan: 1,
+        columnSpan: 1,
+        cellMarginPt: 5,
+        children: [{ type: 'paragraph', blockId: 'p1' }]
+      }
+    ]
+  };
+  render(
+    <OfficeWordTable
+      table={table}
+      blocks={[{ blockId: 'p1', type: 'cell', table: 't1', text: '留白' }, table]}
+      renderParagraph={(block) => <p key={block.blockId}>{block.text}</p>}
+    />
+  );
+  expect((screen.getByText('留白').closest('td') as HTMLTableCellElement).style.padding).toBe(
+    '5pt'
+  );
+});

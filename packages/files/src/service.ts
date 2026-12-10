@@ -41,6 +41,22 @@ export class PersonalFilesService {
   dispose() {
     this.closed = true;
   }
+  /**
+   * The catalog's live name for a document, for hosts that render a file's
+   * title outside the catalog (session artifacts, editor tabs). A rename only
+   * rewrites the catalog placement; revision `sourceName` stays frozen per
+   * version, so the catalog is the only current name. Absent means the
+   * document is not placed in the catalog (removed or never created there).
+   */
+  async displayName(actor: Actor, documentId: string): Promise<string | null> {
+    this.checkActive();
+    try {
+      const entry = await this.catalog.get(actor, { kind: 'document', id: documentId }, false);
+      return entry.name || null;
+    } catch {
+      return null;
+    }
+  }
   forInvocation(invocation: ApplicationInvocation) {
     const call = async <T>(
       actor: Actor,

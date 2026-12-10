@@ -242,6 +242,8 @@ export const shippedResourcePermissions = {
     'knowledge.sources.update',
     'knowledge.speech.get',
     'knowledge.speech.save',
+    'knowledge.speech.verify',
+    'knowledge.speech.voice.remove',
     'knowledge.video'
   ],
   'linkee-community': [

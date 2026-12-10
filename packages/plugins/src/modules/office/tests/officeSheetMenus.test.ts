@@ -1,4 +1,13 @@
 import { expect, it, vi } from 'vitest';
+
+vi.mock('@keeco/shared/interfaceCopy', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/interfaceCopy')>();
+  return {
+    ...actual,
+    interfaceCopy: (message: string, values: Record<string, string> = {}) =>
+      message.replace(/{{(\w+)}}/g, (_, key: string) => values[key] ?? `{{${key}}}`)
+  };
+});
 import {
   officeSheetCommonFunctionItems,
   officeSheetFreezeItems,
@@ -8,7 +17,7 @@ import {
   officeSheetRowsHidden,
   officeSheetViewItems,
   sheetResizeDisabled
-} from './officeSheetMenus';
+} from '../client/officeSheetMenus';
 
 type Item = {
   label?: unknown;
@@ -437,8 +446,6 @@ it('adds a data-label toggle that forwards showValues with the chosen chart', ()
   const chart = items.find((item) => item.key === 'insert-chart')!;
   const [labels, divider, ...kinds] = chart.children!;
   expect(String(labels!.label)).toBe('显示数据标签');
-  expect(labels!.type).toBe('checkbox');
-  expect(labels!.checked).toBe(false);
   expect(divider!.type).toBe('divider');
   labels!.onClick!();
   expect(onToggleShowValues).toHaveBeenCalledWith(true);
@@ -503,6 +510,59 @@ it.each([false, true])(
     ]);
   }
 );
+
+it('inserts rows above and below the selection when a handler is supplied', () => {
+  const insertRows = vi.fn();
+  const items = officeSheetInsertItems('A2:C4', false, undefined, undefined, insertRows) as Array<{
+    key?: string;
+    children?: Item[];
+  }>;
+  const rows = items.find((item) => item.key === 'insert-rows')!;
+  expect(rows.children!.map((item) => String(item.label))).toEqual([
+    '在上方插入3行',
+    '在下方插入3行',
+    '在左侧插入3列',
+    '在右侧插入3列'
+  ]);
+  // The two row entries are live; the two column entries stay pending.
+  expect(rows.children![0]!.disabled).toBeUndefined();
+  expect(rows.children![1]!.disabled).toBeUndefined();
+  expect(rows.children![2]!.disabled).toBe(true);
+  expect(rows.children![3]!.disabled).toBe(true);
+  rows.children![0]!.onClick!();
+  expect(insertRows).toHaveBeenLastCalledWith({ at: 2, count: 3 });
+  rows.children![1]!.onClick!();
+  expect(insertRows).toHaveBeenLastCalledWith({ at: 5, count: 3 });
+});
+
+it('keeps every insert row and column entry pending without a handler', () => {
+  const items = officeSheetInsertItems('A2:C4') as Array<{ key?: string; children?: Item[] }>;
+  const rows = items.find((item) => item.key === 'insert-rows')!;
+  expect(rows.children!.every((item) => item.disabled === true)).toBe(true);
+  expect(rows.children!.every((item) => item.onClick === undefined)).toBe(true);
+});
+
+it('inserts columns left and right of the selection when a handler is supplied', () => {
+  const insertColumns = vi.fn();
+  const items = officeSheetInsertItems(
+    'A2:C4',
+    false,
+    undefined,
+    undefined,
+    undefined,
+    insertColumns
+  ) as Array<{ key?: string; children?: Item[] }>;
+  const rows = items.find((item) => item.key === 'insert-rows')!;
+  // The two column entries are live; the two row entries stay pending.
+  expect(rows.children![0]!.disabled).toBe(true);
+  expect(rows.children![1]!.disabled).toBe(true);
+  expect(rows.children![2]!.disabled).toBeUndefined();
+  expect(rows.children![3]!.disabled).toBeUndefined();
+  rows.children![2]!.onClick!();
+  expect(insertColumns).toHaveBeenLastCalledWith({ at: 1, count: 3 });
+  rows.children![3]!.onClick!();
+  expect(insertColumns).toHaveBeenLastCalledWith({ at: 4, count: 3 });
+});
 
 it('toggles the selected rows through the view submenu', () => {
   const onToggle = vi.fn();
@@ -596,7 +656,7 @@ it('wires the validation and conditional-format entries when their runners are b
   }) as Array<Item & { key?: string; label?: unknown }>;
   const byKey = (key: string) => wired.find((item) => item.key === key)!;
   expect(String(byKey('quick-data:validation').label)).toBe('数据验证');
-  expect(byKey('quick-data:validation').disabled).toBe(false);
+  expect(byKey('quick-data:validation').disabled).toBeUndefined();
   byKey('quick-data:validation').onClick!();
   expect(validation).toHaveBeenCalledTimes(1);
   expect(String(byKey('quick-data:conditional-format').label)).toBe('条件格式');
@@ -606,4 +666,47 @@ it('wires the validation and conditional-format entries when their runners are b
   const pending = officeSheetQuickDataItems('B2:C5') as Array<Item & { key?: string }>;
   expect(pending.find((item) => item.key === 'quick-data:validation')!.disabled).toBe(true);
   expect(pending.find((item) => item.key === 'quick-data:conditional-format')!.disabled).toBe(true);
+});
+
+it('states why a real command cannot run instead of calling it unbuilt', () => {
+  const insertChart = vi.fn();
+  const items = officeSheetInsertItems('A1:A3', false, insertChart) as Array<
+    Item & { key?: string; title?: string }
+  >;
+  const chart = items.find((item) => item.key === 'insert-chart')!;
+  expect(chart.disabled).toBe(true);
+  expect(chart.title).toBe('图表 · 请先选择至少两行两列的单元格区域');
+
+  const [validation] = officeSheetQuickDataItems('A1', undefined, undefined, {
+    validation: vi.fn(),
+    conditionalFormat: vi.fn()
+  }) as Array<Item & { title?: string }>;
+  expect(validation!.disabled).toBeUndefined();
+  expect(validation!.title).toBeUndefined();
+
+  const unselected = officeSheetQuickDataItems('not-a-range', undefined, undefined, {
+    validation: vi.fn(),
+    conditionalFormat: vi.fn()
+  }) as Array<Item & { title?: string }>;
+  expect(unselected[0]!.disabled).toBe(true);
+  expect(unselected[0]!.title).toBe('数据验证 · 请先选择单元格');
+  expect(unselected[1]!.title).toBe('条件格式 · 请先选择单元格');
+});
+
+it('marks the data-label toggle on its label because the menu has no checked state', () => {
+  const onToggleShowValues = vi.fn();
+  const chartOf = (showValues: boolean) =>
+    (
+      officeSheetInsertItems('A1:B3', false, vi.fn(), {
+        showValues,
+        onToggleShowValues
+      }) as Array<{ key?: string; children?: Array<Item & { type?: string; key?: string }> }>
+    ).find((item) => item.key === 'insert-chart')!;
+  const off = chartOf(false).children!.find((item) => item.key === 'insert-chart:labels')!;
+  expect(String(off.label)).toBe('显示数据标签');
+  expect(off.type).toBeUndefined();
+  off.onClick!();
+  expect(onToggleShowValues).toHaveBeenLastCalledWith(true);
+  const on = chartOf(true).children!.find((item) => item.key === 'insert-chart:labels')!;
+  expect(String(on.label)).toBe('✓ 显示数据标签');
 });

@@ -177,6 +177,8 @@ export type KnowledgeSettingsOperation =
   | 'knowledge.sources.remove'
   | 'knowledge.speech.get'
   | 'knowledge.speech.save'
+  | 'knowledge.speech.verify'
+  | 'knowledge.speech.voice.remove'
   | 'knowledge.config.get'
   | 'knowledge.config.save';
 
@@ -277,6 +279,8 @@ export function createPluginHostCapabilities(options: {
               operation === 'knowledge.sources.remove' ||
               operation === 'knowledge.speech.get' ||
               operation === 'knowledge.speech.save' ||
+              operation === 'knowledge.speech.verify' ||
+              operation === 'knowledge.speech.voice.remove' ||
               operation === 'knowledge.config.get' ||
               operation === 'knowledge.config.save'
             ) {

@@ -185,7 +185,7 @@ spec:
       entry: keeco-knowledge-subscription
       version: 1.0.0
       title: 查看配音设置
-      description: 查看当前用户的视频配音设置（配音方式、语音模型、音色）及可用语音合成模型列表。用户想查看或修改配音时先调用。
+      description: 查看当前用户的视频配音设置（配音方式、语音模型名称、当前音色、是否已验证）、音色列表（按模型保存，每项带是否已验证）及可用语音合成模型。用户想查看或修改配音时先调用。带 modelId 时另外返回该模型的音色列表。
       availability: host
       input:
         $ref: schemas/operations.json#/$defs/knowledge.speech.get
@@ -198,7 +198,7 @@ spec:
       entry: keeco-knowledge-subscription
       version: 1.0.0
       title: 保存配音设置
-      description: 保存用户的视频配音设置。语音合成模型需来自 knowledge.speech.get 返回的列表；Mac 原生语音仅 macOS 可用。
+      description: 保存用户的视频配音设置。语音合成模型需来自 knowledge.speech.get 返回的列表；Mac 原生语音仅 macOS 可用。activate 为 true 时切换到该模型和音色，为 false 时只把音色添加到该模型的列表、不改变当前使用的配音；用户没有明确说要切换时必须传 false。每次调用后按返回值里的 nextStep 继续做完这件事。askVerify 为 true 时先问用户要不要现在验证这个音色（会产生少量用量），同意后调用 knowledge.speech.verify；askSwitch 为 true 时再问要不要切换到这个模型和音色，同意后再调用一次并把 activate 设为 true。顺序固定，先验证后切换；不要只说「已添加」就停下。
       availability: host
       input:
         $ref: schemas/operations.json#/$defs/knowledge.speech.save
@@ -206,6 +206,32 @@ spec:
         knowledge-subscription:
           resourceType: knowledge-subscription
           action: knowledge.speech.save
+    knowledge.speech.verify:
+      kind: session
+      entry: keeco-knowledge-subscription
+      version: 1.0.0
+      title: 验证配音
+      description: 用当前的语音模型和音色真实合成一小段测试语音，验证这个组合能不能用来生成视频。会产生少量用量，只能在该用户明确同意后调用；该模型已验证过的音色不必重复验证。验证通过后才能用这个组合生成视频。失败时把原因告诉用户，可建议换一个音色。
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/knowledge.speech.verify
+      permissions:
+        knowledge-subscription:
+          resourceType: knowledge-subscription
+          action: knowledge.speech.verify
+    knowledge.speech.voice.remove:
+      kind: session
+      entry: keeco-knowledge-subscription
+      version: 1.0.0
+      title: 删除音色
+      description: 删除当前模型已保存的一个音色。只能在该用户明确要求删除某个音色时调用；删除正在使用的音色会让配音没有音色，需要重新选择。
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/knowledge.speech.voice.remove
+      permissions:
+        knowledge-subscription:
+          resourceType: knowledge-subscription
+          action: knowledge.speech.voice.remove
   publicActions:
     knowledge.sources.preview:
       order: 1
@@ -313,12 +339,32 @@ spec:
         i18n:
           zh-CN:
             title: 保存配音设置
-            description: 切换配音方式、语音模型或音色，每个模型分别记住音色。
+            description: 切换配音方式、语音模型或音色，每个模型分别保存音色。
           en:
             title: Save narration settings
-            description: Switch the narration mode, speech model or voice; each model remembers its own voice.
-    knowledge.config.get:
+            description: Switch the narration mode, speech model or voice; each model keeps its own voices.
+    knowledge.speech.verify:
       order: 12
+      metadata:
+        i18n:
+          zh-CN:
+            title: 验证配音
+            description: 用当前模型和音色合成一小段测试语音，通过后才能生成视频。
+          en:
+            title: Verify narration
+            description: Synthesize a short test with the current model and voice; a video needs it to pass.
+    knowledge.speech.voice.remove:
+      order: 13
+      metadata:
+        i18n:
+          zh-CN:
+            title: 删除音色
+            description: 从当前模型的音色列表里移除一个音色。
+          en:
+            title: Remove a voice
+            description: Take a voice out of the current model's list.
+    knowledge.config.get:
+      order: 14
       metadata:
         i18n:
           zh-CN:
@@ -328,7 +374,7 @@ spec:
             title: View host settings
             description: See the FFmpeg and FFprobe paths and the extra allowed image hosts.
     knowledge.config.save:
-      order: 13
+      order: 15
       metadata:
         i18n:
           zh-CN:
@@ -379,6 +425,8 @@ spec:
       operations:
         - knowledge.speech.get
         - knowledge.speech.save
+        - knowledge.speech.verify
+        - knowledge.speech.voice.remove
         - knowledge.config.get
         - knowledge.config.save
 ---

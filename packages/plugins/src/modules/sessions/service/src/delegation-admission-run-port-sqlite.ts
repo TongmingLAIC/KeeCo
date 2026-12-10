@@ -207,6 +207,23 @@ export class SqliteAdmissionRunPort implements SessionAdmissionRunPort {
     return Boolean(row);
   }
 
+  async endStoppedQuestions(
+    tenantId: string,
+    sessionId: string,
+    runIds: readonly string[]
+  ): Promise<void> {
+    // A stop ends the questions its runs asked. They stay unanswered records, but
+    // must not hold the queue or report the session as waiting for an answer.
+    await this.database.query(
+      `UPDATE session_questions SET blocking='none'
+       WHERE tenant_id = ? AND session_id = ? AND status = 'asked'
+         AND (asked_by_run IS NULL${
+           runIds.length > 0 ? ` OR asked_by_run IN (${runIds.map(() => '?').join(',')})` : ''
+         })`,
+      [tenantId, sessionId, ...runIds]
+    );
+  }
+
   async clearAnswerEffects(
     tenantId: string,
     sessionId: string,

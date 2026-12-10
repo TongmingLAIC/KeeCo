@@ -17,6 +17,8 @@ export const officeSheetMenuLayout: Pick<MenuProps, 'rootClassName' | 'builtinPl
   }
 };
 
+/** An entry the sheet editor has no command for yet; the title says so, so a
+ *  greyed row never reads as a permission or selection problem. */
 const pending = (key: string, label: string) => ({
   key,
   get label() {
@@ -25,6 +27,20 @@ const pending = (key: string, label: string) => ({
   disabled: true,
   get title() {
     return interfaceCopy('{{v0}} · 此功能暂未接入', { v0: interfaceCopy(label) });
+  }
+});
+/** A real command that cannot run right now, with the reason it cannot run. */
+const unavailable = (key: string, label: string, reason: string) => ({
+  key,
+  get label() {
+    return interfaceCopy(label);
+  },
+  disabled: true,
+  get title() {
+    return interfaceCopy('{{v0}} · {{v1}}', {
+      v0: interfaceCopy(label),
+      v1: interfaceCopy(reason)
+    });
   }
 });
 const pendingItems = (prefix: string, labels: string[]): Items =>
@@ -47,7 +63,9 @@ export function officeSheetInsertItems(
   range: string,
   quick = false,
   insertChart?: (chartType: SheetChartType, showValues: boolean) => void,
-  chartOptions?: { showValues: boolean; onToggleShowValues: (next: boolean) => void }
+  chartOptions?: { showValues: boolean; onToggleShowValues: (next: boolean) => void },
+  insertRows?: (edit: { at: number; count: number }) => void,
+  insertColumns?: (edit: { at: number; count: number }) => void
 ): Items {
   const selected = sheetRange(range);
   const rows = selected ? selected.bottom - selected.top + 1 : 1;
@@ -58,14 +76,18 @@ export function officeSheetInsertItems(
         key: 'insert-chart',
         label: interfaceCopy('图表'),
         disabled: !selected || rows < 2 || columns < 2,
+        title:
+          !selected || rows < 2 || columns < 2
+            ? interfaceCopy('图表 · 请先选择至少两行两列的单元格区域')
+            : undefined,
         children: [
           ...(chartOptions
             ? [
                 {
+                  // The menu item has no checked state of its own, so the state
+                  // rides on the label as the other toggles in these menus do.
                   key: 'insert-chart:labels',
-                  type: 'checkbox' as const,
-                  checked: showValues,
-                  label: interfaceCopy('显示数据标签'),
+                  label: (showValues ? '✓ ' : '') + interfaceCopy('显示数据标签'),
                   onClick: () => chartOptions.onToggleShowValues(!showValues)
                 },
                 { key: 'insert-chart:divider', type: 'divider' as const }
@@ -96,15 +118,46 @@ export function officeSheetInsertItems(
         ]
       }
     : pending('insert-chart', interfaceCopy('图表'));
+  const aboveLabel = interfaceCopy('在上方插入{{v0}}行', { v0: rows });
+  const belowLabel = interfaceCopy('在下方插入{{v0}}行', { v0: rows });
+  const leftLabel = interfaceCopy('在左侧插入{{v0}}列', { v0: columns });
+  const rightLabel = interfaceCopy('在右侧插入{{v0}}列', { v0: columns });
+  // Each entry goes live only when its handler and a selection are present; the
+  // rest stay pending.
+  const rowChildren: Items = [
+    insertRows && selected
+      ? {
+          key: 'insert-rows:0',
+          label: aboveLabel,
+          onClick: () => insertRows({ at: selected.top, count: rows })
+        }
+      : pending('insert-rows:0', aboveLabel),
+    insertRows && selected
+      ? {
+          key: 'insert-rows:1',
+          label: belowLabel,
+          onClick: () => insertRows({ at: selected.bottom + 1, count: rows })
+        }
+      : pending('insert-rows:1', belowLabel),
+    insertColumns && selected
+      ? {
+          key: 'insert-columns:0',
+          label: leftLabel,
+          onClick: () => insertColumns({ at: selected.left, count: columns })
+        }
+      : pending('insert-columns:0', leftLabel),
+    insertColumns && selected
+      ? {
+          key: 'insert-columns:1',
+          label: rightLabel,
+          onClick: () => insertColumns({ at: selected.right + 1, count: columns })
+        }
+      : pending('insert-columns:1', rightLabel)
+  ];
   const rowItems = {
     key: 'insert-rows',
     label: quick ? interfaceCopy('行列') : interfaceCopy('插入行列'),
-    children: pendingItems('insert-rows', [
-      interfaceCopy('在上方插入{{v0}}行', { v0: rows }),
-      interfaceCopy('在下方插入{{v0}}行', { v0: rows }),
-      interfaceCopy('在左侧插入{{v0}}列', { v0: columns }),
-      interfaceCopy('在右侧插入{{v0}}列', { v0: columns })
-    ])
+    children: rowChildren
   };
   const cells = {
     key: 'insert-cells',
@@ -305,20 +358,22 @@ export function officeSheetQuickDataItems(
       : pending(key, label);
   return [
     data?.validation
-      ? {
-          key: 'quick-data:validation',
-          label: interfaceCopy('数据验证'),
-          disabled: !selected,
-          onClick: data.validation
-        }
+      ? selected
+        ? {
+            key: 'quick-data:validation',
+            label: interfaceCopy('数据验证'),
+            onClick: data.validation
+          }
+        : unavailable('quick-data:validation', '数据验证', '请先选择单元格')
       : pending('quick-data:validation', interfaceCopy('数据验证')),
     data?.conditionalFormat
-      ? {
-          key: 'quick-data:conditional-format',
-          label: interfaceCopy('条件格式'),
-          disabled: !selected,
-          onClick: data.conditionalFormat
-        }
+      ? selected
+        ? {
+            key: 'quick-data:conditional-format',
+            label: interfaceCopy('条件格式'),
+            onClick: data.conditionalFormat
+          }
+        : unavailable('quick-data:conditional-format', '条件格式', '请先选择单元格')
       : pending('quick-data:conditional-format', interfaceCopy('条件格式')),
     splitEntry,
     groupEntry(
@@ -393,15 +448,33 @@ export function officeSheetSizeItems(
 
 /** Map stored margins back to the preset the menu shows as active, or
  *  undefined when they match none of the three (a custom set). */
-export function sheetPageMarginPreset(
-  margins: { left: number; right: number; top: number; bottom: number }
-): 'normal' | 'narrow' | 'wide' | undefined {
+export function sheetPageMarginPreset(margins: {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}): 'normal' | 'narrow' | 'wide' | undefined {
   const near = (a: number, b: number) => Math.abs(a - b) < 0.001;
-  if (near(margins.left, 0.7) && near(margins.right, 0.7) && near(margins.top, 0.75) && near(margins.bottom, 0.75))
+  if (
+    near(margins.left, 0.7) &&
+    near(margins.right, 0.7) &&
+    near(margins.top, 0.75) &&
+    near(margins.bottom, 0.75)
+  )
     return 'normal';
-  if (near(margins.left, 0.25) && near(margins.right, 0.25) && near(margins.top, 0.75) && near(margins.bottom, 0.75))
+  if (
+    near(margins.left, 0.25) &&
+    near(margins.right, 0.25) &&
+    near(margins.top, 0.75) &&
+    near(margins.bottom, 0.75)
+  )
     return 'narrow';
-  if (near(margins.left, 1) && near(margins.right, 1) && near(margins.top, 1) && near(margins.bottom, 1))
+  if (
+    near(margins.left, 1) &&
+    near(margins.right, 1) &&
+    near(margins.top, 1) &&
+    near(margins.bottom, 1)
+  )
     return 'wide';
   return undefined;
 }
@@ -518,20 +591,218 @@ export function officeSheetViewItems(
     onSet?: (orientation: 'portrait' | 'landscape') => void;
     disabled?: boolean;
   },
+  paper?: {
+    current?: 'A4' | 'A3' | 'A5' | 'Letter' | 'Legal';
+    onSet?: (paperSize: 'A4' | 'A3' | 'A5' | 'Letter' | 'Legal') => void;
+    disabled?: boolean;
+  },
   margins?: {
     current?: 'normal' | 'narrow' | 'wide';
     onSet?: (preset: 'normal' | 'narrow' | 'wide') => void;
     disabled?: boolean;
   },
+  marginHeaderFooter?: {
+    header?: number;
+    footer?: number;
+    onSet?: (change: { header: number; footer: number }) => void;
+    disabled?: boolean;
+  },
   print?: {
     gridLines?: boolean;
     headings?: boolean;
-    onToggle?: (patch: { gridLines?: boolean; headings?: boolean }) => void;
+    horizontalCentered?: boolean;
+    verticalCentered?: boolean;
+    leftToRight?: boolean;
+    onToggle?: (patch: {
+      gridLines?: boolean;
+      headings?: boolean;
+      horizontalCentered?: boolean;
+      verticalCentered?: boolean;
+      leftToRight?: boolean;
+    }) => void;
     disabled?: boolean;
   },
   scale?: {
     current?: number;
     onSet?: (scale: number) => void;
+    disabled?: boolean;
+  },
+  blackWhite?: {
+    blackAndWhite?: boolean;
+    onToggle?: (blackAndWhite: boolean) => void;
+    disabled?: boolean;
+  },
+  copies?: {
+    current?: number;
+    onSet?: (copies: number) => void;
+    disabled?: boolean;
+  },
+  draft?: {
+    draft?: boolean;
+    onToggle?: (draft: boolean) => void;
+    disabled?: boolean;
+  },
+  cellComments?: {
+    current?: 'none' | 'asDisplayed' | 'atEnd';
+    onSet?: (cellComments: 'none' | 'asDisplayed' | 'atEnd') => void;
+    disabled?: boolean;
+  },
+  errors?: {
+    current?: 'displayed' | 'blank' | 'dash';
+    onSet?: (errors: 'displayed' | 'blank' | 'dash') => void;
+    disabled?: boolean;
+  },
+  oddEvenHeaders?: {
+    differentOddEven?: boolean;
+    onToggle?: (differentOddEven: boolean) => void;
+    disabled?: boolean;
+  },
+  pageBreakZoom?: {
+    current?: number;
+    onSet?: (zoom: number) => void;
+    disabled?: boolean;
+  },
+  pageLayoutZoom?: {
+    current?: number;
+    onSet?: (zoom: number) => void;
+    disabled?: boolean;
+  },
+  normalZoom?: {
+    current?: number;
+    onSet?: (zoom: number) => void;
+    disabled?: boolean;
+  },
+  ruler?: {
+    show?: boolean;
+    onSet?: (show: boolean) => void;
+    disabled?: boolean;
+  },
+  zoomToFit?: {
+    fit?: boolean;
+    onSet?: (fit: boolean) => void;
+    disabled?: boolean;
+  },
+  whitespace?: {
+    hide?: boolean;
+    onSet?: (hide: boolean) => void;
+    disabled?: boolean;
+  },
+  viewMode?: {
+    current?: 'normal' | 'pageLayout' | 'pageBreakPreview';
+    onSet?: (mode: 'normal' | 'pageLayout' | 'pageBreakPreview') => void;
+    disabled?: boolean;
+  },
+  outlineSymbols?: {
+    show?: boolean;
+    onSet?: (show: boolean) => void;
+    disabled?: boolean;
+  },
+  rightToLeft?: {
+    value?: boolean;
+    onSet?: (rightToLeft: boolean) => void;
+    disabled?: boolean;
+  },
+  showFormulas?: {
+    show?: boolean;
+    onSet?: (show: boolean) => void;
+    disabled?: boolean;
+  },
+  sheetHeaders?: {
+    show?: boolean;
+    onSet?: (show: boolean) => void;
+    disabled?: boolean;
+  },
+  showZeros?: {
+    show?: boolean;
+    onSet?: (show: boolean) => void;
+    disabled?: boolean;
+  },
+  sheetZoom?: {
+    current?: number;
+    onSet?: (zoomScale: number) => void;
+    disabled?: boolean;
+  },
+  sheetGridlines?: {
+    show?: boolean;
+    onSet?: (show: boolean) => void;
+    disabled?: boolean;
+  },
+  firstPageNumber?: {
+    current?: number;
+    onSet?: (firstPageNumber: number | undefined) => void;
+    disabled?: boolean;
+  },
+  pageOrder?: {
+    current?: 'downThenOver' | 'overThenDown';
+    onSet?: (order: 'downThenOver' | 'overThenDown') => void;
+    disabled?: boolean;
+  },
+  fit?: {
+    current?: { width: number; height: number };
+    onSet?: (fit: { width: number; height: number }) => void;
+    disabled?: boolean;
+  },
+  columnBreak?: {
+    active: boolean;
+    onToggle?: () => void;
+    disabled?: boolean;
+  },
+  rowBreak?: {
+    active: boolean;
+    onToggle?: () => void;
+    disabled?: boolean;
+  },
+  headerFooter?: {
+    current?: { header?: string; footer?: string };
+    onSet?: (change: { header?: string; footer?: string }) => void;
+    disabled?: boolean;
+  },
+  firstPageHeader?: {
+    differentFirst?: boolean;
+    onToggle?: (differentFirst: boolean) => void;
+    disabled?: boolean;
+  },
+  headerScale?: {
+    scaleWithDoc?: boolean;
+    onToggle?: (scaleWithDoc: boolean) => void;
+    disabled?: boolean;
+  },
+  headerAlign?: {
+    alignWithMargins?: boolean;
+    onToggle?: (alignWithMargins: boolean) => void;
+    disabled?: boolean;
+  },
+  autoPageBreaks?: {
+    value?: boolean;
+    onToggle?: (autoPageBreaks: boolean) => void;
+    disabled?: boolean;
+  },
+  zeroHeight?: {
+    value?: boolean;
+    onToggle?: (zeroHeight: boolean) => void;
+    disabled?: boolean;
+  },
+  outlineSummary?: {
+    summaryBelow?: boolean;
+    onToggle?: (summaryBelow: boolean) => void;
+    disabled?: boolean;
+  },
+  outlineSummaryRight?: {
+    summaryRight?: boolean;
+    onToggle?: (summaryRight: boolean) => void;
+    disabled?: boolean;
+  },
+  printTitles?: {
+    rows?: string;
+    columns?: string;
+    onSet?: (titles: { rows?: string; columns?: string }) => void;
+    disabled?: boolean;
+  },
+  printArea?: {
+    current?: string;
+    onSet?: (range: string) => void;
+    onClear?: () => void;
+    selection?: string;
     disabled?: boolean;
   }
 ): Items {
@@ -579,6 +850,9 @@ export function officeSheetViewItems(
       key: 'view-show-columns',
       label: interfaceCopy('显示此区域的隐藏列'),
       disabled: !hideColumns?.onShowAll,
+      ...(hideColumns?.onShowAll
+        ? {}
+        : { title: interfaceCopy('显示此区域的隐藏列 · 此区域没有隐藏列') }),
       onClick: hideColumns?.onShowAll
     },
     {
@@ -599,6 +873,9 @@ export function officeSheetViewItems(
       key: 'view-show-rows',
       label: interfaceCopy('显示此区域的隐藏行'),
       disabled: !hideRows?.onShowAll,
+      ...(hideRows?.onShowAll
+        ? {}
+        : { title: interfaceCopy('显示此区域的隐藏行 · 此区域没有隐藏行') }),
       onClick: hideRows?.onShowAll
     },
     {
@@ -624,6 +901,27 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-orientation', interfaceCopy('打印方向')),
+    paper?.onSet
+      ? {
+          key: 'view-paper',
+          label: interfaceCopy('纸张大小'),
+          disabled: paper.disabled,
+          children: (
+            [
+              ['A4', 'A4'],
+              ['A3', 'A3'],
+              ['A5', 'A5'],
+              ['Letter', 'Letter'],
+              ['Legal', 'Legal']
+            ] as const
+          ).map(([value, label]) => ({
+            key: `view-paper:${value}`,
+            label: (paper.current === value ? '✓ ' : '') + label,
+            disabled: paper.disabled,
+            onClick: () => paper.onSet!(value)
+          }))
+        }
+      : pending('view-paper', interfaceCopy('纸张大小')),
     margins?.onSet
       ? {
           key: 'view-margins',
@@ -643,6 +941,29 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-margins', interfaceCopy('页边距')),
+    marginHeaderFooter?.onSet
+      ? {
+          key: 'view-margin-header-footer',
+          label: interfaceCopy('页眉页脚边距'),
+          disabled: marginHeaderFooter.disabled,
+          children: (
+            [
+              [0.3, 0.3, '0.3 英寸'],
+              [0.5, 0.5, '0.5 英寸'],
+              [0.75, 0.75, '0.75 英寸']
+            ] as const
+          ).map(([header, footer, label]) => ({
+            key: `view-margin-header-footer:${header}`,
+            label:
+              (Math.abs((marginHeaderFooter.header ?? 0.3) - header) < 0.001 &&
+              Math.abs((marginHeaderFooter.footer ?? 0.3) - footer) < 0.001
+                ? '✓ '
+                : '') + interfaceCopy(label),
+            disabled: marginHeaderFooter.disabled,
+            onClick: () => marginHeaderFooter.onSet!({ header, footer })
+          }))
+        }
+      : pending('view-margin-header-footer', interfaceCopy('页眉页脚边距')),
     print?.onToggle
       ? {
           key: 'view-print',
@@ -660,6 +981,24 @@ export function officeSheetViewItems(
               label: (print.headings ? '✓ ' : '') + interfaceCopy('打印行号和列标'),
               disabled: print.disabled,
               onClick: () => print.onToggle!({ headings: !print.headings })
+            },
+            {
+              key: 'view-print:hcenter',
+              label: (print.horizontalCentered ? '✓ ' : '') + interfaceCopy('水平居中'),
+              disabled: print.disabled,
+              onClick: () => print.onToggle!({ horizontalCentered: !print.horizontalCentered })
+            },
+            {
+              key: 'view-print:vcenter',
+              label: (print.verticalCentered ? '✓ ' : '') + interfaceCopy('垂直居中'),
+              disabled: print.disabled,
+              onClick: () => print.onToggle!({ verticalCentered: !print.verticalCentered })
+            },
+            {
+              key: 'view-print:left-to-right',
+              label: (print.leftToRight ? '✓ ' : '') + interfaceCopy('从左到右打印'),
+              disabled: print.disabled,
+              onClick: () => print.onToggle!({ leftToRight: !print.leftToRight })
             }
           ]
         }
@@ -677,6 +1016,434 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-scale', interfaceCopy('打印缩放')),
+    blackWhite?.onToggle
+      ? {
+          key: 'view-black-white',
+          label: (blackWhite.blackAndWhite ? '✓ ' : '') + interfaceCopy('黑白打印'),
+          disabled: blackWhite.disabled,
+          onClick: () => blackWhite.onToggle!(!blackWhite.blackAndWhite)
+        }
+      : pending('view-black-white', interfaceCopy('黑白打印')),
+    copies?.onSet
+      ? {
+          key: 'view-copies',
+          label: interfaceCopy('打印份数'),
+          disabled: copies.disabled,
+          children: [1, 2, 3, 4, 5, 10].map((value) => ({
+            key: `view-copies:${value}`,
+            label: ((copies.current ?? 1) === value ? '✓ ' : '') + `${value}`,
+            disabled: copies.disabled,
+            onClick: () => copies.onSet!(value)
+          }))
+        }
+      : pending('view-copies', interfaceCopy('打印份数')),
+    draft?.onToggle
+      ? {
+          key: 'view-draft',
+          label: (draft.draft ? '✓ ' : '') + interfaceCopy('草稿质量'),
+          disabled: draft.disabled,
+          onClick: () => draft.onToggle!(!draft.draft)
+        }
+      : pending('view-draft', interfaceCopy('草稿质量')),
+    cellComments?.onSet
+      ? {
+          key: 'view-cell-comments',
+          label: interfaceCopy('批注打印'),
+          disabled: cellComments.disabled,
+          children: (
+            [
+              ['none', '不打印'],
+              ['asDisplayed', '按显示位置'],
+              ['atEnd', '工作表末尾']
+            ] as const
+          ).map(([value, label]) => ({
+            key: `view-cell-comments:${value}`,
+            label: ((cellComments.current ?? 'none') === value ? '✓ ' : '') + interfaceCopy(label),
+            disabled: cellComments.disabled,
+            onClick: () => cellComments.onSet!(value)
+          }))
+        }
+      : pending('view-cell-comments', interfaceCopy('批注打印')),
+    errors?.onSet
+      ? {
+          key: 'view-errors',
+          label: interfaceCopy('错误值打印'),
+          disabled: errors.disabled,
+          children: (
+            [
+              ['displayed', '显示错误值'],
+              ['blank', '空白'],
+              ['dash', '显示为 --']
+            ] as const
+          ).map(([value, label]) => ({
+            key: `view-errors:${value}`,
+            label: ((errors.current ?? 'displayed') === value ? '✓ ' : '') + interfaceCopy(label),
+            disabled: errors.disabled,
+            onClick: () => errors.onSet!(value)
+          }))
+        }
+      : pending('view-errors', interfaceCopy('错误值打印')),
+    oddEvenHeaders?.onToggle
+      ? {
+          key: 'view-odd-even-headers',
+          label: (oddEvenHeaders.differentOddEven ? '✓ ' : '') + interfaceCopy('奇偶页不同页眉'),
+          disabled: oddEvenHeaders.disabled,
+          onClick: () => oddEvenHeaders.onToggle!(!oddEvenHeaders.differentOddEven)
+        }
+      : pending('view-odd-even-headers', interfaceCopy('奇偶页不同页眉')),
+    pageBreakZoom?.onSet
+      ? {
+          key: 'view-page-break-zoom',
+          label: interfaceCopy('分页预览缩放'),
+          disabled: pageBreakZoom.disabled,
+          children: [50, 75, 100, 125, 150, 200].map((value) => ({
+            key: `view-page-break-zoom:${value}`,
+            label: ((pageBreakZoom.current ?? 100) === value ? '✓ ' : '') + `${value}%`,
+            disabled: pageBreakZoom.disabled,
+            onClick: () => pageBreakZoom.onSet!(value)
+          }))
+        }
+      : pending('view-page-break-zoom', interfaceCopy('分页预览缩放')),
+    pageLayoutZoom?.onSet
+      ? {
+          key: 'view-page-layout-zoom',
+          label: interfaceCopy('页面布局视图缩放'),
+          disabled: pageLayoutZoom.disabled,
+          children: [50, 75, 100, 125, 150, 200].map((value) => ({
+            key: `view-page-layout-zoom:${value}`,
+            label: ((pageLayoutZoom.current ?? 100) === value ? '✓ ' : '') + `${value}%`,
+            disabled: pageLayoutZoom.disabled,
+            onClick: () => pageLayoutZoom.onSet!(value)
+          }))
+        }
+      : pending('view-page-layout-zoom', interfaceCopy('页面布局视图缩放')),
+    normalZoom?.onSet
+      ? {
+          key: 'view-normal-zoom',
+          label: interfaceCopy('普通视图缩放'),
+          disabled: normalZoom.disabled,
+          children: [50, 75, 100, 125, 150, 200].map((value) => ({
+            key: `view-normal-zoom:${value}`,
+            label: ((normalZoom.current ?? 100) === value ? '✓ ' : '') + `${value}%`,
+            disabled: normalZoom.disabled,
+            onClick: () => normalZoom.onSet!(value)
+          }))
+        }
+      : pending('view-normal-zoom', interfaceCopy('普通视图缩放')),
+    ruler?.onSet
+      ? {
+          key: 'view-ruler',
+          label: (ruler.show ? '✓ ' : '') + interfaceCopy('标尺'),
+          disabled: ruler.disabled,
+          onClick: () => ruler.onSet!(!ruler.show)
+        }
+      : pending('view-ruler', interfaceCopy('标尺')),
+    zoomToFit?.onSet
+      ? {
+          key: 'view-zoom-to-fit',
+          label: (zoomToFit.fit ? '✓ ' : '') + interfaceCopy('适应窗口'),
+          disabled: zoomToFit.disabled,
+          onClick: () => zoomToFit.onSet!(!zoomToFit.fit)
+        }
+      : pending('view-zoom-to-fit', interfaceCopy('适应窗口')),
+    whitespace?.onSet
+      ? {
+          key: 'view-whitespace',
+          label: interfaceCopy(whitespace.hide ? '显示页边空白' : '隐藏页边空白'),
+          disabled: whitespace.disabled,
+          onClick: () => whitespace.onSet!(!whitespace.hide)
+        }
+      : pending('view-whitespace', interfaceCopy('页边空白')),
+    viewMode?.onSet
+      ? {
+          key: 'view-mode',
+          label: interfaceCopy('视图模式'),
+          disabled: viewMode.disabled,
+          children: (
+            [
+              ['normal', '普通'],
+              ['pageLayout', '页面布局'],
+              ['pageBreakPreview', '分页预览']
+            ] as const
+          ).map(([value, label]) => ({
+            key: `view-mode:${value}`,
+            label: ((viewMode.current ?? 'normal') === value ? '✓ ' : '') + interfaceCopy(label),
+            disabled: viewMode.disabled,
+            onClick: () => viewMode.onSet!(value)
+          }))
+        }
+      : pending('view-mode', interfaceCopy('视图模式')),
+    outlineSymbols?.onSet
+      ? {
+          key: 'view-outline-symbols',
+          label: interfaceCopy(
+            (outlineSymbols.show ?? true) ? '隐藏分级显示符号' : '显示分级显示符号'
+          ),
+          disabled: outlineSymbols.disabled,
+          onClick: () => outlineSymbols.onSet!(!(outlineSymbols.show ?? true))
+        }
+      : pending('view-outline-symbols', interfaceCopy('分级显示符号')),
+    rightToLeft?.onSet
+      ? {
+          key: 'view-right-to-left',
+          label: interfaceCopy(rightToLeft.value ? '从左到右' : '从右到左'),
+          disabled: rightToLeft.disabled,
+          onClick: () => rightToLeft.onSet!(!rightToLeft.value)
+        }
+      : pending('view-right-to-left', interfaceCopy('从右到左')),
+    showFormulas?.onSet
+      ? {
+          key: 'view-show-formulas',
+          label: interfaceCopy(showFormulas.show ? '显示计算结果' : '显示公式'),
+          disabled: showFormulas.disabled,
+          onClick: () => showFormulas.onSet!(!showFormulas.show)
+        }
+      : pending('view-show-formulas', interfaceCopy('显示公式')),
+    sheetHeaders?.onSet
+      ? {
+          key: 'view-sheet-headers',
+          label: interfaceCopy((sheetHeaders.show ?? true) ? '隐藏行列标题' : '显示行列标题'),
+          disabled: sheetHeaders.disabled,
+          onClick: () => sheetHeaders.onSet!(!(sheetHeaders.show ?? true))
+        }
+      : pending('view-sheet-headers', interfaceCopy('行列标题')),
+    showZeros?.onSet
+      ? {
+          key: 'view-show-zeros',
+          label: interfaceCopy((showZeros.show ?? true) ? '隐藏零值' : '显示零值'),
+          disabled: showZeros.disabled,
+          onClick: () => showZeros.onSet!(!(showZeros.show ?? true))
+        }
+      : pending('view-show-zeros', interfaceCopy('零值显示')),
+    sheetZoom?.onSet
+      ? {
+          key: 'view-sheet-zoom',
+          label: interfaceCopy('保存显示比例'),
+          disabled: sheetZoom.disabled,
+          children: [50, 75, 100, 125, 150, 200].map((value) => ({
+            key: `view-sheet-zoom:${value}`,
+            label: ((sheetZoom.current ?? 100) === value ? '✓ ' : '') + `${value}%`,
+            disabled: sheetZoom.disabled,
+            onClick: () => sheetZoom.onSet!(value)
+          }))
+        }
+      : pending('view-sheet-zoom', interfaceCopy('保存显示比例')),
+    firstPageNumber?.onSet
+      ? {
+          key: 'view-first-page',
+          label: interfaceCopy('起始页码'),
+          disabled: firstPageNumber.disabled,
+          children: [
+            ...[1, 2, 3, 5, 10].map((value) => ({
+              key: `view-first-page:${value}`,
+              label: ((firstPageNumber.current ?? 1) === value ? '✓ ' : '') + `${value}`,
+              disabled: firstPageNumber.disabled,
+              onClick: () => firstPageNumber.onSet!(value)
+            })),
+            {
+              key: 'view-first-page:reset',
+              label: interfaceCopy('从 1 开始'),
+              disabled: firstPageNumber.disabled || firstPageNumber.current === undefined,
+              onClick: () => firstPageNumber.onSet!(undefined)
+            }
+          ]
+        }
+      : pending('view-first-page', interfaceCopy('起始页码')),
+    pageOrder?.onSet
+      ? {
+          key: 'view-page-order',
+          label: interfaceCopy('打印顺序'),
+          disabled: pageOrder.disabled,
+          children: (
+            [
+              ['downThenOver', '先列后行'],
+              ['overThenDown', '先行后列']
+            ] as const
+          ).map(([value, label]) => ({
+            key: `view-page-order:${value}`,
+            label:
+              ((pageOrder.current ?? 'downThenOver') === value ? '✓ ' : '') + interfaceCopy(label),
+            disabled: pageOrder.disabled,
+            onClick: () => pageOrder.onSet!(value)
+          }))
+        }
+      : pending('view-page-order', interfaceCopy('打印顺序')),
+    fit?.onSet
+      ? {
+          key: 'view-fit',
+          label: interfaceCopy('缩放至页面'),
+          disabled: fit.disabled,
+          children: (
+            [
+              [{ width: 1, height: 0 }, '1 页宽'],
+              [{ width: 1, height: 1 }, '1 页'],
+              [{ width: 0, height: 1 }, '1 页高'],
+              [{ width: 2, height: 0 }, '2 页宽']
+            ] as const
+          ).map(([value, label]) => ({
+            key: `view-fit:${value.width}x${value.height}`,
+            label:
+              (fit.current &&
+              fit.current.width === value.width &&
+              fit.current.height === value.height
+                ? '✓ '
+                : '') + interfaceCopy(label),
+            disabled: fit.disabled,
+            onClick: () => fit.onSet!(value)
+          }))
+        }
+      : pending('view-fit', interfaceCopy('缩放至页面')),
+    columnBreak?.onToggle
+      ? {
+          key: 'view-column-break',
+          label: (columnBreak.active ? '✓ ' : '') + interfaceCopy('在选中列左侧分页'),
+          disabled: columnBreak.disabled,
+          onClick: columnBreak.onToggle
+        }
+      : pending('view-column-break', interfaceCopy('在选中列左侧分页')),
+    rowBreak?.onToggle
+      ? {
+          key: 'view-row-break',
+          label: (rowBreak.active ? '✓ ' : '') + interfaceCopy('在选中行上方分页'),
+          disabled: rowBreak.disabled,
+          onClick: rowBreak.onToggle
+        }
+      : pending('view-row-break', interfaceCopy('在选中行上方分页')),
+    headerFooter?.onSet
+      ? {
+          key: 'view-header-footer',
+          label: interfaceCopy('页眉页脚'),
+          disabled: headerFooter.disabled,
+          children: [
+            {
+              key: 'view-header-footer:page-number',
+              label: interfaceCopy('页脚加页码'),
+              disabled: headerFooter.disabled,
+              onClick: () => headerFooter.onSet!({ footer: '&C第 &P 页，共 &N 页' })
+            },
+            {
+              key: 'view-header-footer:sheet-name',
+              label: interfaceCopy('页眉加工作表名'),
+              disabled: headerFooter.disabled,
+              onClick: () => headerFooter.onSet!({ header: '&C&A' })
+            },
+            {
+              key: 'view-header-footer:clear',
+              label: interfaceCopy('清除页眉页脚'),
+              disabled:
+                headerFooter.disabled ||
+                (headerFooter.current?.header === undefined &&
+                  headerFooter.current?.footer === undefined),
+              onClick: () => headerFooter.onSet!({ header: '', footer: '' })
+            }
+          ]
+        }
+      : pending('view-header-footer', interfaceCopy('页眉页脚')),
+    firstPageHeader?.onToggle
+      ? {
+          key: 'view-first-page-header',
+          label: (firstPageHeader.differentFirst ? '✓ ' : '') + interfaceCopy('首页不同页眉'),
+          disabled: firstPageHeader.disabled,
+          onClick: () => firstPageHeader.onToggle!(!firstPageHeader.differentFirst)
+        }
+      : pending('view-first-page-header', interfaceCopy('首页不同页眉')),
+    headerScale?.onToggle
+      ? {
+          key: 'view-header-scale',
+          label: (headerScale.scaleWithDoc ? '✓ ' : '') + interfaceCopy('页眉页脚随文档缩放'),
+          disabled: headerScale.disabled,
+          onClick: () => headerScale.onToggle!(!headerScale.scaleWithDoc)
+        }
+      : pending('view-header-scale', interfaceCopy('页眉页脚随文档缩放')),
+    headerAlign?.onToggle
+      ? {
+          key: 'view-header-align',
+          label: (headerAlign.alignWithMargins ? '✓ ' : '') + interfaceCopy('页眉页脚对齐页边距'),
+          disabled: headerAlign.disabled,
+          onClick: () => headerAlign.onToggle!(!headerAlign.alignWithMargins)
+        }
+      : pending('view-header-align', interfaceCopy('页眉页脚对齐页边距')),
+    autoPageBreaks?.onToggle
+      ? {
+          key: 'view-auto-page-breaks',
+          label: (autoPageBreaks.value ? '✓ ' : '') + interfaceCopy('自动分页'),
+          disabled: autoPageBreaks.disabled,
+          onClick: () => autoPageBreaks.onToggle!(!autoPageBreaks.value)
+        }
+      : pending('view-auto-page-breaks', interfaceCopy('自动分页')),
+    zeroHeight?.onToggle
+      ? {
+          key: 'view-zero-height',
+          label: (zeroHeight.value ? '✓ ' : '') + interfaceCopy('隐藏默认高度行'),
+          disabled: zeroHeight.disabled,
+          onClick: () => zeroHeight.onToggle!(!zeroHeight.value)
+        }
+      : pending('view-zero-height', interfaceCopy('隐藏默认高度行')),
+    outlineSummary?.onToggle
+      ? {
+          key: 'view-outline-summary',
+          label: (outlineSummary.summaryBelow ? '✓ ' : '') + interfaceCopy('分级汇总行在明细下方'),
+          disabled: outlineSummary.disabled,
+          onClick: () => outlineSummary.onToggle!(!outlineSummary.summaryBelow)
+        }
+      : pending('view-outline-summary', interfaceCopy('分级汇总行在明细下方')),
+    outlineSummaryRight?.onToggle
+      ? {
+          key: 'view-outline-summary-right',
+          label:
+            (outlineSummaryRight.summaryRight ? '✓ ' : '') + interfaceCopy('分级汇总列在明细右侧'),
+          disabled: outlineSummaryRight.disabled,
+          onClick: () => outlineSummaryRight.onToggle!(!outlineSummaryRight.summaryRight)
+        }
+      : pending('view-outline-summary-right', interfaceCopy('分级汇总列在明细右侧')),
+    printTitles?.onSet
+      ? {
+          key: 'view-print-titles',
+          label: interfaceCopy('打印标题'),
+          disabled: printTitles.disabled,
+          children: [
+            {
+              key: 'view-print-titles:rows',
+              label: (printTitles.rows ? '✓ ' : '') + interfaceCopy('重复首行'),
+              disabled: printTitles.disabled,
+              onClick: () => printTitles.onSet!({ rows: '1:1', columns: printTitles.columns })
+            },
+            {
+              key: 'view-print-titles:columns',
+              label: (printTitles.columns ? '✓ ' : '') + interfaceCopy('重复首列'),
+              disabled: printTitles.disabled,
+              onClick: () => printTitles.onSet!({ rows: printTitles.rows, columns: 'A:A' })
+            },
+            {
+              key: 'view-print-titles:clear',
+              label: interfaceCopy('取消打印标题'),
+              disabled: printTitles.disabled || (!printTitles.rows && !printTitles.columns),
+              onClick: () => printTitles.onSet!({ rows: '', columns: '' })
+            }
+          ]
+        }
+      : pending('view-print-titles', interfaceCopy('打印标题')),
+    printArea?.onSet
+      ? {
+          key: 'view-print-area',
+          label: interfaceCopy('打印区域'),
+          disabled: printArea.disabled,
+          children: [
+            {
+              key: 'view-print-area:selection',
+              label: interfaceCopy('将所选单元格设为打印区域'),
+              disabled: printArea.disabled || !printArea.selection,
+              onClick: () => printArea.selection && printArea.onSet!(printArea.selection)
+            },
+            {
+              key: 'view-print-area:clear',
+              label: interfaceCopy('取消打印区域'),
+              disabled: printArea.disabled || !printArea.current,
+              onClick: () => printArea.onClear?.()
+            }
+          ]
+        }
+      : pending('view-print-area', interfaceCopy('打印区域')),
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),
@@ -697,6 +1464,14 @@ export function officeSheetViewItems(
         ? { onClick: onToggleGridlines }
         : { disabled: true, title: interfaceCopy('此功能暂未接入') })
     },
+    sheetGridlines?.onSet
+      ? {
+          key: 'view-sheet-grid',
+          label: interfaceCopy((sheetGridlines.show ?? true) ? '保存隐藏网格线' : '保存显示网格线'),
+          disabled: sheetGridlines.disabled,
+          onClick: () => sheetGridlines.onSet!(!(sheetGridlines.show ?? true))
+        }
+      : pending('view-sheet-grid', interfaceCopy('保存网格线设置')),
     { type: 'divider' },
     filter
       ? {

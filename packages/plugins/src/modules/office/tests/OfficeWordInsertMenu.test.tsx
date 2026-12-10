@@ -1,11 +1,36 @@
+// @vitest-environment jsdom
+
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
-import { OfficeWordInsertPanel, wordInsertItems } from './OfficeWordInsertMenu';
-import { OfficeToolbarPopover } from './OfficeToolbarPopover';
-import { OfficeWordTools } from './OfficeWordTools';
-import { OfficeViewActive } from './officeViewState';
-import type { OfficeSession } from './useOfficeSession';
+import {
+  OfficeWordInsertPanel,
+  wordBreakItems,
+  wordInsertItems,
+  wordMenuDisabledReason
+} from '../client/OfficeWordInsertMenu';
+import { OfficeToolbarPopover } from '../client/OfficeToolbarPopover';
+import { OfficeWordTools } from '../client/OfficeWordTools';
+import { OfficeViewActive } from '../client/officeViewState';
+import type { OfficeSession } from '../client/useOfficeSession';
+
+vi.mock('@keeco/shared/interfaceCopy', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/interfaceCopy')>();
+  return {
+    ...actual,
+    interfaceCopy: (message: string, values: Record<string, string> = {}) =>
+      message.replace(/{{(\w+)}}/g, (_, key: string) => values[key] ?? `{{${key}}}`)
+  };
+});
+
+vi.stubGlobal(
+  'ResizeObserver',
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+);
 
 afterEach(cleanup);
 const session = {
@@ -38,7 +63,7 @@ it('uses the observed insert order in both entry points and keeps unavailable co
     '分隔线',
     '页眉页脚',
     '分隔符',
-    '目录',
+    '文档目录',
     '尾注脚注',
     '题注',
     '页码'
@@ -54,6 +79,29 @@ it('uses the observed insert order in both entry points and keeps unavailable co
   ).toEqual(['分页符', '分栏符', '下一页分节符', '连续分节符', '偶数页分节符', '奇数页分节符']);
   fireEvent.click(section);
   expect(session.run).not.toHaveBeenCalled();
+});
+
+it('states the caret reason on a disabled break instead of calling it unbuilt', () => {
+  const reason = '请将光标放在可编辑的正文段落中';
+  // A plain-string label is what the disabled title can name; a wired tool node
+  // keeps its own control and title.
+  const items = wordBreakItems({
+    pageBreakTool: '分页符',
+    columnBreakTool: '分栏符',
+    breakUnavailableReason: reason
+  });
+  const column = items.find((item) => item.key === 'column-break')!;
+  expect(column).toMatchObject({ disabled: false, disabledReason: reason });
+  expect(wordMenuDisabledReason({ ...column, disabled: true })).toBe(`分栏符 · ${reason}`);
+  // Without a bound tool the entry really is unbuilt, and says so.
+  const unwired = wordBreakItems({});
+  expect(wordMenuDisabledReason(unwired.find((item) => item.key === 'column-break')!)).toBe(
+    '分栏符 · 此功能暂未接入'
+  );
+  expect(wordMenuDisabledReason({ key: 'x', label: '分栏符', disabled: false })).toBeUndefined();
+  expect(wordMenuDisabledReason({ key: 'x', label: <span>分栏符</span>, disabled: true })).toBe(
+    '此功能暂未接入'
+  );
 });
 
 it('opens quick insert submenus without editing and closes nested menus one level at a time', async () => {
@@ -83,7 +131,7 @@ it('opens quick insert submenus without editing and closes nested menus one leve
     '分隔线',
     '页眉页脚',
     '分隔符',
-    '目录',
+    '文档目录',
     '尾注脚注',
     '题注',
     '页码'
@@ -191,11 +239,30 @@ it('puts outline under Page and limits compact Reference to the observed five co
     '查看全部书签',
     '页面设置',
     '分栏',
+    '行网格',
+    '镜像页边距',
     '页码',
     '页眉页脚'
   ]);
   fireEvent.click(outline);
   expect(screen.getByRole('navigation', { name: '文档大纲' })).toBeTruthy();
+});
+
+it('dispatches the line grid choice through setPageLayout', async () => {
+  const run = vi.fn().mockResolvedValue(true);
+  render(
+    <OfficeWordTools
+      session={{ ...session, run } as unknown as OfficeSession}
+      onFocusBlock={() => {}}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /行网格/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '24 磅' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setPageLayout', pageLayout: { lineGridPt: 24 } }]
+  });
 });
 
 it('enables the caption entry only when a handler is wired and dispatches on click', async () => {
@@ -798,6 +865,26 @@ it('applies a column count from the Page menu', async () => {
   });
 });
 
+it('toggles mirror margins from the Page menu', async () => {
+  render(<OfficeWordTools session={session} onFocusBlock={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /镜像页边距/ }));
+  expect(session.run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setPageLayout', pageLayout: { mirrorMargins: true } }]
+  });
+});
+
+it('toggles a different first-page header from the Page menu', async () => {
+  render(<OfficeWordTools session={session} onFocusBlock={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  const item = await screen.findByRole('menuitem', { name: /首页不同/ });
+  fireEvent.click(item);
+  expect(session.run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setPageLayout', pageLayout: { differentFirstPage: true } }]
+  });
+});
 it('exposes the bound page-number, bookmark and toc tools on the ribbon tabs', async () => {
   const footer = vi.fn();
   const bookmark = vi.fn();

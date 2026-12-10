@@ -47,7 +47,6 @@ it('retains drafts between categories and updates dimensions for paper and orien
   expect(number('高度')).toBe(29.7);
   expect(screen.getByRole('button', { name: '横向' }).getAttribute('aria-pressed')).toBe('true');
   fireEvent.click(screen.getByText('布局', { exact: true }));
-  await selectOption(screen.getByRole('combobox', { name: '节的起始位置' }), '偶数页');
   fireEvent.click(screen.getByRole('checkbox', { name: '首页不同' }));
   fireEvent.click(screen.getByText('页边距', { exact: true }));
   expect(number('上')).toBe(3);
@@ -88,6 +87,45 @@ it('applies the drafted size, orientation and margins through setPageLayout when
   expect(command.pageLayout.marginLeftPt).toBeCloseTo(90, 2);
   expect(command.pageLayout.marginRightPt).toBeCloseTo(90, 2);
   expect(stage).not.toHaveBeenCalled();
+});
+
+it('reads the saved header/footer distance and first-page header flag and sends them back', async () => {
+  const saved = { ...layout, headerDistancePt: 36, footerDistancePt: 54, differentFirstPage: true };
+  const run = vi.fn().mockResolvedValue(true),
+    stage = vi.fn();
+  const session = {
+    document: { documentId: 'word', result: { inspect: { blocks: [], pageLayout: saved } } },
+    values: {},
+    staged: {},
+    run,
+    stage
+  } as unknown as OfficeSession;
+  render(<OfficeWordPageSettings layout={saved} session={session} onClose={() => {}} />);
+  fireEvent.click(screen.getByText('布局', { exact: true }));
+  expect(number('页眉')).toBeCloseTo(1.27, 1);
+  expect(number('页脚')).toBeCloseTo(1.905, 1);
+  expect((screen.getByRole('checkbox', { name: '首页不同' }) as HTMLInputElement).checked).toBe(
+    true
+  );
+  fireEvent.click(screen.getByRole('button', { name: '确定' }));
+  await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+  const [, payload] = run.mock.calls[0] as [string, { commands: unknown[] }];
+  const command = payload.commands[0] as { pageLayout: Record<string, unknown> };
+  expect(command.pageLayout.headerDistancePt).toBeCloseTo(36, 1);
+  expect(command.pageLayout.footerDistancePt).toBeCloseTo(54, 1);
+  expect(command.pageLayout.differentFirstPage).toBe(true);
+});
+
+it('defaults the header/footer distance to Word 0.5 inch when the section has none', async () => {
+  const run = vi.fn().mockResolvedValue(true);
+  const session = { run } as unknown as OfficeSession;
+  render(<OfficeWordPageSettings layout={layout} session={session} onClose={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: '确定' }));
+  await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+  const command = run.mock.calls[0][1].commands[0];
+  expect(command.pageLayout.headerDistancePt).toBeCloseTo(36, 1);
+  expect(command.pageLayout.footerDistancePt).toBeCloseTo(36, 1);
+  expect(command.pageLayout.differentFirstPage).toBe(false);
 });
 
 it('sends explicit page dimensions for paper presets the engine has no name for', async () => {
@@ -376,6 +414,49 @@ it('keeps preset on precision blur normalization, avoids mislabeling near-preset
   expect(wideEditPageLayout.widthPt).toBeUndefined();
   expect(wideEditPageLayout.heightPt).toBeUndefined();
   expect(wideEditPageLayout.marginTopPt).toBeCloseTo(2 / (2.54 / 72), 2);
+});
+
+it('centres the section body vertically from the page menu', async () => {
+  const run = vi.fn().mockResolvedValue(true);
+  const view = (pageVerticalAlign?: 'center') => (
+    <OfficeViewActive.Provider value={true}>
+      <OfficeWordTools
+        session={
+          {
+            document: {
+              documentId: 'word',
+              result: { inspect: { blocks: [], pageLayout: { ...layout, pageVerticalAlign } } }
+            },
+            values: {},
+            staged: {},
+            run,
+            stage: vi.fn()
+          } as unknown as OfficeSession
+        }
+        expanded={false}
+        onFocusBlock={() => {}}
+      />
+    </OfficeViewActive.Provider>
+  );
+  const { unmount } = render(view());
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /垂直对齐/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '居中对齐' }));
+  expect(run).toHaveBeenCalledTimes(1);
+  const [, payload] = run.mock.calls[0] as [string, { commands: unknown[] }];
+  expect(payload.commands[0]).toMatchObject({
+    type: 'setPageLayout',
+    pageLayout: { pageVerticalAlign: 'center' }
+  });
+  unmount();
+
+  run.mockClear();
+  render(view('center'));
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /垂直对齐/ }));
+  expect(await screen.findByRole('menuitem', { name: '✓ 居中对齐' })).toBeTruthy();
 });
 
 it('opens the same panel from compact and professional tools and discards drafts on document deactivation', async () => {

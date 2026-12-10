@@ -69,16 +69,14 @@ export function OfficeWordPageSettings({
     right: ptToCm(layout?.marginRightPt, 3.18),
     width: ptToCm(layout?.widthPt, 21),
     height: ptToCm(layout?.heightPt, 29.7),
-    header: 1.5,
-    footer: 1.75
+    header: ptToCm(layout?.headerDistancePt, 1.27),
+    footer: ptToCm(layout?.footerDistancePt, 1.27)
   });
   const [units, setUnits] = useState<Partial<Record<Measure, Unit>>>({});
   const [paper, setPaper] = useState(() => paperForLayout(layout));
   const [sizeDirty, setSizeDirty] = useState(false);
   const [orientation, setOrientation] = useState(layout?.orientation || 'portrait');
-  const [section, setSection] = useState('新建页');
-  const [differentOddEven, setDifferentOddEven] = useState(false);
-  const [differentFirst, setDifferentFirst] = useState(false);
+  const [differentFirst, setDifferentFirst] = useState(layout?.differentFirstPage ?? false);
   const [columns, setColumns] = useState(layout?.columns ?? 1);
   const [scope, setScope] = useState('整篇文档');
   const [saving, setSaving] = useState(false);
@@ -216,6 +214,9 @@ export function OfficeWordPageSettings({
               marginBottomPt,
               marginLeftPt,
               marginRightPt,
+              headerDistancePt: cmToPt(values.header),
+              footerDistancePt: cmToPt(values.footer),
+              differentFirstPage: differentFirst,
               columns
             }
           }
@@ -385,15 +386,6 @@ export function OfficeWordPageSettings({
             {tab === '布局' ? (
               <>
                 <fieldset>
-                  <legend>{interfaceCopy('节')}</legend>
-                  {select(
-                    interfaceCopy('节的起始位置'),
-                    section,
-                    ['接续本页', '新建页', '新建栏', '偶数页', '奇数页'],
-                    setSection
-                  )}
-                </fieldset>
-                <fieldset>
                   <legend>{interfaceCopy('分栏')}</legend>
                   {select(interfaceCopy('栏数'), String(columns), ['1', '2', '3', '4'], (value) =>
                     setColumns(Number(value))
@@ -401,12 +393,6 @@ export function OfficeWordPageSettings({
                 </fieldset>
                 <fieldset>
                   <legend>{interfaceCopy('页眉和页脚')}</legend>
-                  <Checkbox
-                    checked={differentOddEven}
-                    onChange={(event) => setDifferentOddEven(event.target.checked)}
-                  >
-                    {interfaceCopy('奇偶页不同')}
-                  </Checkbox>
                   <Checkbox
                     checked={differentFirst}
                     onChange={(event) => setDifferentFirst(event.target.checked)}

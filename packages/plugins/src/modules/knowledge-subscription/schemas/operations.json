@@ -203,7 +203,12 @@
     "knowledge.speech.get": {
       "type": "object",
       "additionalProperties": false,
-      "properties": {},
+      "properties": {
+        "modelId": {
+          "type": "string",
+          "description": "可选。要查看其音色列表的语音模型；不传时只返回当前使用的模型的音色"
+        }
+      },
       "required": []
     },
     "knowledge.speech.save": {
@@ -223,10 +228,46 @@
         "voice": {
           "type": "string",
           "maxLength": 64,
-          "description": "用户刚填写的音色。要恢复该模型已记住的音色时传空字符串，不要填写其他模型的音色"
+          "description": "要使用的音色。优先从 knowledge.speech.get 返回的 voices 列表中选择；用户新给的音色原样填写"
+        },
+        "activate": {
+          "type": "boolean",
+          "description": "true 表示切换到这个模型和音色；false 表示只把音色添加到该模型的音色列表，不改变当前使用的配音。用户没有明确说要切换时必须传 false"
         }
       },
       "required": ["provider", "voice"]
+    },
+    "knowledge.speech.verify": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "modelId": {
+          "type": "string",
+          "description": "要验证的语音模型标识，来自 knowledge.speech.get"
+        },
+        "voice": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "要验证的音色，必须是该模型已保存的音色之一"
+        }
+      },
+      "required": ["modelId", "voice"]
+    },
+    "knowledge.speech.voice.remove": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "modelId": {
+          "type": "string",
+          "description": "音色所属的语音模型标识，来自 knowledge.speech.get"
+        },
+        "voice": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "要删除的音色"
+        }
+      },
+      "required": ["modelId", "voice"]
     }
   }
 }

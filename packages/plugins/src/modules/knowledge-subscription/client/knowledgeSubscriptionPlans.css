@@ -232,6 +232,51 @@
   align-items: center;
   gap: var(--keeco-space-3);
 }
+/* The narration proof sits beside its button at the same size. It takes the room
+   its text needs and only wraps as a whole when the row is too narrow; a basis
+   of zero would squeeze it to one character wide and stack it vertically. */
+.knowledge-verify-row {
+  flex-wrap: wrap;
+  gap: var(--keeco-space-3);
+}
+.knowledge-verify-status {
+  flex: 1 1 auto;
+  /* As wide as its sentence, so it is never squeezed to a column of characters,
+     but never past the row either: a sentence longer than the row wraps normally. */
+  min-width: min(max-content, 100%);
+  max-width: 100%;
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+  color: var(--keeco-color-text-secondary);
+}
+.knowledge-verify-status[data-verified='true'] {
+  color: var(--keeco-color-text-heading);
+}
+/* Wide enough for its label beside the loading icon, so a click never wraps it. */
+.knowledge-verify-row .keeco-button {
+  flex: none;
+  min-width: 8.5em;
+  white-space: nowrap;
+}
+/* One voice in the picker: its name, whether it is proven, and a way to forget it. */
+.knowledge-voice-option {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  min-width: 0;
+}
+.knowledge-voice-option-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.knowledge-voice-option small {
+  flex: none;
+  color: var(--keeco-color-text-tertiary);
+}
+.knowledge-voice-option[data-verified='true'] small {
+  color: var(--keeco-color-text-heading);
+}
 .knowledge-plans-heading {
   flex-wrap: wrap;
 }

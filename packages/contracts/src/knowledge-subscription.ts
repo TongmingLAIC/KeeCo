@@ -55,7 +55,16 @@ export function knowledgePlanSelection(
       // save networkHosts in this same session; speech tools are not a substitute.
       'knowledge.config.get',
       'knowledge.config.save',
-      ...(videoAvailable ? ['knowledge.speech.get', 'knowledge.speech.save'] : [])
+      // Narration tools travel together: choosing a voice leads to proving it, and
+      // a voice the person no longer wants has to be removable from the same talk.
+      ...(videoAvailable
+        ? [
+            'knowledge.speech.get',
+            'knowledge.speech.save',
+            'knowledge.speech.verify',
+            'knowledge.speech.voice.remove'
+          ]
+        : [])
     ]
   };
 }

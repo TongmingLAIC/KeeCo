@@ -2342,6 +2342,42 @@ describe('XLSX worksheet structure edits', () => {
     expect(workbook).toContain(`<definedName name="Quoted">'Prior Data'!$A$1</definedName>`);
   });
 
+  test('a dead sheet reference loses its address the way Excel writes it', () => {
+    // Excel rewrites `Data!A1` to a bare `#REF!` when Data is deleted: the
+    // address belongs to the sheet that died. Keeping it (`#REF!A1`) made the
+    // calculation layer carry a compatibility regex just to strip it back.
+    const engine = new XlsxFormatEngine();
+    const added = engine.apply(fixture(blank), [{ type: 'addSheet', name: 'Summary' }]);
+    const withFormulas = engine.apply(added.document, [
+      { type: 'setCellFormula', sheetId: 's6', cell: 'A1', formula: 'Data!A1+Data!$A$1:$B$3' },
+      {
+        type: 'setCellFormula',
+        sheetId: 's6',
+        cell: 'A2',
+        formula: "SUM(Data!B2:B3)+SUM(Data!A:A)+SUM(Data!1:3)+Data!A1#"
+      },
+      { type: 'setCellFormula', sheetId: 's6', cell: 'A3', formula: "'Data'!A1+OtherData!A1" }
+    ]);
+    const archive = new OoxmlPackage(withFormulas.document);
+    const workbook = new TextDecoder().decode(archive.part('xl/workbook.xml'));
+    const source = archive.replaceParts({
+      'xl/workbook.xml': bytes(
+        workbook.replace(
+          '</sheets>',
+          '</sheets><definedNames><definedName name="Dead">Data!$A$1</definedName></definedNames>'
+        )
+      )
+    });
+    const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    expect(formulasOf(result.document, 'xl/worksheets/sheet1.xml')).toEqual([
+      '#REF!+#REF!',
+      'SUM(#REF!)+SUM(#REF!)+SUM(#REF!)+#REF!',
+      "#REF!+OtherData!A1"
+    ]);
+    const names = new TextDecoder().decode(new OoxmlPackage(result.document).part('xl/workbook.xml'));
+    expect(names).toContain('<definedName name="Dead">#REF!</definedName>');
+  });
+
   test('deleting a worksheet leaves longer names that end with it untouched', () => {
     const engine = new XlsxFormatEngine();
     const result = engine.apply(overlappingWorkbook(), [{ type: 'deleteSheet', sheetId: 's5' }]);
@@ -2352,14 +2388,14 @@ describe('XLSX worksheet structure edits', () => {
       ]
     });
     expect(formulasOf(result.document, 'xl/worksheets/sheet2.xml')).toEqual([
-      'OtherData!A1+#REF!A1+#REF!A2',
-      `'Prior Data'!A1+SUM(OtherData!A1:A3)+IF(#REF!A1="OtherData!",1,2)`,
+      'OtherData!A1+#REF!+#REF!',
+      `'Prior Data'!A1+SUM(OtherData!A1:A3)+IF(#REF!="OtherData!",1,2)`,
       'SUM(OtherData:OtherData!A1)'
     ]);
     const workbook = new TextDecoder().decode(
       new OoxmlPackage(result.document).part('xl/workbook.xml')
     );
-    expect(workbook).toContain('<definedName name="Target">#REF!$A$1</definedName>');
+    expect(workbook).toContain('<definedName name="Target">#REF!</definedName>');
     expect(workbook).toContain('<definedName name="Unrelated">OtherData!$A$1</definedName>');
     expect(workbook).not.toContain('Report');
   });
@@ -2416,8 +2452,8 @@ describe('XLSX worksheet structure edits', () => {
     expect(formulasOf(middle.document, 'xl/worksheets/sheet9.xml')).toEqual([
       'SUM(Alpha:Gamma!A1)',
       'SUM(Gamma:Delta!A1)',
-      'SUM(#REF!A1)',
-      '#REF!A1+Delta!A2'
+      'SUM(#REF!)',
+      '#REF!+Delta!A2'
     ]);
     expect(spanOf(middle.document)).toBe('Alpha:Gamma!$A$1');
 
@@ -2433,7 +2469,7 @@ describe('XLSX worksheet structure edits', () => {
       'SUM(Alpha:Gamma!A1)',
       `SUM('Beta X:Gamma'!A1)`,
       `SUM('Beta X:Beta X'!A1)`,
-      `'Beta X'!A1+#REF!A2`
+      `'Beta X'!A1+#REF!`
     ]);
 
     // Every result still recalculates and passes a structural re-inspection.
@@ -2485,7 +2521,7 @@ describe('XLSX worksheet structure edits', () => {
     ]);
     const deleted = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
     expect(formulasOf(deleted.document, 'xl/worksheets/sheet1.xml')).toEqual([
-      '[1]Data!A1+#REF!A2+[1]Summary!B1+SUM(Table1[Data])+#REF!A3'
+      '[1]Data!A1+#REF!+[1]Summary!B1+SUM(Table1[Data])+#REF!'
     ]);
   });
 
@@ -2530,7 +2566,7 @@ describe('XLSX worksheet structure edits', () => {
     expect(renamed).toContain('r:id="rId1"');
 
     const deleted = decode(engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]).document);
-    expect(deleted).toContain('location="#REF!A1"');
+    expect(deleted).toContain('location="#REF!"');
     expect(deleted).toContain(`location="'Summary'!B2"`);
     expect(deleted).toContain('r:id="rId1"');
   });
@@ -3294,11 +3330,13 @@ describe('XLSX worksheet structure edits', () => {
         type === 'renameSheet' ? { type, sheetId: 's5', name: 'Report' } : { type, sheetId: 's5' }
       ]);
       const xml = new TextDecoder().decode(new OoxmlPackage(result.document).part(part));
-      const prefix = type === 'renameSheet' ? 'Report!' : '#REF!';
-      expect(xml).toContain(`<x14:formula1><xm:f>${prefix}$A$1</xm:f></x14:formula1>`);
-      expect(xml).toContain(
-        `<x14:formula2><xm:f>IF(Summary!A1="Data!A1",${prefix}A2,0)</xm:f></x14:formula2>`
-      );
+      const dead = type === 'deleteSheet';
+      const formula1 = dead ? '#REF!' : 'Report!$A$1';
+      const formula2 = dead
+        ? 'IF(Summary!A1="Data!A1",#REF!,0)'
+        : 'IF(Summary!A1="Data!A1",Report!A2,0)';
+      expect(xml).toContain(`<x14:formula1><xm:f>${formula1}</xm:f></x14:formula1>`);
+      expect(xml).toContain(`<x14:formula2><xm:f>${formula2}</xm:f></x14:formula2>`);
       expect(xml).toContain('<xm:sqref>B1</xm:sqref>');
     }
   );
@@ -3335,8 +3373,8 @@ describe('XLSX worksheet structure edits', () => {
         type === 'renameSheet' ? { type, sheetId: 's5', name: 'Report' } : { type, sheetId: 's5' }
       ]);
       const xml = new TextDecoder().decode(new OoxmlPackage(result.document).part(part));
-      const prefix = type === 'renameSheet' ? 'Report!' : '#REF!';
-      expect(xml).toContain(`<x14:formula><xm:f>${prefix}$A$1&gt;0</xm:f></x14:formula>`);
+      const formula = type === 'deleteSheet' ? '#REF!&gt;0' : 'Report!$A$1&gt;0';
+      expect(xml).toContain(`<x14:formula><xm:f>${formula}</xm:f></x14:formula>`);
       expect(xml).toContain('<xm:sqref>B1</xm:sqref>');
     }
   );
@@ -3447,20 +3485,20 @@ describe('XLSX worksheet structure edits', () => {
     // The surviving table's calculated-column formula names the deleted sheet,
     // so it follows the delete to #REF! while the structured reference stays.
     const table = new TextDecoder().decode(archive.part('xl/tables/table1.xml'));
-    expect(table).toContain('SUM(#REF!B2:B3)');
+    expect(table).toContain('SUM(#REF!)');
     expect(table).toContain('Table1[[#This Row],[项目]]');
     // The surviving sheet's own relationships change on purpose: the `#`
     // fragment that jumped to the deleted sheet follows it to #REF!.
     const survivingRels = new TextDecoder().decode(
       archive.part('xl/worksheets/_rels/sheet1.xml.rels')
     );
-    expect(survivingRels).toContain(`Target="##REF!C5"`);
+    expect(survivingRels).toContain(`Target="##REF!"`);
     expect(survivingRels).toContain(`Type="${REL}/drawing"`);
     // The local defined name follows the deleted sheet to #REF! while the
     // external one (another workbook's Data) stays verbatim.
     const workbook = new TextDecoder().decode(archive.part('xl/workbook.xml'));
     expect(workbook).toContain('<definedName name="ExternalTotal">[1]Data!$A$1</definedName>');
-    expect(workbook).toContain('<definedName name="NamedTotal">#REF!$A$1</definedName>');
+    expect(workbook).toContain('<definedName name="NamedTotal">#REF!</definedName>');
     // The survivor still owns its drawing and table, so it stays
     // undeletable while duplicate keeps the whole-workbook lock.
     const after = engine.inspect(result.document).metadata;
@@ -3570,16 +3608,15 @@ describe('XLSX worksheet structure edits', () => {
     // snapshot kept as history, the Keeper references and the external
     // workbook reference are untouched.
     const chart = new TextDecoder().decode(after.part('xl/charts/chart1.xml'));
-    expect(chart).toContain('<c:f>#REF!$A$1</c:f>');
-    expect(chart).toContain('<c:f>#REF!$B$2:$B$4</c:f>');
+    expect(chart).toContain('<c:f>#REF!</c:f>');
+    expect(chart).toContain('<c:f>Keeper!$A$2:$A$4</c:f>');
     expect(chart).toContain('<c:numCache><c:ptCount val="3"/><c:pt idx="0"><c:v>11</c:v></c:pt>');
     expect(chart).toContain('<c:f>Keeper!$A$2:$A$4</c:f>');
     expect(chart).toContain('<c:f>Keeper!$C$1:$C$1</c:f>');
     expect(chart).toContain('<c:f>[1]Data!$B$1</c:f>');
     // Chart extensions follow the same rules.
     const chartEx = new TextDecoder().decode(after.part('xl/charts/chartEx1.xml'));
-    expect(chartEx).toContain('<cx:f>#REF!$A$1</cx:f>');
-    expect(chartEx).toContain('<cx:f>#REF!$B$2:$B$4</cx:f>');
+    expect(chartEx).toContain('<cx:f>#REF!</cx:f>');
     expect(chartEx).toContain('<cx:f>Keeper!$A$2:$A$4</cx:f>');
 
     // The view names the series that lost its data source, the render says
@@ -3599,7 +3636,7 @@ describe('XLSX worksheet structure edits', () => {
     ]);
     expect(
       new TextDecoder().decode(new OoxmlPackage(saved.document).part('xl/charts/chart1.xml'))
-    ).toContain('<c:f>#REF!$B$2:$B$4</c:f>');
+    ).toContain('<c:f>#REF!</c:f>');
     const reopened = viewOf(saved.document);
     expect(reopened['dataSourceDeleted']).toEqual(['系列 1']);
     expect(String(reopened['svg'])).toContain('数据源已删除');
@@ -4127,14 +4164,49 @@ describe('XLSX worksheet structure edits', () => {
     // The survivor's formulas point at #REF! while its fragment hyperlink
     // follows the deleted sheet in the relationship target.
     const keeper = new TextDecoder().decode(archive.part('xl/worksheets/sheet1.xml'));
-    expect(keeper).toContain('#REF!A1+SUM(#REF!B2:B3)');
-    expect(keeper).toContain(`location="#REF!C5"`);
+    expect(keeper).toContain('#REF!+SUM(#REF!)');
+    expect(keeper).toContain(`location="#REF!"`);
     const keeperRels = new TextDecoder().decode(
       archive.part('xl/worksheets/_rels/sheet1.xml.rels')
     );
-    expect(keeperRels).toContain(`Target="##REF!C5"`);
+    expect(keeperRels).toContain(`Target="##REF!"`);
     // The remaining package graph is closed: no dangling relationship target,
     // no dead content-type override.
+    expectPackageConsistent(archive);
+  });
+
+  test('deletes a worksheet with modern comments without recycling the shared author list', () => {
+    const engine = new XlsxFormatEngine();
+    const base = new OoxmlPackage(
+      engine.apply(fixture(blank), [{ type: 'addSheet', name: 'Keeper' }]).document
+    );
+    const authors = bytes(
+      `<personList xmlns="http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments"><person displayName="作者" id="{1}" userId="a" providerId="None"/></personList>`
+    );
+    // Excel hangs both relationships off the worksheet: the comment part is
+    // this sheet's, the author list is the workbook's.
+    const source = base.replaceParts({
+      'xl/worksheets/_rels/sheet9.xml.rels': bytes(
+        `<Relationships xmlns="${PACKAGE_REL}">` +
+          `<Relationship Id="rIdTC" Type="http://schemas.microsoft.com/office/2017/10/relationships/threadedComment" Target="../threadedComments/threadedComment1.xml"/>` +
+          `<Relationship Id="rIdP" Type="http://schemas.microsoft.com/office/2017/10/relationships/person" Target="../persons/person.xml"/>` +
+          '</Relationships>'
+      ),
+      'xl/threadedComments/threadedComment1.xml': bytes(
+        `<ThreadedComments xmlns="http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments"><threadedComment ref="A1" personId="{1}" id="{2}"><text>hi</text></threadedComment></ThreadedComments>`
+      ),
+      'xl/persons/person.xml': authors
+    });
+    const inspected = engine.inspect(source).metadata.sheets as Array<Record<string, unknown>>;
+    expect(inspected[0]).not.toHaveProperty('deleteBlocked');
+
+    const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    const archive = new OoxmlPackage(result.document);
+    expect(archive.has('xl/threadedComments/threadedComment1.xml')).toBe(false);
+    // The author list belongs to the workbook: the surviving sheet's comments
+    // still name these authors, so the part stays byte for byte.
+    expect(archive.has('xl/persons/person.xml')).toBe(true);
+    expect(archive.part('xl/persons/person.xml')).toEqual(authors);
     expectPackageConsistent(archive);
   });
 
@@ -4196,8 +4268,7 @@ describe('XLSX worksheet structure edits', () => {
     // The shared chart survives with its Data references invalidated to #REF!
     // while the Keeper category reference keeps its sheet.
     const chart = new TextDecoder().decode(after.part('xl/charts/chart1.xml'));
-    expect(chart).toContain('<c:f>#REF!$A$1</c:f>');
-    expect(chart).toContain('<c:f>#REF!$B$2:$B$5</c:f>');
+    expect(chart).toContain('<c:f>#REF!</c:f>');
     expect(chart).toContain('<c:f>Keeper!$B$1</c:f>');
     // The view names the series that lost its data source and the render
     // reports it instead of drawing the historical snapshot.
@@ -4720,7 +4791,7 @@ describe('XLSX worksheet structure edits', () => {
     expect(workbook).toContain(
       '<definedName name="KeeperOnly" localSheetId="1">Data!$A$1</definedName>'
     );
-    expect(workbook).toContain('<definedName name="GlobalMid">#REF!$A$1</definedName>');
+    expect(workbook).toContain('<definedName name="GlobalMid">#REF!</definedName>');
   });
 
   test('shows deleted-sheet references as #REF! and propagates the error to dependents', () => {
@@ -4762,7 +4833,7 @@ describe('XLSX worksheet structure edits', () => {
           valueType: 'e',
           calculation: 'calculated',
           calculationMismatch: true,
-          formula: 'SUM(#REF!A1:A2)'
+          formula: 'SUM(#REF!)'
         }),
         expect.objectContaining({
           cell: 'B1',
@@ -4770,7 +4841,7 @@ describe('XLSX worksheet structure edits', () => {
           valueType: 'e',
           calculation: 'calculated',
           calculationMismatch: true,
-          formula: '#REF!A1*2'
+          formula: '#REF!*2'
         }),
         // A literal string stays a literal string.
         expect.objectContaining({ cell: 'C1', value: 'x #REF! y', calculation: 'calculated' }),
@@ -4812,7 +4883,7 @@ describe('XLSX worksheet structure edits', () => {
     const xml = new TextDecoder().decode(
       new OoxmlPackage(saved.document).part('xl/worksheets/sheet1.xml')
     );
-    expect(xml).toContain('<c r="A1" t="e"><f>SUM(#REF!A1:A2)</f><v>#REF!</v></c>');
+    expect(xml).toContain('<c r="A1" t="e"><f>SUM(#REF!)</f><v>#REF!</v></c>');
     expect(xml).toContain('<c r="A2" t="e"><f>A1+1</f><v>#REF!</v></c>');
     expect(xml).toContain('<c r="B2" t="e"><f>SUM(A1:A1)</f><v>#REF!</v></c>');
     // A save must not persist the deferred formula's stale cache as a trusted
@@ -4833,7 +4904,7 @@ describe('XLSX worksheet structure edits', () => {
           value: '#REF!',
           valueType: 'e',
           calculation: 'calculated',
-          formula: 'SUM(#REF!A1:A2)'
+          formula: 'SUM(#REF!)'
         }),
         expect.objectContaining({
           cell: 'A2',
@@ -5062,12 +5133,12 @@ describe('XLSX worksheet structure edits', () => {
     const archive = new OoxmlPackage(result.document);
     const decode = (part: string): string => new TextDecoder().decode(archive.part(part));
     const summary = decode('xl/worksheets/sheet1.xml');
-    expect(summary).toContain('#REF!A1+SUM(#REF!A1:A2)');
-    expect(summary).toContain(`IF(#REF!A1="Data!",#REF!A1,#REF!A1)`);
+    expect(summary).toContain('#REF!+SUM(#REF!)');
+    expect(summary).toContain(`IF(#REF!="Data!",#REF!,#REF!)`);
     // The 3D span loses its start end and shrinks to the surviving sheet.
     expect(summary).toContain('SUM(Summary:Summary!A1)');
     const workbook = decode('xl/workbook.xml');
-    expect(workbook).toContain('<definedName name="Total">#REF!$A$1</definedName>');
+    expect(workbook).toContain('<definedName name="Total">#REF!</definedName>');
     expect(workbook).toContain(
       '<definedName name="Later" localSheetId="0">Summary!$A$1</definedName>'
     );

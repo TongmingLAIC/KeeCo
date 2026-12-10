@@ -278,3 +278,67 @@ it('lets a custom service choose its interface format', async () => {
     screen.getByRole('radio', { name: 'OpenAI Chat Completions', checked: true })
   ).toBeTruthy();
 });
+
+const listedOrder = () =>
+  [...document.querySelectorAll('.self-model-choice strong')].map((node) => node.textContent);
+const chooseType = async (label: string) => {
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '类型' }));
+  fireEvent.click(await screen.findByText(label));
+};
+
+it('moves speech synthesis models to the front when that type is chosen', async () => {
+  vi.mocked(selfMaasProvidersApi.discoverModels).mockResolvedValue({
+    data: [
+      { id: 'chat-first' },
+      { id: 'vendor-tts' },
+      { id: 'declared-voice', providerCapabilities: ['text-input', 'audio-output'] },
+      { id: 'qwen/qwen-audio' },
+      { id: 'chat-last' }
+    ]
+  });
+  mount();
+  await listed('chat-first');
+  expect(listedOrder()).toEqual([
+    'chat-first',
+    'vendor-tts',
+    'declared-voice',
+    'qwen/qwen-audio',
+    'chat-last'
+  ]);
+  await chooseType('语音合成');
+  await waitFor(() =>
+    expect(listedOrder()).toEqual([
+      'vendor-tts',
+      'declared-voice',
+      'qwen/qwen-audio',
+      'chat-first',
+      'chat-last'
+    ])
+  );
+});
+
+it('keeps every model searchable under speech synthesis, including unlabelled speech', async () => {
+  vi.mocked(selfMaasProvidersApi.discoverModels).mockResolvedValue({
+    data: [{ id: 'qwen-voice' }, { id: 'vendor-tts' }, { id: 'chat-model' }]
+  });
+  mount();
+  await listed('qwen-voice');
+  await chooseType('语音合成');
+  await waitFor(() => expect(listedOrder()).toEqual(['vendor-tts', 'qwen-voice', 'chat-model']));
+  // "qwen-voice" is not recognisable as speech, yet searching still finds it.
+  fireEvent.change(screen.getByRole('searchbox', { name: '搜索模型' }), {
+    target: { value: 'voice' }
+  });
+  await listed('qwen-voice');
+  expect(screen.queryByRole('switch', { name: 'chat-model' })).toBeNull();
+});
+
+it('leaves the model order alone for every other type', async () => {
+  vi.mocked(selfMaasProvidersApi.discoverModels).mockResolvedValue({
+    data: [{ id: 'chat-model' }, { id: 'vendor-tts' }]
+  });
+  mount();
+  await listed('chat-model');
+  await chooseType('图像生成');
+  await waitFor(() => expect(listedOrder()).toEqual(['chat-model', 'vendor-tts']));
+});

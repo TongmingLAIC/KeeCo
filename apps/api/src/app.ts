@@ -1,18 +1,9 @@
 import { webAccountPluginInstallation } from './web-application-installation.js';
-import {
-  createMessagingApplicationRegistrations,
-  messagingApplications,
-  messagingApplicationIds,
-  messagingAccountMigrations
-} from '@keeco/plugins/composition/messaging-applications';
+import { messagingApplications } from '@keeco/plugins/composition/messaging-applications';
 import { workingSetStrategy } from '@keeco/agent-context';
 import { createAgentCreatorPlugin } from '@keeco/agent-creator';
 import { createAgentOptimizerPlugin } from '@keeco/agent-optimizer';
-import {
-  ExecutionCapacityExceededError,
-  effectiveApprovalMode,
-  executionCapacity
-} from '@keeco/agent-runtime';
+import { effectiveApprovalMode } from '@keeco/agent-runtime';
 import { adoptedGraphSteerInputIds, hasGraphDriverState } from '@keeco/agent-runtime/graph';
 import type { AutomationHost } from '@keeco/automation';
 import { createAutomationSkillsPlugin } from '@keeco/automation/skills';
@@ -23,15 +14,7 @@ import {
   modelToolContributions,
   type ModelToolOwners
 } from '@keeco/plugins/model-routing';
-import {
-  channelRoutingIdentity,
-  migrateChannelAccounts,
-  ChannelCredentialSource,
-  channelRegistryPlugin,
-  createChannelAdapterPlugin,
-  createChannelsPlugin,
-  createCredentialBackedChannelPlugin
-} from '@keeco/channels';
+import { createChannelsPlugin } from '@keeco/channels';
 import { verifyDriverInstallation } from '@keeco/computer-use-cua';
 import { apiOrigin, configurationDeprecations, selectApplicationStorage } from '@keeco/config';
 import { PEER_RELAY_PROTOCOL, PgEgressAuditStore } from '@keeco/connections';
@@ -45,11 +28,8 @@ import {
   BoundSessionEntry,
   CapabilityPermissions,
   ConnectorConnectionInteractions,
-  ConnectorToolPreparation,
   ConnectorToolTarget,
-  GraphSessionCompositions,
   NativeAutomationExecution,
-  PgCoreMemoryProvider,
   PgWorkflowRuntime,
   SessionWorkflowProjection,
   WorkflowAgentPinAuthority,
@@ -73,10 +53,8 @@ import {
   createGovernedVideoGateway,
   createLedgerNativeRunResolver,
   createNativeAgentToolsPlugin,
-  createNativeRunCompaction,
   createPersonalCreatorServices,
   createPersonalOptimizationServices,
-  createPgRunToolApprovalPolicy,
   createPgSessionApprovalPolicy,
   createRunPrincipalReader,
   createSandboxPlugin,
@@ -87,12 +65,10 @@ import {
   memoryCallPlugin,
   nativeCurrentRunContext,
   nativeReferenceRequest,
-  nativeSessionHistoryContext,
   resolveSessionConnectors,
   retainBuiltinCreatorCode,
   retainBuiltinOptimizationCode,
   scopedMemoryLineageGuard,
-  sessionPluginComposition,
   webTodoRuntime,
   websearchTenantAuthorization,
   withCoreMemoryEvidence,
@@ -138,7 +114,6 @@ import {
 import { ClientPortService, ControlChannel, FrameHub, ViewGateway } from '@keeco/interaction-view';
 import {
   ModelDescriptorRevisionService,
-  PgVideoJobStore,
   modelCheckRequest,
   startVideoGatewayPump
 } from '@keeco/model-gateway';
@@ -165,7 +140,6 @@ import { createCodingPlugin } from '@keeco/plugins/coding';
 import {
   AgentPublicationSource,
   ModelPublicationSource,
-  SkillPublicationSource,
   authMethodRegistration,
   createBusinessToolContributions,
   mountBusinessCapabilities,
@@ -185,7 +159,6 @@ import {
   membershipVisibleTenants,
   officeManagement,
   officeProjection,
-  officeTemplateBytesRetained,
   pgOfficeTemplateCatalog,
   verifySessionDocumentReferences,
   type OfficeHost,
@@ -202,7 +175,6 @@ import {
 } from '@keeco/plugins/interactions';
 import {
   CommunityError,
-  communitySkillSource,
   createLinkeeCommunityPlugin,
   defaultCommunity
 } from '@keeco/plugins/linkee-community';
@@ -244,13 +216,11 @@ import {
 import { createPgRateWindows } from '@keeco/quota';
 import {
   PgSessionHandoff,
-  PluginLifecycleWriter,
   readingPositionOf,
   type PluginLifecycleInstallation
 } from '@keeco/session';
 import { createSkillCreatorPlugin } from '@keeco/skill-creator';
 import { createSkillOptimizerPlugin } from '@keeco/skill-optimizer';
-import { DNSAddressResolver, SafeWebTransport } from '@keeco/websearch';
 import { registerAgentSessionDebugRoutes } from './agent-session-debug.js';
 import { pgAgentStoreAuthority } from './agent-store-authority.js';
 import { agentAuthoringPrincipal, agentStorePublisher } from './agent-store-publication.js';
@@ -263,18 +233,10 @@ import { registerConnectionsV1Routes } from './connections-v1.js';
 import { registerConnectorRoutes } from './connectors.js';
 import { registerCordisAdmission } from './cordis-admission.js';
 import { publishNativeRunObservation } from './cordis-native-events.js';
-import {
-  nativeExecutorResolver,
-  nativePluginKey,
-  ownedNativePlugin
-} from './cordis-native-executor.js';
+import { nativeExecutorResolver, ownedNativePlugin } from './cordis-native-executor.js';
 import { CordisNativeManagement } from './cordis-native-management.js';
 import { nativeHostServices, registerNativeCapability } from './cordis-native-services.js';
-import {
-  resolveSealedSessionModule,
-  resolveSessionPluginComposition
-} from './cordis-session-binding.js';
-import { readCatalogOnce } from './catalog-read-once.js';
+import { resolveSessionPluginComposition } from './cordis-session-binding.js';
 import { declaredBundleAccess } from './declared-bundle-access.js';
 import {
   PgDocumentCollaboration,
@@ -285,7 +247,7 @@ import { registerFeishuPermissionRoutes } from './feishu-plugin-permissions.js';
 import { assertGatewayKeyAddress, assertGatewayKeyScope } from './gateway-key-policy.js';
 import { registerGenuiRoutes } from './genui.js';
 import { unavailableHostFeatures } from './host-feature-availability.js';
-import { installedSkillCatalog, type InstalledCatalogOptions } from './installed-skill-catalog.js';
+import { installedSkillCatalog } from './installed-skill-catalog.js';
 import { registerIntentRouterRoutes } from './intent-router.js';
 import type { KeeCoComputerGrant } from './interaction-availability.js';
 import {
@@ -366,7 +328,6 @@ import {
 } from './plugin-resource-external.js';
 import { registerPluginResourceRoutes } from './plugin-resources.js';
 import { registerProjectRoutes } from './projects.js';
-import { publicSkillSource } from './public-skill-network.js';
 import { registerRepositoryCloneRoutes } from './repository-clones.js';
 import { resolveRequestResourceActor } from './resource-actor.js';
 import { RunningAgents, registerRunningAgentRoutes } from './running-agents.js';
@@ -391,19 +352,12 @@ import { createSessionDocumentChangePort } from './session-document-changes.js';
 import { mountSessionMeetings } from './session-meetings.js';
 import { registerSessionOptimizationRoutes } from './session-optimizations.js';
 import { installedSessionSkillProvider } from './session-skill-providers.js';
-import { SharedSessionPreviewHub } from './shared-session-preview.js';
-import { pgSkillStoreAuthority } from './skill-store-authority.js';
 import { registerSkillStorePublication } from './skill-store-publication.js';
-import { CatalogSpeechModels } from './speech-models.js';
 import { ApiStartupCleanup } from './startup-cleanup.js';
 import {
   createPgChannelBindingAuditWriter,
   createPgChannelBindingUserReader
 } from './storage/channel-binding-pg.js';
-import {
-  createPgSkillHubCredentialReader,
-  createPgSkillHubCredentialWriter
-} from './storage/skill-hub-credentials-pg.js';
 import { registerAccountTodoDeviceRoute } from './todo-account-device.js';
 import { registerUIPluginState } from './ui-plugin-state.js';
 import { webCompositionPatches } from './web-composition-patches.js';
@@ -427,30 +381,15 @@ import {
   createRunHistoryReader,
   invocationOf,
   isDriverState,
-  routeBeforeHarness,
   runMatchesComposition,
-  type ModelClient,
-  type RunSessionContext,
-  type SkillUseRecorder
+  type ModelClient
 } from '@keeco/agent-runtime';
-import {
-  ArtifactService,
-  FsBlobStore,
-  PgArtifactMetaStore,
-  S3ArtifactBlobStore
-} from '@keeco/artifacts';
-import { AsrError, AsrService, PgAsrStore } from '@keeco/asr';
+import { AsrError } from '@keeco/asr';
 import {
   ChannelError,
   ChannelHostTokenSigner,
   ChannelRateLimitError,
-  GrantChannelCredentialsReader,
   OutboundDispatcher,
-  OutboundRunCompletion,
-  OutboundService,
-  PgChannelCredentialsReader,
-  PgOutboundStore,
-  PgRunCompletionRouteStore,
   RunCompletionReconciler,
   unwiredChannelIdentities,
   type ChannelAdapter,
@@ -458,7 +397,6 @@ import {
   type ChannelIdentityResolver,
   type ConversationStarter,
   type MessagingBotLinkResolver,
-  type OutboundCipher,
   type RunLauncher,
   type RunOutcomeReader
 } from '@keeco/channels';
@@ -466,21 +404,13 @@ import type { AppConfig } from '@keeco/config';
 import type { OwnerScopeRef } from '@keeco/contracts';
 import type { SystemStatus } from '@keeco/contracts';
 import type { Fiber } from '@keeco/cordis';
+import { DocumentError, HostTokenSigner, type DocumentActor } from '@keeco/document';
 import {
-  DocumentError,
-  HostTokenSigner,
-  PgDocumentStore,
-  createDocumentPlugin,
-  type DocumentActor
-} from '@keeco/document';
-import {
-  AgentRunOrchestrator,
   PgSessionArtifacts,
   PgSessionModelMessages,
   ProjectRepositories,
   ProjectRepositoryClones,
   ProjectWorkspaceManager,
-  QueuedRunClaimError,
   SessionAdvance,
   SessionEvidenceReader,
   SessionScheduler,
@@ -489,12 +419,10 @@ import {
   assembleModelClient,
   bindTrustedInvocation,
   boundCatalogRouteRegistration,
-  boundRunModelOptions,
   catalogInvocationResolver,
   createGovernedAdHocModelCall,
   createGovernedDispatchModelClient,
   createGovernedNativeModelCall,
-  createInstallationLifecycleSurface,
   createPgOfficeWorkingResourceContributor,
   createPgTaskContinuationContributor,
   createProjectFileToolsAccess,
@@ -502,7 +430,6 @@ import {
   createProjectProcessToolsAccess,
   createProjectToolsAccess,
   createSessionAttachmentReader,
-  createSessionModelReceiptProjector,
   currentLocationContributor,
   defineExecutorToolDefinitions,
   discoverNativeTargetTools,
@@ -523,17 +450,11 @@ import {
   pgProjectWorkspaceFactsSource,
   projectContextContributor,
   projectWorkspaceContributor,
-  recordSessionDecisions,
-  recordSessionSkillAdoption,
-  adoptBridgeRecoverableRuns,
-  scanBridgeRecoverableRuns,
   sessionModelDeltaToPreviewFrame,
   skillPublicationResolver,
-  startMcpDshToolSync,
   taskWorkingStateContributor,
   type NativeAgentTools,
-  type NativeToolInvoker,
-  type SessionPreviewPort
+  type NativeToolInvoker
 } from '@keeco/execution-plane';
 import { HighlightsDiscovery, PgHighlights } from '@keeco/highlights';
 import {
@@ -542,7 +463,6 @@ import {
   ChannelBindingService,
   DeviceSubjectAuthorizer,
   EnterpriseCodeService,
-  INSTALLED_MCP_ACTION_PERMISSIONS,
   IdentityAuthorizationService,
   IdentityService,
   LoginDeviceError,
@@ -583,23 +503,16 @@ import {
   type ModelPrincipal
 } from '@keeco/model-gateway';
 import {
-  PgHumanDecisions,
-  PgPluginOwnerStore,
   PgPluginPlatformStore,
-  PgRunLedgerPort,
-  PgRunToolApprovalPort,
   PluginPlatformError,
-  PluginPlatformService,
   StandardPluginService,
   archiveFromEntries,
   createPgSessionPersistencePlugin,
-  type BridgeRunSettlement,
   type StandardActor,
   type StandardAuthority
 } from '@keeco/plugin-platform';
 import {
   ConnectionInvokeError,
-  PgConnectionCoreStore,
   WEB_HOST_FACTS,
   connectionsProjection,
   createConnectionsPlugin,
@@ -611,31 +524,14 @@ import {
   createOAuthPkceAuthMethod,
   createSecretInputAuthMethod
 } from '@keeco/plugins/connections';
-import { PgCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
 import { createWebDeviceLinkPlugin } from '@keeco/plugins/device-link';
-import { createFeishuChannelAdapter } from '@keeco/plugins/feishu/channels';
-import { NotificationService, PgNotificationStore } from '@keeco/plugins/notifications';
 import {
-  PgSkillHubStore,
-  PgSkillPublicationStore,
   PgSkillStore,
-  SkillHubAcquisitionService,
-  SkillHubClient,
   SkillImportService,
-  SkillPublicationService,
   SkillService,
-  sha256Digest,
-  type HubSourceConfig
+  sha256Digest
 } from '@keeco/plugins/skills';
-import {
-  InstalledMcpOwner,
-  PgInstalledMcpStore,
-  PgMcpInputDecisionStore,
-  PgMcpIntentStore,
-  createNodeProcessHost,
-  mcpRuntimeCapabilityStatement,
-  type InstalledMcpPolicy
-} from '@keeco/protocol-mcp';
+import { mcpRuntimeCapabilityStatement } from '@keeco/protocol-mcp';
 import { PgBudgetReservations, createInMemoryRateWindows } from '@keeco/quota';
 import { RedisNamespace, connectRedis, createRateLimiter } from '@keeco/redis';
 import {
@@ -665,7 +561,6 @@ import { registerCoreMemoryRoutes } from './core-memory.js';
 import { DebugSnapshotSweep } from './debug-snapshot-sweep.js';
 import { DocumentHostAttachments } from './document-attachments.js';
 import { registerDocumentHostRoutes } from './document-host.js';
-import { EnterpriseSpeechBinding } from './enterprise-speech-binding.js';
 import { createHarnessTextToolInvoker } from './harness-text-invoker.js';
 import { createSessionHighlightsAnalyzer } from './highlights-analyzer.js';
 import { registerHighlightsRoutes } from './highlights.js';
@@ -733,7 +628,7 @@ import {
   WorkflowLifecycleService,
   type AgentAuthoringAuthorization
 } from '@keeco/plugins/agents';
-import { KNOWLEDGE_PERM_CONTENT_MANAGE, createKnowledgeService } from '@keeco/plugins/knowledge';
+import { KNOWLEDGE_PERM_CONTENT_MANAGE } from '@keeco/plugins/knowledge';
 import { createMemoryContextPlugin, memoryWriteContributor } from '@keeco/plugins/memory';
 import { ResearchTools } from '@keeco/plugins/research';
 import { PgHubContributionStore } from '@keeco/plugins/skills';
@@ -752,12 +647,10 @@ import {
   createA2AHttpHandler
 } from '@keeco/protocol-a2a';
 
-import { pgPluginArtifactRetainer } from '@keeco/plugin-platform';
 import { linkeeMemOffer } from '@keeco/plugins/memory/host/offer';
 import { FirstPartyOfficeCatalog } from '@keeco/plugins/office/host/catalog';
 import { archiveDueTraceTenants, createGatewayTraceSink } from '@keeco/traces';
 import type { FastifyRequest } from 'fastify';
-import { platform as skillHubHostPlatform } from 'node:os';
 import { registerPublicAgentCards } from './a2a-cards.js';
 import { registerA2APeersRoutes } from './a2a-peers.js';
 import { SessionA2AProjection } from './a2a-session.js';
@@ -836,13 +729,12 @@ import { registerImportRoutes } from './imports.js';
 import { registerKnowledgeRoutes } from './knowledge.js';
 import { registerManagementApplication } from './management-application.js';
 import { registerMatterHistoryRoutes } from './matter-history.js';
-import { createMcpPluginExecutor, createMcpPluginExecutorResolver } from './mcp-invoker.js';
+import { createMcpPluginExecutorResolver } from './mcp-invoker.js';
 import {
   browsableMemoryLibraries,
   memoryLibraryUIBindings,
   registerMemoryLibraryContent
 } from './memory-library-content.js';
-import { installedMemoryGuide } from './memory-guide.js';
 import { openExperienceIds } from './memory-library-experience-ids.js';
 import { registerModelCatalogRoutes } from './model-catalog.js';
 import { SessionNativeExecutionProjection } from './native-execution-session.js';
@@ -900,10 +792,20 @@ import {
 } from './composition/web/request-identity.js';
 import { assembleIdentity } from './composition/web/identity-assembly.js';
 import {
+  artifactBackendDescription,
+  assembleArtifactStorage
+} from './composition/web/artifact-assembly.js';
+import {
   assembleGatewayKeys,
   assembleModelCatalogCore,
   assembleModelCatalogService
 } from './composition/web/model-catalog-assembly.js';
+import { assembleSkillsHub } from './composition/web/skills-hub-assembly.js';
+import { assemblePluginPlatform } from './composition/web/plugin-platform-assembly.js';
+import { assembleRunOrchestration } from './composition/web/run-orchestration-assembly.js';
+import { assembleMcp, registerInstalledMcpExecutors } from './composition/web/mcp-assembly.js';
+import { assembleContentServices } from './composition/web/content-services-assembly.js';
+import { assembleChannelAdapters } from './composition/web/channel-adapters-assembly.js';
 import { registerSandboxRoutes } from './sandboxes.js';
 import { registerSelfGatewayRoutes } from './self-gateway.js';
 import { registerServiceAccountRoutes } from './service-accounts.js';
@@ -1014,7 +916,7 @@ import {
 } from './device-enterprise-capabilities.js';
 import { createIdentityClaimView } from './identity-claim-view.js';
 import { registerManagementSessionMonitor } from './management-session-monitor.js';
-import { McpInputDecisionRegistry, registerMcpAdminRoutes } from './mcp-admin.js';
+import { registerMcpAdminRoutes } from './mcp-admin.js';
 import {
   SecretsBoxOutboundSealer,
   registerOutboundEnrollmentRoutes
@@ -1029,15 +931,6 @@ import { registerSessionSurfaceRoutes } from './session-surfaces.js';
 import { createAgentRunSessionExecutionPort, registerSessionRoutes } from './sessions.js';
 import { registerCloudExitPlanRoute, registerSyncTransportRoutes } from './sync-transport.js';
 import { registerWebDeviceAccess } from './web-device-access.js';
-
-/** Status-surface label for the configured artifact byte backend. */
-function artifactBackendDescription(artifacts: AppConfig['artifacts']): string {
-  if (artifacts === null) return 'unconfigured';
-  if (artifacts.s3 !== null) {
-    return `s3 ${artifacts.s3.bucket}/${artifacts.s3.prefix} (${artifacts.s3.endpoint})`;
-  }
-  return artifacts.directory ?? 'unconfigured';
-}
 
 type BuildAppOptions = {
   repositoryHosting?: Partial<
@@ -1103,7 +996,6 @@ async function buildAppCore(
   // receive a smaller shared budget so app.close() can identify the exact
   // overdue owner and fail before the process-level fence fires.
   const cleanupBudgetMs = 8_000;
-  const mcpOwnerCloseTimeoutMs = 5_000;
   const uiDirectory = resolve(options.uiDirectory ?? 'dist/client');
   const hasUI = existsSync(resolve(uiDirectory, 'index.html'));
   // Single-port development: a configured upstream replaces the built bundle
@@ -1283,768 +1175,58 @@ async function buildAppCore(
         partial: boolean;
       }) => Promise<void>)
     | null = null;
-  // B02: the store stays reachable besides the service — the explicit content
-  // acquisition route seals the installed content digest on the package row
-  // through it the moment bytes land in the harness package store.
-  const pluginPlatformStore = pool ? new PgPluginPlatformStore(pool) : null;
-  const pluginPlatform = pool
-    ? new PluginPlatformService(pluginPlatformStore!, {
-        hostVersions: cordisHost,
-        ownerStore: new PgPluginOwnerStore(pool),
-        ownerId: newEntityId()
-      })
-    : null;
-  if (pluginPlatform) startupCleanup.borrow('plugin-platform', () => pluginPlatform.close());
-  // B02: the unified installation lifecycle surface for the API role — the
-  // durable control gate over the 0146 tables, the package store for
-  // imported content, and enable/disable that mounts generations on the
-  // platform runtime's harness host. Database + local artifact root required;
-  // absent either, the surface stays null and lifecycle routes refuse rather
-  // than degrade (same honesty rule as the platform surface above).
-  const installationLifecycle =
-    pool && config.artifacts?.directory
-      ? createInstallationLifecycleSurface({
-          pool,
-          bootstrap: runtime.harness,
-          role: 'api',
-          packageStoreRoot: join(config.artifacts.directory, 'harness-packages'),
-          actor: 'api'
-        })
-      : null;
-  const installedToolDefinition: {
-    current?: (id: string) => import('@keeco/agent-runtime').ToolCapability | null;
-  } = {};
-  if (installationLifecycle) {
-    runtime.harness.useInstallationServices(async (request) => {
-      const row = await pool!.query<{ tenant_id: string }>(
-        'SELECT tenant_id FROM plugin_installations WHERE id=$1 AND revoked_at IS NULL',
-        [request.installationId]
-      );
-      if (!row.rows[0]) throw new Error('installation services require a live installation');
-      const tenantId = row.rows[0].tenant_id;
-      const installationId = request.installationId!;
-      const name = 'plugin.' + nativePluginKey(installationId);
-      return nativeHostServices(
-        request,
-        tenantId,
-        () => catalogGovernedClient.current,
-        () =>
-          runtime.harness.capabilityCatalog.registerInstallation(name, () => {
-            const generation = runtime.harness.installationGeneration(installationId);
-            if (!generation || generation.publicationId !== request.publicationId) return undefined;
-            const definition = installedToolDefinition.current?.(name);
-            return definition?.inputSchema
-              ? {
-                  name,
-                  description: definition.description ?? name,
-                  parameters: definition.inputSchema,
-                  sideEffect: definition.sideEffect,
-                  catalogScope: { tenantId }
-                }
-              : undefined;
-          })
-      );
+  const { pluginPlatformStore, pluginPlatform, installationLifecycle, installedToolDefinition } =
+    await assemblePluginPlatform({
+      pool,
+      config,
+      harness: runtime.harness,
+      monitor,
+      startupCleanup,
+      governedModelClient: () => catalogGovernedClient.current
     });
-    // Startup recovery (§10.6, R05): settle what no one else is working.
-    // Foreign-owner operations with fresh heartbeats belong to LIVE peer
-    // processes and are left to them; stale-heartbeat rows are adopted via
-    // the liveness CAS — cleanup tasks for their recorded resources, the
-    // operations settle as recovery-manual failures — BEFORE this process
-    // serves any management action, so stale intents never block fresh
-    // idempotent keys.
-    const reclaimed = await installationLifecycle.service.recoverUnsettledOperations();
-    for (const item of reclaimed) {
-      if (item.action === 'reclaimed')
-        monitor.record({
-          layer: 'L3',
-          level: 'warn',
-          component: 'plugin-platform',
-          name: 'harness.recovery_reclaimed',
-          message: `operation ${item.operationId} was left unsettled by a previous process and now requires re-submission`
-        });
-      else if (item.action !== 'resumed')
-        monitor.record({
-          layer: 'L3',
-          level: 'info',
-          component: 'plugin-platform',
-          name: 'harness.recovery_live_elsewhere',
-          message: `operation ${item.operationId} stayed with its ${
-            item.action === 'live-elsewhere' ? 'live owner' : 'winning claimant'
-          }; this process left it alone`
-        });
-    }
-    // R05: the observed runtime follows the durable desired state — every
-    // installation recorded as enabled is mounted again on this process.
-    const remounted = await installationLifecycle.service.remountDesiredEnabled();
-    for (const item of remounted) {
-      if (item.outcome === 'skipped')
-        monitor.record({
-          layer: 'L3',
-          level: 'info',
-          component: 'plugin-platform',
-          name: 'harness.remount_skipped',
-          message: `installation ${item.installationId} stayed unmounted this start; its desired state stands and a later enable converges it`
-        });
-    }
-    // P07/B02: converge this process's live generations with the committed
-    // durable head — the post-commit crash window (durable commit landed,
-    // the in-process switch died) and the live-stale association gap. The
-    // configuration-asset source is the durable byte store (0156), so the
-    // pass always runs; a revision sealed before that store existed
-    // converges nothing and is reported, never silently skipped.
-    {
-      const reconciled = await installationLifecycle.service.reconcileInstallations({
-        assetOf: installationLifecycle.configurationAssetReader
-      });
-      for (const item of reconciled) {
-        if (item.action === 'switched')
-          monitor.record({
-            layer: 'L3',
-            level: 'info',
-            component: 'plugin-platform',
-            name: 'harness.reconcile_switched',
-            message: `installation ${item.installationId} converged to its committed publication after a missed switch`
-          });
-        else if (item.action !== 'current')
-          monitor.record({
-            layer: 'L3',
-            level: 'warn',
-            component: 'plugin-platform',
-            name: 'harness.reconcile_unavailable',
-            message: `installation ${item.installationId} could not converge to its committed publication (${item.reason ?? item.action})`
-          });
-      }
-    }
-  }
 
-  // B08: the API's run-path orchestrator — the unified submission surface
-  // (/api/v1/runs: plain runs; collaboration inner runs route through
-  // routeInnerRun; A2A/automation/AcpRole route through their hooks) — routes
-  // accepted runs through it. P14/F06: workflow graph execution IS an entry
-  // now — the workflow graph service (mounted after the loop service, with
-  // the GraphExecutionPort) claims workflow_executions rows through the
-  // durable `workflow:{executionId}` idempotency key, so no row stays
-  // tracked-pending (the R09 audit finding is closed by composition, not by
-  // relaxing the loop's guards).
-  // Pool-gated; absent = all legacy.
-  const apiRunLedger = pool ? new PgRunLedgerPort(pool, { leaseMs: 30_000 }) : null;
-  const humanDecisions = pool ? new PgHumanDecisions(pool, runStore) : null;
-  if (humanDecisions) runtime.harness.registerDecisionProvider(humanDecisions.provider);
-  // P11/V94 (审批继续): durable bridged tool approvals — same pool gate as
-  // the ledger. The orchestrator mounts it on the bridge (the DSH loop's ask
-  // gate); the run routes read/decide the same rows.
-  const apiToolApprovals = pool ? new PgRunToolApprovalPort(pool) : null;
-  // US06: the process-wide transient preview channel. Created BEFORE the
-  // orchestrator so the pool-gated session wiring below always binds the SAME
-  // hub instance the bridge publishes into. The port resolves each run's
-  // Product Session binding from the run ledger row (cached — a binding is
-  // immutable) and drops frames for unbound runs: preview is opt-in by
-  // binding, never fabricated.
-  const sessionPreviewHub = new SharedSessionPreviewHub();
-  const previewRunBindings = new Map<string, string | null>();
-  const sessionPreviewPort: SessionPreviewPort | undefined = pool
-    ? {
-        publish: (frame) => {
-          void (async () => {
-            try {
-              let sessionId = previewRunBindings.get(frame.runId);
-              if (sessionId === undefined) {
-                const bound = await pool.query<{ session_id: string | null }>(
-                  'SELECT session_id FROM agent_runs WHERE id = $1',
-                  [frame.runId]
-                );
-                sessionId = bound.rows[0]?.session_id ?? null;
-                if (previewRunBindings.size > 8192) previewRunBindings.clear();
-                previewRunBindings.set(frame.runId, sessionId);
-              }
-              if (sessionId === null) return;
-              sessionPreviewHub.publish({
-                sessionId,
-                runId: frame.runId,
-                itemId: frame.itemId,
-                ...(frame.anchorItemId ? { anchorItemId: frame.anchorItemId } : {}),
-                attemptId: frame.attemptId,
-                streamEpoch: frame.streamEpoch,
-                chunkIndex: frame.chunkIndex,
-                contentKind: frame.contentKind,
-                ...(frame.toolName ? { toolName: frame.toolName.slice(0, 200) } : {}),
-                ...(frame.modelRetry !== undefined ? { modelRetry: frame.modelRetry } : {}),
-                delta: frame.delta
-              });
-            } catch {
-              // Preview is droppable by contract — a lookup failure costs at
-              // most one transient frame, never a dispatch.
-            }
-          })();
-        }
-      }
-    : undefined;
-  /** R03.1 lean reader: the run's scope + sealed binding from the run store. */
-  const apiRunBindingReader = runStore
-    ? {
-        loadRunBinding: async (runId: string) => {
-          const run = await runStore.getRun(runId);
-          if (!run) return null;
-          return { tenantId: run.tenantId, workspaceId: run.workspaceId, binding: run.binding };
-        }
-      }
-    : null;
-  const loadSessionComposition = (
-    binding: import('@keeco/agent-runtime').ExecutionBinding,
-    lifecycle?: Parameters<typeof sessionPluginComposition>[5]
-  ) => {
-    // Every entry in one composition resolves against the same actor-scoped
-    // catalog, and the projection is a full directory recompute per call.
-    // Read it once per composition load: the memo lives and dies with this
-    // run's binding, so admission revalidation on later runs still sees
-    // fresh install/config/version state.
-    const readCompositionCatalog = readCatalogOnce(readCordisCatalog);
-    return sessionPluginComposition(
-      binding,
-      targets,
-      nativeRunResolver,
-      async (entry) => {
-        const actor = {
-          tenantId: binding.principal.tenantId,
-          subjectId: binding.principal.subject.id,
-          subjectKind: binding.principal.subject.kind
-        };
-        if (
-          entry.native &&
-          bundleSession &&
-          (await bundleSession.handles(actor, entry.selection))
-        ) {
-          const owned = await bundleSession.owned(actor, entry.native.installationId);
-          if (!owned || owned.generation.id !== entry.native.generationId)
-            throw new Error('Bundle generation unavailable');
-          return resolveSealedSessionModule(entry, composition, { bootstrap: runtime.harness });
-        }
-        const registration = await resolveSealedSessionModule(
-          entry,
-          composition,
-          nativeTextOptions
-        );
-        const documents = await readCompositionCatalog({
-          tenantId: binding.principal.tenantId,
-          userId: binding.principal.subject.id
-        });
-        const current = documents.find((row) => row.sessionModule?.entryId === entry.entry.id);
-        if (
-          !registration ||
-          (!entry.native && current?.sessionExecution?.version !== entry.version)
-        )
-          throw new Error('Sealed Cordis module is unavailable');
-        return registration;
-      },
-      (sealed, task, options) => {
-        const authority = runtime.context.get('executionBinding');
-        if (!authority) throw new Error('execution_binding_authority_unavailable');
-        return authority.withBindingCommitGuard(sealed, task, options);
-      },
-      lifecycle
-    );
-  };
-  const graphSessionCompositions = new GraphSessionCompositions({
-    owner: runtime.context,
-    plugins: loadSessionComposition,
-    active: async (runId) => {
-      const run = await runStore.getRun(runId);
-      return Boolean(run && !['succeeded', 'failed', 'canceled'].includes(run.status));
-    }
+  const {
+    apiRunLedger,
+    humanDecisions,
+    apiToolApprovals,
+    sessionPreviewHub,
+    apiRunBindingReader,
+    graphSessionCompositions,
+    runActorActive,
+    preparedConnectorAuthority,
+    pluginLifecycle,
+    apiRunOrchestrator,
+    apiRouteRun,
+    adoptRecoverableApiRuns
+  } = assembleRunOrchestration({
+    pool,
+    config,
+    runStore,
+    composition,
+    app,
+    monitor,
+    startupCleanup,
+    runtime,
+    installationLifecycle,
+    assemblyModelCapacity,
+    sessionModelCall: () => sessionModelCall,
+    executionBinding: () => executionBinding,
+    readCordisCatalog: () => readCordisCatalog,
+    nativeTextOptions: () => nativeTextOptions,
+    bundleSession: () => bundleSession,
+    targets: () => targets,
+    nativeRunResolver: () => nativeRunResolver,
+    creatorRegistry: () => creatorRegistry,
+    optimizationServices: () => optimizationServices
   });
-  startupCleanup.borrow('graph-session-compositions', () => graphSessionCompositions.close());
-  const runActorActive = async (principal: import('@keeco/agent-runtime').ExecutionPrincipal) =>
-    Boolean(
-      pool &&
-      principal.accountAuthentication &&
-      (await readResourceIdentity(pool, {
-        account: principal.accountAuthentication,
-        user: { id: principal.subject.id, tenantId: principal.tenantId }
-      }))
-    );
-  const preparedConnectorAuthority: {
-    current?: ReturnType<typeof createConnectorRunAuthorityPlugin>;
-  } = {};
-  const connectorPreparation = new ConnectorToolPreparation({
-    store: runStore,
-    invocation: () => preparedConnectorAuthority.current?.invocationOf() ?? null,
-    principalOf: async (runId) =>
-      (await preparedConnectorAuthority.current?.principalOf(runId)) ?? null
-  });
-  // Execution and interrupted-run recovery share the writer's per-row queue. A checkpoint
-  // that fails to be written is logged and never fails the run.
-  const pluginLifecycle = pool ? new PluginLifecycleWriter(new PgSessionStore(pool)) : undefined;
-  const apiRunOrchestrator =
-    installationLifecycle && apiRunLedger
-      ? new AgentRunOrchestrator({
-          preparation: connectorPreparation,
-          executionSlots: executionCapacity(
-            config.runtime.authority,
-            config.runtime.maxConcurrentAttempts + (config.runtime.maxConcurrentDebugAttempts ?? 1)
-          ),
-          bootstrap: runtime.harness,
-          ledger: apiRunLedger,
-          committedModel: createSessionModelReceiptProjector(
-            new PgSessionStore(pool!),
-            runStore!,
-            apiRunLedger
-          ),
-          decisionSetup: (agent, runId) => humanDecisions!.setup(agent, runId),
-          decisionIdle: async (agent, runId) => {
-            await humanDecisions!.sync(agent);
-            const run = await runStore!.getRun(runId);
-            if (run) await recordSessionDecisions(new PgSessionStore(pool!), run, agent);
-          },
-          sessionPlugins: loadSessionComposition,
-          pluginLifecycle: ({ runId, sessionId, sourceInputSeq, tenantId }) =>
-            sessionId
-              ? (update) => {
-                  const { title, ...checkpoint } = update;
-                  const { installationId, controlVersion } = checkpoint;
-                  void pluginLifecycle!
-                    .write(
-                      { tenantId },
-                      sessionId,
-                      runId,
-                      { installationId, controlVersion, title, sourceInputSeq },
-                      checkpoint,
-                      new Date()
-                    )
-                    .catch((err: unknown) =>
-                      app.log.warn(
-                        { err, runId, sessionId },
-                        'session plugin lifecycle not recorded'
-                      )
-                    );
-                }
-              : undefined,
-          // P11/V94: the bridge mounts the approval service on the generation
-          // (ask decisions persist as agent_run_tool_approvals rows and replay
-          // across holder restarts); settlement/cancel converge pending asks.
-          ...(apiToolApprovals
-            ? {
-                approvals: {
-                  port: apiToolApprovals,
-                  policy: createPgRunToolApprovalPolicy(
-                    pool!,
-                    () => [
-                      ...creatorSessionOwnedTools(creatorRegistry),
-                      ...(optimizationServices
-                        ? optimizationSessionOwnedTools(optimizationServices)
-                        : [])
-                    ],
-                    runtime.harness.capabilityCatalog.list
-                  )
-                }
-              }
-            : {}),
-          // US06: transient preview frames for session-bound bridged runs.
-          ...(sessionPreviewPort ? { preview: sessionPreviewPort } : {})
-        })
-      : null;
-  /**
-   * B08: the single routing callback every API entry shares. The run's own
-   * sealed composition is the routing authority (§27.3 R09.2/R09.3):
-   * a run sealed with a publication is bridged ONLY on a generation running
-   * exactly that publication — the current active publication is never
-   * written as the run's sealed one — and when this process cannot serve it
-   * the run is refused or left to a legitimate recovery wait, never silently
-   * handed to the legacy loop. Only runs whose sealed identity is explicitly
-   * null (legacy marker, R09.4) may fall back to the legacy loop at all.
-   */
-  const apiRouteRun = apiRunOrchestrator
-    ? async (run: {
-        readonly id: string;
-        readonly tenantId: string;
-      }): Promise<'bridge' | 'legacy' | 'unrouted'> => {
-        if (await humanDecisions?.waiting(run.id)) return 'unrouted';
-        const row = await pool!.query<{
-          tenant_id: string;
-          input: { prompt?: string; sessionContext?: RunSessionContext | null } | null;
-          binding: import('@keeco/agent-runtime').ExecutionBinding | null;
-          composition_publication_id: string | null;
-          execution_kind: string | null;
-          lease_generation: string | number;
-        }>(
-          'SELECT tenant_id, input, binding, composition_publication_id, execution_kind, lease_generation FROM agent_runs WHERE id = $1',
-          [run.id]
-        );
-        const facts = row.rows[0];
-        if (!facts)
-          // The durable row the submission just created is gone — a ledger
-          // integrity problem, not a routing decision; never guessed into a
-          // loop (no row exists for either to serve).
-          throw new Error(`route_run_facts_missing: run ${run.id} has no ledger row to route`);
-        const sealed = facts.composition_publication_id;
-        // F02.1: a bridge-sealed run may NEVER fall back to the legacy loop —
-        // the old loop excludes it at the SQL level, so a 'legacy' answer
-        // here would orphan it. Such a run is bridged, terminally refused, or
-        // left pending for a matching owner (the adoption scan, F01).
-        const bridgeSealed = facts.execution_kind === 'harness';
-        const generation = runtime.harness.activeGeneration;
-        const route =
-          sealed === null
-            ? // Explicitly-marked legacy identity: bridge when this process
-              // can genuinely serve it, else the legacy ledger loop — the
-              // run's own sealed marker, not an unconfigured fallback.
-              'legacy-or-bridge'
-            : // New-architecture run: the sealed publication is authoritative.
-              'sealed';
-        if (route === 'sealed' && (!generation || generation.publicationId !== sealed)) {
-          // No mounted generation runs the run's sealed publication. The run
-          // is excluded from this process's legacy loop by canServeRun and
-          // stays pending for a process that runs exactly that publication
-          // (legitimate recovery wait, R09.2/R09.3) — the wait is visible,
-          // not silent.
-          monitor.record({
-            layer: 'L4',
-            level: 'warn',
-            component: 'agent-runs',
-            name: 'route.sealed_publication_unavailable',
-            message: `run ${run.id} sealed to publication ${sealed} has no matching generation on this process (active: ${generation?.publicationId ?? 'none'}); awaiting a matching execution owner`
-          });
-          return 'unrouted';
-        }
-        const driverRoute = routeBeforeHarness(facts.execution_kind, facts.binding);
-        if (driverRoute) return driverRoute;
-        if (bridgeSealed && !runtime.harness.activeSessionPersistence()) return 'unrouted';
-        const agentOptions = boundRunModelOptions(facts.binding);
-        if (!agentOptions) {
-          if (route === 'sealed' || bridgeSealed) {
-            // The stored composition lacks an intact model binding. A new execution
-            // owner would read the same record, so refuse the run at admission.
-            const refusal = await runStore.refuseQueuedRun(run.id, new Date(), {
-              code: 'model_unavailable',
-              message: `run ${run.id} has a sealed composition but no resolvable model binding; refused at routing (R09.2)`
-            });
-            monitor.record({
-              layer: 'L4',
-              level: refusal.refused ? 'error' : 'warn',
-              component: 'agent-runs',
-              name: 'route.sealed_model_binding_unresolvable',
-              message: `run ${run.id} refused (${refusal.refused ? 'terminal' : 'no longer pending'}) at routing: sealed model binding resolves to nothing`
-            });
-            return 'unrouted';
-          }
-          return 'legacy';
-        }
-        // Sealed runs with a missing generation already returned 'unrouted';
-        // a legacy-identity run without a mounted generation stays legacy —
-        // except a bridge-sealed one (F02.1), which waits for an owner.
-        if (!generation) return bridgeSealed ? 'unrouted' : 'legacy';
-        // R09.5: the run's sealed Skills pins join the bridge with the SAME
-        // verified entry documents the legacy loop loads (E01 round-5) —
-        // byte-verified through the binding authority, never "latest" — and
-        // an unavailable authority or refused read fails the queued run
-        // terminally with the legacy loop's exact semantics (fail closed,
-        // zero model requests; service.ts failRun 'model_unavailable').
-        const pinnedSkills = facts.binding?.skills ?? [];
-        let skillDocuments:
-          | readonly {
-              revisionId: string;
-              text: string;
-              sourceTrust?: 'hub' | 'external';
-            }[]
-          | null = null;
-        if (pinnedSkills.length > 0 || facts.binding?.agent) {
-          const refuseSkillPinnedRun = async (message: string, name: string): Promise<void> => {
-            const refusal = await runStore.refuseQueuedRun(run.id, new Date(), {
-              code: 'model_unavailable',
-              message
-            });
-            monitor.record({
-              layer: 'L4',
-              level: refusal.refused ? 'error' : 'warn',
-              component: 'agent-runs',
-              name,
-              message: `run ${run.id} refused (${refusal.refused ? 'terminal' : 'no longer pending'}) at routing: ${message}`
-            });
-          };
-          if (!executionBinding) {
-            await refuseSkillPinnedRun(
-              'Skill instruction authority unavailable; run refused (fail closed)',
-              'route.skill_instructions_unavailable'
-            );
-            return 'unrouted';
-          }
-          const resolved = await executionBinding.instructionsFor(facts.binding!, {
-            runId: run.id
-          });
-          if (!resolved.ok) {
-            await refuseSkillPinnedRun(
-              `Skill instruction refusal (${resolved.reason}): ${resolved.message}`,
-              'route.skill_instructions_refused'
-            );
-            return 'unrouted';
-          }
-          skillDocuments = resolved.instructions;
-        }
-        let selection: Awaited<ReturnType<typeof apiRunOrchestrator.selectOrCreate>>;
-        try {
-          selection = await apiRunOrchestrator.selectOrCreate(
-            {
-              agentOptions: { provider: agentOptions.provider, model: agentOptions.model },
-              executionGeneration: Number(facts.lease_generation),
-              ...(facts.binding ? { executionBinding: facts.binding } : {}),
-              ...(facts.input?.sessionContext
-                ? {
-                    sessionContext: facts.input.sessionContext,
-                    historyContext: nativeSessionHistoryContext(
-                      runStore,
-                      runtime.agentContext,
-                      config.runtime.context.contributorTimeoutMs,
-                      assemblyModelCapacity,
-                      async (input) =>
-                        config.runtime.context.strategy === 'auto' &&
-                        sessionModelCall &&
-                        assemblyModelCapacity
-                          ? createNativeRunCompaction(
-                              runStore,
-                              sessionModelCall,
-                              assemblyModelCapacity
-                            )(input)
-                          : false
-                    )
-                  }
-                : {}),
-              resume: false,
-              // The writer fence is minted per actual hold by the ledger's
-              // claimWriter CAS — never a static process-derived id (R04.5).
-              // For a sealed run the ownership pins the run's OWN sealed
-              // publication — never the process's current active one.
-              ownership: {
-                tenantId: facts.tenant_id,
-                conversationId: `api:${run.id}`,
-                runId: run.id,
-                runtimeSessionId: `api-${run.id}`,
-                publicationId: sealed ?? generation!.publicationId,
-                generationId: generation!.id,
-                createdAt: new Date().toISOString()
-              },
-              // R09.5: the pre-verified pinned documents ride the bridge
-              // start (the loader re-yields the exact bytes verified above).
-              ...(skillDocuments !== null
-                ? {
-                    skills: {
-                      pinned: pinnedSkills.map((skill) => ({
-                        skillId: skill.skillId,
-                        revisionId: skill.revisionId
-                      })),
-                      load: async () => skillDocuments!,
-                      onApplied: async (snapshots) =>
-                        recordSessionSkillAdoption(new PgSessionStore(pool!), {
-                          tenantId: facts.tenant_id,
-                          runId: run.id,
-                          skills: await describeSessionSkills(
-                            pool!,
-                            facts.tenant_id,
-                            snapshots.map((snapshot) => ({
-                              skillId: snapshot.skillId,
-                              revisionId: snapshot.revisionId,
-                              snapshot
-                            }))
-                          ),
-                          ...(facts.input?.sessionContext
-                            ? { context: facts.input.sessionContext }
-                            : {})
-                        })
-                    }
-                  }
-                : {})
-            },
-            // Receipt-driven settlement (R01.4/R04.8; F02.6/F03): the ledger
-            // row settles from the durable receipts UNDER the holder's
-            // immutable claim-time fence; idle quiescence alone never
-            // succeeds, and a blocked verdict (an unsettled intent or a lost
-            // hold) throws so the orchestrator retries with backoff instead
-            // of a swallowed catch. P11/V94 exception: `run-not-running`
-            // means the row is already terminal (a user cancel settled it) —
-            // returning lets the orchestrator release cleanly instead of
-            // retrying a settlement that can never apply.
-            async (runId, settlement) => {
-              const verdict: BridgeRunSettlement = await apiRunLedger!.settleBridgedRun(runId, {
-                output: null,
-                failureCode: settlement.failureCode ?? 'bridge_settled_failed',
-                ...(settlement.failureRetryCount === undefined
-                  ? {}
-                  : { failureRetryCount: settlement.failureRetryCount }),
-                ...(settlement.controlFailure
-                  ? { failureMessage: settlement.controlFailure, forceFailure: true }
-                  : {}),
-                writerFence: settlement.writerFence
-              });
-              if (!verdict.settled) {
-                if (verdict.blocked === 'run-not-running') return;
-                throw Object.assign(
-                  new Error(
-                    `run ${runId} settlement blocked (${verdict.blocked}); awaiting durable convergence`
-                  ),
-                  { code: verdict.blocked }
-                );
-              }
-            }
-          );
-        } catch (error) {
-          // F02.1 typed refusals: the atomic claim already decided ownership
-          // durably — entries branch on the reason, never on message text.
-          if (error instanceof ExecutionCapacityExceededError) return 'unrouted';
-          if (error instanceof QueuedRunClaimError) {
-            if (error.detail.reason === 'writer-conflict') {
-              // A live fence holds the session: another bridge holder owns
-              // the run (the legacy loop is durably excluded from any mapped
-              // run), so the run IS on a DSH loop — just not this process's.
-              monitor.record({
-                layer: 'L4',
-                level: 'info',
-                component: 'agent-runs',
-                name: 'route.bridge_already_held',
-                message: `run ${run.id} is held by live fence ${error.detail.currentFence ?? '(unknown)'} on another holder; that loop settles it`
-              });
-              return 'bridge';
-            }
-            if (error.detail.reason === 'already-advancing') {
-              // A mapping-less advancing run belongs to the legacy dispatch
-              // loop — the bridge never takes a run the old loop is stepping
-              // (the in-process double-loop hole, closed I-12). A
-              // bridge-sealed run cannot legally reach this state (it only
-              // advances through a claim that writes the mapping atomically);
-              // the guard keeps the no-legacy invariant total anyway.
-              monitor.record({
-                layer: 'L4',
-                level: bridgeSealed ? 'error' : 'info',
-                component: 'agent-runs',
-                name: 'route.legacy_loop_owns_run',
-                message: `run ${run.id} is advancing without a session mapping; the ledger loop continues it`
-              });
-              return bridgeSealed ? 'unrouted' : 'legacy';
-            }
-            if (error.detail.reason === 'wrong-publication') {
-              // The claim's sealed publication differs from the run's seal:
-              // same recovery wait as the pre-claim check above.
-              monitor.record({
-                layer: 'L4',
-                level: 'warn',
-                component: 'agent-runs',
-                name: 'route.sealed_publication_unavailable',
-                message: `run ${run.id} sealed to publication ${error.detail.sealedPublicationId ?? '(unknown)'} cannot be claimed by a ${error.detail.publicationId} generation; awaiting a matching execution owner`
-              });
-              return 'unrouted';
-            }
-            if (error.detail.reason === 'terminal') {
-              // The run reached a terminal state between submission and
-              // routing (a duplicate racing its own completion): nothing to
-              // advance, no loop to hand it to.
-              monitor.record({
-                layer: 'L4',
-                level: 'info',
-                component: 'agent-runs',
-                name: 'route.run_already_terminal',
-                message: `run ${run.id} reached a terminal state before bridge routing`
-              });
-              return 'unrouted';
-            }
-            // 'not-found': the row this routing read moments ago is gone —
-            // a ledger integrity problem, never a routing decision.
-            throw error;
-          }
-          throw error;
-        }
-        if (selection.path === 'bridge') {
-          // R01.3: the accepted prompt is the run's first durable input —
-          // recorded before delivery, so replay never re-triggers calls.
-          // F02.3: this first successful delivery is what arms settlement.
-          // A refused delivery means this holder lost its writer lease; the
-          // persisted input reconciles at the next holder's claim (F02.4) —
-          // visible, never swallowed.
-          const prompt = facts.input?.prompt ?? '';
-          if (prompt !== '') {
-            const delivered = await apiRunOrchestrator.deliver(run.id, 'initial', prompt);
-            if (!delivered)
-              monitor.record({
-                layer: 'L4',
-                level: 'warn',
-                component: 'agent-runs',
-                name: 'route.initial_input_undelivered',
-                message: `run ${run.id} initial input persisted but not delivered (writer lease lost); the next holder's claim reconciles it`
-              });
-          }
-          return 'bridge';
-        }
-        if (route === 'sealed' || bridgeSealed) {
-          // The generation switched mid-routing (the only way a verified
-          // publication stops matching): same recovery wait as above — and a
-          // bridge-sealed run takes the same wait, never a legacy fallback.
-          monitor.record({
-            layer: 'L4',
-            level: 'warn',
-            component: 'agent-runs',
-            name: 'route.sealed_publication_unavailable',
-            message: `run ${run.id} sealed to publication ${sealed} lost its matching generation mid-routing; awaiting a matching execution owner`
-          });
-          return 'unrouted';
-        }
-        return 'legacy';
-      }
-    : undefined;
-  const adoptRecoverableApiRuns = async (): Promise<void> => {
-    const generation = runtime.harness.activeGeneration;
-    if (!apiRouteRun || !pool || !generation || !runtime.harness.activeSessionPersistence()) return;
-    try {
-      await adoptBridgeRecoverableRuns({
-        scan: () => scanBridgeRecoverableRuns(pool!, generation.publicationId),
-        route: (entry) => apiRouteRun!({ id: entry.runId, tenantId: entry.tenantId }),
-        onFailed: (entry, error) =>
-          monitor.record({
-            layer: 'L4',
-            level: 'warn',
-            component: 'agent-runs',
-            name: 'harness.api_adoption_run_failed',
-            message: `run ${entry.runId} could not be adopted; the remaining runs are still adopted: ${String(error)}`
-          })
-      });
-    } catch (error) {
-      monitor.record({
-        layer: 'L4',
-        level: 'warn',
-        component: 'agent-runs',
-        name: 'harness.api_adoption_failed',
-        message: `run adoption did not complete: ${String(error)}`
-      });
-    }
-  };
   // Built-in executors belong to this API composition. A second app instance
   // may prepare its replacement while the previous one still serves Runs.
   const localTrustedExecutors: PluginOperationExecutor[] = [];
-  // Artifact storage (P13): metadata rows in PostgreSQL plus content-addressed
-  // blobs behind the BlobStore port — a confined filesystem directory or
-  // S3-compatible object storage per config.artifacts; disabled without the
-  // database — same honesty rule as the catalog and plugin surfaces.
-  const videoJobs = pool ? new PgVideoJobStore(pool) : null;
-  const artifactMeta = pool && config.artifacts ? new PgArtifactMetaStore(pool) : null;
-  // Hoisted (E01 round-5): the blob plane is shared by the artifact routes and
-  // the execution-binding skill authority, which reads v2 entry bytes through
-  // the SAME authorized content-addressed store.
-  const blobStore =
-    config.artifacts === null
-      ? null
-      : config.artifacts.s3 !== null
-        ? new S3ArtifactBlobStore(config.artifacts.s3)
-        : config.artifacts.directory !== null
-          ? new FsBlobStore(config.artifacts.directory)
-          : null;
-  const artifacts =
-    pool && artifactMeta !== null && blobStore !== null
-      ? new ArtifactService(artifactMeta, blobStore, undefined, config.artifacts?.limits, {
-          retained: async (fact) =>
-            (await videoJobs!.retained(fact)) ||
-            (await pgPluginArtifactRetainer(pool).retained(fact)) ||
-            (await externalArtifactRetainer?.retained(fact)) === true ||
-            officeTemplateBytesRetained(
-              async (sql, params) => (await pool.query(sql, params as never[])).rows,
-              fact
-            )
-        })
-      : null;
+  const { videoJobs, artifactMeta, blobStore, artifacts } = assembleArtifactStorage({
+    pool,
+    config,
+    externalArtifactRetainer: () => runtime.context.get('pluginResources')?.externalStore
+  });
   const skills = pool
     ? new SkillService(
         new PgSkillStore(pool),
@@ -2115,7 +1297,6 @@ async function buildAppCore(
       })
     );
   }
-  const externalArtifactRetainer = runtime.context.get('pluginResources')?.externalStore;
   // Private plugin resources use live account ownership. Shared resources
   // still require directory permission and the independent management ceiling.
   const standardAuthority: StandardAuthority | null = resourceAuthorization
@@ -2162,146 +1343,18 @@ async function buildAppCore(
         }
       }
     : null;
-  const mcpPolicy: InstalledMcpPolicy | null = resourceAuthorization
-    ? {
-        // Round 25 production wiring: the workspace dimension is a configured
-        // deployment fact (config.runtime.workspaceId scopes every execution
-        // principal in this profile), not a package/request claim; the actor
-        // record carries the trusted subject. The owner still rejects any
-        // principal whose tenant/subject disagree with the platform actor
-        // (principal_mismatch), and source never participates in the approval
-        // scope — no live request channel exists at startup resume, so the
-        // server-internal derivation claims 'trusted-local', never a session.
-        activationPrincipal: (context) =>
-          Promise.resolve({
-            tenantId: context.actor.tenantId,
-            workspaceId: config.runtime.workspaceId,
-            subjectId: context.actor.subjectId,
-            subjectKind: context.actor.subjectKind,
-            source: 'trusted-local'
-          }),
-        authorize: async ({ principal, operation }) => {
-          if (
-            principal.subjectKind === 'user' &&
-            pool &&
-            (await pgOwnsPersonalPluginPartition(pool, {
-              tenantId: principal.tenantId,
-              userId: principal.subjectId
-            }))
-          )
-            return true;
-          return resourceAuthorization
-            .authorize({
-              subjectId: principal.subjectId,
-              subjectKind: principal.subjectKind,
-              scope: { kind: 'tenant', tenantId: principal.tenantId },
-              permission: INSTALLED_MCP_ACTION_PERMISSIONS[operation]
-            })
-            .then((decision) => decision.allowed);
-        }
-      }
-    : null;
-  // Late-bound delegate (InstalledMcpOptions contract): the owner is a
-  // StandardPluginService option, yet reads the service back for inspect /
-  // authorizeComponent. The ref is assigned synchronously below, before any
-  // owner operation can run.
-  const standardPluginsRef: { current: StandardPluginService | null } = { current: null };
-  // Hoisted (round 25): the MCP admin HTTP surface lists approvals through the
-  // SAME store instance the owner writes.
-  const installedMcpStore = pool ? new PgInstalledMcpStore(pool) : null;
-  // Elicitation decision port (round 25): parks peer input requests until an
-  // authorized operator settles them over HTTP; fail-closed when absent.
-  const mcpInputDecisions = installedMcpStore
-    ? new McpInputDecisionRegistry(64, new PgMcpInputDecisionStore(pool!))
-    : null;
-  if (mcpInputDecisions)
-    startupCleanup.borrow('mcp-input-decisions', () => mcpInputDecisions.close());
-  // B06/V88: catalog-change notifications kick the DSH tool sync the moment
-  // the owner observably withdraws or changes a served tool set — the sync
-  // stops being poll-only for exactly the events the owner knows about.
-  const mcpCatalogChanged: { current: () => void } = { current: () => undefined };
-  const installedMcp =
-    pool && installedMcpStore && artifacts && secretsBox && mcpPolicy && mcpInputDecisions
-      ? new InstalledMcpOwner({
-          store: installedMcpStore,
-          platform: {
-            inspect: (actor, id) => {
-              const service = standardPluginsRef.current;
-              if (!service) throw new Error('Standard plugin service is not assembled');
-              return service.inspect(actor, id);
-            },
-            authorizeComponent: (actor, id, componentId, expected, digest) => {
-              const service = standardPluginsRef.current;
-              if (!service) throw new Error('Standard plugin service is not assembled');
-              return service.authorizeComponent(actor, id, componentId, expected, digest);
-            }
-          },
-          artifacts,
-          policy: mcpPolicy,
-          secrets: secretsBox,
-          intents: new PgMcpIntentStore(pool),
-          decisions: mcpInputDecisions,
-          // B06/V89: the composition root's stdio process owner. Only the
-          // operator-approved executables below can ever spawn; everything
-          // else refuses ('executable_not_approved'), never a silent miss.
-          host: createNodeProcessHost({
-            executables: Object.fromEntries(
-              (config.mcp?.executables ?? []).map((executable) => [
-                executable.id,
-                { entry: executable.entry, args: executable.args }
-              ])
-            ),
-            killGraceMs: 5_000,
-            onDiagnostic: (event) =>
-              monitor.record({
-                layer: 'L3',
-                level: 'warn',
-                component: 'protocol-mcp',
-                name: `installed_mcp.process_host.${event.name}`,
-                message: event.message
-              })
-          }),
-          limits: { closeTimeoutMs: mcpOwnerCloseTimeoutMs },
-          ownerLeaseTtlMs: 30_000,
-          ownerLeaseRenewMs: 5_000,
-          onCatalogChange: () => mcpCatalogChanged.current(),
-          onOwnerDiagnostic: (event) => {
-            monitor.record({
-              layer: 'L3',
-              level: event.name === 'lease_renew_failed' ? 'warn' : 'error',
-              component: 'protocol-mcp',
-              name: `installed_mcp.${event.name}`,
-              message: `${event.bindingId} (tenant ${event.tenantId}): ${event.message}`
-            });
-          }
-        })
-      : null;
-  if (installedMcp) startupCleanup.borrow('installed-mcp', () => installedMcp.close());
-  // B06/B09: mirror the installed MCP owner's live tool catalog into the
-  // harness generation's ToolRuntime — additions register, schema changes
-  // re-register under a new capability identity, disconnects/withdrawals
-  // drop registrations. Resources/prompts stay explicitly unsupported.
-  if (installedMcp) {
-    const mcpDshSync = startMcpDshToolSync({
-      owner: installedMcp,
-      writeMedia: documentModelOutputWriter(
-        artifacts && artifactMeta ? new DocumentHostAttachments(artifacts, artifactMeta) : undefined
-      ),
-      runFor: (input) => nativeRunResolver(input),
-      register: (definitions) => runtime.harness.registerCapabilityTools(definitions),
-      onError: (error) =>
-        monitor.record({
-          layer: 'L3',
-          level: 'error',
-          component: 'protocol-mcp',
-          name: 'installed_mcp.tool_sync_failed',
-          message: error instanceof Error ? error.message : String(error)
-        }),
-      pollMs: 5_000
-    });
-    mcpCatalogChanged.current = () => mcpDshSync.resync();
-    startupCleanup.borrow('mcp-dsh-sync', async () => mcpDshSync.stop());
-  }
+  const { standardPluginsRef, installedMcpStore, mcpInputDecisions, installedMcp } = assembleMcp({
+    pool,
+    config,
+    monitor,
+    startupCleanup,
+    runtime,
+    resourceAuthorization,
+    artifacts,
+    artifactMeta,
+    secretsBox,
+    nativeRunResolver: () => nativeRunResolver
+  });
   const standardPluginStore = pool
     ? new PgPluginPlatformStore(pool, (tenantId) => pgPluginOwner(pool, tenantId))
     : null;
@@ -2491,29 +1544,9 @@ async function buildAppCore(
         : null
     );
   if (standardPlugins) commandPlugins.setService(standardPlugins);
-  // MCP executors (P25d, round-22): one executor per operator-declared served
-  // package (config.mcp.servedPackages), registered BEFORE createPluginTarget
-  // snapshots the registry below. Operations are a live projection of
-  // approved, ready components — an unapproved package declares the capability
-  // with zero operations. Resume re-verifies bindings a previous process
-  // suspended cleanly; per-binding failures are reported, never thrown into
-  // startup.
+  // MCP executors register before createPluginTarget snapshots the registry (P25d).
   if (installedMcp) {
-    for (const packageKey of new Set(config.mcp?.servedPackages ?? [])) {
-      localTrustedExecutors.push(
-        createMcpPluginExecutor({ owner: installedMcp, pluginKey: packageKey }).executor
-      );
-    }
-    const resumed = await installedMcp.resumeRecoverable();
-    for (const failure of resumed.failed) {
-      monitor.record({
-        layer: 'L3',
-        level: 'error',
-        component: 'protocol-mcp',
-        name: 'installed_mcp.resume_failed',
-        message: `installed MCP binding ${failure.id} (tenant ${failure.tenantId}) failed to resume: ${failure.code}`
-      });
-    }
+    await registerInstalledMcpExecutors({ installedMcp, config, monitor, localTrustedExecutors });
   }
   // Skills domain (E01 round-4/6): the binding authority pins skill revisions
   // with verified entry-content digests; database-backed only, same honesty
@@ -2526,8 +1559,6 @@ async function buildAppCore(
   // Agent authoring (P12a): drafts/editor/revisions over durable rows;
   // database-backed only, same honesty rule as the catalog surface.
   const agentPlatformStore = pool ? new PgAgentPlatformStore(pool) : null;
-  const skillPublications =
-    pool && skills ? new SkillPublicationService(skills, new PgSkillPublicationStore(pool)) : null;
   const modelSourceAuthority =
     pool && accountParticipation
       ? pgModelStoreAuthority(pool, accountParticipation, (scope, permission) =>
@@ -2544,148 +1575,30 @@ async function buildAppCore(
         )
       : null;
   if (modelStoreSource) runtime.context.pluginResources.attachModelSource(modelStoreSource);
-  const skillStoreSource =
-    pool && skills && skillPublications
-      ? new SkillPublicationSource(
-          runtime.context.pluginResources.catalog,
-          skills,
-          skillPublications,
-          pgSkillStoreAuthority(pool, authorizeSkill)
-        )
-      : null;
-  if (skillStoreSource) {
-    runtime.context.pluginResources.attachSkillSource(skillStoreSource);
-  }
-  // Skill Hub (community / linkee.ac.cn, 2026-10-01 §7): the hub is a skill
-  // SOURCE adapter, never a second registry. YAML carries only origins,
-  // timeouts and caps; per-tenant API keys are sealed through the SecretsBox
-  // and resolve per request. Clients are per-tenant because the API key (and
-  // therefore the cache) must never cross tenants. Without a pool, artifacts,
-  // publications or configured sources the hub surface answers "not
-  // configured" — it never pretends an empty catalog is a live one.
-  const skillHubStore = pool ? new PgSkillHubStore(pool) : null;
-  const skillHubPlatform = skillHubHostPlatform();
-  const skillHubTarget = {
-    operatingSystem:
-      skillHubPlatform === 'darwin' || skillHubPlatform === 'win32'
-        ? skillHubPlatform
-        : ('linux' as const),
-    clientType: 'web' as const
-  };
-  const skillHubSources: HubSourceConfig[] = config.skillHub
-    ? config.skillHub.sources.map((source) => ({
-        key: source.key,
-        origin: source.origin,
-        ...(source.publishOrigin
-          ? {
-              publishOrigin:
-                source.key === 'community'
-                  ? communitySkillSource(source).publishOrigin
-                  : source.publishOrigin
-            }
-          : {}),
-        timeoutMs: source.timeoutMs,
-        searchRows: source.searchRows,
-        ...(source.searchCacheMs !== undefined ? { searchCacheMs: source.searchCacheMs } : {}),
-        ...(source.detailCacheMs !== undefined ? { detailCacheMs: source.detailCacheMs } : {}),
-        ...(source.maxPackageBytes !== undefined ? { maxPackageBytes: source.maxPackageBytes } : {})
-      }))
-    : [communitySkillSource(config.pluginCommunity)];
-  const skillHubClientCache = new Map<
-    string,
-    { client: SkillHubClient; acquisitions: SkillHubAcquisitionService }
-  >();
-  const skillHubCredentialWriter =
-    pool && secretsBox ? createPgSkillHubCredentialWriter(pool, secretsBox) : null;
-  const publicSkillNetwork = new SafeWebTransport({
-    proxyMode: config.websearch.proxyMode,
-    proxyUrl: config.websearch.proxyUrl,
-    noProxy: config.websearch.noProxy,
-    resolver: new DNSAddressResolver(config.websearch.dnsServers)
+  const {
+    skillPublications,
+    skillStoreSource,
+    skillHubTarget,
+    skillHubCredentialWriter,
+    skillHubFor,
+    skillHubUseRecorder,
+    installedCatalogOptions
+  } = assembleSkillsHub({
+    pool,
+    config,
+    app,
+    runtime,
+    skills,
+    artifacts,
+    secretsBox,
+    authorizeSkill,
+    standardPlugins,
+    standardSkillOwner,
+    nativeBundles,
+    accountBundles,
+    feishuBundle,
+    standardMcpSession: () => standardMcpSession
   });
-  app.addHook('onClose', () => publicSkillNetwork.close());
-  const skillHubFor = (
-    tenantId: string
-  ): { client: SkillHubClient; acquisitions: SkillHubAcquisitionService } | null => {
-    if (!pool || !skills || !artifacts || !skillPublications || !skillHubStore) return null;
-    const cached = skillHubClientCache.get(tenantId);
-    if (cached) return cached;
-    const policies = new PgPolicyStore(pool, dbSchema, config.websearch.defaultProvider);
-    const client = new SkillHubClient({
-      publicSkills: publicSkillSource(
-        publicSkillNetwork,
-        async () => tenantId,
-        async (id) => (await policies.read(id)).internetBlacklist
-      ),
-      sources: skillHubSources,
-      credentials: createPgSkillHubCredentialReader(pool, secretsBox, tenantId)
-    });
-    const acquisitions = new SkillHubAcquisitionService(
-      client,
-      skills,
-      artifacts,
-      skillPublications,
-      skillHubStore,
-      { target: skillHubTarget }
-    );
-    const entry = { client, acquisitions };
-    if (skillHubClientCache.size >= 64) {
-      const oldest = skillHubClientCache.keys().next().value;
-      if (oldest !== undefined) skillHubClientCache.delete(oldest);
-    }
-    skillHubClientCache.set(tenantId, entry);
-    return entry;
-  };
-
-  const installedCatalogOptions: InstalledCatalogOptions = {
-    service: skills,
-    memoryGuide: (actor, service) =>
-      installedMemoryGuide(standardMcpSession, actor, 'http-session', service),
-    hostBundles: [...nativeBundles, ...accountBundles, feishuBundle],
-    acquisitionsFor: (tenantId) => skillHubFor(tenantId)?.acquisitions ?? null,
-    resourceManagement: () => runtime.context.get('pluginResources')?.management,
-    standard: standardPlugins,
-    workspaceId: config.runtime.workspaceId,
-    ...(standardSkillOwner
-      ? {
-          standardSkillPublication: (tenantId: string, acquisitionKey: string) =>
-            standardSkillOwner.publicationOf(tenantId, acquisitionKey)
-        }
-      : {})
-  };
-  // §7.5 use-fact evidence sink for the execution authority: 'read'/'applied'
-  // facts arrive only from real dispatch assembly (verified bytes served /
-  // sealed pin accepted with a ledger run row). Hub ownership is tested per
-  // fact — locally authored skills record nothing. Facts are best-effort
-  // telemetry: a recorder failure is swallowed (the authority also guards)
-  // and never fails a run.
-  const skillHubUseRecorder: SkillUseRecorder | null = skillHubStore
-    ? {
-        record: async (fact) => {
-          const hub = skillHubFor(fact.tenantId);
-          if (!hub) return;
-          const acquisition = await hub.acquisitions.acquisitionOfSkill(
-            fact.tenantId,
-            fact.skillId
-          );
-          if (!acquisition) return;
-          await hub.acquisitions.recordUse({
-            tenantId: fact.tenantId,
-            principalUserId: fact.principal
-              ? fact.principal.kind === 'user'
-                ? fact.principal.id
-                : `${fact.principal.kind}:${fact.principal.id}`
-              : '',
-            runId: fact.runId,
-            skillId: fact.skillId,
-            revisionId: fact.revisionId,
-            entryContentDigest: fact.entryContentDigest,
-            useKind: fact.useKind,
-            dedupeKey: `hub:${fact.useKind}:${fact.runId ?? 'unbound'}:${fact.revisionId}`
-          });
-        }
-      }
-    : null;
   const agentPlatform = agentPlatformStore ? new AgentAuthoringService(agentPlatformStore) : null;
   const agentLifecycle = agentPlatformStore ? new AgentLifecycleService(agentPlatformStore) : null;
   const authorizeAgentAuthoring: AgentAuthoringAuthorization = async (actor, agent) => {
@@ -2715,151 +1628,57 @@ async function buildAppCore(
   const nativeAgentBuild = agentPlatformStore
     ? new NativeAgentBuildService(agentPlatformStore, authorizeAgentAuthoring)
     : null;
-  // Document authority (P14 batch 2): the Host callback surface mounts only
-  // with the database (revision/proposal/receipt store), a configured host
-  // token key, and the artifact plane carrying attachment bytes — the legacy
-  // constructor refused to build the handler without all three.
-  const documentFiber = pool
-    ? await composition.mount({
-        name: '@keeco/document',
-        plugin: createDocumentPlugin(
-          new PgDocumentStore(pool, createDocumentContentStore(config.artifacts))
-        )
-      })
-    : null;
-  const documentPluginHost = documentFiber ? runtime.context.document : null;
-  if (documentPluginHost) startupCleanup.borrow('document', () => documentPluginHost.close());
-  const documentStore = documentPluginHost?.store ?? null;
-  // Notifications (P15 batch 1): database-backed only, owner-scoped self reads.
-  const notifications = pool ? new NotificationService(new PgNotificationStore(pool)) : null;
-  // KeeCoMem (P16): the memory Cordis plugins mount after collaboration
-  // access exists. Without a database the routes stay unmounted (honest 404).
-  // The fibers are disposed on shutdown before the pool ends.
-  const coreMemory = pool ? new PgCoreMemoryProvider(pool) : null;
+  const {
+    documentFiber,
+    documentPluginHost,
+    documentStore,
+    notifications,
+    coreMemory,
+    knowledge,
+    asr,
+    enterpriseSpeechBinding,
+    speechModels
+  } = await assembleContentServices({
+    pool,
+    runtime,
+    startupCleanup,
+    artifacts: config.artifacts,
+    knowledge: config.knowledge,
+    secretsBox,
+    catalogStore,
+    catalogCredentials,
+    modelPolicy,
+    ...(options.speechModelDial ? { speechModelDial: options.speechModelDial } : {}),
+    traceSink,
+    quotaGuard: () => quotaGuard,
+    usageMeter: () => usageMeter
+  });
   let websearch: WebSearchService | null = null;
   let memoryFiber: Fiber | null = null;
-  // Knowledge bases (P16 batches 3+4): the builtin module owns construction —
-  // the engine assembles from configuration (unset = degraded mode; an unknown
-  // type fails configuration parsing rather than silently degrading).
-  const knowledge = pool ? createKnowledgeService(pool, config.knowledge) : null;
-
-  // ASR bridging (P15 batch 4): settings/preferences persist sealed provider
-  // credentials, so the surface needs both the database and the secrets box;
-  // without them the routes stay unmounted (honest 404, never faked).
-  const asr =
-    pool && secretsBox
-      ? new AsrService(
-          new PgAsrStore(pool, {
-            seal: (plaintext) => secretsBox.encrypt(plaintext),
-            open: (ciphertext) => secretsBox.decrypt(ciphertext)
-          })
-        )
-      : null;
-  const enterpriseSpeechBinding =
-    pool && catalogStore ? new EnterpriseSpeechBinding(pool, catalogStore) : undefined;
-  const speechModels =
-    catalogStore && modelPolicy && catalogCredentials
-      ? new CatalogSpeechModels({
-          ...(enterpriseSpeechBinding ? { enterpriseBinding: enterpriseSpeechBinding } : {}),
-          ...(options.speechModelDial ? { dial: options.speechModelDial } : {}),
-          store: catalogStore,
-          policy: modelPolicy,
-          credentials: catalogCredentials,
-          quotaGuard: { enforceRequest: (input) => quotaGuard.enforceRequest(input) },
-          get usageMeter() {
-            return usageMeter;
-          },
-          ...(traceSink ? { traceSink } : {})
-        })
-      : undefined;
   let registerDeviceSpeech: (() => void) | undefined;
-  // Applications contribute verified message protocols through the shared registry.
-  // The host owns identity binding, durable delivery and credential storage; each
-  // application's Cordis lifetime owns its adapter. Missing or ambiguous grants
-  // fail closed. Existing channel rows remain a recovery source when no sealed
-  // credential record exists. Test adapters use the same registration boundary.
-  const legacyChannelCredentials = pool ? new PgChannelCredentialsReader(pool) : null;
-  const sealedCredentials = pool && secretsBox ? new PgCredentialStore(pool, secretsBox) : null;
-  const connectionCoreStore = pool ? new PgConnectionCoreStore(pool, dbSchema) : null;
-  const credentialStore = pool
-    ? new ChannelCredentialSource(
-        sealedCredentials,
-        legacyChannelCredentials,
-        messagingApplicationIds
-      )
-    : null;
-  if (credentialStore) {
-    await composition.mount({
-      name: '@keeco/credentials',
-      plugin: createCredentialsPlugin(credentialStore)
-    });
-  }
-  const channelCredentialsReader = credentialStore
-    ? new GrantChannelCredentialsReader(credentialStore)
-    : null;
-  const captureMessagingInstallation: import('@keeco/channels').CaptureMessagingInstallation =
-    async (provider, tenantId) => {
-      if (!pool) throw new PluginUnavailableError();
-      const owner = await pgPluginOwner(pool, tenantId);
-      const account =
-        owner.kind === 'account' ? await pgAccountPluginContext(pool, owner.id) : null;
-      const check = await captureAccountPlugin(provider, {
-        tenantId,
-        userId: account?.userId ?? ''
-      });
-      if (!check) throw new PluginUnavailableError();
-      return check;
-    };
-  const productionChannelPlugins = credentialStore
-    ? [
-        ...createMessagingApplicationRegistrations(captureMessagingInstallation),
-        {
-          name: '@keeco/channels/feishu',
-          plugin: createCredentialBackedChannelPlugin(
-            'feishu',
-            (credentials) => createFeishuChannelAdapter({ credentials }),
-            captureMessagingInstallation
-          )
-        }
-      ]
-    : [];
-  await composition.mount({ name: '@keeco/channels/registry', plugin: channelRegistryPlugin });
-  const channelRegistry = runtime.context.channelRegistry.registry;
-  const channelPlugins = options.channelAdapters
-    ? options.channelAdapters.map((adapter) => ({
-        name:
-          messagingApplications.find((application) => application.id === adapter.provider)
-            ?.packageName ?? `@keeco/channels/${adapter.provider}`,
-        plugin: createChannelAdapterPlugin(adapter)
-      }))
-    : productionChannelPlugins;
-  const feishuChannel = channelPlugins.find(
-    (entry) => entry.name === '@keeco/channels/feishu' || entry.name === '@keeco/plugins/feishu'
-  );
-  const channelAdapterFibers = await composition.mountAll(
-    channelPlugins.filter((entry) => entry !== feishuChannel)
-  );
-  const channelCipher: OutboundCipher | null = secretsBox
-    ? {
-        seal: (plaintext, aad) =>
-          Promise.resolve(secretsBox.encrypt(plaintext.toString('utf8'), aad)),
-        open: (ciphertext, aad) =>
-          Promise.resolve(Buffer.from(secretsBox.decrypt(ciphertext, aad), 'utf8'))
-      }
-    : null;
-  if (pool && channelCipher)
-    await migrateChannelAccounts(pool, channelCipher, messagingAccountMigrations);
-  const routingIdentity =
-    pool && channelCipher ? channelRoutingIdentity(pool, channelCipher) : undefined;
-  const channelOutboundStore = pool ? new PgOutboundStore(pool) : null;
-  const channelOutbound =
-    channelOutboundStore && channelCipher
-      ? new OutboundService(channelOutboundStore, channelCipher, {
-          ...(routingIdentity ? { routingIdentity } : {})
-        })
-      : null;
-  const channelCompletion = channelOutbound ? new OutboundRunCompletion(channelOutbound) : null;
-  const channelRouteStore = pool ? new PgRunCompletionRouteStore(pool) : null;
+  const {
+    sealedCredentials,
+    connectionCoreStore,
+    credentialStore,
+    channelCredentialsReader,
+    captureMessagingInstallation,
+    channelRegistry,
+    feishuChannel,
+    channelAdapterFibers,
+    channelCipher,
+    routingIdentity,
+    channelOutboundStore,
+    channelOutbound,
+    channelCompletion,
+    channelRouteStore
+  } = await assembleChannelAdapters({
+    pool,
+    runtime,
+    secretsBox,
+    dbSchema,
+    ...(options.channelAdapters ? { channelAdapters: options.channelAdapters } : {}),
+    captureAccountPlugin
+  });
   const documentAttachments =
     artifacts !== null && artifactMeta !== null
       ? new DocumentHostAttachments(artifacts, artifactMeta)
