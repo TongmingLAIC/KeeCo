@@ -848,3 +848,28 @@ it('inserts cells right or down with a handler and stays pending without one', (
   expect(pendingCells.children!.every((item) => item.disabled === true)).toBe(true);
   expect(pendingCells.children!.every((item) => item.onClick === undefined)).toBe(true);
 });
+
+it('keeps 快速创建 pending without a handler and live with one', () => {
+  const pending = officeSheetFormulaItems(vi.fn(), false) as Array<
+    Item & { key?: string; onClick?: () => void }
+  >;
+  const pendingEntry = pending.find((item) => item.key === 'formula-tools:quick-create')!;
+  expect(pendingEntry.disabled).toBe(true);
+  expect(pendingEntry.onClick).toBeUndefined();
+
+  const open = vi.fn();
+  const live = officeSheetFormulaItems(vi.fn(), false, undefined, undefined, {
+    open,
+    disabled: false
+  }) as Array<Item & { key?: string }>;
+  const liveEntry = live.find((item) => item.key === 'formula-tools:quick-create')!;
+  expect(liveEntry.disabled).toBe(false);
+  liveEntry.onClick!();
+  expect(open).toHaveBeenCalledTimes(1);
+
+  const locked = officeSheetFormulaItems(vi.fn(), false, undefined, undefined, {
+    open: vi.fn(),
+    disabled: true
+  }) as Array<Item & { key?: string }>;
+  expect(locked.find((item) => item.key === 'formula-tools:quick-create')!.disabled).toBe(true);
+});
