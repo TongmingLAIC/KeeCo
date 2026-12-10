@@ -910,6 +910,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
   if (lazySessionExecution) {
     const budgetReservations = (await localModelGovernance(d.database)).quotaGuard.reservations;
     d.localSessionCapabilities = await openLocalSessionCapabilities({
+      routes: d.product.sessionCapabilities,
       codingRoot: (actor, sessionId) => d.codingRoot?.(actor, sessionId) ?? Promise.resolve(null),
       ...(observeCalendar ? { observeCalendar } : {}),
       documentAccess,

@@ -9,6 +9,7 @@ import { registerCommunityModelHubRoutes } from './community-model-hub.js';
 import { registerConnectorRoutes } from './connectors.js';
 import { registerEnterpriseCodeRoutes } from './enterprise-codes.js';
 import { registerFeishuPermissionRoutes } from './feishu-plugin-permissions.js';
+import { registerGenuiRoutes } from './genui.js';
 import { registerHighlightsRoutes, type HighlightsRouteOptions } from './highlights.js';
 import { dataOwnerOf, requestOwner, type Host, type StoredHost } from './host.js';
 import { registerHumanDecisionRoutes } from './human-decisions.js';
@@ -36,7 +37,10 @@ import { sessionApplicationFor } from './session-application-policy.js';
 import { registerSessionEventRoutes, type SessionEventRouteOptions } from './session-events.js';
 import { registerSessionFeedbackRoutes } from './session-feedback.js';
 import type { SessionMeetings } from './session-meetings.js';
+import { registerSessionGoalRoutes } from './session-goals.js';
+import { registerSessionMemberRoutes } from './session-members.js';
 import { registerSessionPluginRoutes } from './session-plugins.js';
+import { registerSessionSurfaceRoutes } from './session-surfaces.js';
 import { registerSessionRecommendationRoutes } from './session-recommendations.js';
 import { registerSessionSkillRoutes } from './session-skills.js';
 import { registerTelemetryRoutes } from './telemetry.js';
@@ -196,6 +200,26 @@ const domains = {
     options: Omit<Options<typeof registerNotificationRoutes>, 'resolveActor'>
   ) => registerNotificationRoutes(app, { ...options, resolveActor: host.actor }),
   runtimeModes: plain(registerRuntimeModeRoutes),
+  /** Session members, surfaces and goals, and the generated interfaces they share. */
+  sessionCapabilities: (
+    app: FastifyInstance,
+    host: Host,
+    options: {
+      genui: Options<typeof registerGenuiRoutes>['genui'];
+      members: Omit<
+        Options<typeof registerSessionMemberRoutes>,
+        'genui' | 'resolveActor' | 'workspaceId'
+      >;
+      surfaces: Omit<Options<typeof registerSessionSurfaceRoutes>, 'resolveActor' | 'workspaceId'>;
+      goals: Omit<Options<typeof registerSessionGoalRoutes>, 'resolveActor' | 'workspaceId'>;
+    }
+  ) => {
+    const request = { workspaceId: host.workspaceId, resolveActor: host.actor };
+    registerGenuiRoutes(app, { genui: options.genui, ...request });
+    registerSessionMemberRoutes(app, { ...options.members, genui: options.genui, ...request });
+    registerSessionSurfaceRoutes(app, { ...options.surfaces, ...request });
+    registerSessionGoalRoutes(app, { ...options.goals, ...request });
+  },
   /** A grant names the actor's own tenant, or an active team or user of it. */
   modelCatalog: (
     app: FastifyInstance,
