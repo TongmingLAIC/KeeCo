@@ -160,6 +160,7 @@ const SERIAL_FILES = [
   'tests/session-task-graph-browser.test.ts',
   'tests/session-history-browser.test.ts',
   'tests/klein-workflow-graph-browser.test.ts',
+  'tests/klein-driver.test.ts',
   'tests/**/*real*.test.ts',
   'tests/peer-sessions-cloud-ui.pg.test.ts',
   'tests/session-meetings.pg.test.ts',

@@ -300,9 +300,21 @@
                             "type": "string"
                           },
                           "description": "Map every form field to its JSON Pointer in the readback record."
+                        },
+                        "absent": {
+                          "type": "boolean",
+                          "enum": [true],
+                          "description": "For an action without fields: the readback scan must no longer find the record. Omit pointer and equals."
+                        },
+                        "partial": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Fields the readback does not expose; they are still checked on the write request."
                         }
                       },
-                      "required": ["operation", "pointer", "equals"],
+                      "required": ["operation"],
                       "additionalProperties": false
                     }
                   },
@@ -351,6 +363,14 @@
               "type": "string"
             },
             "description": "Selectors for original-page buttons that submit the form through an AJAX handler. Observation verifies uniqueness without activating them."
+          },
+          "containers": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "string"
+            },
+            "description": "Selectors for the dialog or panel that hosts the trigger of an action without form fields, such as a delete confirmation. Observation verifies uniqueness."
           },
           "widgets": {
             "type": "array",
@@ -413,7 +433,7 @@
           "reads": {
             "type": "array",
             "maxItems": 8,
-            "description": "Optional same-origin GET identity/readback contracts and concrete arguments. Returns evidence containing only response shapes.",
+            "description": "Optional same-origin GET identity/readback contracts and concrete arguments. A request whose response declares a scan needs the arguments that locate one existing row. Returns evidence containing only response shapes.",
             "items": {
               "type": "object",
               "properties": {
@@ -562,6 +582,32 @@
           }
         },
         "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "klein.rehearse",
+      "description": "Rehearse the compiled plugin on the selected session tab before installing it. Runs its reads for real, opens and fills the first write step, and stops before any write request is sent. Returns per-step status, read outputs and the failing step with its error.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "compiledPluginId": {
+            "type": "string"
+          },
+          "input": {
+            "type": "object",
+            "description": "The workflow input a user would give, as declared by the task graph input_schema."
+          },
+          "resourceId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Optional. The session tab to rehearse on. Omit it when the session has a single open website tab."
+          }
+        },
+        "required": ["compiledPluginId"],
         "additionalProperties": false
       },
       "annotations": {

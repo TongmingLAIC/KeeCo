@@ -9,10 +9,11 @@ Klein 把已授权网站的源码和业务任务编译为可安装的 KeeCo 插�
 1. `klein.inspect` 提取源码接口，用 `query` 按方法和路径定位，没能解析的请求点也按它保留的路径原文参与匹配。每个工具带 `runtime.entry`（运行时契约下的条目）和 `runtime.blocking`（运行时执行不了的部分）。编译器没能变成工具的请求点列在 `interfaces` 里：请求行是普通的模板或字符串时带 `draft` 草稿条目，并由运行时自己的校验器判定是否可用；其余带调用原文和位置。`dependencies` 说明请求之间的数据流。站点依赖命名路由或 SDK 请求描述时，用 `compiler` 传入路由表等选项。
 2. 把业务步骤和选定的接口交给 `klein.draft`。Klein 生成 `workflow`、`catalog`、`evidence` 和待补证据清单。清单标出请求封装与源码缺口，并附上分析器定位到的行号。按这些位置定点补读。
 3. `klein.validate` 不调用模型，返回目录条目、任务图、绑定、证据各阶段的错误和每个节点缺少的证据。修正到 `status` 为 `valid` 或 `awaiting_proposal`。
-4. 在已登录的目标标签用 `klein.observe` 读取页面结构，可同时采集指定同源 GET 接口的响应形状。把返回的页面和响应形状条目追加进 `evidence/evidence.json`。
+4. 在已登录的目标标签用 `klein.observe` 读取页面结构，可同时采集指定同源 GET 接口的响应形状。没有表单字段的动作（如删除）用 `containers` 记录承载触发按钮的对话框；读回声明了分页扫描时，传入能定位到一条现有记录的参数。把返回的页面和响应形状条目追加进 `evidence/evidence.json`。
 5. `klein.compile` 接受内联文档或工作目录。已有绑定提案时按上游证据规则重放校验，否则通过 KeeCo 当前会话的模型网关生成绑定。成功返回 `compiledPluginId`、`artifactDigest`、节点列表、插件目录和 `proposal`。保存 `proposal` 可直接重放。构建报告将现场验收标记为待执行。
-6. 请求安装后，`klein.install` 使用同一回执。若需绑定当前网站，传 `bindCurrentWebsite=true`，多个标签时指定 `resourceId`。在新会话选中已安装的业务插件，调用 `run_workflow`，传 `action=start` 和结构化输入。
-7. 出现 `waiting_user` 后，在原标签接管、填写并按需保存，再交还。执行期间也可主动接管，任务图会在下一次安全提交前让出控制权。交还后插件用 `action=resume` 核对保存结果并处理剩余节点。任务中断且写入状态待核实时，先核对网站记录。
+6. 安装前用 `klein.rehearse` 带回执和一组输入在网站标签上演练：读取真实执行，首个写入步骤的页面被打开并填好，写入请求不会发出。失败时返回出错的步骤与错误，修正后重新编译、再演练。
+7. 请求安装后，`klein.install` 使用同一回执。若需绑定当前网站，传 `bindCurrentWebsite=true`，多个标签时指定 `resourceId`。在新会话选中已安装的业务插件，调用 `run_workflow`，传 `action=start` 和结构化输入。
+8. 出现 `waiting_user` 后，在原标签接管、填写并按需保存，再交还。执行期间也可主动接管，任务图会在下一次安全提交前让出控制权。交还后插件用 `action=resume` 核对保存结果并处理剩余节点。任务中断且写入状态待核实时，先核对网站记录。
 
 ## 项目输入与分发
 
