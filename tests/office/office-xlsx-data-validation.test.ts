@@ -119,3 +119,82 @@ test('expands a self-closing container instead of leaving it empty', () => {
   expect(xml).not.toContain('<dataValidations count="0"/>');
   expect(xml).toContain('<formula1>"甲","乙"</formula1>');
 });
+
+test('writes a between whole-number rule with both bounds', () => {
+  const saved = engine.apply(fixture(), [
+    {
+      type: 'setDataValidation',
+      sheetId: 's1',
+      range: 'B2:B5',
+      kind: 'whole',
+      operator: 'between',
+      value1: 1,
+      value2: 100
+    }
+  ]);
+  const xml = sheetXml(saved.document);
+  expect(xml).toContain('type="whole"');
+  expect(xml).toContain('operator="between"');
+  expect(xml).toContain('<formula1>1</formula1>');
+  expect(xml).toContain('<formula2>100</formula2>');
+});
+
+test('writes a single-bound decimal rule without formula2', () => {
+  const saved = engine.apply(fixture(), [
+    {
+      type: 'setDataValidation',
+      sheetId: 's1',
+      range: 'B2',
+      kind: 'decimal',
+      operator: 'greaterThan',
+      value1: 2.5
+    }
+  ]);
+  const xml = sheetXml(saved.document);
+  expect(xml).toContain('type="decimal"');
+  expect(xml).toContain('operator="greaterThan"');
+  expect(xml).toContain('<formula1>2.5</formula1>');
+  expect(xml).not.toContain('<formula2>');
+});
+
+test('rejects a numeric rule missing a bound or with an unknown operator', () => {
+  const source = fixture();
+  expect(() =>
+    engine.apply(source, [
+      {
+        type: 'setDataValidation',
+        sheetId: 's1',
+        range: 'B2',
+        kind: 'whole',
+        operator: 'between',
+        value1: 1
+      }
+    ])
+  ).toThrow();
+  expect(() =>
+    engine.apply(source, [
+      {
+        type: 'setDataValidation',
+        sheetId: 's1',
+        range: 'B2',
+        kind: 'decimal',
+        operator: 'approx' as never,
+        value1: 1
+      }
+    ])
+  ).toThrow();
+  // A single-bound rule must not carry a stray value2.
+  expect(() =>
+    engine.apply(source, [
+      {
+        type: 'setDataValidation',
+        sheetId: 's1',
+        range: 'B2',
+        kind: 'whole',
+        operator: 'lessThan',
+        value1: 1,
+        value2: 2
+      }
+    ])
+  ).toThrow();
+});
