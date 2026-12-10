@@ -86,43 +86,41 @@ export function OfficeWordPresentation({
       mask={{ closable: false }}
       onCancel={onClose}
     >
-    <div
-      ref={root}
-      className="office-word-present"
-      tabIndex={-1}
-      onClick={(event) => {
-        if ((event.target as HTMLElement).closest('button')) return;
-        const { left, width } = event.currentTarget.getBoundingClientRect();
-        setIndex((value) =>
-          event.clientX - left < width / 2 ? Math.max(0, value - 1) : Math.min(last, value + 1)
-        );
-      }}
-    >
-      <OfficeWordPaper
-        blocks={blocks}
-        pageBlocks={pageBlocks}
-        pageNumber={pageNumber}
-        layout={layout}
-        pageStories={pageStories}
-        noteNumber={noteNumber}
-        noteText={noteText}
-        renderImage={renderImage}
-      />
-      <nav className="office-word-present-nav" aria-label={interfaceCopy('演示翻页')}>
-        <Button disabled={shown <= 0} onClick={() => setIndex(shown - 1)}>
-          {interfaceCopy('上一页')}
-        </Button>
-        <span>
-          {pageNumber} / {pages.length}
-        </span>
-        <Button disabled={shown >= last} onClick={() => setIndex(shown + 1)}>
-          {interfaceCopy('下一页')}
-        </Button>
-        <Button onClick={onClose}>
-          {interfaceCopy('退出演示')}
-        </Button>
-      </nav>
-    </div>
+      <div
+        ref={root}
+        className="office-word-present"
+        tabIndex={-1}
+        onClick={(event) => {
+          if ((event.target as HTMLElement).closest('button')) return;
+          const { left, width } = event.currentTarget.getBoundingClientRect();
+          setIndex((value) =>
+            event.clientX - left < width / 2 ? Math.max(0, value - 1) : Math.min(last, value + 1)
+          );
+        }}
+      >
+        <OfficeWordPaper
+          blocks={blocks}
+          pageBlocks={pageBlocks}
+          pageNumber={pageNumber}
+          layout={layout}
+          pageStories={pageStories}
+          noteNumber={noteNumber}
+          noteText={noteText}
+          renderImage={renderImage}
+        />
+        <nav className="office-word-present-nav" aria-label={interfaceCopy('演示翻页')}>
+          <Button disabled={shown <= 0} onClick={() => setIndex(shown - 1)}>
+            {interfaceCopy('上一页')}
+          </Button>
+          <span>
+            {pageNumber} / {pages.length}
+          </span>
+          <Button disabled={shown >= last} onClick={() => setIndex(shown + 1)}>
+            {interfaceCopy('下一页')}
+          </Button>
+          <Button onClick={onClose}>{interfaceCopy('退出演示')}</Button>
+        </nav>
+      </div>
     </Modal>
   );
 }

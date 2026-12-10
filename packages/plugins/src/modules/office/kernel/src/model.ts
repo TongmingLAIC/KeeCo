@@ -352,12 +352,14 @@ function primaryRunProperties(txBody: XmlElement): XmlElement | undefined {
 function paragraphBullet(
   pPr: XmlElement,
   scheme?: Record<string, string>
-): {
-  kind: 'none' | 'char' | 'number';
-  char?: string;
-  color?: string;
-  numberType?: string;
-} | undefined {
+):
+  | {
+      kind: 'none' | 'char' | 'number';
+      char?: string;
+      color?: string;
+      numberType?: string;
+    }
+  | undefined {
   if (directChildren(pPr, NS.drawing, 'buNone')[0]) return { kind: 'none' };
   // buClr is a colour container holding srgbClr/schemeClr directly (no
   // solidFill wrapper), so it cannot reuse solidColor.

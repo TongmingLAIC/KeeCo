@@ -63,8 +63,6 @@ test('rejects an out-of-range default row height', () => {
     engine.apply(fixture(), [{ type: 'setDefaultRowHeight', sheetId: 's1', height: 410 }])
   ).toThrow();
   expect(() =>
-    engine.apply(fixture(), [
-      { type: 'setDefaultRowHeight', sheetId: 's1', height: -1 }
-    ])
+    engine.apply(fixture(), [{ type: 'setDefaultRowHeight', sheetId: 's1', height: -1 }])
   ).toThrow();
 });

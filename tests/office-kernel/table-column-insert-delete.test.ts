@@ -59,12 +59,8 @@ it('deletes a column, shrinks the frame by its width, and renumbers the trailing
   expect(after.cxEmu).toBe(table.cxEmu - width);
   expect(after.tableGeometry!.columnWidths).toEqual(originalWidths.slice(1));
   // The former second column is now first.
-  const firstColumnText = after
-    .cells!.filter((cell) => cell.column === 0)
-    .map((cell) => cell.text);
-  const formerSecond = originalCells
-    .filter((cell) => cell.column === 1)
-    .map((cell) => cell.text);
+  const firstColumnText = after.cells!.filter((cell) => cell.column === 0).map((cell) => cell.text);
+  const formerSecond = originalCells.filter((cell) => cell.column === 1).map((cell) => cell.text);
   expect(firstColumnText).toEqual(formerSecond);
 });
 

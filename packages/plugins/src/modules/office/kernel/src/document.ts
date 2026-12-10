@@ -131,6 +131,8 @@ export interface InspectView {
     layout?: string | undefined;
     /** This slide's effective background (#rrggbb) from its own override, layout or master. */
     backgroundColor?: string | undefined;
+    /** True when p:sld@show="0" hides the slide; absent when the slide is shown. */
+    hidden?: boolean | undefined;
     /** No title text and no body text. A cover or end slide with a title is not empty. */
     empty: boolean;
     elements: Array<{
@@ -150,10 +152,15 @@ export interface InspectView {
       fillColor?: string | undefined;
       fillTransparency?: number | undefined;
       textColor?: string | undefined;
+      lineColor?: string | undefined;
+      lineWidthPt?: number | undefined;
+      lineDash?: string | undefined;
       lineStartArrow?: boolean | undefined;
       lineEndArrow?: boolean | undefined;
       lineTransparency?: number | undefined;
       glow?: boolean | undefined;
+      shadow?: boolean | undefined;
+      softEdgePt?: number | undefined;
       fontSizePt?: number | undefined;
       estimatedMaxLines?: number | undefined;
       approximateCJKPerLine?: number | undefined;
@@ -1492,7 +1499,13 @@ export function applyCommands(
       // saved revision, never replay a destructive command.
       commandInverses =
         command.type === 'insertTableColumn'
-          ? [{ type: 'deleteTableColumn', elementId: command.elementId, column: command.column + 1 }]
+          ? [
+              {
+                type: 'deleteTableColumn',
+                elementId: command.elementId,
+                column: command.column + 1
+              }
+            ]
           : [];
     } else if (command.type === 'setTableCell') {
       applySetTableCell(parts, model, command);

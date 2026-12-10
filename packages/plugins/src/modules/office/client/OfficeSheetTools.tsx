@@ -957,7 +957,9 @@ export function OfficeSheetTools({
                     : undefined,
                   commands.includes('setPageMargins')
                     ? {
-                        current: sheet.pageMargins ? sheetPageMarginPreset(sheet.pageMargins) : undefined,
+                        current: sheet.pageMargins
+                          ? sheetPageMarginPreset(sheet.pageMargins)
+                          : undefined,
                         disabled: locked,
                         onSet: (preset) =>
                           void session.run('transact', {

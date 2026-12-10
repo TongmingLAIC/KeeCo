@@ -43,7 +43,13 @@ it('applies the drafted row height to every row in the selection', () => {
 it('sets the sheet default row height when the checkbox is checked', () => {
   const run = vi.fn();
   render(
-    <OfficeSheetSizeDialog kind="row" sheetId="s1" range={range} session={session(run)} onClose={vi.fn()} />
+    <OfficeSheetSizeDialog
+      kind="row"
+      sheetId="s1"
+      range={range}
+      session={session(run)}
+      onClose={vi.fn()}
+    />
   );
   fireEvent.change(screen.getByRole('spinbutton', { name: '行高' }), { target: { value: '22' } });
   fireEvent.click(screen.getByRole('checkbox', { name: '设为默认行高（影响所有行）' }));

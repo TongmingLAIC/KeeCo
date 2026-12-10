@@ -396,7 +396,7 @@ describe('Word format computation', () => {
     ).toThrow(/cell style needs/);
     expect(() =>
       engine.apply(documentFixture(), [
-        // @ts-expect-error invalid vertical alignment is rejected at runtime
+        // invalid vertical alignment is rejected at runtime
         { type: 'setTableCellStyle', blockId: 'p11', verticalAlign: 'middle' }
       ])
     ).toThrow(/cell style needs/);

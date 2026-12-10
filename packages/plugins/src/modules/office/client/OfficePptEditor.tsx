@@ -96,7 +96,11 @@ import { OfficePptLineTransparency } from './OfficePptLineTransparency';
 import { OfficePptTextInsets } from './OfficePptTextInsets';
 import { OfficePptTextAutoFit } from './OfficePptTextAutoFit';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
-import { OfficePptLineDashMenu, OfficePptSoftEdgeMenu, officePptSlideSize } from './OfficePptStartMenus';
+import {
+  OfficePptLineDashMenu,
+  OfficePptSoftEdgeMenu,
+  officePptSlideSize
+} from './OfficePptStartMenus';
 import {
   OfficeColorPicker,
   OFFICE_THEME_EA_FONTS,

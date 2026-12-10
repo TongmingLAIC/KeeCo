@@ -49,8 +49,6 @@ test('updates an existing pageSetup without dropping its orientation', () => {
   expect(scaleOf(saved.document)).toBe(150);
 });
 
-
-
 test('switches from fit-to-page mode to the requested print scale', () => {
   const engine = new XlsxFormatEngine();
   const saved = engine.apply(
@@ -77,7 +75,9 @@ test('declares setPageScale in capabilities', () => {
 
 test('rejects an out-of-range or fractional scale', () => {
   const engine = new XlsxFormatEngine();
-  expect(() => engine.apply(fixture(), [{ type: 'setPageScale', sheetId: 's1', scale: 5 }])).toThrow();
+  expect(() =>
+    engine.apply(fixture(), [{ type: 'setPageScale', sheetId: 's1', scale: 5 }])
+  ).toThrow();
   expect(() =>
     engine.apply(fixture(), [{ type: 'setPageScale', sheetId: 's1', scale: 401 }])
   ).toThrow();

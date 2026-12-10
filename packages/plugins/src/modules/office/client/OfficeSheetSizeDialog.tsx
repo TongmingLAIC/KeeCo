@@ -43,7 +43,13 @@ export function OfficeSheetSizeDialog({
               height: value ?? 15
             }))
         : asDefault
-          ? [{ type: 'setDefaultColumnWidth' as const, sheetId, width: value ?? DEFAULT_COLUMN_WIDTH }]
+          ? [
+              {
+                type: 'setDefaultColumnWidth' as const,
+                sheetId,
+                width: value ?? DEFAULT_COLUMN_WIDTH
+              }
+            ]
           : rangeColumns(range).map((column) => ({
               type: 'setColumnWidth' as const,
               sheetId,

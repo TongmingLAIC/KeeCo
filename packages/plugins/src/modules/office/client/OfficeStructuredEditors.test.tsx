@@ -2492,9 +2492,7 @@ it('raises a list paragraph one level through 增加缩进 and re-emits its numb
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
       expect.objectContaining({
-        commands: [
-          { type: 'setParagraphList', blockId: 'p1', format: 'decimal', level: 1 }
-        ]
+        commands: [{ type: 'setParagraphList', blockId: 'p1', format: 'decimal', level: 1 }]
       }),
       expect.any(String)
     )
@@ -3522,9 +3520,7 @@ it('steps the decimal places of a numeric cell through the toolbar buttons', asy
     result: {
       inspect: {
         kind: 'xlsx',
-        sheets: [
-          { sheetId: 's1', name: '数据', rowCount: 1, cells: [{ cell: 'A1', value: '12' }] }
-        ]
+        sheets: [{ sheetId: 's1', name: '数据', rowCount: 1, cells: [{ cell: 'A1', value: '12' }] }]
       }
     }
   };
@@ -3562,9 +3558,7 @@ it('toggles a cell lock and hidden formula through the toolbar', async () => {
     result: {
       inspect: {
         kind: 'xlsx',
-        sheets: [
-          { sheetId: 's1', name: '数据', rowCount: 1, cells: [{ cell: 'A1', value: '12' }] }
-        ]
+        sheets: [{ sheetId: 's1', name: '数据', rowCount: 1, cells: [{ cell: 'A1', value: '12' }] }]
       }
     }
   };
@@ -3599,9 +3593,7 @@ it('sets a cell reading order from the toolbar and stages a setCellStyle', async
     result: {
       inspect: {
         kind: 'xlsx',
-        sheets: [
-          { sheetId: 's1', name: '数据', rowCount: 1, cells: [{ cell: 'A1', value: '12' }] }
-        ]
+        sheets: [{ sheetId: 's1', name: '数据', rowCount: 1, cells: [{ cell: 'A1', value: '12' }] }]
       }
     }
   };
@@ -3637,9 +3629,7 @@ it('increases a cell indent level through the toolbar and stages a setCellStyle'
     result: {
       inspect: {
         kind: 'xlsx',
-        sheets: [
-          { sheetId: 's1', name: '数据', rowCount: 1, cells: [{ cell: 'A1', value: '12' }] }
-        ]
+        sheets: [{ sheetId: 's1', name: '数据', rowCount: 1, cells: [{ cell: 'A1', value: '12' }] }]
       }
     }
   };
@@ -3676,9 +3666,7 @@ it('toggles cell shrink-to-fit through the toolbar and stages a setCellStyle', a
     result: {
       inspect: {
         kind: 'xlsx',
-        sheets: [
-          { sheetId: 's1', name: '数据', rowCount: 1, cells: [{ cell: 'A1', value: '12' }] }
-        ]
+        sheets: [{ sheetId: 's1', name: '数据', rowCount: 1, cells: [{ cell: 'A1', value: '12' }] }]
       }
     }
   };
@@ -3792,9 +3780,9 @@ it('toggles a cell double underline as a live font style and stages a setCellSty
   const double = await screen.findByRole('button', { name: '单元格双下划线' });
   fireEvent.click(double);
   expect(double.getAttribute('aria-pressed')).toBe('true');
-  expect(
-    screen.getByRole('button', { name: '单元格下划线' }).getAttribute('aria-pressed')
-  ).toBe('false');
+  expect(screen.getByRole('button', { name: '单元格下划线' }).getAttribute('aria-pressed')).toBe(
+    'false'
+  );
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
@@ -3842,9 +3830,7 @@ it('toggles a cell superscript as a live font style and stages a setCellStyle', 
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
       expect.objectContaining({
-        commands: [
-          { type: 'setCellStyle', sheetId: 's1', cell: 'A1', vertAlign: 'superscript' }
-        ]
+        commands: [{ type: 'setCellStyle', sheetId: 's1', cell: 'A1', vertAlign: 'superscript' }]
       }),
       expect.any(String)
     )

@@ -61,8 +61,6 @@ test('rejects a command with no flag or a non-boolean flag', () => {
   const engine = new XlsxFormatEngine();
   expect(() => engine.apply(fixture(), [{ type: 'setPrintOptions', sheetId: 's1' }])).toThrow();
   expect(() =>
-    engine.apply(fixture(), [
-      { type: 'setPrintOptions', sheetId: 's1', gridLines: 'yes' as never }
-    ])
+    engine.apply(fixture(), [{ type: 'setPrintOptions', sheetId: 's1', gridLines: 'yes' as never }])
   ).toThrow();
 });

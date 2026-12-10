@@ -437,7 +437,9 @@ describe('XLSX native formatting', () => {
     const superscript = engine.apply(fixture(), [
       { type: 'setCellStyle', sheetId: 's5', cell: 'C1', vertAlign: 'superscript' }
     ]);
-    expect(partText(superscript.document, 'xl/styles.xml')).toContain('vertAlign val="superscript"');
+    expect(partText(superscript.document, 'xl/styles.xml')).toContain(
+      'vertAlign val="superscript"'
+    );
     expect(readCell(superscript.document).format['vertAlign']).toBe('superscript');
     const subscript = engine.apply(superscript.document, [
       { type: 'setCellStyle', sheetId: 's5', cell: 'C1', vertAlign: 'subscript' }

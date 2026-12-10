@@ -1,6 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
-import { Button, InputNumber, Modal, Select } from '@keeco/components/basic';
+import { Alert, Button, InputNumber, Modal, Select } from '@keeco/components/basic';
 import type { OfficeSession } from './useOfficeSession';
 import './OfficeWordTabsDialog.css';
 
@@ -138,11 +138,7 @@ export function OfficeWordTabsDialog({
         <Button type="text" disabled={busy} onClick={add}>
           {interfaceCopy('添加制表位')}
         </Button>
-        {error ? (
-          <p className="office-word-tabs-error" role="alert">
-            {error}
-          </p>
-        ) : null}
+        {error ? <Alert type="error" showIcon message={error} /> : null}
       </div>
     </Modal>
   );
