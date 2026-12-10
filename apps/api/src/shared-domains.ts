@@ -1,5 +1,4 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { CatalogActor } from '@keeco/model-gateway';
+import type { FastifyInstance } from 'fastify';
 import type { SqlHighlights } from '@keeco/highlights';
 import { KNOWLEDGE_PERM_CONTENT_MANAGE, type KnowledgeService } from '@keeco/plugins/knowledge';
 import type { SkillsAdmin, SkillsHost } from '@keeco/plugins/skills';
@@ -11,7 +10,7 @@ import { registerConnectorRoutes } from './connectors.js';
 import { registerEnterpriseCodeRoutes } from './enterprise-codes.js';
 import { registerFeishuPermissionRoutes } from './feishu-plugin-permissions.js';
 import { registerHighlightsRoutes, type HighlightsRouteOptions } from './highlights.js';
-import { dataOwnerOf, requestOwner, type Host, type HostActor, type StoredHost } from './host.js';
+import { dataOwnerOf, requestOwner, type Host, type StoredHost } from './host.js';
 import { registerHumanDecisionRoutes } from './human-decisions.js';
 import { registerKnowledgeRoutes } from './knowledge.js';
 import { registerManagementSessionMonitor } from './management-session-monitor.js';
@@ -314,30 +313,5 @@ export function productDomains(app: FastifyInstance, host: Host): ProductDomains
       mounted = true;
       for (const key of Object.keys(domains)) await supplied.get(key)?.();
     }
-  };
-}
-
-/** The management permission a model catalog route asks for. */
-export const modelCatalogPermission = (request: FastifyRequest) =>
-  request.routeOptions.url?.startsWith('/api/v1/model-grants') ? 'model.grant' : 'model.manage';
-
-/**
- * The model catalog's actor for a request. `admin` is the host's judgment of
- * managing shared catalog rows; it never decides ownership.
- */
-export function catalogActorOf(
-  host: Host,
-  admin: (request: FastifyRequest, actor: HostActor) => Promise<boolean>
-) {
-  return async (request: FastifyRequest): Promise<CatalogActor> => {
-    const actor = host.actor(request);
-    if (!actor) throw new Error('Model catalog route reached without a signed-in actor');
-    const authentication = host.principal(request)?.accountAuthentication;
-    return {
-      tenantId: actor.tenantId,
-      userId: actor.userId,
-      ...(authentication ? { accountAuthentication: authentication } : {}),
-      admin: await admin(request, actor)
-    };
   };
 }

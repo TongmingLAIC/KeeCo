@@ -5,6 +5,8 @@ import {
 } from '@keeco/contracts/local-browser-access';
 import { startHost } from './host-composition.js';
 import { composeManagement } from './management.js';
+import { mountModelCatalog } from './model-catalog-host.js';
+import { openListener, type ListenScope } from './personal/listen.js';
 import { composeBoot } from './personal/boot.js';
 import { composeRuntime } from './personal/runtime.js';
 import { composeIdentity } from './personal/identity.js';
@@ -15,7 +17,7 @@ import { composeAgentRuntime } from './personal/agent-runtime.js';
 import { composeSessionPlugins } from './personal/session-plugins.js';
 import { composeRunLedger } from './personal/run-ledger.js';
 import { mountSessionRoutes } from './personal/session-routes.js';
-import { mountAccountRoutes, type AccountRoutesScope } from './personal/account-routes.js';
+import { mountAccountRoutes } from './personal/account-routes.js';
 import { type AppWeaveToolchain } from '@keeco/plugins/appweave/host/generated-plugins';
 import { type KleinToolchain } from '@keeco/plugins/klein/host/generated-plugins';
 
@@ -620,9 +622,11 @@ export async function startPersonalLocal(
       runLedger: composeRunLedger,
       management: composeManagement,
       workspaceRoutes: mountSessionRoutes,
-      accountRoutes: mountAccountRoutes
+      accountRoutes: mountAccountRoutes,
+      modelCatalog: mountModelCatalog,
+      realtime: openListener
     },
-    result: (d: AccountRoutesScope): PersonalLocalRuntime => ({
+    result: (d: ListenScope): PersonalLocalRuntime => ({
       issueLocalBootstrapProof: (purpose) => d.bootstrapProofs.issue(purpose),
       app: d.app,
       runtime: d.runtime,
