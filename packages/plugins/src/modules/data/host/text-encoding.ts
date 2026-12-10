@@ -13,6 +13,8 @@ function decodeStrict(encoding: 'utf-8' | 'utf-16le' | 'utf-16be' | 'gb18030', b
  * with `data_source_encoding_unsupported`.
  */
 export function decodeDataText(bytes: Uint8Array): string {
+  if (bytes.length === 0) throw new Error('data_source_format_unsupported');
+
   // Reject UTF-32 BOMs explicitly before checking UTF-16LE (FF FE) or NUL bytes.
   if (
     bytes.length >= 4 &&
@@ -43,6 +45,10 @@ export function decodeDataText(bytes: Uint8Array): string {
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {
-    return decodeStrict('gb18030', bytes);
+    const text = decodeStrict('gb18030', bytes);
+    if (text.includes('\0')) throw new Error('data_source_format_unsupported');
+    return text;
   }
 }
+
+export const decodeTextSource = decodeDataText;
