@@ -171,4 +171,56 @@ describe('artifact GC versus references', () => {
     expect(await readable(live.blobKey!)).toBe(true);
     expect(await references.sweepExpired(new Date())).toBe(1);
   });
+
+  it('scopes artifactId-only retention to the owning tenant while keeping shared digest/blobKey cross-tenant', async () => {
+    await references.retain({
+      tenantId: 't1',
+      artifactId: 'art-1',
+      digest: null,
+      blobKey: null,
+      referenceId: 'id-only',
+      owner: 'session'
+    });
+    expect(
+      await references.retained({
+        tenantId: 't1',
+        artifactId: 'art-1',
+        digest: null,
+        blobKey: null
+      })
+    ).toBe(true);
+    expect(
+      await references.retained({
+        tenantId: 't2',
+        artifactId: 'art-1',
+        digest: null,
+        blobKey: null
+      })
+    ).toBe(false);
+
+    await references.retain({
+      tenantId: 't1',
+      artifactId: 'art-2',
+      digest: digestOf('shared'),
+      blobKey: 'objects/shared',
+      referenceId: 'content-shared',
+      owner: 'session'
+    });
+    expect(
+      await references.retained({
+        tenantId: 't2',
+        artifactId: 'art-other',
+        digest: digestOf('shared'),
+        blobKey: null
+      })
+    ).toBe(true);
+    expect(
+      await references.retained({
+        tenantId: 't2',
+        artifactId: 'art-other',
+        digest: null,
+        blobKey: 'objects/shared'
+      })
+    ).toBe(true);
+  });
 });
