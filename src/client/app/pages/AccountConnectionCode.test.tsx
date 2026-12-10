@@ -38,18 +38,18 @@ beforeEach(() => {
   request.mockReset();
   copy.mockReset();
 });
-const issue = async () => {
+const issue = async (shown = '我的账号') => {
   render(<AccountConnectionCode />);
   expect(request).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '扫码连接其他设备' }));
-  await screen.findByText('我的账号');
+  await screen.findByText(shown);
 };
 it('creates a code on request, offers direct copy and revokes it before closing', async () => {
   request.mockResolvedValueOnce(code).mockResolvedValueOnce(undefined);
   copy.mockResolvedValueOnce(true);
   await issue();
   const copyButton = screen.getByRole('button', { name: '复制连接码' });
-  expect(copyButton.classList.contains('ant-btn-variant-outlined')).toBe(true);
+  expect(copyButton.classList.contains('ant-btn-primary')).toBe(true);
   fireEvent.click(copyButton);
   await screen.findByText('已复制');
   expect(copy).toHaveBeenCalledWith(code.authorizationCode);
@@ -83,8 +83,8 @@ it('keeps failed revocation recoverable rather than pretending the code was revo
 });
 it('does not display an expired QR and allows a replacement', async () => {
   request.mockResolvedValueOnce({ ...code, expiresAt: '2020-01-01T00:00:00Z' });
-  await issue();
-  await screen.findByText('连接码已过期');
+  await issue('连接码已过期');
+  expect(screen.queryByText('我的账号')).toBeNull();
   expect(screen.queryByRole('button', { name: '复制连接码' })).toBeNull();
   expect(screen.getByRole('button', { name: '生成连接二维码' })).toBeTruthy();
 });

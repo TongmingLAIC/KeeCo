@@ -292,6 +292,7 @@ it('sits last in the capabilities sidebar and lists only what the user developed
     '插件',
     '技能',
     'MCP',
+    '模型服务',
     '创作者中心'
   ]);
 
