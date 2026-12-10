@@ -36,7 +36,7 @@ import type { IncomingMessage } from 'node:http';
 import { createServer } from 'node:http';
 import { sep } from 'node:path';
 import type { Duplex } from 'node:stream';
-import { ASR_STREAM_PROTOCOL, registerAsrStreamRoute } from '../asr.js';
+import { ASR_STREAM_PROTOCOL } from '../asr.js';
 import {
   SqlCompositionPublicationStore,
   compositionArtifactVerifier,
@@ -167,7 +167,7 @@ export async function mountRealtime(d: ProductRoutesScope) {
   // browser PCM audio to the tenant/user-configured upstream provider.
   d.registerDeviceSpeech?.();
   if (asr) {
-    registerAsrStreamRoute(app, {
+    d.product.asrStream({
       allowEnterpriseBinding: true,
       validateLegacyStream: async (actor) => {
         if (pool && (await new GatewaySecurityPolicyService(pool).get(actor.tenantId)).dlpEnabled)

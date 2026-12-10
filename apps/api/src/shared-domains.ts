@@ -1,5 +1,7 @@
 import { registerAgentAttachmentRoutes } from './agent-attachments.js';
-import { registerAsrRoutes } from './asr.js';
+import { registerAsrRoutes, registerAsrStreamRoute } from './asr.js';
+import { registerCoreMemoryRoutes } from './core-memory.js';
+import { registerSessionRoutes } from './sessions.js';
 import { registerInteractionViewRoute } from './interaction-ws.js';
 import { registerFileRoutes } from './files.js';
 import { registerDocumentCollaborationRoutes } from './document-collaboration.js';
@@ -418,6 +420,9 @@ const domains = {
     }),
   agentAttachments: scoped(registerAgentAttachmentRoutes),
   asr: scoped(registerAsrRoutes),
+  asrStream: scoped(registerAsrStreamRoute),
+  sessions: plain(registerSessionRoutes),
+  coreMemory: plain(registerCoreMemoryRoutes),
   interactionView: scoped(registerInteractionViewRoute),
   files: plain(registerFileRoutes),
   documentCollaboration: plain(registerDocumentCollaborationRoutes),

@@ -33,7 +33,13 @@ type MemoryRouteService = Pick<
   | 'historyIndex'
   | 'historyVersion'
 >;
-export async function registerCoreMemoryRoutes(
+/** Mounted while the host composes: later stages read the organization service. */
+export async function mountMemoryOrganization(context: Context): Promise<void> {
+  if (!context.get('memoryOrganization'))
+    await context.plugin({ ...memoryOrganizationPlugin, inject: ['memory'] });
+}
+
+export function registerCoreMemoryRoutes(
   app: FastifyInstance,
   sourceService: MemoryRouteService | (() => MemoryRouteService),
   context?: Context,
@@ -53,8 +59,6 @@ export async function registerCoreMemoryRoutes(
     historyIndex: (...args) => current().historyIndex(...args),
     historyVersion: (...args) => current().historyVersion(...args)
   };
-  if (context && !context.get('memoryOrganization'))
-    await context.plugin({ ...memoryOrganizationPlugin, inject: ['memory'] });
   const actor =
     resolveActor ??
     ((request: FastifyRequest): ScopedMemoryActor | null => {

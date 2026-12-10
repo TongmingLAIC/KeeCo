@@ -50,7 +50,6 @@ import {
 import { SessionContextService, type SessionExecutionPort } from '@keeco/session';
 import { sqliteEngine } from '@keeco/storage/driver';
 import { createSessionService, sessionRouteOptions } from '../session-host.js';
-import { registerSessionRoutes } from '../sessions.js';
 import { DocumentHostAttachments } from '../document-attachments.js';
 import { externalAgentAuthorized } from '../external-agents.js';
 import { openSqliteReplyFeedbackStore } from '../feedback-store.js';
@@ -867,7 +866,7 @@ export async function mountSessionRoutes(d: RunLedgerScope) {
     },
     ...(d.sessionApplicationGuard ? { application: d.sessionApplicationGuard } : {})
   });
-  registerSessionRoutes(app, peerSessionRoutes);
+  d.product.sessions(peerSessionRoutes);
   Object.defineProperty(d, 'sessionService', {
     value: sessionService,
     enumerable: true,

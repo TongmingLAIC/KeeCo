@@ -6,7 +6,7 @@ import {
   type AccountResourceCatalog,
   type AccountResourceCatalogEntry
 } from '@keeco/contracts';
-import { registerAsrStreamRoute, type AsrActor } from './asr.js';
+import { registerAsrStreamRouteAt, type AsrActor } from './asr.js';
 import type { SpeechModelResources } from './speech-models.js';
 import type { AsrService } from '@keeco/asr';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -834,8 +834,7 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
         throw new ResourceError(403, 'model_not_authorized', '转写模型未授权。');
       return auth.actor;
     };
-    registerAsrStreamRoute(app, {
-      path: '/api/v1/device-resources/speech',
+    registerAsrStreamRouteAt(app, '/api/v1/device-resources/speech', {
       requireModel: true,
       service: deps.speech.service,
       models: deps.speech.models,

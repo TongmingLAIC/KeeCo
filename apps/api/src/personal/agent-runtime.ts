@@ -598,6 +598,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       observeCalendar ? calendarDecisionGuard(sessions.store, observeCalendar) : undefined
     );
     d.localMemory = await openLocalMemory({
+      routes: d.product.coreMemory,
       app,
       context: d.runtime.context,
       db: d.database,

@@ -1,4 +1,4 @@
-import { registerCoreMemoryRoutes } from '../core-memory.js';
+import { mountMemoryOrganization } from '../core-memory.js';
 import { CapabilityPermissions } from '@keeco/execution-plane';
 import { resolveSessionPluginComposition } from '../cordis-session-binding.js';
 import { PluginUnavailableError } from '../plugin-errors.js';
@@ -181,7 +181,10 @@ export async function mountPublicRoutes(d: LifecycleScope) {
       new CapabilityPermissions(pool, runtime.harness.capabilityCatalog.list),
       hasTenantPermission
     );
-  if (coreMemory) await registerCoreMemoryRoutes(app, () => coreMemory.core, runtime.context);
+  if (coreMemory) {
+    await mountMemoryOrganization(runtime.context);
+    d.product.coreMemory(() => coreMemory.core, runtime.context);
+  }
 
   if (teamSpaces) registerTeamSpaceRoutes(app, teamSpaces);
   const peerRunRoutes: import('../runs.js').RunRoutesOptions = {

@@ -4,11 +4,13 @@ import type { Context } from '@keeco/cordis';
 import type { SqliteDatabase } from '@keeco/storage';
 import { openSqliteCoreMemory } from '@keeco/plugins/memory';
 import { openLocalMemoryOwner } from '@keeco/execution-plane/memory-portable';
-import { registerCoreMemoryRoutes } from './core-memory.js';
+import { mountMemoryOrganization } from './core-memory.js';
+import type { ProductDomains } from './shared-domains.js';
 
 /** Node composition retains its ALS admission adapter and existing HTTP surface. */
 export async function openLocalMemory(
   options: Omit<Parameters<typeof openLocalMemoryOwner>[0], 'openStore'> & {
+    routes: ProductDomains['coreMemory'];
     app: FastifyInstance;
     context: Context;
     db: SqliteDatabase;
@@ -22,8 +24,8 @@ export async function openLocalMemory(
       return store;
     }
   });
-  await registerCoreMemoryRoutes(
-    options.app,
+  await mountMemoryOrganization(options.context);
+  options.routes(
     () => owner.core,
     options.context,
     (request) => {
