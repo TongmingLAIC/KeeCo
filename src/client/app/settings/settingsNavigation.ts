@@ -1,4 +1,5 @@
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import type { NavigationIconName } from '../../shared/icons/NavigationIcon';
 import { marketplaceTabFromPath } from '../../shared/menu/marketRoutes';
 
 export const settingsGroups = [
@@ -108,11 +109,17 @@ export function translatedSettingsGroups(options?: {
           ? [
               {
                 id: 'management',
-                label: '管理后台',
+                // One name per destination, matching the sidebar entries for
+                // the same routes (控制台 /console, 平台管理 /platform).
+                label: options.managementScopes.some((scope) => scope.tenantId)
+                  ? '控制台'
+                  : '平台管理',
                 href: options.managementScopes.some((scope) => scope.tenantId)
                   ? '/console'
                   : '/platform',
-                navigationIcon: 'console' as const
+                navigationIcon: (options.managementScopes.some((scope) => scope.tenantId)
+                  ? 'console'
+                  : 'platform') as NavigationIconName
               }
             ]
           : [])

@@ -3,7 +3,11 @@ import { Suspense } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, matchRoutes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildCenterNavigation, buildTenantNavigation } from './navigation';
+import {
+  buildCenterNavigation,
+  buildTenantNavigation,
+  filterTenantNavigationForOwner
+} from './navigation';
 import { getAdminMenuLayout } from './shells/AdminConsoleMenu';
 import { restoredManagementCapabilities } from '../shared/menu/restoredCapabilities';
 import { adminRouteChildren } from './routes';
@@ -277,5 +281,34 @@ describe('management menu availability', () => {
     );
     expect(screen.getByText('当前身份暂无可用的平台管理功能')).toBeTruthy();
     expect(screen.getByRole('link', { name: '返回桌面' })).toBeTruthy();
+  });
+});
+
+describe('local owner tenant navigation', () => {
+  it('drops enterprise workspace entries and keeps client-owned surfaces', () => {
+    const items = buildTenantNavigation('tenant-1');
+    const localItems = filterTenantNavigationForOwner(items, true);
+    const localKeys = localItems.map((item) => item.key);
+    for (const key of [
+      'session-monitor',
+      'agent-runtime-observability',
+      'plugins',
+      'websearch',
+      'users',
+      'login-events',
+      'default-password',
+      'enterprise-integration',
+      'interaction-endpoints',
+      'interaction-devices',
+      'exchange-rates',
+      'quotas',
+      'capability-policies'
+    ]) {
+      expect(localKeys).not.toContain(key);
+    }
+    for (const key of ['agent-center', 'workflows', 'skills', 'usage', 'audit', 'node-pairing']) {
+      expect(localKeys).toContain(key);
+    }
+    expect(filterTenantNavigationForOwner(items, false)).toEqual(items);
   });
 });

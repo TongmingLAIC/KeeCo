@@ -50,7 +50,8 @@ function restoredNavigation(
             ? `/center/${item.path}`
             : '/center'
           : tenantRoute(tenantId, item.path),
-      requiredAnyPermissions: item.permissions
+      requiredAnyPermissions: item.permissions,
+      enterpriseWorkspace: item.enterpriseWorkspace
     }));
 }
 
@@ -82,6 +83,12 @@ export interface AdminNavigationItemDefinition {
   fallbackLabel: string;
   to: string;
   requiredAnyPermissions?: Permission[];
+  /**
+   * Enterprise workspace administration (members, enterprise policy, cross-owner
+   * monitoring). A local-only owner has no enterprise tenant, so these entries
+   * never apply to the personal-local client.
+   */
+  enterpriseWorkspace?: boolean;
 }
 
 export const adminNavigationGroups: AdminNavigationGroup[] = [
@@ -246,7 +253,8 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       icon: Activity,
       i18nKey: 'nav.tenant.sessionMonitor',
       fallbackLabel: '会话监控',
-      to: path('session-monitor')
+      to: path('session-monitor'),
+      enterpriseWorkspace: true
     },
     {
       key: 'agent-runtime-observability',
@@ -255,7 +263,8 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       icon: Activity,
       i18nKey: 'nav.tenant.agentRuntimeObservability',
       fallbackLabel: '运行监控',
-      to: path('agent/observability')
+      to: path('agent/observability'),
+      enterpriseWorkspace: true
     },
     {
       key: 'plugins',
@@ -264,7 +273,8 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       icon: spectrumIcons.plugin,
       i18nKey: 'nav.tenant.plugins',
       fallbackLabel: '插件治理',
-      to: path('plugins')
+      to: path('plugins'),
+      enterpriseWorkspace: true
     },
     {
       key: 'skills',
@@ -282,7 +292,8 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       icon: Globe2,
       i18nKey: 'nav.tenant.websearch',
       fallbackLabel: 'WebSearch 策略',
-      to: path('websearch')
+      to: path('websearch'),
+      enterpriseWorkspace: true
     },
     {
       key: 'users',
@@ -292,7 +303,8 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       i18nKey: 'nav.tenant.users',
       fallbackLabel: '用户管理',
       to: path('users'),
-      requiredAnyPermissions: ['user.create']
+      requiredAnyPermissions: ['user.create'],
+      enterpriseWorkspace: true
     },
     {
       key: 'login-events',
@@ -302,7 +314,8 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       i18nKey: 'nav.tenant.loginEvents',
       fallbackLabel: '登录记录',
       to: path('login-events'),
-      requiredAnyPermissions: ['user.create', 'audit.view']
+      requiredAnyPermissions: ['user.create', 'audit.view'],
+      enterpriseWorkspace: true
     },
     {
       key: 'default-password',
@@ -312,7 +325,8 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       i18nKey: 'nav.tenant.defaultPassword',
       fallbackLabel: '默认初始密码',
       to: path('default-password'),
-      requiredAnyPermissions: ['user.create']
+      requiredAnyPermissions: ['user.create'],
+      enterpriseWorkspace: true
     },
     {
       key: 'teams',
@@ -332,7 +346,8 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       fallbackLabel: '企业集成',
       // Channel binding + org directory sync + login email domains.
       // Real SSO/OAuth login config is platform-side (login hosts).
-      to: path('enterprise-integration')
+      to: path('enterprise-integration'),
+      enterpriseWorkspace: true
     },
     {
       // 企业浏览器 attach 端点（WP12 步骤 1，A23 企业 overlay）：成员发现，
@@ -343,7 +358,8 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       icon: PlugZap,
       i18nKey: 'nav.tenant.interactionEndpoints',
       fallbackLabel: '企业浏览器端点',
-      to: path('interaction-endpoints')
+      to: path('interaction-endpoints'),
+      enterpriseWorkspace: true
     },
     {
       // 企业共享设备（A23 设备 overlay）：公司节点对全体 LIVE 成员可用。
@@ -353,7 +369,8 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       icon: PlugZap,
       i18nKey: 'nav.tenant.interactionDevices',
       fallbackLabel: '企业共享设备',
-      to: path('interaction-devices')
+      to: path('interaction-devices'),
+      enterpriseWorkspace: true
     },
     {
       // 节点配对引导（slice ③，WP10 §14）：属主签发一次性配对码 + 节点
@@ -412,7 +429,8 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       i18nKey: 'nav.tenant.exchangeRates',
       fallbackLabel: '汇率管理',
       requiredAnyPermissions: ['usage.viewAll'],
-      to: path('exchange-rates')
+      to: path('exchange-rates'),
+      enterpriseWorkspace: true
     },
     {
       key: 'capability-policies',
@@ -422,7 +440,8 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       i18nKey: 'nav.tenant.capabilityPolicies',
       fallbackLabel: '智能体授权策略',
       to: path('capability-policies'),
-      requiredAnyPermissions: ['capability.policy.manage']
+      requiredAnyPermissions: ['capability.policy.manage'],
+      enterpriseWorkspace: true
     },
     {
       key: 'audit',
@@ -435,6 +454,14 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       requiredAnyPermissions: ['audit.view']
     }
   ];
+}
+
+/** Local-only owners have no enterprise tenant: enterprise workspace entries never apply. */
+export function filterTenantNavigationForOwner(
+  items: AdminNavigationItemDefinition[],
+  localOwner: boolean
+): AdminNavigationItemDefinition[] {
+  return localOwner ? items.filter((item) => !item.enterpriseWorkspace) : items;
 }
 
 export function resolveAdminActiveKey(

@@ -3,7 +3,11 @@ import { Outlet, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { beginActiveTenantScope, clearTenantScopedCache } from '@keeco/shared/api';
 import { hasPermission, useAuth } from '@keeco/shared/auth';
-import { buildTenantNavigation, resolveAdminActiveKey } from '../navigation';
+import {
+  buildTenantNavigation,
+  filterTenantNavigationForOwner,
+  resolveAdminActiveKey
+} from '../navigation';
 import { AdminConsoleLayout } from './AdminConsoleLayout';
 import { useAdminPageTitle, useAdminRouteQuery } from '../routing';
 
@@ -33,7 +37,10 @@ export default function TenantLayout() {
     return scope.release;
   }, [qc, tenantId]);
 
-  const items = buildTenantNavigation(tenantId).filter(
+  const items = filterTenantNavigationForOwner(
+    buildTenantNavigation(tenantId),
+    user?.kind === 'local-owner'
+  ).filter(
     (item) =>
       !item.requiredAnyPermissions ||
       item.requiredAnyPermissions.some((permission) => hasPermission(user?.roles ?? [], permission))

@@ -57,6 +57,17 @@ it.each([false, true])('routes to an available management scope with local=%s', 
   expect(adminLink('tenant')).toBe('/console');
 });
 
+it('names the management entry after its destination, matching the sidebar', () => {
+  const link = (tenantId: string) =>
+    translatedSettingsGroups({ managementScopes: [{ tenantId }] })
+      .flatMap((group) => group.items)
+      .find((item) => item.id === 'management');
+  expect(link('')?.label).toBe('平台管理');
+  expect(link('')?.navigationIcon).toBe('platform');
+  expect(link('tenant')?.label).toBe('控制台');
+  expect(link('tenant')?.navigationIcon).toBe('console');
+});
+
 it('keeps the account and account resource destinations for Web', () => {
   const destinations = translatedSettingsGroups().flatMap((group) =>
     group.items.map((item) => item.href)

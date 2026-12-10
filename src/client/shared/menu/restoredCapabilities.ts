@@ -14,6 +14,8 @@ export interface RestoredManagementCapability {
   status: string;
   permissions?: Permission[];
   aliases?: string[];
+  /** Enterprise workspace administration; never applies to a local-only owner. */
+  enterpriseWorkspace?: boolean;
 }
 
 const operations = [
@@ -101,6 +103,7 @@ export const restoredManagementCapabilities: RestoredManagementCapability[] = [
     aliases: ['预算', '配额', '限额'],
 
     status: '当前无法在此管理预算与配额。已有配额可在平台租户管理中查看。',
-    permissions: ['quota.manage']
+    permissions: ['quota.manage'],
+    enterpriseWorkspace: true
   }
 ];
