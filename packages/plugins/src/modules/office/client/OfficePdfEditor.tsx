@@ -718,6 +718,32 @@ export default function OfficePdfEditor({
           setFindOpen(true);
           return;
         }
+        // Page keys navigate pages, but never while typing in the note field or
+        // another editable control, which own those keys.
+        const editing = (event.target as HTMLElement).closest('input, textarea, [contenteditable]');
+        if (!editing && !event.altKey && !event.ctrlKey && !event.metaKey) {
+          const last = count;
+          if (event.key === 'PageDown' && currentPage < last) {
+            event.preventDefault();
+            setPage(currentPage + 1);
+            return;
+          }
+          if (event.key === 'PageUp' && currentPage > 1) {
+            event.preventDefault();
+            setPage(currentPage - 1);
+            return;
+          }
+          if (event.key === 'Home' && currentPage !== 1) {
+            event.preventDefault();
+            setPage(1);
+            return;
+          }
+          if (event.key === 'End' && currentPage !== last) {
+            event.preventDefault();
+            setPage(last);
+            return;
+          }
+        }
         if (event.key !== 'Escape') return;
         if (!selectedText && !selectedRegion && !regionDrag && !selectingRegion && !placing) return;
         event.preventDefault();
