@@ -436,7 +436,7 @@ describe('local owner authority (isolated SQLite)', () => {
     const owners = await SqliteLocalOwnerStore.open(db, options());
     await owners.ensure();
     const bootstrapProofs = new LocalBootstrapProofs();
-    const app = createLocalHttpApp({
+    const app = await createLocalHttpApp({
       bootstrapProofs,
       loggingLevel: 'silent',
       host: '127.0.0.1',

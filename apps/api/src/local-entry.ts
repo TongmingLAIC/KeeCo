@@ -341,6 +341,7 @@ import {
   officeEvidenceAuthorizer,
   officeRunEvidenceAuthorizer,
   projectContextContributor,
+  projectShellSandboxAvailability,
   recordSessionDecisions,
   sessionPluginComposition,
   sessionResultHistoryStrategy,
@@ -447,7 +448,7 @@ import {
   DesktopExternalAgentDiscovery,
   DesktopExternalAgentSetup,
   ExternalProjectGrants,
-  desktopSearchDirectories,
+  desktopSearchPath,
   externalAgentPlugins,
   loadExternalConnection,
   nodeDiscoveryIo,
@@ -564,7 +565,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { existsSync } from 'node:fs';
 import { hostname, homedir as terminalHomeDirectory, userInfo } from 'node:os';
-import { delimiter, dirname, join, resolve as resolvePath } from 'node:path';
+import { dirname, join, resolve as resolvePath } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import {
@@ -638,6 +639,7 @@ import { registerLocalCreatorReviews } from './local-creator-reviews.js';
 import { mountLocalAsr } from './local-asr.js';
 import { connectedAuthoringModels } from './local-authoring-models.js';
 import { openLocalAuthoring } from './local-authoring.js';
+import { registerLocalAgentAuthoringAssistRoutes } from './local-agent-authoring-assist.js';
 import { openLocalAutomation } from './local-automation.js';
 import { mountLocalBuiltinTools } from './local-builtin-tools.js';
 import { LocalConnectedModels, isConnectedModel } from './local-connected-models.js';
@@ -3045,7 +3047,7 @@ export async function startPersonalLocal(
   );
   const calendarProductApps = resolveCalendarProductApps(config.calendarConnections);
   const bootstrapProofs = new LocalBootstrapProofs();
-  const app = createLocalHttpApp({
+  const app = await createLocalHttpApp({
     ...(config.downloadPublisher ? { downloadPublisher: config.downloadPublisher } : {}),
     bootstrapProofs,
     loggingLevel: config.logging.level,
@@ -3279,6 +3281,16 @@ export async function startPersonalLocal(
   // The desktop backend has an isolated HOME. Framework integrations use the owner's OS profile.
   const frameworkHome =
     options.userTerminalHome ?? (options.hostKey ? userInfo().homedir : terminalHomeDirectory());
+  // One search path for every Codex probe: the agent catalog scan and the skill
+  // import must share the same detection source (see externalAgentPath below).
+  const externalAgentPath =
+    options.hostKey && secrets
+      ? await desktopSearchPath({
+          system: nodeDiscoverySystem(),
+          io: nodeDiscoveryIo(),
+          programDir: dirname(process.execPath)
+        })
+      : '';
   const frameworkCodexProfile = config.personal?.codexSkillProfile ?? join(frameworkHome, '.codex');
   const frameworkSkills =
     options.hostProfile === 'mobile'
@@ -3286,17 +3298,7 @@ export async function startPersonalLocal(
       : new FrameworkSkills(
           database,
           layout.root,
-          [
-            codexSkillFramework(
-              frameworkHome,
-              frameworkCodexProfile,
-              [
-                process.env.PATH ?? '',
-                join(frameworkHome, '.local', 'bin'),
-                join(frameworkHome, '.npm-global', 'bin')
-              ].join(delimiter)
-            )
-          ],
+          [codexSkillFramework(frameworkHome, frameworkCodexProfile, externalAgentPath)],
           () => {
             if (!pluginPlatform) throw new IntegrationFailure('插件服务暂不可用。', 503);
             return pluginPlatform.service;
@@ -5935,7 +5937,8 @@ export async function startPersonalLocal(
                   registered: false,
                   unavailableReason: '工作区命令执行服务不可用。'
                 })
-              : {})
+              : {}),
+            ...projectShellSandboxAvailability(definition.id)
           }));
       },
       {
@@ -7190,19 +7193,8 @@ export async function startPersonalLocal(
     ]);
     // Only the desktop host composition may mount external execution. A cloud
     // backend or a renderer capability flag cannot activate this plugin.
-    // Cross-platform search path: PATH + platform conventions + npm prefix
-    // probe (see executable-discovery.ts; npm is host toolchain, not a
-    // candidate binary). No user-specific path is hardcoded here.
-    const externalAgentPath =
-      options.hostKey && secrets
-        ? (
-            await desktopSearchDirectories({
-              system: nodeDiscoverySystem(),
-              io: nodeDiscoveryIo(),
-              programDir: dirname(process.execPath)
-            })
-          ).join(delimiter)
-        : '';
+    // externalAgentPath is computed once above and shared with the skill
+    // import's Codex probe — one detection source for both surfaces.
     const externalTools: import('@keeco/plugins/catalog').BuiltinToolContribution[] = [];
     if (options.hostKey && secrets) {
       externalDiscovery = new DesktopExternalAgentDiscovery(
@@ -7858,6 +7850,18 @@ export async function startPersonalLocal(
             ...(delegationBilling.billing ? { wrap: delegationBilling.billing.wrap } : {})
           })
         )
+      });
+      // ✦ AI 自动创建 on the personal-local host: same shared route as app.ts,
+      // resolved through the local model authority (SQLite catalog default +
+      // connected models), so the desktop create-studio assist does not 404.
+      registerLocalAgentAuthoringAssistRoutes(app, {
+        catalog: runtime.context.personalLocalModelCatalog.catalog,
+        modelService: localModelService!,
+        connectedModels,
+        modelGovernance: authoringGovernance,
+        credentials: new ProviderCredentialResolver(await secrets.box()),
+        ...(delegationBilling.billing ? { billingWrap: delegationBilling.billing.wrap } : {}),
+        resolveCurrentActor: resolveActor
       });
     }
     const automationCreatorFiber = runtime.context.plugin(

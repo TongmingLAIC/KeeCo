@@ -32,7 +32,7 @@ class FakeS3 {
   copyCount = 0;
   copyResponse?: (res: ServerResponse, copy: () => void) => void;
   completionResponse?: (res: ServerResponse) => void;
-  listUploadsResponse?: (query: URLSearchParams, res: ServerResponse) => boolean;
+  listUploadsResponse?: ((query: URLSearchParams, res: ServerResponse) => boolean) | undefined;
   failPartNumber: number | null = null;
   private uploadCounter = 0;
   private server: Server;

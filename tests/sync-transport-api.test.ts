@@ -121,7 +121,7 @@ describe('sync transport routes (local wiring)', () => {
     USER = bootstrap.owner.userId;
     AUTH.cookie = `${COOKIE}=${TOKEN}`;
     SCOPE_PRINCIPAL.id = USER;
-    app = createLocalHttpApp({
+    app = await createLocalHttpApp({
       loggingLevel: 'silent',
       host: HOST,
       origin: ORIGIN,

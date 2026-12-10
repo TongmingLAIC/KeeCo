@@ -80,7 +80,7 @@ describe('personal-local HTTP base', () => {
     const documentationDirectory = join(directory, 'documentation');
     await mkdir(join(documentationDirectory, 'app'), { recursive: true });
     await writeFile(join(documentationDirectory, 'app/changelog.html'), '<h1>Changelog</h1>');
-    app = createLocalHttpApp({
+    app = await createLocalHttpApp({
       documentationDirectory,
       bootstrapProofs,
       loggingLevel: 'silent',

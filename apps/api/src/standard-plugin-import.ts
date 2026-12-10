@@ -530,6 +530,9 @@ export function registerStandardPluginRoutes(
   }
   app.get(
     '/api/v1/standard-plugins/packages/:id/icons/:artifactId',
+    // Binary icon asset download: bytes stay untouched by the response
+    // compression registered in app-core.
+    { compress: false },
     handler(async (actor, request, reply) => {
       const { id, artifactId } = z
         .object({ id: z.uuid(), artifactId: z.uuid() })

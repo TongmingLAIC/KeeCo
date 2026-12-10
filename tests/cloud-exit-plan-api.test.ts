@@ -118,7 +118,7 @@ describe('cloud-exit plan route', () => {
     TENANT = bootstrap.owner.tenantId;
     USER = bootstrap.owner.userId;
     AUTH.cookie = `${COOKIE}=${TOKEN}`;
-    app = createLocalHttpApp({
+    app = await createLocalHttpApp({
       loggingLevel: 'silent',
       host: HOST,
       origin: ORIGIN,

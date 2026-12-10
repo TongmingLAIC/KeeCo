@@ -30,7 +30,7 @@ function spyDiskLogs() {
   const error = vi.spyOn(console, 'error').mockImplementation(() => {});
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const diskLines = (spy: ReturnType<typeof vi.spyOn>) =>
-    spy.mock.calls.filter((args) => String(args[0]).includes('disk headroom'));
+    spy.mock.calls.filter((args: unknown[]) => String(args[0]).includes('disk headroom'));
   return { error, warn, diskLines };
 }
 

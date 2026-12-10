@@ -58,7 +58,7 @@ const port = (): SessionAdmissionRunPort => ({
 const textOf = (input: SessionInputRecord) => String((input.content as { text: string }).text);
 
 const backend = {
-  async queue(sessionId) {
+  async queue(sessionId?: string) {
     const credential = await admission.createDraft('tenant-a', 'user-1', 60_000, T0);
     const accepted = await admission.accept({
       tenantId: 'tenant-a',

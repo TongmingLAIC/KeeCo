@@ -159,7 +159,7 @@ describe('delegation transport routes (target side)', () => {
     TOKEN = bootstrap.token;
     TENANT = bootstrap.owner.tenantId;
     AUTH.cookie = `${COOKIE}=${TOKEN}`;
-    app = createLocalHttpApp({
+    app = await createLocalHttpApp({
       loggingLevel: 'silent',
       host: HOST,
       origin: ORIGIN,
@@ -502,7 +502,7 @@ describe('delegation transport bounded pause (R13, A04 round 16)', () => {
     TOKEN = bootstrap.token;
     TENANT = bootstrap.owner.tenantId;
     AUTH.cookie = `${COOKIE}=${TOKEN}`;
-    app = createLocalHttpApp({
+    app = await createLocalHttpApp({
       loggingLevel: 'silent',
       host: HOST,
       origin: ORIGIN,
@@ -610,7 +610,7 @@ describe('delegation transport device-credential path (03b, §9.6 amendment)', (
     TOKEN = bootstrap.token;
     TENANT = bootstrap.owner.tenantId;
     AUTH.cookie = `${COOKIE}=${TOKEN}`;
-    app = createLocalHttpApp({
+    app = await createLocalHttpApp({
       loggingLevel: 'silent',
       host: HOST,
       origin: ORIGIN,

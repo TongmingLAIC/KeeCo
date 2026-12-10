@@ -89,7 +89,9 @@ export function registerNativeVideoRoutes(
   app.get(`${prefix}/videos`, handler('list'));
   app.get(`${prefix}/videos/:id`, handler('get'));
   app.post(`${prefix}/videos/:id/cancel`, handler('cancel'));
-  app.get(`${prefix}/videos/:id/content`, handler('content'));
+  // Video byte stream: keep the stream untouched by the response compression
+  // registered in app-core.
+  app.get(`${prefix}/videos/:id/content`, { compress: false }, handler('content'));
 }
 
 export async function sendVideoContent(
