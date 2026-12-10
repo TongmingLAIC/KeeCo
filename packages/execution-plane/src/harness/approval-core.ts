@@ -2,7 +2,7 @@ import { permissionControl, type PermissionFacts } from '@keeco/plugins/permissi
 import { nativeToolParameters } from './tool-parameters.js';
 import { parseInvocation } from '@keeco/office/portable';
 import { isOfficeMetadataDiscovery } from '../session-internal-tools.js';
-import { operationRisk } from '../operation-risk.js';
+import { operationRisk } from '@keeco/plugins/permission-control';
 import { effectiveApprovalMode, executionValueDigest } from '@keeco/agent-runtime/portable';
 import type { RunStore, ToolApprovalPolicy } from '@keeco/agent-runtime';
 import type { PreToolDecision } from '@keeco/harness/runtime/tools';

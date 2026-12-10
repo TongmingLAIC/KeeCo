@@ -18,24 +18,26 @@ import {
 import type { GraphExecutionPort } from '@keeco/agent-runtime/graph';
 import type { RunSubmit } from '@keeco/contracts';
 import {
-  SqliteModelCatalogStore,
-  SqliteModelPublicationRevisionStore,
+  SqlModelCatalogStore,
+  openSqliteModelCatalogStore,
+  SqlModelPublicationRevisionStore,
+  openSqliteModelPublicationRevisionStore,
   type CatalogOwnerResolver
 } from '@keeco/model-gateway';
 import {
   createAgentRunDelegationExecution,
   SqliteAdmissionRunPort,
-  SqliteRunBindingPort,
   SqliteSessionAdmission,
-  SqliteProjects,
+  sqliteProjects,
+  migrateSqliteProjects,
   SqliteSessionDelegationStore,
-  SqliteSessionResourceStore,
-  SqliteSessionStore,
+  openSqliteSessionResourceStore,
+  type SqlSessionResourceStore,
+  openSqliteSessionStore,
+  type SqlSessionStore,
   type RemoteDelegationExecutionPort,
   type SessionAdmissionRunPort,
   type SessionExecutionPort,
-  type SessionRunBindingPort,
-  type SessionRunBindingResult,
   type SessionSqliteDatabase
 } from '@keeco/session';
 import { createCompositionPlugin, createCompositionRevision } from './preset.js';
@@ -53,21 +55,21 @@ import type { PluginRegistration } from './mount.js';
  */
 
 export interface PersonalLocalSessionServices {
-  readonly store: SqliteSessionStore;
+  readonly store: SqlSessionStore;
   readonly admission: SqliteSessionAdmission;
-  readonly resources: SqliteSessionResourceStore;
+  readonly resources: SqlSessionResourceStore;
   /** EC-06a first slice: durable local delegation storage. */
   readonly delegations: SqliteSessionDelegationStore;
 }
 
 export interface PersonalLocalModelCatalogServices {
-  readonly catalog: SqliteModelCatalogStore;
-  readonly revisions: SqliteModelPublicationRevisionStore;
+  readonly catalog: SqlModelCatalogStore;
+  readonly revisions: SqlModelPublicationRevisionStore;
 }
 
 /**
  * A2 run ledger (A04 request 9, rounds 5/10/11): the agent-runtime domain over
- * the SAME SQLite owner — its tables back the real binding/admission ports,
+ * the SAME SQLite owner — its tables back session run binding and the real admission port,
  * and the delegation execution seam binds `AgentRunService.submit` above it.
  * `agent()` is lazy because the run scope needs the host's singleton actor,
  * which exists only after first bootstrap: it answers null until then, and
@@ -85,16 +87,6 @@ declare module '@keeco/cordis' {
     personalLocalSessions: PersonalLocalSessionServices;
     personalLocalModelCatalog: PersonalLocalModelCatalogServices;
     personalLocalRuns?: PersonalLocalRunLedgerServices;
-  }
-}
-
-/**
- * A1 binding port: a host with no run ledger truthfully reports that the run
- * does not exist here — it never binds a phantom run to a session.
- */
-export class UnavailableSessionRunBindingPort implements SessionRunBindingPort {
-  async bindSessionRun(): Promise<SessionRunBindingResult> {
-    return { outcome: 'run_not_found' };
   }
 }
 
@@ -159,19 +151,16 @@ export class UnavailableSessionExecutionPort implements SessionExecutionPort {
 
 /** The A1 defaults together; A2 replaces them with real ledger-backed ports. */
 export function unavailableSessionRunPorts(): {
-  binding: SessionRunBindingPort;
   admission: SessionAdmissionRunPort;
   execution: SessionExecutionPort;
 } {
   return {
-    binding: new UnavailableSessionRunBindingPort(),
     admission: new UnavailableSessionAdmissionRunPort(),
     execution: new UnavailableSessionExecutionPort()
   };
 }
 
 export interface PersonalLocalRunPorts {
-  readonly binding: SessionRunBindingPort;
   readonly admission: SessionAdmissionRunPort;
 }
 
@@ -182,13 +171,10 @@ export interface PersonalLocalPluginOptions {
   /** A1 default: honest no-ledger ports. A2: ports over the SQLite run ledger. */
   readonly runPorts?: PersonalLocalRunPorts;
   /**
-   * A2 switch (A04 request 9, rounds 10/11): compose the REAL ledger ports
-   * over this owner's SQLite database — `SqliteRunBindingPort` for binding
-   * and `SqliteAdmissionRunPort` for admission CAS. Ignored when runPorts is
-   * given explicitly (the host stays in charge of its own ports). Zero
-   * regression face for A1: session-input-driven submit goes through
-   * admission, never bindSessionRun, so the A1 stubs keep refusing exactly
-   * as before.
+   * A2 switch (A04 request 9, rounds 10/11): compose the REAL ledger port
+   * over this owner's SQLite database — `SqliteAdmissionRunPort` for
+   * admission CAS. Ignored when runPorts is given explicitly (the host stays
+   * in charge of its own ports).
    */
   readonly admissionRuns?: boolean;
   /** The local entry mounted a real persistent harness generation. */
@@ -424,22 +410,19 @@ export function personalLocalRegistrations(
             options.runPorts ??
             (options.admissionRuns === true
               ? {
-                  // A2 real-ledger ports: both over the SAME
-                  // SQLite owner — binding CAS and admission share the
-                  // agent-runtime tables, one live-root enforced by the v1
-                  // partial unique index.
-                  binding: new SqliteRunBindingPort(database),
-                  admission: new SqliteAdmissionRunPort(database)
+                  admission: new SqliteAdmissionRunPort(ctx.sqliteDatabase)
                 }
               : unavailableSessionRunPorts());
-          const store = new SqliteSessionStore(database, runPorts.binding);
-          const projects = new SqliteProjects(database);
-          const admission = new SqliteSessionAdmission(database, runPorts.admission, projects);
-          const resources = new SqliteSessionResourceStore(database);
-          const delegations = new SqliteSessionDelegationStore(database);
-          await store.initialize();
-          await SqliteProjects.open(database);
-          await resources.initialize();
+          const store = await openSqliteSessionStore(ctx.sqliteDatabase);
+          const projects = sqliteProjects(ctx.sqliteDatabase);
+          const admission = new SqliteSessionAdmission(
+            ctx.sqliteDatabase,
+            runPorts.admission,
+            projects
+          );
+          const delegations = new SqliteSessionDelegationStore(ctx.sqliteDatabase);
+          await migrateSqliteProjects(database);
+          const resources = await openSqliteSessionResourceStore(ctx.sqliteDatabase);
           // Sessions-domain v2 DDL must exist first; the delegation store
           // fail-closes (DelegationStoreUnavailableError) when the three
           // tables are missing (interfaces.md §10 collision ruling).
@@ -463,10 +446,11 @@ export function personalLocalRegistrations(
         inject: ['sqliteDatabase'],
         provide: ['personalLocalModelCatalog'],
         async apply(ctx: Context) {
-          const catalog = new SqliteModelCatalogStore(ctx.sqliteDatabase, options.catalogAccounts);
-          const revisions = new SqliteModelPublicationRevisionStore(ctx.sqliteDatabase);
-          await catalog.initialize();
-          await revisions.initialize();
+          const catalog = await openSqliteModelCatalogStore(
+            ctx.sqliteDatabase,
+            options.catalogAccounts
+          );
+          const revisions = await openSqliteModelPublicationRevisionStore(ctx.sqliteDatabase);
           ctx.provide('personalLocalModelCatalog', {
             catalog,
             revisions

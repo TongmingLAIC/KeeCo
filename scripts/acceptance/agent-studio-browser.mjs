@@ -12,15 +12,15 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { SecretsBox } from '@keeco/secrets';
 import {
-  PgModelCatalogStore,
   ProviderCredentialResolver,
   TenantScopeModelAccessPolicy,
   createNativeModelCall,
-  resolveAuthorizedModel
+  resolveAuthorizedModel,
+  SqlModelCatalogStore
 } from '@keeco/model-gateway';
 import { buildApp } from '../../apps/api/dist/app.js';
 const verify = process.argv.includes('--verify');
@@ -249,7 +249,9 @@ try {
     if (!source.database || !source.secrets) throw Error('Configured model catalog required');
     sourcePool = createPool({ ...source.database, maxConnections: 1 }, () => {});
     await sourcePool.query('BEGIN READ ONLY');
-    const store = new PgModelCatalogStore(sourcePool);
+    const store = new SqlModelCatalogStore(postgresEngine(sourcePool, { detached: true }), {
+      preferences: { owner: 'account' }
+    });
     const policy = new TenantScopeModelAccessPolicy(store);
     liveBinding = await resolveAuthorizedModel(
       store,

@@ -13,7 +13,10 @@ import { evidenceFixture } from './fixtures/session-evidence.js';
 import { mkdtemp, writeFile, chmod, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createLocalCodeSandbox } from '../packages/execution-plane/src/local-code-sandbox.js';
+import {
+  createLocalCodeSandbox,
+  createNativeCodeSandbox
+} from '../packages/execution-plane/src/local-code-sandbox.js';
 import { createLocalSnapshotSandbox } from '../packages/execution-plane/src/local-snapshot-sandbox.js';
 import { InMemoryRunStore } from '@keeco/agent-runtime';
 import { capabilityDiscoveryTool } from '../packages/plugins/src/modules/sessions/capability-discovery.js';
@@ -82,6 +85,35 @@ it('coalesces in-flight checks and cannot publish ready after owner shutdown', a
   );
 });
 
+it('refuses the native sandbox on a platform without one and names the Docker alternative', async () => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  const provider = createNativeCodeSandbox();
+  try {
+    expect(provider.readiness.capabilityAvailability('project.process.run')).toEqual({
+      registered: false,
+      unavailableReason: expect.stringContaining('Docker')
+    });
+    expect(await provider.readiness.refresh(true)).toMatchObject({
+      ready: false,
+      code: 'native_unsupported'
+    });
+    await expect(
+      provider.run({
+        directory: tmpdir(),
+        cwd: '',
+        command: ['node', '-e', '0'],
+        expectedSourceDigest: 'f'.repeat(64),
+        timeoutMs: 1000,
+        signal: AbortSignal.timeout(1000)
+      })
+    ).rejects.toThrow('Docker');
+  } finally {
+    provider.readiness.close();
+    Object.defineProperty(process, 'platform', platform);
+  }
+});
+
 it('terminates a stalled Docker probe within the fixed timeout', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-readiness-'));
   const originalPath = process.env.PATH;
@@ -136,13 +168,11 @@ it('rechecks before execution and pins the inspected image without a host fallba
   }
 });
 
-it('projects readiness independently of single-call approval, disable and revocation', async () => {
+it('projects readiness independently of the sealed binding and policy revocation', async () => {
   const { run } = await evidenceFixture();
   run.status = 'running';
   run.barrier = { active: false } as typeof run.barrier;
   let available = false,
-    approved = false,
-    denied = false,
     policy = true;
   const owner = createLocalSandboxReadiness('image', {
     execute: async (args) => {
@@ -186,18 +216,7 @@ it('projects readiness independently of single-call approval, disable and revoca
         }
       ]
     }),
-    settings: async () =>
-      denied
-        ? [
-            {
-              capability: 'project.process.run',
-              enabled: false,
-              mode: 'deny',
-              revision: 1,
-              authorization_scope: null
-            }
-          ]
-        : [],
+    settings: async () => [],
     policies: async (ids) =>
       ids.map((capability) => ({
         capability,
@@ -209,15 +228,7 @@ it('projects readiness independently of single-call approval, disable and revoca
     updateSettings: vi.fn(),
     executors: async () => [],
     list: async () => [],
-    getRun: async () => run,
-    approvedCall: async (_run, call) =>
-      approved && call === 'once'
-        ? {
-            tool: 'project.process.run',
-            args: {},
-            decidedBy: run.input.principal!.subject.id
-          }
-        : null
+    getRun: async () => run
   };
   const permissions = new CapabilityPermissions(
     storage,
@@ -302,36 +313,23 @@ it('projects readiness independently of single-call approval, disable and revoca
       defs.map((d) => d.id)
     )
   ).toContain('project.process.run');
-  expect(await approve(input)).toMatchObject({ kind: 'ask', requiresAuthorization: true });
-  // A denied/unanswered call has no approved receipt. Losing and recovering
-  // host readiness must not turn that absence into a grant.
-  await expect(permissions.assertCall(run, 'project.process.run', {}, 'once')).rejects.toThrow(
-    'capability_permission_denied'
-  );
+  // The sealed binding authorizes the tool; readiness alone withholds it.
+  expect(await approve(input)).toMatchObject({ kind: 'allow' });
+  await expect(
+    permissions.assertCall(run, 'project.process.run', {}, 'once')
+  ).resolves.toMatchObject({ capability: 'project.process.run' });
   available = false;
   await owner.refresh(true);
-  available = true;
   await expect(permissions.assertCall(run, 'project.process.run', {}, 'once')).rejects.toThrow(
-    'capability_permission_denied'
+    'capability_unavailable'
   );
-  approved = true;
+  available = true;
   await expect(permissions.assertCall(run, 'project.process.run', {}, 'different')).rejects.toThrow(
     'application_call_declaration_required'
   );
   await expect(
     permissions.assertCall(run, 'project.process.run', {}, 'once')
   ).resolves.toMatchObject({ capability: 'project.process.run' });
-  denied = true;
-  expect(
-    await permissions.discoverable(
-      run,
-      defs.map((d) => d.id)
-    )
-  ).not.toContain('project.process.run');
-  await expect(permissions.assertCall(run, 'project.process.run', {}, 'once')).rejects.toThrow(
-    'capability_permission_denied'
-  );
-  denied = false;
   policy = false;
   await expect(permissions.assertCall(run, 'project.process.run', {}, 'once')).rejects.toThrow(
     'capability_permission_denied'

@@ -1,4 +1,5 @@
 import { executionCapacity, ExecutionCapacityExceededError } from '@keeco/agent-runtime';
+import { authorizeOfficeUse } from '@keeco/plugins/documents';
 import type { AppConfig } from '@keeco/config';
 import {
   AgentRunService,
@@ -24,7 +25,9 @@ import {
   assembleExecutionTargets,
   assembleModelClient,
   AgentRunOrchestrator,
-  createPgRunToolApprovalPolicy,
+  CapabilityPermissions,
+  createRunToolApprovalPolicy,
+  sessionOwnershipPolicy,
   HarnessBootstrap,
   QueuedRunClaimError,
   boundRunModelOptions,
@@ -39,16 +42,16 @@ import {
 } from '@keeco/execution-plane';
 import {
   PgRunLedgerPort,
-  PgRunToolApprovalPort,
-  createPgSessionPersistencePlugin
+  SqlRunToolApprovalPort,
+  createSessionPersistencePlugin
 } from '@keeco/plugin-platform';
 import { SecretsBox } from '@keeco/secrets';
 import { Context, type Fiber } from '@keeco/cordis';
-import { createPgRateWindows } from '@keeco/quota';
-import { PgUsageOutboxStore, PgUsageStore } from '@keeco/usage';
-import { PgSessionAdmission, PgSessionStore } from '@keeco/plugins/sessions';
+import { createSqlRateWindows } from '@keeco/quota';
+import { SqlUsageOutbox, WebUsageLedger } from '@keeco/usage';
+import { PgSessionAdmission, pgSessionStore } from '@keeco/plugins/sessions';
 import {
-  PgModelCatalogStore,
+  SqlModelCatalogStore,
   ProviderCredentialResolver,
   TenantScopeModelAccessPolicy,
   createAssemblyModelCapacity,
@@ -56,7 +59,7 @@ import {
 } from '@keeco/model-gateway';
 import {
   InMemoryAcpProtocolStore,
-  PgAcpProtocolStore,
+  SqlAcpProtocolStore,
   acpHostFromOsIsolatedPort,
   executionPrincipalFromTransport,
   type AcpAuthorizationPort,
@@ -64,7 +67,7 @@ import {
   type AcpExternalAgentRegistry,
   type AcpProtocolStore
 } from '@keeco/protocol-acp';
-import { createPool } from '@keeco/storage';
+import { PgFairScheduler, createPool, postgresEngine } from '@keeco/storage';
 import { SessionAcpProjection } from './acp-session.js';
 import { createAcpServeRole, type AcpServeRole } from './acp.js';
 
@@ -242,7 +245,7 @@ export function createAcpCliStores(config: AppConfig, onLost: () => void): AcpCl
   const pool = createPool(config.database, onLost, config.runtime.authority);
   return {
     runStore: new PgRunStore(pool),
-    protocolStore: new PgAcpProtocolStore(pool, { schema: config.database.schema }),
+    protocolStore: new SqlAcpProtocolStore(postgresEngine(pool, { detached: true })),
     pool
   };
 }
@@ -313,7 +316,12 @@ export async function createAcpCliRuntime(
     lifecycleOwner: context,
     ownerId: config.runtime.workerId,
     ...(stores.pool
-      ? { sessionPersistence: createPgSessionPersistencePlugin({ pool: stores.pool }) }
+      ? {
+          sessionPersistence: createSessionPersistencePlugin({
+            engine: postgresEngine(stores.pool, { detached: true }),
+            ownership: 'mapping-lease'
+          })
+        }
       : {})
   });
   // B08 pilot: the single decision point for this entry's runs. Pool-backed
@@ -325,7 +333,9 @@ export async function createAcpCliRuntime(
   // P11/V94 (审批继续): durable bridged tool approvals — same pool gate as
   // the ledger; the bridge mounts the approval service on the generation so
   // ACP-served asks persist and remain decidable across restarts.
-  const acpToolApprovals = stores.pool ? new PgRunToolApprovalPort(stores.pool) : null;
+  const acpToolApprovals = stores.pool
+    ? new SqlRunToolApprovalPort(postgresEngine(stores.pool))
+    : null;
   const orchestrator =
     stores.pool && acpLedger
       ? new AgentRunOrchestrator({
@@ -339,10 +349,16 @@ export async function createAcpCliRuntime(
             ? {
                 approvals: {
                   port: acpToolApprovals,
-                  policy: createPgRunToolApprovalPolicy(
-                    stores.pool,
-                    undefined,
-                    harness.capabilityCatalog.list
+                  policy: createRunToolApprovalPolicy(
+                    new PgRunStore(stores.pool),
+                    sessionOwnershipPolicy({
+                      runs: new PgRunStore(stores.pool),
+                      officeUse: authorizeOfficeUse.bind(
+                        null,
+                        postgresEngine(stores.pool, { detached: true })
+                      )
+                    }),
+                    new CapabilityPermissions(stores.pool, harness.capabilityCatalog.list)
                   )
                 }
               }
@@ -368,7 +384,12 @@ export async function createAcpCliRuntime(
         allowDevFallback: config.secrets.allowDevFallback
       })
     : null;
-  const catalogStore = secretsBox && stores.pool ? new PgModelCatalogStore(stores.pool) : null;
+  const catalogStore =
+    secretsBox && stores.pool
+      ? new SqlModelCatalogStore(postgresEngine(stores.pool, { detached: true }), {
+          preferences: { owner: 'account' }
+        })
+      : null;
   const catalogCredentials = secretsBox ? new ProviderCredentialResolver(secretsBox) : null;
   const modelPolicy = catalogStore ? new TenantScopeModelAccessPolicy(catalogStore) : null;
   const acpModelPrincipal: ModelPrincipal = {
@@ -386,8 +407,14 @@ export async function createAcpCliRuntime(
     const budgetScope = context.isolate('budget');
     const budgetFiber = budgetScope.plugin(
       createBudgetPlugin({
-        windows: createPgRateWindows(pool),
-        usage: { store: new PgUsageStore(pool), outbox: new PgUsageOutboxStore(pool) },
+        windows: createSqlRateWindows(
+          postgresEngine(pool, { detached: true }),
+          new PgFairScheduler(pool)
+        ),
+        usage: {
+          store: new WebUsageLedger(pool),
+          outbox: new SqlUsageOutbox(postgresEngine(pool, { detached: true }))
+        },
         pricing: {
           pricingFor: async ({ tenantId, modelCatalogId }) =>
             modelCatalogId
@@ -714,7 +741,7 @@ export async function createAcpCliRuntime(
   // other unified-session surface; no database = protocol facts only.
   const acpSessionProjection = stores.pool
     ? new SessionAcpProjection({
-        store: new PgSessionStore(stores.pool),
+        store: pgSessionStore(stores.pool),
         admission: new PgSessionAdmission(stores.pool)
       })
     : null;

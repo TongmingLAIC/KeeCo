@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { runFolderBridge } from './local-folder-bridge.mjs';
 import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import { buildExecutionBinding } from '@keeco/agent-runtime';
 import { CapabilityPermissions, NativeAgentTools } from '@keeco/execution-plane';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
@@ -144,7 +144,7 @@ try {
     });
     assert.equal(accepted.outcome, 'accepted');
     const auth = await (
-      await SqliteAuthorityCeilingSource.open(db)
+      await openSqliteAuthorityCeilingSource(db)
     ).ceiling({
       subject: { kind: 'local-owner', ownerId: owner.ownerId },
       workspaceId: 'personal'

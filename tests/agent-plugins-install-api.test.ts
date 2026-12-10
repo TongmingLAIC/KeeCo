@@ -238,7 +238,7 @@ describe('standard plugin thin API contract (persistence proven separately)', ()
           })
         ).statusCode
       ).toBe(409);
-      expect(calls.revoke).toHaveBeenCalledWith(actor, 'id', 3, 'review');
+      expect(calls.revoke).toHaveBeenCalledWith(actor, 'id', 3, 'review', undefined);
     } finally {
       await app.close();
     }

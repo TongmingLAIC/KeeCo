@@ -9,14 +9,11 @@ import { configSchema } from '@keeco/config';
 import { buildApp } from '../apps/api/src/app.js';
 
 /**
- * P21b production wiring of the WebSearch surface: without database and
- * secrets.masterKey the routes stay unregistered (honest 404 — no plaintext
- * credential fallback). With the PostgreSQL assembly the session-profile
- * paths sit behind the session guard, the gateway profile authenticates
- * Bearer gateway keys itself (missing/bogus tokens fail closed into the
- * module 401), and an authenticated session without directory grants is
- * denied 403 by the fail-closed authorization port. Contract semantics live
- * in tests/websearch-http.test.ts and tests/websearch.test.ts.
+ * Without a database the WebSearch routes stay unregistered (404). With the
+ * PostgreSQL assembly the self paths sit behind the session guard, the
+ * gateway profile authenticates Bearer gateway keys itself (missing/bogus
+ * tokens fail closed into the module 401), and an authenticated session
+ * without directory grants is denied 403 by the fail-closed authorization port.
  */
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -28,11 +25,7 @@ describe('websearch wiring without a database', () => {
   it('leaves every surface unregistered (honest 404)', async () => {
     const built = await buildApp(configSchema.parse({ logging: { level: 'silent' } }));
     cleanup.push(() => built.app.close());
-    for (const url of [
-      '/api/v1/websearch/policy',
-      '/api/self/v1/websearch/search',
-      '/api/gateway/v1/websearch/search'
-    ]) {
+    for (const url of ['/api/self/v1/websearch/search', '/api/gateway/v1/websearch/search']) {
       expect((await built.app.inject({ method: 'POST', url })).statusCode).toBe(404);
     }
   });
@@ -55,10 +48,6 @@ describePg('websearch wiring (PostgreSQL + session identity)', () => {
       displayName: 'Search User',
       password: 'search-password-1'
     });
-
-    const sessionGuarded = await built.app.inject({ url: '/api/v1/websearch/policy' });
-    expect(sessionGuarded.statusCode).toBe(401);
-    expect(sessionGuarded.json().error.code).toBe('E100002');
 
     const selfGuarded = await built.app.inject({
       method: 'POST',
@@ -87,10 +76,6 @@ describePg('websearch wiring (PostgreSQL + session identity)', () => {
     });
     if (!login) throw new Error('test login failed');
     const cookie = `${config.identity.cookieName}=${login.token}`;
-
-    const policy = await built.app.inject({ url: '/api/v1/websearch/policy', headers: { cookie } });
-    expect(policy.statusCode).toBe(403);
-    expect(policy.json().error.code).toBe('management_session_required');
 
     const search = await built.app.inject({
       method: 'POST',

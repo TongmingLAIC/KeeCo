@@ -5,10 +5,10 @@ import { randomBytes } from 'node:crypto';
 import { isEntityId } from '@keeco/ids';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import {
   InMemoryDocumentStore,
-  PgDocumentStore,
+  SqlDocumentStore,
   codeArtifactId,
   createDocumentVersionReader,
   documentDigest,
@@ -595,7 +595,7 @@ describePg('document authority (PostgreSQL)', () => {
       }
     });
     await migrate(pool, resolve('migrations'), schema);
-    return new PgDocumentStore(pool, testDocumentContent(pool));
+    return new SqlDocumentStore(postgresEngine(pool), testDocumentContent(pool));
   }
 
   contractSuite('pg', makePg);

@@ -4,14 +4,14 @@ import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { PersonalWelcomeFlow } from './PersonalWelcomeFlow';
 import { checkModelReadiness, startupModelKey, dismissStartupSetup } from './modelReadiness';
+import { authSubjectId } from '@keeco/shared/auth/subject';
 
 export default function WelcomePage() {
   const { user, status } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const navigate = useNavigate();
   const signedIn = status === 'authenticated' && !user?.passwordChangeRequired;
-  const storageKey =
-    (user?.kind === 'local-owner' ? user.ownerId : user?.accountId) ?? 'welcome-guest';
+  const storageKey = authSubjectId(user) ?? 'welcome-guest';
   const finish = () => {
     dismissStartupSetup(storageKey);
     navigate('/');

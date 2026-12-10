@@ -166,8 +166,8 @@ it('updates scope tabs and unavailable category names when the interface languag
   api.query.mockResolvedValue({ items: [], unavailable: ['files'], hasMore: false });
   show();
   const warning = await screen.findByText(/部分内容暂时无法搜索/);
-  expect(warning.textContent).toContain('资料');
-  expect(screen.getByRole('tab', { name: '资料' })).toBeTruthy();
+  expect(warning.textContent).toContain('文件');
+  expect(screen.getByRole('tab', { name: '文件' })).toBeTruthy();
 
   try {
     await act(() => i18n.changeLanguage('en-US'));

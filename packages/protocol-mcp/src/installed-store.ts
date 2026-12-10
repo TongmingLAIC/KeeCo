@@ -1,4 +1,3 @@
-import type { Pool } from 'pg';
 import type { StandardResourceContext } from '@keeco/plugin-platform';
 import type {
   InvocationContext,
@@ -98,7 +97,7 @@ export interface InstalledMcpState {
   bindings: InstalledMcpBinding[];
 }
 export interface InstalledMcpStore {
-  readonly durability: 'memory' | 'postgres' | 'sqlite';
+  readonly durability: 'memory' | 'durable';
   /** Synchronous mutation under one tenant-scoped durable transaction; throwing rolls back. */
   transact<T>(tenantId: string, mutate: (state: InstalledMcpState) => T): Promise<T>;
   /** Startup index of clean suspensions and lease-expired live owners. */
@@ -108,7 +107,7 @@ export class InMemoryInstalledMcpStore implements InstalledMcpStore {
   readonly durability = 'memory' as const;
   private readonly states = new Map<string, InstalledMcpState>();
   async transact<T>(tenantId: string, mutate: (state: InstalledMcpState) => T): Promise<T> {
-    // mutate is synchronous, so a tenant mutation is atomic exactly like the PG row lock.
+    // mutate is synchronous, so a tenant mutation is atomic.
     const state = structuredClone(this.states.get(tenantId) ?? { approvals: [], bindings: [] });
     const result = structuredClone(mutate(state));
     this.states.set(tenantId, structuredClone(state));
@@ -132,71 +131,5 @@ export class InMemoryInstalledMcpStore implements InstalledMcpStore {
   /** Test/inspection only: a defensive copy of the persisted tenant partition. */
   snapshot(tenantId: string): InstalledMcpState {
     return structuredClone(this.states.get(tenantId) ?? { approvals: [], bindings: [] });
-  }
-}
-const TABLES = [
-  ['mcp_installed_approvals', 'approvals'],
-  ['mcp_installed_bindings', 'bindings']
-] as const;
-/** Borrowed pool with the application's configured search_path; never closes the pool. */
-export class PgInstalledMcpStore implements InstalledMcpStore {
-  readonly durability = 'postgres' as const;
-  constructor(private readonly pool: Pool) {}
-  async listRecoverable(at: string): Promise<{ tenantId: string; id: string }[]> {
-    const result = await this.pool.query<{ tenant_id: string; id: string }>(
-      `SELECT tenant_id, id
-       FROM mcp_installed_bindings
-       WHERE facts->>'state'='suspended'
-          OR (
-            facts->>'state' IN ('preparing','ready')
-            AND jsonb_typeof(facts->'ownerLeaseUntil')='string'
-            AND facts->>'ownerLeaseUntil' <= $1
-          )
-       ORDER BY tenant_id, id`,
-      [at]
-    );
-    return result.rows.map((row) => ({ tenantId: row.tenant_id, id: row.id }));
-  }
-  async transact<T>(tenantId: string, mutate: (state: InstalledMcpState) => T): Promise<T> {
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      await client.query(
-        'INSERT INTO mcp_installed_tenants (tenant_id) VALUES ($1) ON CONFLICT DO NOTHING',
-        [tenantId]
-      );
-      await client.query(
-        'SELECT tenant_id FROM mcp_installed_tenants WHERE tenant_id=$1 FOR UPDATE',
-        [tenantId]
-      );
-      const state: InstalledMcpState = { approvals: [], bindings: [] };
-      for (const [table, key] of TABLES) {
-        const rows = await client.query<{ facts: unknown }>(
-          `SELECT facts FROM ${table} WHERE tenant_id=$1 ORDER BY id`,
-          [tenantId]
-        );
-        Object.assign(state, { [key]: rows.rows.map((row) => row.facts) });
-      }
-      const before = structuredClone(state);
-      const result = mutate(state);
-      for (const [table, key] of TABLES)
-        for (const row of state[key]) {
-          if (row.tenantId !== tenantId) throw new Error('MCP installed row left its tenant');
-          const previous = before[key].find((old) => old.id === row.id);
-          if (previous && JSON.stringify(previous) === JSON.stringify(row)) continue;
-          const written = await client.query(
-            `INSERT INTO ${table} (id,tenant_id,facts) VALUES ($1,$2,$3::jsonb) ON CONFLICT(id) DO UPDATE SET facts=EXCLUDED.facts WHERE ${table}.tenant_id=EXCLUDED.tenant_id`,
-            [row.id, tenantId, JSON.stringify(row)]
-          );
-          if (written.rowCount !== 1) throw new Error('MCP installed tenant collision');
-        }
-      await client.query('COMMIT');
-      return structuredClone(result);
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw error;
-    } finally {
-      client.release();
-    }
   }
 }

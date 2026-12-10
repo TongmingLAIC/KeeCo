@@ -10,9 +10,9 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import type { Pool } from 'pg';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { LifecycleCoordinator, managementIntentDigest } from '@keeco/harness';
-import { HarnessInstallationService, PgControlGate } from '@keeco/plugin-platform';
+import { HarnessInstallationService, SqlControlGate } from '@keeco/plugin-platform';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -59,7 +59,12 @@ async function beginOp(
   fence: string,
   input: { operationId: string; installationId: string; digest?: string; key?: string }
 ): Promise<{ controlVersion: number }> {
-  const gate = new PgControlGate({ pool, ownerId: fence, fence, actor: fence });
+  const gate = new SqlControlGate({
+    engine: postgresEngine(pool, { detached: true }),
+    ownerId: fence,
+    fence,
+    actor: fence
+  });
   return gate.begin({
     installationId: input.installationId,
     operationId: input.operationId,
@@ -71,7 +76,12 @@ async function beginOp(
 }
 
 async function settleApplied(pool: Pool, fence: string, operationId: string): Promise<unknown> {
-  const gate = new PgControlGate({ pool, ownerId: fence, fence, actor: fence });
+  const gate = new SqlControlGate({
+    engine: postgresEngine(pool, { detached: true }),
+    ownerId: fence,
+    fence,
+    actor: fence
+  });
   return gate.commit(operationId, {
     kind: 'applied',
     operationId,
@@ -160,7 +170,12 @@ describePg('R05.2 — heartbeat liveness and the adoption CAS', () => {
     const pool = await freshSchema();
     const installationId = await seedInstallation(pool, 'r05-live');
     await beginOp(pool, 'fence-a', { operationId: 'op-live', installationId });
-    const owner = new PgControlGate({ pool, ownerId: 'a', fence: 'fence-a', actor: 'a' });
+    const owner = new SqlControlGate({
+      engine: postgresEngine(pool, { detached: true }),
+      ownerId: 'a',
+      fence: 'fence-a',
+      actor: 'a'
+    });
     await owner.progress('op-live', 'prepare', [{ key: 'generation:g1' }]);
     const heartbeat = await pool.query<{ last_progress_at: Date }>(
       'SELECT last_progress_at FROM plugin_management_operations WHERE operation_id = $1',
@@ -168,7 +183,12 @@ describePg('R05.2 — heartbeat liveness and the adoption CAS', () => {
     );
     expect(Date.now() - heartbeat.rows[0]!.last_progress_at.getTime()).toBeLessThan(5_000);
     // Fresh heartbeat: another process's claim attempt loses the CAS.
-    const claimant = new PgControlGate({ pool, ownerId: 'b', fence: 'fence-b', actor: 'b' });
+    const claimant = new SqlControlGate({
+      engine: postgresEngine(pool, { detached: true }),
+      ownerId: 'b',
+      fence: 'fence-b',
+      actor: 'b'
+    });
     await expect(claimant.adoptStale('op-live', { claimAfterMs: 60_000 })).resolves.toBe(false);
   });
 
@@ -176,7 +196,12 @@ describePg('R05.2 — heartbeat liveness and the adoption CAS', () => {
     const pool = await freshSchema();
     const installationId = await seedInstallation(pool, 'r05-adopt');
     await beginOp(pool, 'fence-a', { operationId: 'op-adopt', installationId });
-    const owner = new PgControlGate({ pool, ownerId: 'a', fence: 'fence-a', actor: 'a' });
+    const owner = new SqlControlGate({
+      engine: postgresEngine(pool, { detached: true }),
+      ownerId: 'a',
+      fence: 'fence-a',
+      actor: 'a'
+    });
     await owner.progress('op-adopt', 'prepare', [{ key: 'generation:g2' }]);
     // Force the heartbeat past the claim window (simulates a crashed holder).
     await pool.query(
@@ -184,7 +209,12 @@ describePg('R05.2 — heartbeat liveness and the adoption CAS', () => {
        WHERE operation_id = $1`,
       ['op-adopt']
     );
-    const claimant = new PgControlGate({ pool, ownerId: 'b', fence: 'fence-b', actor: 'b' });
+    const claimant = new SqlControlGate({
+      engine: postgresEngine(pool, { detached: true }),
+      ownerId: 'b',
+      fence: 'fence-b',
+      actor: 'b'
+    });
     await expect(claimant.adoptStale('op-adopt', { claimAfterMs: 60_000 })).resolves.toBe(true);
     const row = await pool.query<{ owner_fence: string; adopted: boolean }>(
       'SELECT owner_fence, adopted FROM plugin_management_operations WHERE operation_id = $1',
@@ -217,7 +247,12 @@ describePg('R05.3 — fenced settlement with the version CAS', () => {
     expect(unsettled.rows[0]!.settled_at).toBeNull();
     // A failure outcome settles under ownership even with the version moved —
     // failed intents never stay unsettled forever.
-    const gate = new PgControlGate({ pool, ownerId: 'a', fence: 'fence-a', actor: 'a' });
+    const gate = new SqlControlGate({
+      engine: postgresEngine(pool, { detached: true }),
+      ownerId: 'a',
+      fence: 'fence-a',
+      actor: 'a'
+    });
     await gate.commit('op-commit', {
       kind: 'failed',
       operationId: 'op-commit',
@@ -243,7 +278,12 @@ describePg('R05.3 — fenced settlement with the version CAS', () => {
     await expect(settleApplied(pool, 'fence-b', 'op-foreign')).rejects.toThrow(
       /not live under this fence/
     );
-    const gate = new PgControlGate({ pool, ownerId: 'a', fence: 'fence-a', actor: 'a' });
+    const gate = new SqlControlGate({
+      engine: postgresEngine(pool, { detached: true }),
+      ownerId: 'a',
+      fence: 'fence-a',
+      actor: 'a'
+    });
     await expect(gate.assertCurrent(installationId, 2)).resolves.toBeUndefined();
     await expect(gate.assertCurrent(installationId, 1)).rejects.toThrow(/expected 1/);
   });
@@ -261,7 +301,12 @@ describePg('R05.4 — liveness-aware recovery', () => {
        WHERE operation_id = $1`,
       ['op-rec-dead']
     );
-    const gate = new PgControlGate({ pool, ownerId: 'b', fence: 'fence-b', actor: 'b' });
+    const gate = new SqlControlGate({
+      engine: postgresEngine(pool, { detached: true }),
+      ownerId: 'b',
+      fence: 'fence-b',
+      actor: 'b'
+    });
     const plan = await new LifecycleCoordinator(gate).reconcile({
       current: 'fence-b',
       claimAfterMs: 60_000,

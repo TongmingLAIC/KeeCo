@@ -4,11 +4,11 @@ import { join } from 'node:path';
 import { test, expect } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { loadConfig } from '@keeco/config';
-import { FsObjectStore, SqliteDatabase, createPool } from '@keeco/storage';
+import { FsObjectStore, SqliteDatabase, createPool, postgresEngine } from '@keeco/storage';
 import {
   DocumentContentStore,
   SqliteDocumentStore,
-  PgDocumentStore,
+  SqlDocumentStore,
   documentDigest,
   type DocumentStore
 } from '@keeco/document';
@@ -45,12 +45,18 @@ test('SQLite saves and reopens two revisions over 20 MiB as file references', as
     );
     await store.initialize();
     const id = await roundTrip(store);
-    const state = String(
-      (await db.query('SELECT state FROM local_document_states WHERE document_id=?', [id])).rows[0]!
-        .state
-    );
-    expect(state.length).toBeLessThan(4096);
-    expect(state).not.toContain('"type":"Buffer"');
+    const rows = (
+      await db.query(
+        'SELECT content,content_ref,content_bytes FROM document_revisions WHERE document_id=?',
+        [id]
+      )
+    ).rows;
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row.content).toBeNull();
+      expect(String(row.content_ref).length).toBeLessThan(512);
+      expect(row.content_bytes).toBeGreaterThan(20 * 1024 * 1024);
+    }
   } finally {
     await db.close();
     await rm(root, { recursive: true, force: true });
@@ -71,11 +77,12 @@ test('PostgreSQL saves and reads large revisions without file bytes in the datab
       '0274_sync_authority.sql',
       '0320_resource_handoff_owners.sql',
       '0337_document_content_references.sql',
-      '0338_document_reference_capacity.sql'
+      '0338_document_reference_capacity.sql',
+      '0890_document_content_bytes.sql'
     ])
       await pool.query(await readFile(`migrations/${migration}`, 'utf8'));
     const id = await roundTrip(
-      new PgDocumentStore(pool, new DocumentContentStore(new FsObjectStore(root)))
+      new SqlDocumentStore(postgresEngine(pool), new DocumentContentStore(new FsObjectStore(root)))
     );
     const rows = (
       await pool.query('SELECT content,content_ref FROM document_revisions WHERE document_id=$1', [

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import type { Pool } from 'pg';
+import type { StorageEngine } from '@keeco/storage';
 import {
   readingPositionOf,
   contentVisible,
@@ -14,14 +14,17 @@ import { z } from 'zod';
 import {
   sessionMonitorQuery,
   listEnterpriseSessions,
-  listSessionAuthorizations
+  listRunHistory,
+  listSessionAuthorizations,
+  type SessionMonitorRequests
 } from './management-session-queries.js';
 import { managementRequestContext } from './management-credentials.js';
 
 export function registerManagementSessionMonitor(
   app: FastifyInstance,
   options: {
-    pool: Pool;
+    engine: StorageEngine;
+    requests?: SessionMonitorRequests;
     workspaceId: string;
     store: SessionStore & SessionProjectionStore;
     hydrateItems?: (
@@ -31,6 +34,7 @@ export function registerManagementSessionMonitor(
     permits: (user: { id: string; tenantId: string }, permission: string) => Promise<boolean>;
   }
 ) {
+  const { engine, requests } = options;
   const base = '/api/v1/observability/sessions';
   const principal = async () => {
     const scope = managementRequestContext.getStore()?.scope;
@@ -52,44 +56,13 @@ export function registerManagementSessionMonitor(
       .refine((q) => Boolean(q.before) === Boolean(q.beforeId))
       .safeParse(request.query);
     if (!parsed.success) return reply.code(400).send({ error: { message: '分页条件无效。' } });
-    const { rows } = await options.pool.query<{ id: string; createdAt: string }>(
-      `SELECT r.id, r.session_id AS "sessionId", s.title, r.status,
-        to_char(r.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",r.updated_at AS "updatedAt",
-        r.binding#>>'{agent,revisionId}' AS "runtimeRevisionId",
-        r.failure->>'code' AS "failureCode",
-        (r.status='running' AND EXISTS(SELECT 1 FROM session_questions q WHERE q.tenant_id=r.tenant_id AND q.session_id=s.id AND q.asked_by_run=r.id AND q.status='asked')) AS "awaitsAnswer",
-        (r.status='running' AND EXISTS(SELECT 1 FROM agent_run_tool_approvals a WHERE a.run_id=r.id AND a.status='pending' AND a.expires_at>now())) AS "awaitsApproval",
-        owner.name AS "ownerName", owner.email AS "ownerEmail",
-        (SELECT count(*)::int FROM agent_runs earlier WHERE earlier.tenant_id=r.tenant_id
-          AND earlier.workspace_id=r.workspace_id AND earlier.session_id=r.session_id
-          AND (earlier.created_at, earlier.id) <= (r.created_at, r.id)) AS "sessionRound"
-       FROM agent_runs r JOIN sessions s ON s.id=r.session_id AND s.tenant_id=r.tenant_id AND s.workspace_id=r.workspace_id
-       LEFT JOIN LATERAL (
-         SELECT u.display_name AS name, u.email FROM identity_users u
-         LEFT JOIN identity_account_memberships m ON m.user_id=u.id AND m.tenant_id=u.tenant_id
-         WHERE s.owner_type='human' AND u.tenant_id=s.tenant_id
-           AND (u.id=s.owner_id OR m.account_id=s.owner_id)
-         ORDER BY (u.id=s.owner_id) DESC, u.id LIMIT 1
-       ) owner ON true
-       WHERE r.tenant_id=$1 AND r.workspace_id=$2 AND s.lifecycle<>'tombstoned'
-         AND ($3::timestamptz IS NULL OR (r.created_at,r.id)<($3,$4))
-         AND ($5::text IS NULL OR r.id=$5)
-       ORDER BY r.created_at DESC,r.id DESC LIMIT 101`,
-      [
-        actor.tenantId,
-        options.workspaceId,
-        parsed.data.before ?? null,
-        parsed.data.beforeId ?? null,
-        parsed.data.runId ?? null
-      ]
-    );
+    const history = await listRunHistory(engine, actor.tenantId, options.workspaceId, {
+      ...(parsed.data.beforeId ? { beforeId: parsed.data.beforeId } : {}),
+      ...(parsed.data.runId ? { runId: parsed.data.runId } : {})
+    });
     if (!(await principal()))
       return reply.code(403).send({ error: { message: '企业管理权限已变化。' } });
-    const last = rows[99];
-    return {
-      items: rows.slice(0, 100),
-      next: rows.length > 100 && last ? { before: last.createdAt, beforeId: last.id } : null
-    };
+    return history;
   });
   app.get(base, async (request, reply) => {
     reply.header('Cache-Control', 'private, no-store');
@@ -99,7 +72,8 @@ export function registerManagementSessionMonitor(
     if (!parsed.success)
       return reply.code(400).send({ error: { message: '查询条件无效，请检查时间范围和分页。' } });
     const page = await listEnterpriseSessions(
-      options.pool,
+      engine,
+      requests,
       actor.tenantId,
       options.workspaceId,
       parsed.data
@@ -131,7 +105,7 @@ export function registerManagementSessionMonitor(
     )
       return reply.code(404).send({ error: { message: '会话不存在。' } });
     const page = await listSessionAuthorizations(
-      options.pool,
+      engine,
       actor.tenantId,
       sessionId,
       parsed.data.page,
@@ -204,42 +178,18 @@ export function registerManagementSessionMonitor(
     // Management permission releases execution metadata across this enterprise.
     // Private input/question text still requires the original audience/history grant.
     const page = await options.store.listEvents(scope, sessionId, { afterSeq, limit: 100 });
-    const facts = page.events.length
-      ? await options.pool.query<{
-          seq: string;
-          at: Date;
-          requestFacts: {
-            id: string;
-            model: string | null;
-            input: number | null;
-            output: number | null;
-            status: string;
-          }[];
-        }>(
-          `SELECT e.seq::text, e.occurred_at AS at, ARRAY(
-          SELECT DISTINCT ON (t.request_id) jsonb_build_object('id',t.request_id,'model',t.model,'status',t.status,'input',t.input,'output',t.output) FROM agent_runs r
-          JOIN agent_call_correlations c ON c.run_id=r.id AND c.kind='model'
-          CROSS JOIN LATERAL (
-            SELECT request_id,COALESCE(request_snapshot->>'logicalRequestId',request_id) AS logical_id,model_name AS model,status,
-              CASE WHEN response_snapshot->>'usageReported'='true' OR prompt_tokens>0 THEN prompt_tokens END AS input,
-              CASE WHEN response_snapshot->>'usageReported'='true' OR completion_tokens>0 THEN completion_tokens END AS output,0 AS priority
-              FROM request_traces WHERE tenant_id=r.tenant_id
-            UNION ALL SELECT request_id,COALESCE(logical_request_id,request_id),NULL,status,NULLIF(prompt_tokens,0),NULLIF(completion_tokens,0),1
-              FROM trace_archive_ledger WHERE tenant_id=r.tenant_id
-          ) t
-          WHERE e.type='call.updated' AND e.payload->>'kind'='model'
-            AND r.session_id=e.session_id AND r.tenant_id=$1 AND r.id=e.source_id AND c.call_id=e.payload->>'callId'
-            AND (t.logical_id='attempt:'||c.attempt_id OR
-              (starts_with(t.logical_id,'attempt:'||c.attempt_id||':recovery:') AND substring(t.logical_id FROM length('attempt:'||c.attempt_id||':recovery:') + 1) ~ '^[1-9][0-9]*$'))
-          ORDER BY t.request_id,t.priority
-        ) AS "requestFacts" FROM session_events e WHERE e.session_id=$2 AND e.seq=ANY($3::bigint[])`,
-          [scope.tenantId, sessionId, page.events.map((event) => event.seq)]
-        )
-      : undefined;
-    const bySeq = new Map(facts?.rows.map((row) => [row.seq, row]));
+    const facts =
+      requests && page.events.length
+        ? await requests.facts(
+            scope.tenantId,
+            sessionId,
+            page.events.map((event) => event.seq)
+          )
+        : undefined;
     const summary = (
       await listEnterpriseSessions(
-        options.pool,
+        engine,
+        requests,
         actor.tenantId,
         options.workspaceId,
         sessionMonitorQuery.parse({}),
@@ -315,7 +265,7 @@ export function registerManagementSessionMonitor(
               note: note && note.length > 600 ? note.slice(0, 600) + '…' : note,
               seq: String(event.seq),
               type: event.type,
-              at: bySeq.get(String(event.seq))?.at,
+              at: new Date(event.occurredAt).toISOString(),
               runId:
                 field(payload['runId']) ??
                 field(payload['targetRunId']) ??
@@ -329,8 +279,8 @@ export function registerManagementSessionMonitor(
               approval: field(approval?.['status']),
               callId: field(payload['callId']),
               actorId: event.actor.id,
-              requests: bySeq.get(String(event.seq))?.requestFacts.map((trace) => trace.id) ?? [],
-              requestFacts: bySeq.get(String(event.seq))?.requestFacts ?? []
+              requests: facts?.get(event.seq)?.map((trace) => trace.id) ?? [],
+              requestFacts: facts?.get(event.seq) ?? []
             };
           })
     };

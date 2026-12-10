@@ -4,13 +4,14 @@ import { ApiError } from '@keeco/shared/api';
 
 const cadences = { running: 5_000, agenda: 30_000, 'personal-todos': 30_000, pending: 30_000 };
 type Source = keyof typeof cadences;
-const sources = Object.keys(cadences) as Source[];
+const dashboardSources = Object.keys(cadences) as Source[];
 
 /** Only revalidates existing, authorized read queries. Never invokes a model. */
-export function useHomeRefresh(identity: string, enabled: boolean) {
+export function useHomeRefresh(identity: string, enabled: boolean, onlySource?: Source) {
   const client = useQueryClient();
   useEffect(() => {
     if (!enabled) return;
+    const sources = onlySource ? [onlySource] : dashboardSources;
     const pending = new Set<Source>();
     const schedule = new Map(
       sources.map((source) => [
@@ -46,8 +47,10 @@ export function useHomeRefresh(identity: string, enabled: boolean) {
       }
     };
     const request = (changed: readonly Source[] = sources) => {
-      changed.forEach((source) => pending.add(source));
-      if (!available()) return;
+      changed.forEach((source) => {
+        if (schedule.has(source)) pending.add(source);
+      });
+      if (!pending.size || !available()) return;
       firstEvent ??= Date.now();
       clearTimeout(timer);
       timer = setTimeout(drain, Math.min(250, Math.max(0, firstEvent + 2_000 - Date.now())));
@@ -106,5 +109,5 @@ export function useHomeRefresh(identity: string, enabled: boolean) {
       window.removeEventListener('focus', resumed);
       document.removeEventListener('visibilitychange', visibility);
     };
-  }, [client, identity, enabled]);
+  }, [client, identity, enabled, onlySource]);
 }

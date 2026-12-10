@@ -1,7 +1,14 @@
 import { z } from 'zod';
 import type { AssetPresentation, AssetText } from './asset-localization.js';
 
-export const enterpriseCapabilityKinds = ['agents', 'skills', 'plugins'] as const;
+export const enterpriseCapabilityKinds = [
+  'agents',
+  'skills',
+  'plugins',
+  'workflows',
+  'mcp',
+  'directories'
+] as const;
 export type EnterpriseCapabilityKind = (typeof enterpriseCapabilityKinds)[number];
 
 export interface AccountResourceCatalogEntry extends AssetPresentation {
@@ -13,10 +20,13 @@ export interface AccountResourceCatalogEntry extends AssetPresentation {
 
 export interface AccountResourceCatalog {
   models: AccountResourceCatalogEntry[];
+  speechModels?: AccountResourceCatalogEntry[];
   agents: AccountResourceCatalogEntry[];
   skills?: AccountResourceCatalogEntry[];
   plugins?: AccountResourceCatalogEntry[];
   workflows?: AccountResourceCatalogEntry[];
+  mcp?: AccountResourceCatalogEntry[];
+  directories?: AccountResourceCatalogEntry[];
   enterpriseCatalog?: Partial<
     Record<
       EnterpriseCapabilityKind,

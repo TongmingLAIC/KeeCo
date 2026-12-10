@@ -1,5 +1,6 @@
 import type { LocalOwnerExecutionProof } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
+import { sqliteEngine, type EngineValue, type StorageEngine } from '@keeco/storage/driver';
 import type { SqliteOwnerDatabase } from './account-store-sqlite.js';
 
 /**
@@ -19,7 +20,7 @@ import type { SqliteOwnerDatabase } from './account-store-sqlite.js';
  *     workspace scope). Grant decisions (what the subject may do) stay in
  *     device-authorization.ts; workspace membership semantics stay in the
  *     session domain. An account's `workspaceId` passes through unvalidated —
- *     only the service-account kind validates against its v5 workspace_scope.
+ *     only the service-account kind validates against its allowed workspaces.
  *   - Service-account owner liveness is intentionally NOT checked: v5's DDL
  *     comment keeps a missing owner representable, and a ceiling is a fact to
  *     re-read, never a constraint violation.
@@ -77,7 +78,7 @@ export interface AuthorityCeilingPort {
   ceiling(input: AuthorityCeilingInput): Promise<AuthorityCeilingOutcome>;
 }
 
-export interface SqliteAuthorityCeilingOptions {
+export interface AuthorityCeilingOptions {
   now?: () => Date;
   /**
    * When true, a cache-bound device subject whose latest cache row is already
@@ -90,22 +91,16 @@ export interface SqliteAuthorityCeilingOptions {
 
 type Row = Record<string, unknown>;
 
-export class SqliteAuthorityCeilingSource implements AuthorityCeilingPort {
-  private readonly db: SqliteOwnerDatabase;
+export class AuthorityCeilingSource implements AuthorityCeilingPort {
   private readonly now: () => Date;
   private readonly enforceOfflineDeadline: boolean;
 
-  private constructor(db: SqliteOwnerDatabase, options: SqliteAuthorityCeilingOptions) {
-    this.db = db;
+  constructor(
+    private readonly engine: StorageEngine,
+    options: AuthorityCeilingOptions = {}
+  ) {
     this.now = options.now ?? (() => new Date());
     this.enforceOfflineDeadline = options.enforceOfflineDeadline ?? false;
-  }
-
-  static async open(
-    db: SqliteOwnerDatabase,
-    options: SqliteAuthorityCeilingOptions = {}
-  ): Promise<SqliteAuthorityCeilingSource> {
-    return new SqliteAuthorityCeilingSource(db, options);
   }
 
   async ceiling(input: AuthorityCeilingInput): Promise<AuthorityCeilingOutcome> {
@@ -259,7 +254,7 @@ export class SqliteAuthorityCeilingSource implements AuthorityCeilingPort {
       };
     }
     const serviceAccount = await this.first(
-      'SELECT id, tenant_id, owner_user_id, status, deleted, workspace_scope FROM identity_service_accounts WHERE id=?',
+      'SELECT id, tenant_id, owner_user_id, status, deleted, allowed_workspaces FROM identity_service_accounts WHERE id=?',
       [subject.serviceAccountId]
     );
     if (!serviceAccount || Number(serviceAccount['deleted']) === 1)
@@ -282,7 +277,7 @@ export class SqliteAuthorityCeilingSource implements AuthorityCeilingPort {
       );
     let scope: string[] = [];
     try {
-      const parsed = JSON.parse(String(serviceAccount['workspace_scope'] ?? '[]'));
+      const parsed = JSON.parse(String(serviceAccount['allowed_workspaces'] ?? '[]'));
       if (Array.isArray(parsed)) scope = parsed.map((entry) => String(entry));
     } catch {
       scope = [];
@@ -345,12 +340,8 @@ export class SqliteAuthorityCeilingSource implements AuthorityCeilingPort {
     return { ok: false as const, code, message };
   }
 
-  private async first(
-    sql: string,
-    params: readonly (string | number | null | Uint8Array)[]
-  ): Promise<Row | null> {
-    const rows = await this.db.query(sql, params);
-    return (rows.rows[0] as Row | undefined) ?? null;
+  private async first(sql: string, params: readonly EngineValue[]): Promise<Row | null> {
+    return (await this.engine.query(sql, params)).rows[0] ?? null;
   }
 
   private async audit(
@@ -366,18 +357,24 @@ export class SqliteAuthorityCeilingSource implements AuthorityCeilingPort {
           : subject.kind === 'device'
             ? subject.deviceId
             : subject.serviceAccountId;
-    await this.db.transaction([
-      {
-        sql: "INSERT INTO identity_audit_log(tenant_id,actor_user_id,actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at) VALUES ('',NULL,?,?,?,'authority',?,?,?)",
-        params: [
-          subject.kind,
-          subjectId,
-          action,
-          newEntityId(),
-          JSON.stringify(payload),
-          this.now().toISOString()
-        ]
-      }
-    ]);
+    await this.engine.query(
+      "INSERT INTO identity_audit_log(tenant_id,actor_user_id,actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at) VALUES ('',NULL,?,?,?,'authority',?,?,?)",
+      [
+        subject.kind,
+        subjectId,
+        action,
+        newEntityId(),
+        JSON.stringify(payload),
+        this.now().toISOString()
+      ]
+    );
   }
+}
+
+/** The SQLite host's identity tables already exist when the ceiling opens. */
+export async function openSqliteAuthorityCeilingSource(
+  db: SqliteOwnerDatabase,
+  options: AuthorityCeilingOptions = {}
+): Promise<AuthorityCeilingSource> {
+  return new AuthorityCeilingSource(sqliteEngine(db), options);
 }

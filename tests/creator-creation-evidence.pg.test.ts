@@ -3,9 +3,9 @@ import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgCreatorStore, captureCreatorCreation } from '@keeco/creator-runtime';
-import { PgAgentPlatformStore } from '@keeco/agent-platform';
+import { createPool, migrate, postgresIsolatedEngine, postgresEngine } from '@keeco/storage';
+import { SqlCreatorStore, captureCreatorCreation } from '@keeco/creator-runtime';
+import { SqlAgentPlatformStore } from '@keeco/agent-platform';
 import { creatorAgentOriginContract } from './helpers/creator-agent-origin.js';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import {
@@ -25,15 +25,19 @@ test('PG commits Creator origin with its job, preserves it across pools and refu
     reader = createPool(database, () => {});
   try {
     await migrate(pool, resolve('migrations'), schema);
-    const first = new PgCreatorStore(pool),
-      second = new PgCreatorStore(reader);
-    const linked = await creatorAgentOriginContract(first, new PgAgentPlatformStore(pool));
+    const first = new SqlCreatorStore(postgresIsolatedEngine(pool)),
+      second = new SqlCreatorStore(postgresIsolatedEngine(reader));
+    const linked = await creatorAgentOriginContract(
+      first,
+      new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+        personalDataOwner: 'accountId'
+      })
+    );
     expect((await second.get(linked.job, linked.job.id))?.creation).toEqual(linked.job.creation);
     expect(
-      await new PgAgentPlatformStore(reader).getCreationEvidence(
-        linked.job.tenantId,
-        linked.agent.id
-      )
+      await new SqlAgentPlatformStore(postgresEngine(reader, { detached: true }), {
+        personalDataOwner: 'accountId'
+      }).getCreationEvidence(linked.job.tenantId, linked.agent.id)
     ).toEqual(linked.root);
     const { job, original } = await creatorEvidenceStoreContract(first, second);
     await pool.query(

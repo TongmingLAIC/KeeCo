@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import {
   SqliteRunStore,
   PgMirroringSessionLedgerQueries,
@@ -67,7 +67,7 @@ it.each(['organizer', 'research'])(
       const sessionQueries = new PgMirroringSessionLedgerQueries(db);
       const store = await SqliteRunStore.open(db, { sessions: sessionQueries });
       const proof = await (
-        await SqliteAuthorityCeilingSource.open(db)
+        await openSqliteAuthorityCeilingSource(db)
       ).ceiling({
         subject: { kind: 'local-owner', ownerId: owner.ownerId },
         workspaceId: 'personal'

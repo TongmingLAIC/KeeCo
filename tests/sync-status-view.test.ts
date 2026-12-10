@@ -5,8 +5,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { applyIdentitySqliteMigrations } from '@keeco/identity/portable';
 import { SqliteDatabase } from '@keeco/storage';
 import {
-  SqliteHandoffStore,
-  SqliteSyncStateStore,
+  openSqliteHandoffStore,
+  type SqlHandoffStore,
+  openSqliteSyncStateStore,
+  type SqlSyncStateStore,
   SyncStatusViewer,
   cursorFor,
   type HandoffRecord,
@@ -30,18 +32,16 @@ const NOW = new Date('2026-10-17T00:00:00.000Z');
 
 let dir: string;
 let db: SqliteDatabase;
-let state: SqliteSyncStateStore;
-let handoff: SqliteHandoffStore;
+let state: SqlSyncStateStore;
+let handoff: SqlHandoffStore;
 let viewer: SyncStatusViewer;
 
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'keeco-sync-status-'));
   db = await SqliteDatabase.open(join(dir, 'status.db'));
   await applyIdentitySqliteMigrations(db);
-  state = new SqliteSyncStateStore(db);
-  await state.initialize();
-  handoff = new SqliteHandoffStore(db);
-  await handoff.initialize();
+  state = await openSqliteSyncStateStore(db);
+  handoff = await openSqliteHandoffStore(db);
   viewer = new SyncStatusViewer({ state, handoff, now: () => NOW });
 });
 

@@ -13,8 +13,9 @@ import type { ToolRuntime } from '@keeco/harness/runtime/tools';
 import { OpenAIChatModelAdapter } from '@keeco/model-adapters';
 import {
   SqliteRunLedgerPort,
-  SqliteRunToolApprovalPort,
-  createSqliteSessionPersistencePlugin
+  SqlRunToolApprovalPort,
+  createSessionPersistencePlugin,
+  exclusiveFileSessionPersistence
 } from '@keeco/plugin-platform';
 import {
   HarnessBootstrap,
@@ -27,6 +28,7 @@ import {
 } from '@keeco/execution-plane';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 import { openConnectedCodingModel } from './connected-coding-model.js';
+import { sqliteEngine } from '@keeco/storage';
 
 const evidence = resolve(
   process.env.PERMISSION_REAL_EVIDENCE ?? '.local/permission-unification-real'
@@ -84,7 +86,7 @@ try {
   const db = host.runtime.context.sqliteDatabase;
   const store = host.runs!.store;
   const ledger = new SqliteRunLedgerPort(db);
-  const approvals = new SqliteRunToolApprovalPort(db);
+  const approvals = new SqlRunToolApprovalPort(sqliteEngine(db));
   const catalog = new SystemCapabilityCatalog();
   const permissions = new CapabilityPermissions(
     await SqliteCapabilityPermissionStorage.open(db, store),
@@ -95,7 +97,7 @@ try {
   bootstrap = new HarnessBootstrap({
     role: 'api',
     ownerId: newEntityId(),
-    sessionPersistence: createSqliteSessionPersistencePlugin(db)
+    sessionPersistence: createSessionPersistencePlugin(exclusiveFileSessionPersistence(db))
   });
   orchestrator = new AgentRunOrchestrator({
     bootstrap,

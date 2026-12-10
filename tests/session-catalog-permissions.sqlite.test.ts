@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { SqliteDatabase } from '@keeco/storage';
+import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import {
   SqliteRunStore,
   buildExecutionBinding,
@@ -16,7 +16,7 @@ import {
   SqliteCapabilityPermissionStorage,
   permissionDigest
 } from '@keeco/execution-plane';
-import { SqliteRunToolApprovalPort } from '@keeco/plugin-platform';
+import { SqlRunToolApprovalPort } from '@keeco/plugin-platform';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
 it.each(['on_demand', 'on_risk'] as const)(
@@ -48,6 +48,7 @@ it.each(['on_demand', 'on_risk'] as const)(
         registered: true,
         provider: { kind: 'builtin' as const, id: '@keeco/project-workspace', name: '工作目录' },
         ...(index < 2 ? { taskReadScope: 'session-folder' as const } : {}),
+        ...(index === 2 ? { effects: { network: 'hosts' } } : {}),
         sideEffect: index < 2 ? ('none' as const) : ('idempotent' as const),
         schema: { type: 'object', description: id }
       }));
@@ -144,7 +145,7 @@ it.each(['on_demand', 'on_risk'] as const)(
       expect(initial.scope).toMatchObject({ taskRead: { resourceId: folder } });
       expect(await permissions.allows(owner.userId, initial, run, {})).toBe(true);
       expect(await nextCall(ids[0]!)).toMatchObject({ kind: 'allow' });
-      const approvals = new SqliteRunToolApprovalPort(db);
+      const approvals = new SqlRunToolApprovalPort(sqliteEngine(db));
       const digest = 'a'.repeat(64);
       const pending = (callId: string, toolName: string, args: Record<string, unknown> = {}) =>
         approvals.recordPendingApproval({
@@ -195,6 +196,11 @@ it.each(['on_demand', 'on_risk'] as const)(
       expect(await permissions.offer(run, ids[1]!, { path: 'b.json' })).toBeNull();
       expect(await nextCall(ids[1]!, { path: 'b.json' })).toMatchObject({ kind: 'deny' });
       expect(await permissions.offer(run, ids[2]!, {})).not.toBeNull();
+      // A capability declares which argument asks for network access; authorization confirms it.
+      expect((await permissions.offer(run, ids[2]!, {}))?.requiresConfirmation).toBe(false);
+      expect(
+        (await permissions.offer(run, ids[2]!, { hosts: ['example.com'] }))?.requiresConfirmation
+      ).toBe(true);
       folder = newEntityId();
       expect(await permissions.offer(run, ids[1]!, { path: 'b.json' })).not.toBeNull();
 

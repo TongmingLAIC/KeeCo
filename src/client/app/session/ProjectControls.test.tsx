@@ -42,6 +42,7 @@ afterEach(cleanup);
 it('keeps project creation in the selector menu without projects', async () => {
   render(<ProjectPicker projectId={null} onSelect={vi.fn()} />);
   const picker = screen.getByRole('button', { name: '选择项目' });
+  expect(api.list).not.toHaveBeenCalled();
   expect(picker.classList.contains('ant-btn-variant-text')).toBe(true);
   expect(screen.queryByRole('button', { name: '新建项目' })).toBeNull();
   fireEvent.click(picker);

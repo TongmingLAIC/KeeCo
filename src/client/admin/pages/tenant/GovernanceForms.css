@@ -1,26 +1,7 @@
-.keeco-policy-form {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--keeco-width-side)), 1fr));
-  align-items: start;
-  gap: var(--keeco-space-6);
-  width: 100%;
-  min-width: 0;
-}
-
-.keeco-policy-form section,
 .keeco-policy-rules fieldset {
   min-width: 0;
 }
-
-.keeco-policy-form h2,
-.keeco-pairing-confirm h2 {
-  margin: 0 0 var(--keeco-space-4);
-  font-size: var(--keeco-font-section);
-  font-weight: var(--keeco-weight-strong);
-}
-
-.keeco-policy-number,
-.keeco-pairing-form {
+.keeco-policy-number {
   width: 100%;
 }
 
@@ -36,88 +17,4 @@
   width: 100%;
   border: thin solid var(--keeco-color-split);
   padding: var(--keeco-space-3);
-}
-
-.keeco-pairing-page {
-  display: grid;
-  min-width: 0;
-  gap: var(--keeco-space-4);
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.keeco-pairing-form {
-  max-width: var(--keeco-width-form);
-}
-
-.keeco-pairing-issue {
-  display: grid;
-  gap: var(--keeco-space-6);
-  min-width: 0;
-}
-
-.keeco-pairing-issue .keeco-page-header {
-  margin-bottom: 0;
-}
-
-.keeco-pairing-context {
-  display: flex;
-  align-items: center;
-  gap: var(--keeco-space-2);
-  min-width: 0;
-  min-height: calc(var(--keeco-space-8) + var(--keeco-space-3));
-}
-
-.keeco-pairing-context > span {
-  margin-inline-start: auto;
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-label);
-  line-height: var(--keeco-leading-label);
-  text-align: end;
-}
-
-.keeco-pairing-issued {
-  display: grid;
-  justify-items: start;
-  gap: var(--keeco-space-3);
-  min-width: 0;
-  max-width: 100%;
-}
-
-.keeco-pairing-issued p {
-  margin: 0;
-}
-
-.keeco-pairing-code {
-  font-size: var(--keeco-font-title);
-}
-
-.keeco-pairing-lifetime {
-  margin: 0;
-  color: var(--keeco-color-text-secondary);
-}
-
-.keeco-pairing-confirm {
-  margin-block: var(--keeco-space-6);
-  border-block-start: thin solid var(--keeco-color-split);
-  padding-block-start: var(--keeco-space-6);
-}
-
-.keeco-pairing-confirm p {
-  margin: 0 0 var(--keeco-space-2);
-}
-
-.keeco-pairing-record {
-  display: grid;
-  gap: var(--keeco-space-3);
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.keeco-pairing-record dt {
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-label);
-}
-
-.keeco-pairing-record dd {
-  margin: var(--keeco-space-1) 0 0;
 }

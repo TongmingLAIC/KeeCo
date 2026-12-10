@@ -3,17 +3,17 @@ import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
-  PgSkillStore,
+  SqlSkillStore,
   SkillService,
   SkillPublicationService,
-  PgSkillPublicationStore,
+  SqlSkillPublicationStore,
   sha256Digest
 } from '@keeco/skills';
 import {
-  PgCreatorStore,
+  SqlCreatorStore,
   CreatorRegistry,
   CreatorService,
   creatorDigest,
@@ -29,8 +29,8 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const pool = createPool({ ...config.database!, schema }, () => {});
     try {
       await migrate(pool, resolve('migrations'), schema);
-      const first = new PgCreatorStore(pool);
-      const second = new PgCreatorStore(pool);
+      const first = new SqlCreatorStore(postgresIsolatedEngine(pool));
+      const second = new SqlCreatorStore(postgresIsolatedEngine(pool));
       const actor = { tenantId: newEntityId(), userId: newEntityId(), sessionId: newEntityId() };
       const job: CreatorJob = {
         ...actor,
@@ -130,7 +130,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         })
       ).rejects.toThrow('creator_not_found');
 
-      const skills = new SkillService(new PgSkillStore(pool));
+      const skills = new SkillService(new SqlSkillStore(postgresEngine(pool, { detached: true })));
       const skill = await skills.createSkill({
         tenantId: actor.tenantId,
         actor: actor.userId,
@@ -163,7 +163,10 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       const makeService = () => {
         const domain = createCreatorSkillDomain({
           skills,
-          publications: new SkillPublicationService(skills, new PgSkillPublicationStore(pool)),
+          publications: new SkillPublicationService(
+            skills,
+            new SqlSkillPublicationStore(postgresEngine(pool, { detached: true }))
+          ),
           authorize: async () => {},
           model: async () => {
             throw new Error('recovery must not resolve a model');
@@ -174,7 +177,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         });
         return new CreatorService({
           registry,
-          store: new PgCreatorStore(pool),
+          store: new SqlCreatorStore(postgresIsolatedEngine(pool)),
           authorize: async () => {},
           domains: { skill: domain, agent: domain }
         });

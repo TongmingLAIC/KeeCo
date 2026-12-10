@@ -2,9 +2,9 @@ import { AgentPlatformError, type AgentPlatformStore } from '@keeco/plugins/agen
 import type { AgentRunService, AgentPinAuthority } from '@keeco/agent-runtime';
 import type { GraphPlan } from '@keeco/agent-runtime/graph';
 import type { SqliteDatabase } from '@keeco/storage';
-import { SqliteGraphWaitPersistence } from './local-graph-waits.js';
 import {
   StoredWorkflowInteractions,
+  sqliteWorkflowInteractionStore,
   StoredWorkflowGraphExecutionPort,
   type WorkflowExecutionStore,
   StoredWorkflowGraphArtifacts,
@@ -36,7 +36,7 @@ export function createLocalGraphPort(options: {
   sessionComposition?: import('@keeco/execution-plane').GraphSessionCompositionPort | undefined;
   runs(): Promise<AgentRunService | null>;
 }) {
-  const waits = new StoredWorkflowInteractions(new SqliteGraphWaitPersistence(options.db));
+  const waits = new StoredWorkflowInteractions(sqliteWorkflowInteractionStore(options.db));
   return new StoredWorkflowGraphExecutionPort({
     agentPins: options.pins,
     artifacts: new StoredWorkflowGraphArtifacts(options.platform, options.executions),

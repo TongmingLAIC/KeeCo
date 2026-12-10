@@ -353,16 +353,31 @@ it('recovers a complete retained native download after reopening the host, witho
   const count = starts;
   const priorProjects = (await get('/api/v1/projects')).json().projects.length;
   let db = host.runtime.context.sqliteDatabase;
+  const publishes = (statements: readonly { sql: string }[]) =>
+    statements.some((statement) =>
+      statement.sql.startsWith('UPDATE repository_clones SET record=')
+    );
+  const failing = { sql: 'SELECT id FROM projects WHERE 0', expectRows: 1 };
   const original = db.transaction.bind(db);
-  const rollback = vi.spyOn(db, 'transaction').mockImplementation(async (statements) => {
-    if (
-      statements.some((statement) =>
-        statement.sql.startsWith('UPDATE repository_clones SET record=')
-      )
-    )
-      return original([...statements, { sql: 'SELECT id FROM projects WHERE 0', expectRows: 1 }]);
-    return original(statements);
-  });
+  const originalTransact = db.transact.bind(db);
+  const rollbackStatements = vi
+    .spyOn(db, 'transaction')
+    .mockImplementation(async (statements) =>
+      original(publishes(statements) ? [...statements, failing] : statements)
+    );
+  const rollbackTransact = vi.spyOn(db, 'transact').mockImplementation((work) =>
+    originalTransact((tx) => {
+      const run = tx.run.bind(tx);
+      tx.run = (statements) => run(publishes(statements) ? [...statements, failing] : statements);
+      return work(tx);
+    })
+  );
+  const rollback = {
+    mockRestore: () => {
+      rollbackStatements.mockRestore();
+      rollbackTransact.mockRestore();
+    }
+  };
   let id: string;
   try {
     const response = await post('/api/v1/repository-clones', await request('recover'));

@@ -5,11 +5,19 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgFileCatalog, registerFileRoutes } from '../apps/api/src/files.js';
+import { SqlDocumentStore } from '@keeco/document';
+import { SqlFileCatalog } from '@keeco/files';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { registerFileRoutes } from '../apps/api/src/files.js';
 const configPath = resolve('.local/test-database.yaml');
 const actor = { tenantId: 'tenant-a', userId: 'user-a' };
 const suite = existsSync(configPath) ? describe : describe.skip;
+const webCatalog = (pool: Pool) =>
+  new SqlFileCatalog(
+    postgresEngine(pool),
+    new SqlDocumentStore(postgresEngine(pool), testDocumentContent(pool)),
+    { attachmentIds: 'publication', directoryIndex: false }
+  );
 suite('independent file catalog over existing document and attachment identities', () => {
   let pool: Pool;
   let server: FastifyInstance;
@@ -56,7 +64,7 @@ suite('independent file catalog over existing document and attachment identities
       );
     server = Fastify();
     registerFileRoutes(server, {
-      catalog: new PgFileCatalog(pool, testDocumentContent(pool)),
+      catalog: webCatalog(pool),
       resolveActor: (request) => ({
         tenantId: String(request.headers['x-test-tenant'] || actor.tenantId),
         userId: String(request.headers['x-test-user'] || actor.userId)
@@ -143,7 +151,7 @@ suite('independent file catalog over existing document and attachment identities
     });
     expect(otherOwner.json().data).toEqual([]);
 
-    const reopened = await new PgFileCatalog(pool, testDocumentContent(pool)).list(actor, {
+    const reopened = await webCatalog(pool).list(actor, {
       parentId: childId,
       type: 'all',
       query: '',
@@ -195,30 +203,13 @@ suite('independent file catalog over existing document and attachment identities
       ).statusCode
     ).toBe(404);
   });
-  it('keeps existing files browsable before the additive directory migration', async () => {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      await client.query('DROP TABLE file_placements, file_directories');
-      const catalog = new PgFileCatalog(client, testDocumentContent(client));
-      const result = await catalog.list(actor, { type: 'all', query: '', offset: 0 });
-      expect(result.directoriesReady).toBe(false);
-      expect(result.data.map((file) => file.id).sort()).toEqual(['attachment-one', 'doc-one']);
-      await expect(
-        catalog.list(actor, { parentId: 'missing', type: 'all', query: '', offset: 0 })
-      ).rejects.toThrow('文件夹管理等待服务升级');
-    } finally {
-      await client.query('ROLLBACK');
-      client.release();
-    }
-  });
   it('pages directories without silently truncating and searches literally', async () => {
     for (let index = 0; index < 101; index++)
       await pool.query(
         'INSERT INTO file_directories (tenant_id,owner_user_id,id,name) VALUES ($1,$2,$3,$4)',
         ['tenant-page', 'user-page', `dir-${index}`, `entry-${index}`]
       );
-    const catalog = new PgFileCatalog(pool, testDocumentContent(pool));
+    const catalog = webCatalog(pool);
     const who = { tenantId: 'tenant-page', userId: 'user-page' };
     const first = await catalog.list(who, { type: 'all', query: '', offset: 0 });
     const second = await catalog.list(who, { type: 'all', query: '', offset: 100 });
@@ -240,14 +231,14 @@ it('reports unconfigured storage honestly', async () => {
 
 suite('file operations are transactional and actor scoped', () => {
   let pool: Pool;
-  let catalog: PgFileCatalog;
+  let catalog: SqlFileCatalog;
   const schema = `file_ops_test_${Date.now()}`;
   beforeAll(async () => {
     const config = await loadConfig(configPath);
     if (!config.database) throw new Error('Dedicated test database required');
     pool = createPool({ ...config.database, schema }, () => {});
     await migrate(pool, resolve('migrations'), schema);
-    catalog = new PgFileCatalog(pool, testDocumentContent(pool));
+    catalog = webCatalog(pool);
   }, 60000);
   afterAll(async () => {
     if (pool) {

@@ -49,19 +49,16 @@ function recordingAuthority(allowed: boolean): TenantPermissionAuthority & { cal
 }
 
 describe('websearchTenantAuthorization — the one shared permission mapping', () => {
-  test('search/fetch/workspace.access map to workspace.access; manage maps to websearch.manage', async () => {
+  test('search and fetch map to workspace.access', async () => {
     const authority = recordingAuthority(true);
     const authorization = websearchTenantAuthorization(authority);
     const signal = new AbortController().signal;
-    for (const operation of ['search', 'fetch', 'workspace.access'] as const)
+    for (const operation of ['search', 'fetch'] as const)
       expect(await authorization.authorize(actor, operation, signal)).toBe(true);
     expect(authority.calls.map((call) => call.permission)).toEqual([
       'workspace.access',
-      'workspace.access',
       'workspace.access'
     ]);
-    expect(await authorization.authorize(actor, 'websearch.manage', signal)).toBe(true);
-    expect(authority.calls[3]!.permission).toBe('websearch.manage');
   });
 
   test('only sealed actor facts enter the query — tenant scope and subject, never payload', async () => {
@@ -84,9 +81,8 @@ describe('websearchTenantAuthorization — the one shared permission mapping', (
     const denied = websearchTenantAuthorization(recordingAuthority(false));
     const signal = new AbortController().signal;
     expect(await denied.authorize(actor, 'search', signal)).toBe(false);
-    expect(await denied.authorize(actor, 'websearch.manage', signal)).toBe(false);
     const unauthenticated = websearchTenantAuthorization(null);
-    for (const operation of ['search', 'fetch', 'websearch.manage'] as const)
+    for (const operation of ['search', 'fetch'] as const)
       expect(await unauthenticated.authorize(actor, operation, signal)).toBe(false);
   });
 });
@@ -101,7 +97,6 @@ describe('owner-mounted websearch row carries real dispatch-time authorization',
     const registrations = buildWorkerCapabilityRegistrations({
       pool: {} as never,
       config: configSchema.parse({}),
-      databaseConfig: { schema: 'keeco' } as never,
       log: () => undefined,
       windows: {} as never,
       ...(tenantAuthorization ? { tenantAuthorization } : {})
@@ -143,15 +138,6 @@ describe('owner-mounted websearch row carries real dispatch-time authorization',
     ]);
   });
 
-  test('a denied policy write is judged as websearch.manage per dispatch', async () => {
-    const authority = recordingAuthority(false);
-    const service = await mountedService(authority);
-    await expect(
-      service.putACL(actor, { internetBlacklist: ['bad.example'] })
-    ).rejects.toMatchObject({ code: 'policy_denied' });
-    expect(authority.calls.map((call) => call.permission)).toEqual(['websearch.manage']);
-  });
-
   test('each dispatch re-asks the authority — a mid-flight revocation lands on the next call', async () => {
     let allowed = true;
     const calls: Query[] = [];
@@ -162,8 +148,8 @@ describe('owner-mounted websearch row carries real dispatch-time authorization',
       }
     };
     const service = await mountedService(authority);
-    // First call is authorized; the provider/policy stores are the row's PG
-    // ports, so the call itself surfaces as an infrastructure refusal — what
+    // First call is authorized; the provider store is the row's PG
+    // port, so the call itself surfaces as an infrastructure refusal — what
     // matters here is that it PASSED authorization (not policy_denied).
     await expect(service.search(actor, { query: 'first' })).rejects.not.toMatchObject({
       code: 'policy_denied'

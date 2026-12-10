@@ -9,12 +9,12 @@ import {
   createMemorySessionCore,
   InMemorySessionStore,
   InMemorySessionAdmission,
-  PgSessionStore,
   PgSessionAdmission,
   SessionDelegation,
   SessionService,
   type SessionActorRef,
-  type SessionExecutionPort
+  type SessionExecutionPort,
+  PgSessionDelegationStore
 } from '@keeco/session';
 
 export const scope = { tenantId: 'tenant', workspaceId: 'workspace' };
@@ -54,7 +54,7 @@ export async function fixture(
       migrationThroughVersion ? { throughVersion: migrationThroughVersion } : {}
     );
   }
-  const store = pool ? new PgSessionStore(pool) : new InMemorySessionStore(core);
+  const store = pool ? new PgSessionDelegationStore(pool) : new InMemorySessionStore(core);
   const admission = pool ? new PgSessionAdmission(pool) : new InMemorySessionAdmission(core);
   const sessionId = newEntityId();
   const sourceRunId = newEntityId();

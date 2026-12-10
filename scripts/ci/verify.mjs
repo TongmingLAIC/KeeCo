@@ -19,14 +19,17 @@ export const requiredJobs = [
   'external-content-scanner'
 ];
 
-export function verifyJobs(jobs, macos) {
+export function verifyJobs(jobs, macos, windows = false) {
   assert.equal(jobs.scope?.result, 'success', 'Required job scope');
   const scope = jobs.scope.outputs?.scope;
   const policy = scopePolicy(scope);
   for (const name of requiredJobs)
     assert.equal(jobs[name]?.result, policy[name] ? 'success' : 'skipped', `Required job ${name}`);
-  const result = jobs['external-content-scanner-macos']?.result;
-  assert.equal(result, macos && scope === 'system' ? 'success' : 'skipped', 'macOS scanner result');
+  for (const [name, enabled, label] of [
+    ['external-content-scanner-macos', macos, 'macOS scanner result'],
+    ['desktop-windows', windows, 'Windows desktop result']
+  ])
+    assert.equal(jobs[name]?.result, enabled && scope === 'system' ? 'success' : 'skipped', label);
   return scope;
 }
 
@@ -60,7 +63,8 @@ export function verifyReports(plan, planDigest, reports, context, attempt) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const macos = process.env.ENABLE_MACOS_SCANNER === 'true';
-  const scope = verifyJobs(JSON.parse(process.env.CI_JOB_RESULTS || '{}'), macos);
+  const windows = process.env.ENABLE_WINDOWS_DESKTOP === 'true';
+  const scope = verifyJobs(JSON.parse(process.env.CI_JOB_RESULTS || '{}'), macos, windows);
   if (scope === 'plugins') {
     const message = 'Plugin-only changes. System verification jobs were intentionally skipped.';
     console.log(message);
@@ -71,7 +75,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const planPath = join(ciDirectory, 'plan/plan.json');
   const plan = readJson(planPath);
   assert.equal(plan.scope, scope, 'Plan scope does not match the changed paths');
-  validateScopePlan(plan, undefined, macos);
+  validateScopePlan(plan, undefined, macos, windows);
   const reports = (
     scope === 'docs' ? [] : globSync('**/report.json', { cwd: join(ciDirectory, 'reports') })
   ).map((file) => readJson(join(ciDirectory, 'reports', file)));

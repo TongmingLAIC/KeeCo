@@ -1,6 +1,8 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { useState, type ReactNode } from 'react';
-import { Alert, Button, Modal, Select } from '@keeco/components/basic';
+import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
+import { DetailSection, FieldGrid } from '@keeco/components/advanced/DetailLayout';
+import { useState } from 'react';
+import { App, Button, Modal, Select, Tag } from '@keeco/components/basic';
 import { ApiError } from '@keeco/shared/api/errors';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import {
@@ -9,6 +11,23 @@ import {
   type PluginGovernanceChange,
   type TextPluginFields
 } from '@keeco/shared/api/runtimePlugins';
+const statusColors: Record<string, string> = {
+  已加载: 'success',
+  已停用: 'default',
+  启用中: 'processing',
+  停用中: 'processing',
+  停止未确认: 'warning',
+  加载失败: 'error',
+  未确认加载: 'warning'
+};
+export function PluginStatusTag({ status }: { status: string }) {
+  return (
+    <Tag color={statusColors[status] ?? 'default'} bordered={false}>
+      {status}
+    </Tag>
+  );
+}
+
 const caseNames = { preserve: '保持原样', lower: '转为小写', upper: '转为大写' };
 const activityText: Record<string, Record<string, string>> = {
   configure: {
@@ -44,33 +63,21 @@ function stamp(value: string, clockOnly = false) {
   const clock = `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
   return clockOnly ? clock : `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${clock}`;
 }
-function Fact({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="keeco-plugin-fact">
-      <dt>{label}</dt>
-      <dd>{children}</dd>
-    </div>
-  );
-}
-function Values({ value, inline = false }: { value: TextPluginFields | null; inline?: boolean }) {
+function Values({ value, columns = 2 }: { value: TextPluginFields | null; columns?: 1 | 2 }) {
   if (!value)
     return (
       <StatusNotice as="p" tone="neutral">
         暂无可展示的配置值
       </StatusNotice>
     );
-  if (inline)
-    return (
-      <>
-        <p>字符规范化：{value.form}</p>
-        <p>大小写：{caseNames[value.casing]}</p>
-      </>
-    );
   return (
-    <dl>
-      <Fact label="字符规范化">{value.form}</Fact>
-      <Fact label="大小写">{caseNames[value.casing]}</Fact>
-    </dl>
+    <FieldGrid
+      columns={columns}
+      items={[
+        { label: '字符规范化', value: value.form },
+        { label: '大小写', value: caseNames[value.casing] }
+      ]}
+    />
   );
 }
 export function PluginGovernanceDetail({
@@ -90,6 +97,7 @@ export function PluginGovernanceDetail({
   refreshing: boolean;
   deny: () => void;
 }) {
+  const { message } = App.useApp();
   const { entry, configuration, history } = data;
   const [view, setView] = useState<'detail' | 'edit' | 'compare'>('detail');
   const [draft, setDraft] = useState<{ values: TextPluginFields; revision: number }>();
@@ -111,6 +119,13 @@ export function PluginGovernanceDetail({
         createClientIdempotencyKey('plugin-governance')
       );
       setConfirm(undefined);
+      void message.success(
+        command.action === 'enable'
+          ? '已提交启用请求'
+          : command.action === 'disable'
+            ? '已提交停用请求'
+            : '配置已保存'
+      );
       if (command.action === 'configure') {
         setDraft(undefined);
         setView('compare');
@@ -130,191 +145,271 @@ export function PluginGovernanceDetail({
       setBusy(false);
     }
   }
+  const configurable = entry.textConfiguration || Boolean(configuration);
   const canEdit = entry.manageable && configuration?.desired && entry.controlVersion !== null;
   const lastConfig = history.find(
     (h) =>
       h.kind === 'configure' && ['applied', 'pending', 'restart-required'].includes(h.result ?? '')
   );
+  const stateAction =
+    entry.manageable && entry.controlVersion !== null ? (
+      entry.status === '已加载' ? (
+        <Button danger disabled={blocked} onClick={() => setConfirm(entry.controlVersion!)}>
+          停用插件
+        </Button>
+      ) : ['已停用', '加载失败', '未确认加载'].includes(entry.status) ? (
+        <Button
+          type="primary"
+          loading={busy}
+          disabled={blocked}
+          onClick={() => void change({ action: 'enable' }, entry.controlVersion!)}
+        >
+          启用插件
+        </Button>
+      ) : null
+    ) : null;
   return (
-    <section className="keeco-plugin-detail" aria-busy={busy}>
-      <header>
-        <Button type="link" disabled={busy} onClick={onBack}>
-          返回插件列表
-        </Button>
-        <h1>{entry.name}</h1>
-        <Button type="link" loading={refreshing} disabled={busy} onClick={() => void refresh()}>
-          刷新
-        </Button>
-        {view === 'detail' &&
-          entry.manageable &&
-          entry.controlVersion !== null &&
-          (entry.status === '已加载' ? (
-            <Button
-              variant="outlined"
-              disabled={blocked}
-              onClick={() => setConfirm(entry.controlVersion!)}
-            >
-              停用
-            </Button>
-          ) : ['已停用', '加载失败', '未确认加载'].includes(entry.status) ? (
-            <Button
-              type="primary"
-              disabled={blocked}
-              onClick={() => void change({ action: 'enable' }, entry.controlVersion!)}
-            >
-              启用
-            </Button>
-          ) : null)}
-      </header>
-      <p className="keeco-plugin-meta">
-        <span>{entry.status}</span>
-        {view !== 'compare' && <span>{entry.source}</span>}
-        <span>当前版本 {entry.version}</span>
-        {view !== 'compare' && <span>{entry.enterprise ? '当前企业' : '当前服务'}</span>}
-      </p>
-      {error && <Alert type="error" title={error} />}
+    <div className="governance-page keeco-plugin-detail" aria-busy={busy}>
+      <PageHeader
+        title={entry.name}
+        meta={
+          <>
+            <PluginStatusTag status={entry.status} />
+            {!entry.manageable && (
+              <Tag bordered={false} color="default">
+                只读
+              </Tag>
+            )}
+          </>
+        }
+        back={{ label: '返回插件列表', onBack: () => !busy && onBack() }}
+        actions={
+          <Button loading={refreshing} disabled={busy} onClick={() => void refresh()}>
+            刷新
+          </Button>
+        }
+        primaryAction={view === 'detail' ? stateAction : null}
+      />
+      {stale && (
+        <StatusNotice as="div" tone="error" role="alert">
+          插件状态刷新失败，以下内容可能不是最新状态。
+          <Button type="link" loading={refreshing} onClick={() => void refresh()}>
+            重试
+          </Button>
+        </StatusNotice>
+      )}
+      {error && view !== 'edit' && (
+        <StatusNotice as="div" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
       {view === 'detail' ? (
-        <>
-          <dl>
-            <Fact label="提供操作">
-              {entry.textConfiguration
-                ? 'text.normalize · 规范化 Unicode、空白与大小写'
-                : entry.operations.join('、') || '未声明独立操作'}
-            </Fact>
-            <Fact label="资源权限">
-              {entry.textConfiguration
-                ? '无需访问外部资源'
-                : entry.capabilities.length
-                  ? entry.capabilities.join('、') + ' · 使用时校验原授权'
-                  : '使用资源时校验原授权'}
-            </Fact>
-            <Fact label="依赖服务">{entry.dependencies.join('、') || '未提供依赖明细'}</Fact>
-            <Fact label="选用范围">
-              {entry.operations.length
-                ? '仅在已选用本插件的会话中提供操作；资源访问仍校验原授权。'
-                : entry.enterprise
-                  ? '当前企业安装。资源访问仍校验原授权。'
-                  : '当前服务的内置插件，由宿主管理。'}
-            </Fact>
-          </dl>
-          <section>
-            <h2>
-              {configuration?.effective && entry.status === '已停用' ? '上次生效配置' : '当前配置'}
-            </h2>
-            <div className="keeco-plugin-config-row">
-              {configuration ? (
-                <Values value={configuration.effective} />
-              ) : (
-                <p>{entry.enterprise ? '此条目未提供可编辑的配置字段' : '由宿主管理'}</p>
-              )}
-              {pending && (
-                <Button type="link" onClick={() => setView('compare')}>
-                  已保存，待生效
-                </Button>
-              )}
-              {canEdit && (
+        <PagePanel className="keeco-plugin-body">
+          <DetailSection title="管理方式">
+            <FieldGrid
+              items={[
+                { label: '来源', value: `${entry.source} · ${entry.publisher}` },
+                { label: '版本', value: entry.version },
+                { label: '安装范围', value: entry.enterprise ? '当前企业安装' : '当前服务提供' },
+                {
+                  label: '当前企业可做的操作',
+                  value: !entry.manageable
+                    ? `只能查看（${entry.permission}）`
+                    : configurable
+                      ? '启用、停用、调整配置'
+                      : '启用、停用'
+                }
+              ]}
+            />
+          </DetailSection>
+          <DetailSection
+            title={configuration?.effective && entry.status === '已停用' ? '上次生效配置' : '配置'}
+            extra={
+              <>
+                {pending && (
+                  <Button type="link" onClick={() => setView('compare')}>
+                    已保存，待生效
+                  </Button>
+                )}
+                {canEdit && (
+                  <Button
+                    disabled={blocked}
+                    onClick={() => {
+                      setDraft({
+                        values: configuration!.desired!,
+                        revision: entry.controlVersion!
+                      });
+                      setError('');
+                      setView('edit');
+                    }}
+                  >
+                    编辑配置
+                  </Button>
+                )}
+              </>
+            }
+          >
+            {configuration ? (
+              <Values value={configuration.effective} />
+            ) : (
+              <p className="keeco-plugin-muted">
+                {entry.enterprise
+                  ? '此插件没有可调整的配置项，只能查看状态并启用或停用。'
+                  : '内置插件由当前服务管理，没有企业可调整的配置项。'}
+              </p>
+            )}
+          </DetailSection>
+          <DetailSection title="能力与资源">
+            <FieldGrid
+              items={[
+                {
+                  label: '提供操作',
+                  value: entry.textConfiguration
+                    ? 'text.normalize · 规范化 Unicode、空白与大小写'
+                    : entry.operations.join('、') || '未声明独立操作'
+                },
+                {
+                  label: '资源权限',
+                  value: entry.textConfiguration
+                    ? '无需访问外部资源'
+                    : entry.capabilities.length
+                      ? entry.capabilities.join('、') + ' · 使用时校验原授权'
+                      : '使用资源时校验原授权'
+                },
+                { label: '依赖服务', value: entry.dependencies.join('、') || '未提供依赖明细' },
+                {
+                  label: '选用范围',
+                  value: entry.operations.length
+                    ? '仅在已选用本插件的会话中提供操作；资源访问仍校验原授权。'
+                    : entry.enterprise
+                      ? '当前企业安装。资源访问仍校验原授权。'
+                      : '当前服务的内置插件，由宿主管理。'
+                }
+              ]}
+            />
+          </DetailSection>
+          <DetailSection title="最近操作">
+            {history.length ? (
+              <FieldGrid
+                columns={1}
+                items={history.map((h, i) => ({
+                  key: String(i),
+                  label: stamp(h.at),
+                  value: `${activity(h.kind, h.result)} · ${h.actor}`
+                }))}
+              />
+            ) : (
+              <p className="keeco-plugin-muted">暂无可见操作记录</p>
+            )}
+          </DetailSection>
+          <DetailSection title="技术详情">
+            <FieldGrid
+              items={[
+                {
+                  label: '当前观测',
+                  wide: true,
+                  value: `${
+                    entry.status === '已加载' && entry.operations.length
+                      ? '插件已加载，操作已注册'
+                      : entry.note
+                        ? `${entry.situation}，${entry.note}`
+                        : entry.situation
+                  } · ${stamp(data.observedAt, true)}`
+                },
+                { label: '插件标识', value: entry.identifier, copy: true },
+                { label: '运行条目', value: entry.entryId, copy: true }
+              ]}
+            />
+          </DetailSection>
+        </PagePanel>
+      ) : view === 'edit' && draft && canEdit ? (
+        <PagePanel title="编辑配置">
+          <form
+            className="keeco-plugin-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void change({ action: 'configure', values: draft.values }, draft.revision);
+            }}
+          >
+            <div className="keeco-plugin-edit">
+              <label>
+                字符规范化
+                <Select
+                  aria-label="字符规范化"
+                  value={draft.values.form}
+                  options={['NFC', 'NFKC'].map((value) => ({ value, label: value }))}
+                  onChange={(form) => setDraft({ ...draft, values: { ...draft.values, form } })}
+                />
+              </label>
+              <label>
+                大小写
+                <Select
+                  aria-label="大小写"
+                  value={draft.values.casing}
+                  options={Object.entries(caseNames).map(([value, label]) => ({ value, label }))}
+                  onChange={(casing) => setDraft({ ...draft, values: { ...draft.values, casing } })}
+                />
+              </label>
+            </div>
+            <h3>当前生效值</h3>
+            <Values value={configuration?.effective ?? null} />
+            {draft.revision !== entry.controlVersion && (
+              <StatusNotice as="p" tone="error" role="alert">
+                配置版本已变化。核对当前值后可按最新版本提交。{' '}
                 <Button
                   type="link"
-                  disabled={blocked}
-                  onClick={() => {
-                    setDraft({ values: configuration!.desired!, revision: entry.controlVersion! });
-                    setError('');
-                    setView('edit');
-                  }}
+                  onClick={() => setDraft({ ...draft, revision: entry.controlVersion! })}
                 >
-                  编辑配置
+                  使用当前版本
                 </Button>
-              )}
-            </div>
-          </section>
-          <section>
-            <h2>最近操作</h2>
-            {history.length ? (
-              <dl>
-                {history.map((h, i) => (
-                  <Fact key={i} label={stamp(h.at)}>
-                    {activity(h.kind, h.result)} · {h.actor}
-                  </Fact>
-                ))}
-              </dl>
-            ) : (
-              <StatusNotice as="p" tone="neutral">
-                暂无可见操作记录
               </StatusNotice>
             )}
-          </section>
-          <section>
-            <h2>技术详情</h2>
-            <dl>
-              <Fact label="插件标识">{entry.identifier}</Fact>
-              <Fact label="运行条目">{entry.entryId}</Fact>
-              <Fact label="当前观测">
-                {entry.status === '已加载' && entry.operations.length
-                  ? '插件已加载，操作已注册'
-                  : entry.note
-                    ? `${entry.situation}，${entry.note}`
-                    : entry.situation}{' '}
-                · {stamp(data.observedAt, true)}
-              </Fact>
-            </dl>
-          </section>
-        </>
-      ) : view === 'edit' && draft && canEdit ? (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void change({ action: 'configure', values: draft.values }, draft.revision);
-          }}
-        >
-          <h2>配置</h2>
-          <div className="keeco-plugin-edit">
-            <label>
-              字符规范化
-              <Select
-                aria-label="字符规范化"
-                value={draft.values.form}
-                options={['NFC', 'NFKC'].map((value) => ({ value, label: value }))}
-                onChange={(form) => setDraft({ ...draft, values: { ...draft.values, form } })}
-              />
-            </label>
-            <label>
-              大小写
-              <Select
-                aria-label="大小写"
-                value={draft.values.casing}
-                options={Object.entries(caseNames).map(([value, label]) => ({ value, label }))}
-                onChange={(casing) => setDraft({ ...draft, values: { ...draft.values, casing } })}
-              />
-            </label>
-          </div>
-          <h2>当前生效值</h2>
-          <Values value={configuration?.effective ?? null} />
-          {draft.revision !== entry.controlVersion && (
-            <StatusNotice as="p" tone="error" role="alert">
-              配置版本已变化。核对当前值后可按最新版本提交。{' '}
-              <Button
-                type="link"
-                onClick={() => setDraft({ ...draft, revision: entry.controlVersion! })}
-              >
-                使用当前版本
+            {error && (
+              <StatusNotice as="p" tone="error" role="alert">
+                {error}
+              </StatusNotice>
+            )}
+            <div className="keeco-plugin-form-actions">
+              <Button type="text" disabled={busy} onClick={() => setView('detail')}>
+                取消
               </Button>
-            </StatusNotice>
-          )}
-          <Button
-            type="primary"
-            htmlType="submit"
-            loading={busy}
-            disabled={blocked || draft.revision !== entry.controlVersion}
-          >
-            保存配置
-          </Button>
-          <Button type="text" disabled={busy} onClick={() => setView('detail')}>
-            取消
-          </Button>
-        </form>
+              <Button
+                type="primary"
+                htmlType="submit"
+                loading={busy}
+                disabled={blocked || draft.revision !== entry.controlVersion}
+              >
+                保存配置
+              </Button>
+            </div>
+          </form>
+        </PagePanel>
       ) : (
-        <section>
-          <StatusNotice as="div" tone="warning" className="keeco-plugin-notice" role="status">
+        <PagePanel
+          title="配置对照"
+          extra={
+            <>
+              <Button loading={refreshing} onClick={() => void refresh()}>
+                刷新状态
+              </Button>
+              <Button type="text" onClick={() => setView('detail')}>
+                返回详情
+              </Button>
+            </>
+          }
+        >
+          <StatusNotice
+            as="div"
+            tone={
+              entry.status === '已停用' || pending
+                ? 'warning'
+                : configuration?.matchesEffective && entry.status === '已加载'
+                  ? 'success'
+                  : 'neutral'
+            }
+            className="keeco-plugin-notice"
+            role="status"
+          >
             <strong>
               {entry.status === '已停用'
                 ? '插件已停用'
@@ -338,38 +433,35 @@ export function PluginGovernanceDetail({
                     : entry.situation}
             </p>
           </StatusNotice>
-          <h2>配置对照</h2>
           <div className="keeco-plugin-compare">
             <section>
               <h3>{entry.status === '已加载' ? '当前生效' : '上次生效'}</h3>
-              <Values inline value={configuration?.effective ?? null} />
+              <Values columns={1} value={configuration?.effective ?? null} />
             </section>
             <section>
               <h3>已保存</h3>
-              <Values inline value={configuration?.desired ?? null} />
+              <Values columns={1} value={configuration?.desired ?? null} />
             </section>
           </div>
-          <dl>
-            <Fact label="提交记录">
-              {lastConfig
-                ? stamp(lastConfig.at) + ' · ' + lastConfig.actor
-                : configuration?.savedAt
-                  ? stamp(configuration.savedAt)
-                  : '暂无配置提交记录'}
-            </Fact>
-            {entry.status === '已加载' &&
-              configuration?.matchesEffective &&
-              configuration.effectiveAt && (
-                <Fact label="生效时间">{stamp(configuration.effectiveAt)}</Fact>
-              )}
-          </dl>
-          <Button type="link" loading={refreshing} onClick={() => void refresh()}>
-            刷新状态
-          </Button>
-          <Button type="text" onClick={() => setView('detail')}>
-            返回详情
-          </Button>
-        </section>
+          <FieldGrid
+            items={[
+              {
+                label: '提交记录',
+                value: lastConfig
+                  ? stamp(lastConfig.at) + ' · ' + lastConfig.actor
+                  : configuration?.savedAt
+                    ? stamp(configuration.savedAt)
+                    : '暂无配置提交记录'
+              },
+              entry.status === '已加载' &&
+                configuration?.matchesEffective &&
+                configuration.effectiveAt && {
+                  label: '生效时间',
+                  value: stamp(configuration.effectiveAt)
+                }
+            ]}
+          />
+        </PagePanel>
       )}
       <Modal
         open={confirm !== undefined}
@@ -391,6 +483,6 @@ export function PluginGovernanceDetail({
           </StatusNotice>
         )}
       </Modal>
-    </section>
+    </div>
   );
 }

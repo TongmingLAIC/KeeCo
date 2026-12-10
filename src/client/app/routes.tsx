@@ -22,17 +22,22 @@ import { canonicalAdminPathname } from '../admin/routing';
 import { ManagementCredentialBoundary } from '@keeco/components/advanced/auth/ManagementCredentialBoundary';
 import { ManagementSurfaceBoundary } from '@keeco/components/advanced/auth/ManagementSurfaceBoundary';
 import { useManagementSurface } from '@keeco/shared/auth/managementSurface';
-import App from './App';
+import { StartupScreen } from './StartupScreen';
 import {
   appLayoutRoute,
+  desktopHomeRoute,
+  routeModule,
   sessionLayoutRoute,
   sessionPageRoute,
-  preloadSessionRoute
+  preloadSessionRoute,
+  workspacePage
 } from './session/preloadSessionRoute';
+import { isDesktopHome } from './desktop/isDesktopHome';
 import { legacyManagementSurfaceHref } from './adminConsoleRedirect';
 import { agentMentionNavigationState } from './agentLaunchNavigation';
 import { useSignedIn } from '@keeco/shared/auth/useSignedIn';
 import { automationTemplateById } from '@keeco/plugins/automation/client/automationTemplates';
+import { starmapPath } from '@keeco/plugins/starmap/client';
 import { collaborationPurposePath } from './pages/collaborationPurpose';
 import {
   marketAgentEditorPath,
@@ -58,6 +63,7 @@ const PermissionActivityRoute = lazy(() => import('./permissions/PermissionActiv
 const AppLayout = appLayoutRoute.Component;
 const SessionLayout = sessionLayoutRoute.Component;
 const SessionPage = sessionPageRoute.Component;
+const desktopWorkspaceRoute = routeModule(() => import('./workspace/DesktopWorkspace'));
 const MeetingAgendaPage = lazy(() =>
   import('@keeco/plugins/agenda/client').then((module) => ({
     default: module.MeetingAgendaSurface
@@ -67,11 +73,11 @@ const LoginPage = lazy(() => import('./pages/login/LoginPage'));
 const AgentCardPage = lazy(() => import('./pages/AgentCardPage'));
 const LoginTransitionPage = lazy(() => import('./pages/login/LoginTransitionPage'));
 const LegacySessionRedirect = lazy(() => import('./session/LegacySessionRedirect'));
-const DesktopWorkspace = lazy(() => import('./workspace/DesktopWorkspace'));
 const DesktopHomePage = lazy(() => import('./desktop/DesktopHomePage'));
-const AutomationPage = lazy(() => import('./pages/AutomationPage'));
-const ProjectsPage = lazy(() => import('./session/ProjectsPage'));
-const CapabilitiesPage = lazy(() => import('./pages/CapabilitiesPage'));
+const automationRoute = workspacePage(() => import('./pages/AutomationPage'));
+const StarmapPage = lazy(() => import('./pages/StarmapPage'));
+const projectsRoute = workspacePage(() => import('./session/ProjectsPage'));
+const capabilitiesRoute = workspacePage(() => import('./pages/CapabilitiesPage'));
 const MarketAuthoringPage = lazy(() => import('./pages/MarketAuthoringPage'));
 const AgentWorkspacePage = lazy(() => import('./pages/AgentWorkspacePage'));
 const AssetConversionPage = lazy(() => import('./pages/AssetConversionPage'));
@@ -95,9 +101,10 @@ function MemoryCatalogRoute() {
   );
 }
 
+const keeRoute = workspacePage(() => import('./desktop/KeeWorkspace'));
 const HighlightsPage = lazy(() => import('./pages/highlights/HighlightsPage'));
-const KnowledgeHubPage = lazy(() => import('./pages/knowledge/KnowledgeHubPage'));
-const FilesPage = lazy(() => import('./pages/FilesPage'));
+const knowledgeRoute = workspacePage(() => import('./pages/knowledge/KnowledgeHubPage'));
+const filesRoute = workspacePage(() => import('./pages/FilesPage'));
 const WhiteboardsPage = lazy(() => import('./pages/WhiteboardsPage'));
 const MeetingRecordsPage = lazy(() => import('@keeco/plugins/meeting/client/MeetingRecordsPage'));
 const ConnectedDataPage = lazy(() => import('@keeco/plugins/data/client/ConnectedDataPage'));
@@ -121,8 +128,14 @@ const ConnectionsResultPage = lazy(() => import('./pages/ConnectionsResultPage')
 
 const applicationPageRoutes: RouteObject[] = [
   // The unified workspace is the home surface; /desktop remains an alias.
-  { path: '/', element: <DesktopHomePage /> },
-  { path: '/desktop', element: <DesktopHomePage /> },
+  ...['/', '/desktop'].map((path): RouteObject => ({
+    path,
+    element: <DesktopHomePage />,
+    loader: ({ request }) => {
+      if (isDesktopHome(new URL(request.url))) desktopHomeRoute.warm();
+      return null;
+    }
+  })),
   { path: '/agent', element: <LegacySessionRedirect /> },
   {
     path: '/session',
@@ -140,34 +153,47 @@ const applicationPageRoutes: RouteObject[] = [
       { path: ':sessionId', loader: preloadSessionRoute, element: <SessionPage /> }
     ]
   },
+  {
+    path: '/kee',
+    element: <SessionLayout />,
+    children: [
+      {
+        index: true,
+        element: (
+          <keeRoute.Component
+            session={(id, conversation) => (
+              <SessionPage sessionId={id} embeddedConversation={conversation} />
+            )}
+          />
+        ),
+        loader: keeRoute.loader
+      }
+    ]
+  },
   { path: '/matters', element: <MattersPage /> },
   { path: '/contacts', element: <PersonalContactsPage /> },
-  { path: '/projects', element: <ProjectsPage /> },
+  { path: '/projects', ...projectsRoute },
   { path: '/matter', element: <MatterPage /> },
-  { path: '/automations', element: <AutomationPage /> },
-  { path: '/automations/new', element: <AutomationPage /> },
-  { path: '/automations/edit', element: <AutomationPage /> },
+  { path: '/automations', ...automationRoute },
+  { path: starmapPath, element: <StarmapPage /> },
+  { path: '/automations/new', ...automationRoute },
+  { path: '/automations/edit', ...automationRoute },
   // 2026-11 自动化设计：任务详情页。静态段 new/edit 优先，UUID 段落在此匹配。
-  { path: '/automations/:taskId', element: <AutomationPage /> },
+  { path: '/automations/:taskId', ...automationRoute },
   { path: '/automations/create/*', element: <LegacyAutomationConversationRedirect /> },
-  { path: '/market', element: <CapabilitiesPage /> },
-  { path: '/market/agents', element: <CapabilitiesPage /> },
+  { path: '/market', ...capabilitiesRoute },
+  { path: '/market/agents', ...capabilitiesRoute },
   { path: '/market/agents/detail', element: <LegacyCapabilityDetail kind="agent" /> },
   { path: '/market/workflows/detail', element: <LegacyCapabilityDetail kind="workflow" /> },
   { path: '/market/models/detail', element: <Navigate to="/market/models" replace /> },
-  // The marketplace has no model catalog of its own; "models" is the model
-  // authorization/settings surface. Rendering CapabilitiesPage here had no
-  // matching capability section, so it fell through to its plugins fallback and
-  // silently sent "去授权模型" links to the plugin directory. Keep the legacy
-  // /market/models address but land on the real model settings page.
-  { path: marketModelsPath, element: <Navigate to="/settings/models" replace /> },
-  { path: '/market/skills', element: <CapabilitiesPage /> },
+  { path: marketModelsPath, ...capabilitiesRoute },
+  { path: '/market/skills', ...capabilitiesRoute },
   { path: '/market/genui', element: <Navigate to="/settings" replace /> },
-  { path: marketWorkflowsPath, element: <CapabilitiesPage /> },
-  { path: marketPluginsPath, element: <CapabilitiesPage /> },
+  { path: marketWorkflowsPath, ...capabilitiesRoute },
+  { path: marketPluginsPath, ...capabilitiesRoute },
   { path: marketPluginDetailPath, element: <Navigate to="/market/plugins" replace /> },
   { path: marketSkillDetailPath, element: <Navigate to="/market/skills" replace /> },
-  { path: '/market/:section', element: <CapabilitiesPage /> },
+  { path: '/market/:section', ...capabilitiesRoute },
   {
     path: marketAgentEditorPath,
     element: (
@@ -195,18 +221,20 @@ const applicationPageRoutes: RouteObject[] = [
   { path: '/skills', element: <Navigate to={marketSkillsPath} replace /> },
   {
     path: '/knowledge',
+    loader: knowledgeRoute.loader,
     element: (
       <ResourcesCenter>
-        <KnowledgeHubPage />
+        <knowledgeRoute.Component />
       </ResourcesCenter>
     )
   },
   { path: '/whiteboards', element: <WhiteboardsPage /> },
   {
     path: '/files',
+    loader: filesRoute.loader,
     element: (
       <ResourcesCenter>
-        <FilesPage />
+        <filesRoute.Component />
       </ResourcesCenter>
     )
   },
@@ -255,7 +283,7 @@ const applicationPageRoutes: RouteObject[] = [
   { path: '/authorizations', element: <LegacyAuthorizationsRedirect /> },
   { path: '/settings/authorizations', element: <LegacyAuthorizationsRedirect /> },
   { path: '/settings', element: <SettingsPage /> },
-  { path: '/settings/capabilities/:category', element: <CapabilitiesPage /> },
+  { path: '/settings/capabilities/:category', ...capabilitiesRoute },
   { path: '/settings/models', element: <ModelSettingsPage /> }
 ];
 
@@ -295,8 +323,9 @@ const windowRoutes: RouteObject[] = [
 
 export const router = createBrowserRouter([
   {
-    element: <App />,
+    lazy: { Component: async () => (await import('./ApplicationRoot')).default },
     errorElement: <RouteErrorBoundary />,
+    hydrateFallbackElement: <StartupScreen />,
     children: [
       { path: '/device/authorize', element: <DeviceAuthorizationPage /> },
       { path: '/agent-cards/:agentId', element: <AgentCardPage /> },
@@ -354,7 +383,8 @@ export const router = createBrowserRouter([
       },
       {
         handle: { surface: 'app' },
-        element: <DesktopWorkspace routes={windowRoutes} />,
+        loader: desktopWorkspaceRoute.preload,
+        element: <desktopWorkspaceRoute.Component routes={windowRoutes} />,
         children: [...applicationRoutes, legacyApplicationsRoute, ...profileRoutes]
       }
     ]

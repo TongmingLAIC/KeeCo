@@ -1,15 +1,16 @@
+import { postgresEngine } from '@keeco/storage';
 import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { openMigratedTestPool } from './helpers/bounded-test-database.js';
+import { openThrowawaySqliteAgentPlatform } from './helpers/sqlite-agent-platform.js';
 import {
   AgentAuthoringService,
   AgentLifecycleService,
   InMemoryAgentPlatformStore,
   InstallationConfigurationService,
-  PgAgentPlatformStore,
   assertStoredInstallationConfiguration,
   decodePackageManifest,
   installationConfigurationDigest,
@@ -18,7 +19,8 @@ import {
   virtualInstallationConfiguration,
   type AgentPlatformStore,
   type ArtifactRevision,
-  type InstallationConfigurationBinding
+  type InstallationConfigurationBinding,
+  SqlAgentPlatformStore
 } from '@keeco/agent-platform';
 
 /**
@@ -457,6 +459,16 @@ contractSuite('memory', () => {
   });
 });
 
+contractSuite('sqlite', async () => {
+  const store = await openThrowawaySqliteAgentPlatform(cleanup);
+  return {
+    authoring: new AgentAuthoringService(store),
+    lifecycle: new AgentLifecycleService(store),
+    store,
+    service: new InstallationConfigurationService(store)
+  };
+});
+
 describe('installation configuration domain', () => {
   it('normalizes bindings: trims, validates and sorts by name', () => {
     const schema = decodePackageManifest(MANIFEST).operatorConfig;
@@ -515,7 +527,9 @@ describePg('installation configuration (PostgreSQL)', () => {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
     const pool = await openMigratedTestPool(fileConfig.database, cleanup);
-    const store = new PgAgentPlatformStore(pool);
+    const store = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+      personalDataOwner: 'accountId'
+    });
     return {
       authoring: new AgentAuthoringService(store),
       lifecycle: new AgentLifecycleService(store),

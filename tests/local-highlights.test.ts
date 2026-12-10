@@ -81,7 +81,7 @@ beforeAll(async () => {
       actor.tenantId,
       'user_message',
       JSON.stringify({ text: `需要收藏的重要内容${'正文'.repeat(300)}尾部关键词`, inputSeq: 1 }),
-      Date.now()
+      new Date().toISOString()
     ]
   );
 });
@@ -203,17 +203,37 @@ it('enforces source history, membership and recovery boundaries before counts an
     sessionId
   ]);
   await db().query('DELETE FROM session_items WHERE id=?', [itemId]);
-  const missing = (await get(`/api/v1/highlights/${highlightId}`)).json();
-  expect(missing).toMatchObject({
-    title: '来源已不可用',
-    source: { available: false, locator: null },
-    note: null,
-    excerpt: null
-  });
+  // A deleted item no longer carries the audience its favorite was read under.
+  expect((await get(`/api/v1/highlights/${highlightId}`)).statusCode).toBe(404);
+  expect(
+    (
+      await db().query('SELECT redacted,title,note,excerpt FROM highlights WHERE id=?', [
+        highlightId
+      ])
+    ).rows
+  ).toEqual([{ redacted: 1, title: '来源已不可用', note: null, excerpt: null }]);
   expect((await get('/api/v1/highlights?q=重要观点')).json().total).toBe(0);
 });
 
 it('loads memory favorites, paginates without duplicates and redacts superseded memory', async () => {
+  const surviving = newEntityId();
+  await db().query(
+    'INSERT INTO session_items(id,session_id,tenant_id,kind,payload,updated_at) VALUES(?,?,?,?,?,?)',
+    [
+      surviving,
+      sessionId,
+      actor.tenantId,
+      'user_message',
+      JSON.stringify({ text: '仍在会话中的内容', inputSeq: 1 }),
+      new Date().toISOString()
+    ]
+  );
+  const kept = await post('/api/v1/highlights', {
+    scope: { kind: 'session', sessionId },
+    type: 'quote',
+    source: { kind: 'session_item', sessionId, itemId: surviving }
+  });
+  expect(kept.statusCode, kept.body).toBe(200);
   const save = await post(`/api/v1/projects/${projectId}/memory`, {
     commandId: 'highlight-memory-1',
     memory: { text: '项目记忆：统一个人体验。' }
@@ -252,7 +272,7 @@ it('loads memory favorites, paginates without duplicates and redacts superseded 
   });
   expect(updated.statusCode, updated.body).toBe(200);
   expect((await get(`/api/v1/highlights/${memoryId}`)).json()).toMatchObject({
-    title: '来源已不可用',
+    title: '记忆或来源已变化',
     excerpt: null,
     occurrence: null,
     source: { available: false }

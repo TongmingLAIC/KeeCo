@@ -34,12 +34,18 @@ import {
   SessionItemProjection,
   readingPositionOf,
   answerContinuationOf,
+  createSessionDraftRoute,
+  sessionControlRoute,
+  sessionSubmissionStatusRoute,
   type SessionAdmissionStore,
   type SessionActorRef,
   type SessionExecutionPort,
+  type SessionInputRouteContext,
   type ServiceSubmitResult
 } from '@keeco/session/portable';
 import { sessionSubmissionRequestSchema } from '@keeco/contracts/session-inputs';
+import { RouteError, type HostRoute } from '@keeco/contracts/host-route';
+import { refused, trustedRouteEntry } from './trusted-route-entry.js';
 import { AgentRunService } from '@keeco/agent-runtime/portable';
 import {
   createSessionMeetingEvidenceReader,
@@ -54,10 +60,10 @@ import {
   createPersonalLocalSubmissionResolver,
   createAgentRunSessionExecutionPort,
   createPersonalLocalSessionLoop,
-  createSqliteRunFactsPort,
+  createLedgerRunFactsPort,
   sessionModelDeltaToPreviewFrame,
   SessionModelMessages,
-  SqliteSessionMessageEvidenceSource,
+  SqlSessionMessageEvidenceSource,
   PortableSessionTools,
   SESSION_INTERNAL_TOOLS,
   modelAuthorityOf,
@@ -70,7 +76,8 @@ import { createSessionSteerDelivery } from '@keeco/execution-plane/harness-porta
 import { capabilityDiscoveryTool } from '@keeco/plugins/sessions';
 import { PersonalLocalModelAccessPolicy } from '@keeco/model-gateway/portable';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform/portable';
-import type { SqliteAccountConnections, SqliteDeviceTrustStore } from '@keeco/identity/portable';
+import { sqliteEngine } from '@keeco/storage/driver';
+import type { AccountConnections, DeviceTrustStore } from '@keeco/identity/portable';
 
 import { TrustedEntryFailure, type TrustedEntryHandler } from './trusted-engine-core.js';
 import type { MobileSqliteDriver } from './sqlite-driver.js';
@@ -126,8 +133,8 @@ type TrustedSessionRecord = NonNullable<
  * registrar re-resolves the live actor and connection rows on every call.
  */
 export interface TrustedEnterpriseConnections {
-  readonly links: SqliteAccountConnections;
-  readonly credentials: SqliteDeviceTrustStore;
+  readonly links: AccountConnections;
+  readonly credentials: DeviceTrustStore;
 }
 
 /** The chat lane opened on the same driver (admission + REAL execution). */
@@ -312,7 +319,7 @@ export async function openTrustedChatServices(
   const admission = stores.admission;
   const ledger = new SqliteRunLedgerPort(driver, { now: () => new Date(now()) });
   const messages = new SessionModelMessages(
-    new SqliteSessionMessageEvidenceSource(driver, stores.runs),
+    new SqlSessionMessageEvidenceSource(sqliteEngine(driver)),
     ledger,
     stores.sessions
   );
@@ -517,6 +524,7 @@ export async function openTrustedChatServices(
             driver,
             stores,
             ledger,
+            engine: sqliteEngine(driver),
             tools,
             target: toolTarget,
             instructions: resolver,
@@ -715,7 +723,7 @@ export async function openTrustedChatServices(
         deliver: async (...args) => (harness ? harness.orchestrator.deliver(...args) : false)
       }
     }),
-    runFacts: createSqliteRunFactsPort({
+    runFacts: createLedgerRunFactsPort({
       runs: stores.runs,
       ledger,
       approvals: {
@@ -1152,7 +1160,7 @@ export async function openTrustedChatServices(
       ...buildTrustedControlEntries({
         resolveOwner,
         stores: () => stores,
-        now,
+        permissions,
         runtime: async () => {
           await resolveAgent();
           return harness;
@@ -1188,23 +1196,13 @@ function failInvalid(detail: string): never {
   throw new TrustedEntryFailure('trusted_payload_invalid', detail);
 }
 
-const TOKEN_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/u;
 const SESSION_ID_PATTERN = /^[0-9a-f][0-9a-f-]{7,63}$/u;
-const TEXT_MAX = 100_000;
 
 /** null and absent mean the same thing for every optional field (3-layer rule). */
 function optionalString(payload: Record<string, unknown>, key: string): string | undefined {
   const value = payload[key];
   if (value === null || value === undefined) return undefined;
   if (typeof value !== 'string') failInvalid(`${key} must be a string when present`);
-  return value;
-}
-
-function requireToken(payload: Record<string, unknown>, key: string): string {
-  const value = optionalString(payload, key);
-  if (value === undefined || !TOKEN_PATTERN.test(value)) {
-    failInvalid(`${key} is required and must be a bounded token string`);
-  }
   return value;
 }
 
@@ -1258,18 +1256,40 @@ export function buildTrustedChatEntries(
     };
   };
 
-  const sessionDraftCreate: TrustedEntryHandler = async (payload) => {
-    if (payload !== null && payload !== undefined) {
-      failInvalid('session.draft.create takes no payload');
-    }
-    const { tenantId, actor } = await requireActor();
-    const draft = await services().service.createDraft(tenantId, actor);
-    return {
-      draftId: draft.draftId,
-      submissionToken: draft.submissionToken,
-      expiresAt: draft.expiresAt
-    };
-  };
+  const inputRoute = (
+    route: HostRoute<SessionInputRouteContext>,
+    payload: z.ZodType<Record<string, unknown>>
+  ) =>
+    trustedRouteEntry<SessionInputRouteContext>(route, {
+      payload,
+      invalid: refused(new RouteError(400, 'invalid_request', '请求不合法。')),
+      failure(error) {
+        throw error;
+      },
+      async context() {
+        const owner = await resolveOwner();
+        if (!owner?.scope)
+          throw new RouteError(401, 'AUTHENTICATION_REQUIRED', '需要登录后使用会话。');
+        const { tenantId, actor } = await requireActor();
+        // The service holds this host's Sessions application authority.
+        return { tenantId, actor, service: services().service, sending: (task) => task() };
+      }
+    });
+  const sessionDraftCreate = inputRoute(
+    createSessionDraftRoute,
+    z
+      .null()
+      .optional()
+      .transform(() => ({}))
+  );
+  const sessionSubmissionStatus = inputRoute(
+    sessionSubmissionStatusRoute,
+    z.strictObject({ token: z.string().min(1) })
+  );
+  const sessionControl = inputRoute(
+    sessionControlRoute,
+    z.looseObject({ sessionId: z.string().min(1) })
+  );
 
   const sessionInputSubmit: TrustedEntryHandler = async (raw) => {
     if (!isObject(raw)) failInvalid('session.input.submit requires an object payload');
@@ -1354,131 +1374,6 @@ export function buildTrustedChatEntries(
       disposition: result.disposition,
       cursor: result.cursor,
       replayed: result.replayed
-    };
-  };
-
-  const sessionSubmissionStatus: TrustedEntryHandler = async (raw) => {
-    if (!isObject(raw)) failInvalid('session.submission.status requires { token }');
-    for (const key of Object.keys(raw)) {
-      if (key !== 'token') failInvalid('session.submission.status accepts only a token field');
-    }
-    const token = requireToken(raw, 'token');
-    const { tenantId, userId } = await requireActor();
-    return services().service.submissionStatus(tenantId, userId, token);
-  };
-
-  const sessionControl: TrustedEntryHandler = async (raw) => {
-    if (!isObject(raw)) failInvalid('session.control requires an object payload');
-    const allowed = [
-      'sessionId',
-      'controlToken',
-      'action',
-      'expectedControlRevision',
-      'inputId',
-      'targetRunId',
-      'text',
-      'scope',
-      'beforeInputId'
-    ];
-    for (const key of Object.keys(raw)) {
-      if (!allowed.includes(key)) {
-        failInvalid(
-          'session.control accepts only sessionId/controlToken/action/expectedControlRevision/inputId/targetRunId/text/scope/beforeInputId'
-        );
-      }
-    }
-    const sessionId = optionalSessionId(raw);
-    if (sessionId === undefined) failInvalid('session.control requires sessionId');
-    const controlToken = requireToken(raw, 'controlToken');
-    const action = optionalString(raw, 'action');
-    if (
-      action === undefined ||
-      ![
-        'stop',
-        'continue',
-        'cancel_queued',
-        'edit_queued',
-        'steer_queued',
-        'send_queued',
-        'reorder_queued'
-      ].includes(action)
-    ) {
-      failInvalid(
-        'session.control action must be stop, continue, cancel_queued, edit_queued, steer_queued, send_queued or reorder_queued'
-      );
-    }
-    const expectedControlRevision = raw['expectedControlRevision'];
-    if (
-      expectedControlRevision !== undefined &&
-      expectedControlRevision !== null &&
-      (!Number.isSafeInteger(expectedControlRevision) || (expectedControlRevision as number) < 0)
-    ) {
-      failInvalid('session.control expectedControlRevision must be a non-negative integer');
-    }
-    const inputId = optionalString(raw, 'inputId');
-    if (inputId !== undefined && !TOKEN_PATTERN.test(inputId)) {
-      failInvalid('session.control inputId must be a bounded id string');
-    }
-    const targetRunId = optionalString(raw, 'targetRunId');
-    if (
-      action === 'steer_queued' &&
-      (!targetRunId ||
-        !TOKEN_PATTERN.test(targetRunId) ||
-        !inputId ||
-        expectedControlRevision == null)
-    )
-      failInvalid(
-        'session.control steer_queued requires inputId, targetRunId and expectedControlRevision'
-      );
-    const text = optionalString(raw, 'text');
-    if (text !== undefined && (text.trim().length === 0 || text.length > TEXT_MAX)) {
-      failInvalid('session.control text must be 1..100000 characters when present');
-    }
-    const scope = optionalString(raw, 'scope');
-    if (scope !== undefined && scope !== 'session' && scope !== 'run') {
-      failInvalid('session.control scope must be session or run');
-    }
-    if (['cancel_queued', 'edit_queued'].includes(action!) && inputId === undefined) {
-      failInvalid('session.control requires inputId for cancel_queued/edit_queued');
-    }
-    if (action === 'edit_queued' && text === undefined) {
-      failInvalid('session.control requires text for edit_queued');
-    }
-    if (
-      (action === 'send_queued' || action === 'reorder_queued') &&
-      (!inputId || expectedControlRevision == null)
-    )
-      failInvalid(`session.control ${action} requires inputId and expectedControlRevision`);
-    // Omitted or null both mean the end of the queue.
-    const beforeInputId = optionalString(raw, 'beforeInputId');
-    if (
-      action === 'reorder_queued' &&
-      beforeInputId !== undefined &&
-      !TOKEN_PATTERN.test(beforeInputId)
-    )
-      failInvalid('session.control beforeInputId must be a bounded id string or null');
-    const { tenantId, actor } = await requireActor();
-    const result = await services().service.control({ tenantId }, actor, sessionId, {
-      controlToken,
-      action: action as Parameters<SessionService['control']>[3]['action'],
-      ...(expectedControlRevision !== undefined && expectedControlRevision !== null
-        ? { expectedControlRevision: expectedControlRevision as number }
-        : {}),
-      ...(inputId ? { inputId } : {}),
-      ...(targetRunId ? { targetRunId } : {}),
-      ...(text ? { text } : {}),
-      ...(action === 'reorder_queued' ? { beforeInputId: beforeInputId ?? null } : {}),
-      ...(scope ? { scope: scope as 'session' | 'run' } : {})
-    });
-    if (!result.ok) {
-      return { ok: false, code: result.code, status: result.status, message: result.message };
-    }
-    return {
-      ok: true,
-      outcome: result.outcome,
-      runId: result.runId,
-      controlRevision: result.controlRevision,
-      stopEpoch: result.stopEpoch
     };
   };
 

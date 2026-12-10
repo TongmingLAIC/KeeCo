@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { ArtifactService, FsBlobStore, PgArtifactMetaStore } from '@keeco/artifacts';
+import { ArtifactService, FsBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
 import { PgRunStore } from '@keeco/agent-runtime';
 import {
   compositionArtifactVerifier,
@@ -14,11 +14,11 @@ import {
   executionCompositionScope,
   firstPartyClosure,
   lockProfile,
-  PgCompositionPublicationStore,
+  SqlCompositionPublicationStore,
   resolveProfile,
   workerCapabilityBundle
 } from '@keeco/plugins';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import { trustedWorkerModules } from '../apps/cli/src/trusted-worker-modules.js';
 
 /** B01 test seam: minimal config for the module table; no runtime reads. */
@@ -63,10 +63,12 @@ it.skipIf(!existsSync(configPath))(
     const pool = createPool(config.database, () => undefined);
     await migrate(pool, resolve('migrations'), schema);
     const artifacts = new ArtifactService(
-      new PgArtifactMetaStore(pool),
+      new SqlArtifactMetaStore(postgresEngine(pool), postgresIsolatedEngine(pool)),
       new FsBlobStore(config.artifacts.directory)
     );
-    const publications = new PgCompositionPublicationStore(pool);
+    const publications = new SqlCompositionPublicationStore(
+      postgresEngine(pool, { detached: true })
+    );
     const module = (
       await trustedWorkerModules({
         config: configOfWorkerTest(),

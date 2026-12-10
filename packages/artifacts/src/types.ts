@@ -26,6 +26,12 @@ export class ArtifactError extends Error {
   }
 }
 
+export class ArtifactUploadCapacityError extends ArtifactError {
+  constructor() {
+    super('artifact_invalid', 'Artifact storage or upload capacity exceeded');
+  }
+}
+
 export interface ArtifactRecord {
   id: string;
   tenantId: string;

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
-import { SqliteCredentialStore } from '@keeco/credentials';
+import { openSqliteCredentialStore } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { ConnectionsService } from '@keeco/connections';
 import {
@@ -15,7 +15,7 @@ import {
   caldavProviders,
   type CaldavProvider
 } from '@keeco/plugins/tencent-meeting';
-import { createAgendaService, createSqliteAgendaStore } from '@keeco/plugins/agenda';
+import { createAgendaService, openSqliteAgendaStore } from '@keeco/plugins/agenda';
 import { parseCaldavEvents } from '../packages/plugins/src/modules/tencent-meeting/caldav-events.js';
 import { caldavFixture } from './fixtures/agenda-caldav.js';
 
@@ -28,7 +28,7 @@ async function world(provider: CaldavProvider = 'tencent-meeting') {
   clean.push(() => rm(directory, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(directory, 'calendar.sqlite'));
   clean.push(() => db.close());
-  const store = await SqliteCredentialStore.open(
+  const store = await openSqliteCredentialStore(
     db,
     new SecretsBox({ masterKey: generateMasterKey() })
   );
@@ -49,7 +49,7 @@ async function world(provider: CaldavProvider = 'tencent-meeting') {
     { store, connections, actor: async () => ({ ...actor, ownerId: current }) },
     provider
   );
-  const agendaStore = await createSqliteAgendaStore(db);
+  const agendaStore = await openSqliteAgendaStore(db);
   const agenda = createAgendaService({
     store: agendaStore,
     tencentMeeting: auth,

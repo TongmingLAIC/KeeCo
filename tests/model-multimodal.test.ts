@@ -509,6 +509,83 @@ it('normal-agent media operations recheck owned multipart input and persist bina
   expect(call).toHaveBeenCalledTimes(1);
 });
 
+it('stores Seed-Audio tracks, subtitles and a finished video as owned attachments', async () => {
+  const { createModelMediaOperation } = await import('@keeco/plugins/model-routing');
+  const f = await fixture();
+  const audioUrl = 'https://provider.example.test/audio.wav?signature=test-audio';
+  const videoUrl = 'https://provider.example.test/video.mp4?signature=test-video';
+  const subtitleUrl = 'https://provider.example.test/subtitles.srt?signature=test-subtitles';
+  const generated = Buffer.from('media-output');
+  const call = vi.fn<NativeModelCall>(async (input) => {
+    await input.request.validateInput?.(input.request.signal);
+    return {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+      body: Response.json({
+        content: {
+          audios: [{ url: audioUrl }],
+          subtitles: [{ url: subtitleUrl, format: 'srt' }],
+          video_url: videoUrl
+        },
+        output_format: 'wav'
+      }).body!
+    };
+  });
+  const readOutput = vi.fn(async () => ({
+    bytes: generated,
+    mediaType: 'application/octet-stream'
+  }));
+  const operation = createModelMediaOperation(
+    call,
+    f.attachments,
+    documentModelMediaReader(f.attachments),
+    documentModelOutputWriter(f.attachments),
+    undefined,
+    undefined,
+    readOutput
+  );
+  const run = {
+    input: { principal: { tenantId: 'tenant', subject: { kind: 'user', id: 'alice' } } }
+  } as never;
+  const result = await operation(run, {
+    model: 'seed-audio',
+    protocol: 'ark.audio.generations',
+    parameters: { prompt: '配音', include: ['subtitles.srt', 'video_url'] },
+    files: [{ field: 'reference_image', ...f.source }]
+  });
+  expect(call.mock.calls[0]?.[0].request.body).toMatchObject({
+    content: [
+      { type: 'text', text: '配音' },
+      {
+        type: 'image_url',
+        role: 'reference_image',
+        image_url: { url: `data:image/png;base64,${f.bytes.toString('base64')}` }
+      }
+    ]
+  });
+  expect(readOutput.mock.calls.map((args: unknown[]) => args[0])).toEqual([
+    audioUrl,
+    subtitleUrl,
+    videoUrl
+  ]);
+  const parts = toolMediaParts(result);
+  expect(parts).toMatchObject([
+    {
+      type: 'audio',
+      source: { kind: 'attachment', digest: digest(generated), mediaType: 'audio/wav' }
+    },
+    { type: 'file', name: 'subtitles.srt' },
+    { type: 'video', source: { kind: 'attachment', mediaType: 'video/mp4' } }
+  ]);
+  expect(JSON.stringify(result)).not.toContain('signature=');
+  const attachment = parts[0];
+  if (attachment?.type !== 'audio' || attachment.source.kind !== 'attachment')
+    throw new Error('attachment required');
+  expect(
+    Buffer.from((await f.attachments.read(actor, attachment.source.attachmentId)).content)
+  ).toEqual(generated);
+});
+
 it('preserves failed tool receipts across provider transcript formats', () => {
   const transcript: ModelMessage[] = [
     {

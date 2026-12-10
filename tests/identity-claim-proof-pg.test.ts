@@ -4,8 +4,8 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgAccountClaimProofs } from '@keeco/identity';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { AccountClaimProofs } from '@keeco/identity';
 
 type Pool = ReturnType<typeof createPool>;
 
@@ -108,7 +108,7 @@ describePg('data: identity claim proof principal entry on the PG authority', () 
     await seedUser(pool, userId, tenantId);
     await seedAccount(pool, accountId);
     await seedMembership(pool, userId, accountId, tenantId);
-    const proofs = new PgAccountClaimProofs(pool);
+    const proofs = new AccountClaimProofs(postgresEngine(pool, { detached: true }));
     const verdict = await proofs.verifySameHumanForPrincipal({
       tenantId,
       principal: { type: 'account', id: accountId },
@@ -139,7 +139,7 @@ describePg('data: identity claim proof principal entry on the PG authority', () 
 
   it('denies principals whose account facts do not hold up — unknown, disabled, unlinked, foreign tenant', async () => {
     const { pool } = await world();
-    const proofs = new PgAccountClaimProofs(pool);
+    const proofs = new AccountClaimProofs(postgresEngine(pool, { detached: true }));
     const tenantId = 't2';
     const otherTenant = 't2-other';
     await seedTenant(pool, tenantId);
@@ -198,7 +198,7 @@ describePg('data: identity claim proof principal entry on the PG authority', () 
     await seedUser(pool, 'u3', tenantId);
     await seedAccount(pool, ACCOUNT(5));
     await seedMembership(pool, 'u3', ACCOUNT(5), tenantId);
-    const proofs = new PgAccountClaimProofs(pool);
+    const proofs = new AccountClaimProofs(postgresEngine(pool, { detached: true }));
 
     expect(
       await proofs.verifySameHumanForPrincipal({

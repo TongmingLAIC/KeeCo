@@ -138,7 +138,7 @@ describe('replaceable Office history strategy', () => {
     ];
     const query = vi.fn(async () => ({
       rowCount: 1,
-      rows: [{ document_references: restricted as unknown }]
+      rows: [{ ceiling: JSON.stringify({ documentReferences: restricted }) as unknown }]
     }));
     const readRevisionMetadata = vi.fn(async () => ({
       actor: { tenantId: 'tenant', userId: 'owner' },
@@ -152,7 +152,7 @@ describe('replaceable Office history strategy', () => {
     });
     expect(await authorize(f.run, [f.evidence])).toEqual(['unsupported']);
     expect(readRevisionMetadata).not.toHaveBeenCalled();
-    query.mockResolvedValueOnce({ rowCount: 1, rows: [{ document_references: null }] });
+    query.mockResolvedValueOnce({ rowCount: 1, rows: [{ ceiling: null }] });
     expect(await authorize(f.run, [f.evidence])).toEqual([false]);
     expect(readRevisionMetadata).toHaveBeenCalledTimes(1);
   });
@@ -161,7 +161,7 @@ describe('replaceable Office history strategy', () => {
     const f = await evidenceFixture();
     const query = vi.fn(async () => ({
       rowCount: 1,
-      rows: [{ document_references: null as unknown }]
+      rows: [{ ceiling: null as unknown }]
     }));
     const readRevisionMetadata = vi.fn(async () => ({
       actor: { tenantId: 'tenant', userId: 'owner' },
@@ -176,9 +176,13 @@ describe('replaceable Office history strategy', () => {
     expect(await authorize(f.run, [f.evidence])).toEqual([true]);
     expect(query).toHaveBeenCalledWith(expect.stringContaining('WITH RECURSIVE lineage'), [
       'current',
-      'owner',
       'tenant',
-      'workspace'
+      'tenant',
+      'owner',
+      'current',
+      'tenant',
+      'workspace',
+      'owner'
     ]);
     expect(readRevisionMetadata).toHaveBeenCalledWith(
       { tenantId: 'tenant', userId: 'owner' },

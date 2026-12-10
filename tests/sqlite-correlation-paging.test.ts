@@ -55,25 +55,25 @@ it('recovers a long Run through finite result batches while preserving every dur
 });
 
 it('reads complete ordered event intervals beyond the result budget without importing later appends', async () => {
-  const { readSqliteRuntimeEvents } =
-    await import('../packages/plugin-platform/src/sqlite-runtime-events.js');
+  const { readSessionEvents } = await import('../packages/plugin-platform/src/session-log.js');
   const directory = await mkdtemp(join(tmpdir(), 'keeco-office-events-'));
   const db = await SqliteDatabase.open(join(directory, 'events.sqlite'));
   try {
     await db.query(
-      'CREATE TABLE runtime_session_events (session_id TEXT, seq INTEGER, event TEXT, PRIMARY KEY(session_id,seq))'
+      'CREATE TABLE agent_session_events (runtime_session_id TEXT, seq INTEGER, event TEXT, PRIMARY KEY(runtime_session_id,seq))'
     );
     for (let seq = 0; seq < 20; seq++)
-      await db.query('INSERT INTO runtime_session_events VALUES (?, ?, ?)', [
+      await db.query('INSERT INTO agent_session_events VALUES (?, ?, ?)', [
         'session',
         seq,
         JSON.stringify({ seq, data: 'x'.repeat(900 * 1024) })
       ]);
-    const rows = await readSqliteRuntimeEvents(db, 'session', 0, 19);
-    expect(rows.map((row) => JSON.parse(row.event).seq)).toEqual(
+    const read = (from: number, to: number) =>
+      readSessionEvents((sql, params) => db.query(sql, [...params]), 'session', from, to);
+    expect((await read(0, 19)).map((event) => event.seq)).toEqual(
       Array.from({ length: 19 }, (_, i) => i)
     );
-    expect(await readSqliteRuntimeEvents(db, 'session', 5, 5)).toEqual([]);
+    expect(await read(5, 5)).toEqual([]);
   } finally {
     await db.close();
     await rm(directory, { recursive: true, force: true });

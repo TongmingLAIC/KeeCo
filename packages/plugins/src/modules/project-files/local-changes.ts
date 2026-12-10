@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import { watch } from 'chokidar';
 import { ProjectError, type ProjectActor } from '../sessions/index.js';
 import type { LocalProjectFolders } from '../projects/local-folders.js';
-import { localGitMetadata } from '../projects/local-git-metadata.js';
+import { gitNullDevice, localGitMetadata } from '../projects/local-git-metadata.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -26,7 +26,7 @@ const GIT_SAFE_ARGS = [
   '-c',
   'core.untrackedCache=false',
   '-c',
-  `core.hooksPath=${process.platform === 'win32' ? 'NUL' : '/dev/null'}`
+  `core.hooksPath=${gitNullDevice}`
 ] as const;
 
 const gitSafeEnv = (): NodeJS.ProcessEnv => ({
@@ -34,7 +34,7 @@ const gitSafeEnv = (): NodeJS.ProcessEnv => ({
   SystemRoot: process.env.SystemRoot,
   HOME: homedir(),
   GIT_CONFIG_NOSYSTEM: '1',
-  GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
+  GIT_CONFIG_GLOBAL: gitNullDevice,
   GIT_TERMINAL_PROMPT: '0'
 });
 

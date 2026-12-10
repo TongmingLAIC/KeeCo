@@ -1,7 +1,7 @@
 /**
  * US11 inbound peer-protocol entry (migration map §2): 对端任务作为 Session
  * 的 child Run + 参与者事实. Three describes: (1) the projection over the
- * REAL PgSessionStore/PgSessionAdmission twins and REAL agent_runs rows —
+ * REAL SqlSessionStore/PgSessionAdmission twins and REAL agent_runs rows —
  * conversation-key convergence, parentless child discipline (a peer task
  * never touches the live-mainline slot), participant facts, replay
  * idempotency, honest run_already_bound; (2) the REAL A2A inbound server
@@ -24,7 +24,7 @@ import { loadConfig } from '@keeco/config';
 import type { Pool } from 'pg';
 import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { PgSessionAdmission, PgSessionStore } from '@keeco/session';
+import { PgSessionAdmission, pgSessionStore, type SqlSessionStore } from '@keeco/session';
 import { Context } from '@keeco/cordis';
 import { Role } from '@a2a-js/sdk';
 import type { SendMessageRequest } from '@a2a-js/sdk';
@@ -79,14 +79,14 @@ async function freshSchema(): Promise<Pool> {
 
 interface Harness {
   pool: Pool;
-  store: PgSessionStore;
+  store: SqlSessionStore;
   admission: PgSessionAdmission;
   projection: SessionA2AProjection;
 }
 
 async function harness(): Promise<Harness> {
   const pool = await freshSchema();
-  const store = new PgSessionStore(pool);
+  const store = pgSessionStore(pool);
   const admission = new PgSessionAdmission(pool);
   return { pool, store, admission, projection: new SessionA2AProjection({ store, admission }) };
 }

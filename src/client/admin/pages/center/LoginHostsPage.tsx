@@ -3,27 +3,32 @@ import {
   Alert,
   App,
   Button,
+  ContentState,
   CopyButton,
   Form,
   Grid,
   Input,
   Modal,
   Pagination,
-  ProductStatus,
   Spin,
   Table,
   Tag,
+  Tooltip,
   type TableColumnsType
 } from '@keeco/components/basic';
 import { ProPageContainer } from '@keeco/components/advanced';
+import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
+import { Globe, Plus, RefreshCw } from 'lucide-react';
 import { tableShowSizeChanger } from '@keeco/components/advanced/DataTable';
 import { ApiError, type LoginHost } from '@keeco/shared/api';
 import { useCreateLoginHost, useLoginHosts } from '@keeco/shared/hooks';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { useId, useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useTranslation } from 'react-i18next';
 import { LoginHostBasicDrawer } from './LoginHostBasicDrawer';
 import { LoginHostOAuthDrawer } from './LoginHostOAuthDrawer';
+import { UNSUPPORTED_REASON } from './loginHostForm';
 import './LoginHostsPage.css';
 
 interface CreateHostForm {
@@ -56,20 +61,45 @@ export default function LoginHostsPage() {
   if (query.error?.status === 401 || query.error?.status === 403) {
     return (
       <ProPageContainer surface="admin" className="login-hosts-page">
-        <Alert
-          type="error"
-          showIcon
-          title={t('loginHostsPage.deniedTitle')}
-          action={<Button onClick={() => void query.refetch()}>{interfaceCopy('重试')}</Button>}
-        />
+        <div className="login-hosts-section">
+          <LoginHostsHeader />
+          <PagePanel>
+            <ContentState
+              tone="warning"
+              title={t('loginHostsPage.deniedTitle')}
+              description="当前账号没有管理登录域名的权限。权限调整后可重新读取。"
+              actions={
+                <Button onClick={() => void query.refetch()}>{interfaceCopy('重试')}</Button>
+              }
+            />
+          </PagePanel>
+        </div>
       </ProPageContainer>
     );
   }
   return <LoginHostsDirectory query={query} />;
 }
 
+function LoginHostsHeader({
+  actions,
+  primaryAction
+}: {
+  actions?: ReactNode;
+  primaryAction?: ReactNode;
+}) {
+  const { t } = useTranslation();
+  return (
+    <PageHeader
+      title={t('loginHostsPage.title')}
+      description="管理登录域名，以及每个域名可用的登录方式与第三方登录配置。"
+      actions={actions}
+      primaryAction={primaryAction}
+    />
+  );
+}
+
 function LoginHostsDirectory({ query }: { query: ReturnType<typeof useLoginHosts> }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { message } = App.useApp();
   const createFormId = useId();
   const [createForm] = Form.useForm<CreateHostForm>();
@@ -96,13 +126,20 @@ function LoginHostsDirectory({ query }: { query: ReturnType<typeof useLoginHosts
   const visibleHosts = sortedHosts.slice((page - 1) * pageSize, page * pageSize);
   const duplicateMessage = t('loginHostsPage.duplicate');
   const hostHint = t('loginHostsPage.hostnameHelp');
+  const openCreate = () => {
+    setCreateError('');
+    setCreateOpen(true);
+  };
   const emptyState = (
-    <ProductStatus
-      domain="load"
-      value="empty"
-      layout="section"
+    <ContentState
+      icon={<Globe size={32} aria-hidden />}
       title={t('loginHostsPage.emptyTitle')}
       description={t('loginHostsPage.emptyDescription')}
+      actions={
+        <Button type="primary" icon={<Plus size={16} aria-hidden />} onClick={openCreate}>
+          {t('loginHostsPage.create')}
+        </Button>
+      }
     />
   );
 
@@ -158,7 +195,13 @@ function LoginHostsDirectory({ query }: { query: ReturnType<typeof useLoginHosts
     return (
       <div className="login-hosts-cell">
         <strong>{host.displayName}</strong>
-        {host.isDefault && <Tag color="blue">{t('loginHostsPage.defaultHost')}</Tag>}
+        {host.isDefault && (
+          <Tooltip title="登录时按访问域名精确匹配，未登记的域名不会套用默认域名的设置">
+            <Tag variant="filled" color="processing">
+              {t('loginHostsPage.defaultHost')}
+            </Tag>
+          </Tooltip>
+        )}
       </div>
     );
   }
@@ -175,24 +218,53 @@ function LoginHostsDirectory({ query }: { query: ReturnType<typeof useLoginHosts
     );
   }
   function methods(host: LoginHost) {
-    const labels = [
-      host.passwordEnabled && t('loginHostsPage.methodPassword'),
+    const supported = [
+      host.passwordEnabled && { label: t('loginHostsPage.methodPassword'), pending: false },
+      host.feishuEnabled && {
+        label: t('loginHostsPage.methodFeishu'),
+        pending: !host.feishuOAuthReady
+      }
+    ].filter((item): item is { label: string; pending: boolean } => Boolean(item));
+    const unsupported = [
       host.emailOtpEnabled && t('loginHostsPage.methodEmailOtp'),
-      host.feishuEnabled && t('loginHostsPage.methodFeishu'),
       host.dingtalkEnabled && t('loginHostsPage.methodDingtalk'),
       host.wecomEnabled && t('loginHostsPage.methodWecom')
     ].filter((label): label is string => typeof label === 'string');
-    return labels.length
-      ? new Intl.ListFormat(i18n.language, { type: 'unit' }).format(labels)
-      : t('loginHostsPage.noMethods');
+    if (!supported.length && !unsupported.length)
+      return <span className="login-hosts-muted">{t('loginHostsPage.noMethods')}</span>;
+    return (
+      <span className="login-hosts-methods">
+        {supported.map(({ label, pending }) =>
+          pending ? (
+            <Tooltip key={label} title="已启用但尚未完成飞书应用配置，用户暂时无法使用此方式登录">
+              <Tag variant="filled" color="warning">
+                {label} · 待配置
+              </Tag>
+            </Tooltip>
+          ) : (
+            <Tag key={label} variant="filled">
+              {label}
+            </Tag>
+          )
+        )}
+        {unsupported.map((label) => (
+          <Tooltip key={label} title={`${UNSUPPORTED_REASON}，登录页不会提供此方式`}>
+            <Tag variant="filled" className="login-hosts-unsupported">
+              {label} · 暂不支持
+            </Tag>
+          </Tooltip>
+        ))}
+        {!supported.length && <span className="login-hosts-muted">无可用登录方式</span>}
+      </span>
+    );
   }
   function actions(host: LoginHost) {
     return (
       <div className="login-hosts-cell">
-        <Button color="primary" onClick={() => setBasicHost(host)}>
+        <Button type="text" onClick={() => setBasicHost(host)}>
           {t('loginHostsPage.basicInfoAction')}
         </Button>
-        <Button color="primary" onClick={() => setOAuthHost(host)}>
+        <Button type="text" onClick={() => setOAuthHost(host)}>
           {t('loginHostsPage.oauthAction')}
         </Button>
       </div>
@@ -216,85 +288,103 @@ function LoginHostsDirectory({ query }: { query: ReturnType<typeof useLoginHosts
     { title: interfaceCopy('操作'), key: 'actions', render: (_, host) => actions(host) }
   ];
 
+  const loaded = Boolean(query.data);
   return (
     <ProPageContainer surface="admin" className="login-hosts-page">
       <div className="login-hosts-section">
-        <header className="login-hosts-header">
-          <h2>{t('loginHostsPage.listTitle')}</h2>
-          <div className="login-hosts-cell">
+        <LoginHostsHeader
+          actions={
             <Button
-              color="primary"
+              aria-label="刷新域名列表"
+              title={interfaceCopy('刷新')}
+              icon={<RefreshCw size={16} aria-hidden />}
               loading={query.isFetching && !query.isLoading}
               onClick={() => void query.refetch()}
-            >
-              {interfaceCopy('刷新')}
-            </Button>
-            <Button
-              type="primary"
-              disabled={query.isLoading || (!query.data && query.isError)}
-              onClick={() => {
-                setCreateError('');
-                setCreateOpen(true);
-              }}
-            >
-              {t('loginHostsPage.create')}
-            </Button>
-          </div>
-        </header>
-        {query.isError && (
-          <Alert
-            type="error"
-            showIcon
-            title={t('loginHostsPage.loadError')}
-            description={t('loginHostsPage.loadErrorDescription')}
-            action={<Button onClick={() => void query.refetch()}>{interfaceCopy('重试')}</Button>}
-          />
-        )}
-        {(query.data || !query.isError) && (
-          <>
-            {screens.md ? (
-              <Table<LoginHost>
-                rowKey="id"
-                columns={columns}
-                size="small"
-                dataSource={visibleHosts}
-                rowClassName="login-hosts-row"
-                loading={query.isLoading}
-                pagination={false}
-                tableLayout="fixed"
-                locale={{ emptyText: emptyState }}
-              />
-            ) : (
-              <Spin spinning={query.isLoading}>
-                {visibleHosts.map((host) => (
-                  <article key={host.id} className="login-hosts-mobile-row">
-                    {hostName(host)}
-                    {domain(host)}
-                    <div>
-                      {methodTitle} · {methods(host)}
-                    </div>
-                    {actions(host)}
-                  </article>
-                ))}
-                {!visibleHosts.length && !query.isLoading && emptyState}
-              </Spin>
-            )}
-            <footer className="login-hosts-pagination">
-              <span>{t('loginHostsPage.hostCount', { count: sortedHosts.length })}</span>
-              <Pagination
-                current={page}
-                pageSize={pageSize}
-                total={sortedHosts.length}
-                showSizeChanger={tableShowSizeChanger(Boolean(screens.md))}
-                simple={screens.md ? false : { readOnly: true }}
-                onChange={(next, size) => {
-                  setCurrent(size === pageSize ? next : 1);
-                  setPageSize(size);
-                }}
-              />
-            </footer>
-          </>
-        )}
+            />
+          }
+          primaryAction={
+            sortedHosts.length > 0 && (
+              <Button type="primary" icon={<Plus size={16} aria-hidden />} onClick={openCreate}>
+                {t('loginHostsPage.create')}
+              </Button>
+            )
+          }
+        />
+        <PagePanel
+          flush
+          title={t('loginHostsPage.listTitle')}
+          description="用户访问的域名决定可用的登录方式；当前版本支持密码和飞书登录。"
+          className="login-hosts-panel"
+        >
+          {query.isError && loaded && (
+            <StatusNotice as="div" tone="error" className="login-hosts-panel-notice" role="alert">
+              {t('loginHostsPage.loadError')}，当前显示上次结果。
+              <Button type="link" size="small" onClick={() => void query.refetch()}>
+                {interfaceCopy('重试')}
+              </Button>
+            </StatusNotice>
+          )}
+          {query.isError && !loaded ? (
+            <ContentState
+              tone="error"
+              title={t('loginHostsPage.loadError')}
+              description={t('loginHostsPage.loadErrorDescription')}
+              actions={
+                <Button onClick={() => void query.refetch()}>{interfaceCopy('重试')}</Button>
+              }
+            />
+          ) : !query.isLoading && sortedHosts.length === 0 ? (
+            emptyState
+          ) : (
+            <>
+              {screens.md ? (
+                <Table<LoginHost>
+                  rowKey="id"
+                  columns={columns}
+                  dataSource={visibleHosts}
+                  rowClassName="login-hosts-row"
+                  loading={query.isLoading}
+                  pagination={false}
+                  tableLayout="fixed"
+                  locale={{ emptyText: ' ' }}
+                  onRow={(host) => ({
+                    onClick: (event) => {
+                      if ((event.target as HTMLElement).closest('a,button')) return;
+                      setBasicHost(host);
+                    }
+                  })}
+                />
+              ) : (
+                <Spin spinning={query.isLoading}>
+                  {visibleHosts.map((host) => (
+                    <article key={host.id} className="login-hosts-mobile-row">
+                      {hostName(host)}
+                      {domain(host)}
+                      <div>{methods(host)}</div>
+                      {actions(host)}
+                    </article>
+                  ))}
+                </Spin>
+              )}
+              <footer className="login-hosts-pagination">
+                <span>{t('loginHostsPage.hostCount', { count: sortedHosts.length })}</span>
+                {sortedHosts.length > pageSize || pageSize !== 10 ? (
+                  <Pagination
+                    current={page}
+                    pageSize={pageSize}
+                    total={sortedHosts.length}
+                    showSizeChanger={tableShowSizeChanger(Boolean(screens.md))}
+                    simple={screens.md ? false : { readOnly: true }}
+                    onChange={(next, size) => {
+                      setCurrent(size === pageSize ? next : 1);
+                      setPageSize(size);
+                    }}
+                  />
+                ) : null}
+              </footer>
+            </>
+          )}
+        </PagePanel>
       </div>
       <Modal
         title={t('loginHostsPage.create')}
@@ -358,6 +448,7 @@ function LoginHostsDirectory({ query }: { query: ReturnType<typeof useLoginHosts
       <LoginHostBasicDrawer
         host={basicHost}
         currentDefaultHostname={sortedHosts.find((item) => item.isDefault)?.hostname}
+        onOpenOAuth={setOAuthHost}
         onClose={() => setBasicHost(null)}
       />
       <LoginHostOAuthDrawer host={oauthHost} onClose={() => setOAuthHost(null)} />

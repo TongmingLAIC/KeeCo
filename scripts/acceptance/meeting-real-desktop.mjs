@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { WebSocketServer } from 'ws';
 import { DatabaseSync } from 'node:sqlite';
+import { resolvePersonalDataRoot } from '@keeco/storage/dataroot';
 import { _electron } from 'playwright';
 import { createServer as createViteServer } from 'vite';
 import { electronBinary } from '../lib/electron-binary.mjs';
@@ -84,7 +85,7 @@ async function meeting() {
   return m;
 }
 function operationEvidence(sessionId) {
-  const db = new DatabaseSync(join(data, 'data/keeco.sqlite3'), { readOnly: true });
+  const db = new DatabaseSync(resolvePersonalDataRoot(data).databaseFile, { readOnly: true });
   try {
     return {
       inputs: db
@@ -1277,7 +1278,7 @@ acceptance: try {
       withdrawn: true
     };
   }
-  const database = new DatabaseSync(join(data, 'data/keeco.sqlite3'), { readOnly: true });
+  const database = new DatabaseSync(resolvePersonalDataRoot(data).databaseFile, { readOnly: true });
   try {
     const compact = JSON.parse(
       database.prepare('SELECT body FROM session_meetings WHERE session_id=?').get(ended.sessionId)
@@ -1488,7 +1489,7 @@ acceptance: try {
     ).slice(-12000);
     if (meetingPath) report.failedMeeting = await api(meetingPath).catch(() => null);
     try {
-      const db = new DatabaseSync(join(data, 'data/keeco.sqlite3'), { readOnly: true });
+      const db = new DatabaseSync(resolvePersonalDataRoot(data).databaseFile, { readOnly: true });
       try {
         report.failureInputs = db
           .prepare('SELECT id, status, blocked_reason, actor_type FROM session_inputs')

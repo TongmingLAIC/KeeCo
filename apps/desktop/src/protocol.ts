@@ -216,6 +216,7 @@ export const CONTROL_OPS = [
   'vault.put',
   'vault.remove',
   'file.resolve',
+  'file.openManaged',
   'project.choose',
   'meeting.open',
   'agenda.reminders',

@@ -1,3 +1,4 @@
+import { postgresEngine } from '@keeco/storage';
 import { accountWorld, managementCookie } from './helpers/account-world.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -23,8 +24,11 @@ describePg('prometheus query proxy (PostgreSQL + identity)', () => {
   it('answers the honest 503 Prometheus envelope behind the session guard', async () => {
     const { app, accounts, config, pool } = await accountWorld(cleanup, 'api_contract');
     const built = { app };
-    const { IdentityService, PgIdentityStore } = await import('@keeco/identity');
-    const operator = new IdentityService({ store: new PgIdentityStore(pool), tenantId: '' });
+    const { IdentityService, SqlIdentityStore } = await import('@keeco/identity');
+    const operator = new IdentityService({
+      store: new SqlIdentityStore(postgresEngine(pool, { detached: true })),
+      tenantId: ''
+    });
     await operator.createUser({
       email: 'member@example.com',
       displayName: 'Operator',

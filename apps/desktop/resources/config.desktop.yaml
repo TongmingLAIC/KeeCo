@@ -17,7 +17,6 @@ identity:
 # host-control channel (`--host-control`). `null` keeps SecretsBox closed when
 # the keychain is unavailable instead of inventing a key.
 secrets: null
-# The local owner database is stored in <dataRoot>/data/keeco.sqlite3.
 personal:
   # prettier-ignore
   dataRoot: {{dataRoot}}

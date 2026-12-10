@@ -15,7 +15,7 @@ export function registerNativeVideoRoutes(
   options: NativeGatewayOptions
 ) {
   const handler =
-    (action: 'create' | 'list' | 'get' | 'cancel' | 'content') =>
+    (action: 'create' | 'list' | 'get' | 'cancel' | 'content' | 'last-frame') =>
     async (request: FastifyRequest, reply: FastifyReply) => {
       const actor = await requireActor(request, reply);
       if (!actor) return reply;
@@ -72,7 +72,15 @@ export function registerNativeVideoRoutes(
         const id = (request.params as { id: string }).id;
         const item = await gateway.get(actor, id);
         await actor.authorizeModel?.(item.model, 'video.generations');
-        if (action === 'content') return sendVideoContent(request, reply, gateway, actor, id);
+        if (action === 'content' || action === 'last-frame')
+          return sendVideoContent(
+            request,
+            reply,
+            gateway,
+            actor,
+            id,
+            action === 'last-frame' ? action : 'video'
+          );
         return reply.send(action === 'cancel' ? await gateway.cancel(actor, id) : item);
       } catch (error) {
         const known = error as { httpStatus?: number; status?: number; code?: string };
@@ -90,6 +98,7 @@ export function registerNativeVideoRoutes(
   app.get(`${prefix}/videos/:id`, handler('get'));
   app.post(`${prefix}/videos/:id/cancel`, handler('cancel'));
   app.get(`${prefix}/videos/:id/content`, handler('content'));
+  app.get(`${prefix}/videos/:id/last-frame`, handler('last-frame'));
 }
 
 export async function sendVideoContent(
@@ -97,13 +106,14 @@ export async function sendVideoContent(
   reply: FastifyReply,
   gateway: NonNullable<NativeGatewayOptions['videoGateway']>,
   actor: NativeGatewayActor,
-  id: string
+  id: string,
+  kind: 'video' | 'last-frame' = 'video'
 ) {
   const abort = new AbortController();
   const closed = () => abort.abort();
   reply.raw.once('close', closed);
   try {
-    const { record, reader } = await gateway.content(actor, id, abort.signal);
+    const { record, reader } = await gateway.content(actor, id, abort.signal, kind);
     const content = async function* () {
       try {
         for (;;) {
@@ -116,11 +126,15 @@ export async function sendVideoContent(
         reply.raw.removeListener('close', closed);
       }
     };
+    const imageExtension =
+      record.mediaType === 'image/jpeg' ? 'jpg' : record.mediaType.split('/')[1];
+    const filename =
+      kind === 'video' ? `video-${id}.mp4` : `video-${id}-last-frame.${imageExtension}`;
     return reply
       .header('content-type', record.mediaType)
       .header('content-length', record.sizeBytes)
       .header('cache-control', 'private, no-store')
-      .header('content-disposition', `attachment; filename="video-${id}.mp4"`)
+      .header('content-disposition', `attachment; filename="${filename}"`)
       .send(Readable.from(content()));
   } catch (error) {
     reply.raw.removeListener('close', closed);

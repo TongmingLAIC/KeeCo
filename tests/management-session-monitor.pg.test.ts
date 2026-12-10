@@ -4,16 +4,18 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { PgSessionStore } from '@keeco/plugins/sessions';
+import { pgSessionStore, type SqlSessionStore } from '@keeco/plugins/sessions';
 import { registerManagementSessionMonitor } from '../apps/api/dist/management-session-monitor.js';
 import { managementRequestContext } from '../apps/api/dist/management-credentials.js';
+import { gatewaySessionRequests } from '../apps/api/dist/management-session-traces.js';
+import { postgresEngine } from '@keeco/storage';
 import { openMigratedTestPool } from './helpers/bounded-test-database.js';
 
 // Stored execution facts only. This suite never replaces or invokes a model.
 const suite = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 suite('enterprise session monitoring', () => {
   const cleanup: (() => Promise<unknown>)[] = [];
-  let pool: Pool, store: PgSessionStore, app: FastifyInstance;
+  let pool: Pool, store: SqlSessionStore, app: FastifyInstance;
   const tenant = newEntityId(),
     elsewhere = newEntityId(),
     admin = newEntityId(),
@@ -30,7 +32,7 @@ suite('enterprise session monitoring', () => {
       (await loadConfig('.local/test-database.yaml')).database!,
       cleanup
     );
-    store = new PgSessionStore(pool);
+    store = pgSessionStore(pool);
     for (const [id, name] of [
       [admin, '管理员甲'],
       [owner, '成员乙']
@@ -101,7 +103,8 @@ suite('enterprise session monitoring', () => {
       )
     );
     registerManagementSessionMonitor(app, {
-      pool,
+      engine: postgresEngine(pool, { detached: true }),
+      requests: gatewaySessionRequests(pool),
       workspaceId: 'default',
       store,
       permits: async () => permitted

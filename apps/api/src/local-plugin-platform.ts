@@ -3,7 +3,7 @@ import { PackageStore, type RuntimeHostPeer } from '@keeco/harness';
 import {
   BundleHostOwner,
   sqlitePluginArtifactRetainer,
-  SqliteStandardPluginStore,
+  openSqliteStandardPluginStore,
   StandardPluginService,
   trustedServiceArtifactRetainer,
   TrustedServiceOwner,
@@ -28,6 +28,8 @@ import { nativeHostServices } from './cordis-native-services.js';
 import { declaredBundleAccess, type BundleAccessHost } from './declared-bundle-access.js';
 import { localPluginOwner } from './local-plugin-owner.js';
 import { PluginClientAssets } from './plugin-client-assets.js';
+import { mountLocalPluginDirectory } from './local-plugin-directory.js';
+import type { LocalActor } from './app-core.js';
 import { registerPluginMarketRoutes } from './plugin-market.js';
 import {
   registerStandardPluginRoutes,
@@ -49,6 +51,7 @@ export async function openLocalPluginHost(options: {
   connectedMcp?: NonNullable<StandardPluginRoutesOptions['connectedMcp']>;
   skillOrigins?: NonNullable<StandardPluginRoutesOptions['skillOrigins']>;
   database: SqliteDatabase;
+  directory?: { root: string; owner(): Promise<LocalActor | null> };
   artifacts(references: ArtifactReferenceRetainer): ArtifactService;
   authority: StandardAuthority;
   resolveActor(request: FastifyRequest): Promise<StandardActor | null>;
@@ -78,7 +81,7 @@ export async function openLocalPluginHost(options: {
     ): () => void;
   };
 }) {
-  const store = await SqliteStandardPluginStore.open(options.database, (tenantId) =>
+  const store = await openSqliteStandardPluginStore(options.database, (tenantId) =>
     localPluginOwner(options.database, tenantId)
   );
   const owner = await TrustedServiceOwner.open(options.database, {
@@ -185,11 +188,23 @@ export async function openLocalPluginHost(options: {
     }
   });
   options.onService?.(service);
+  const localFiles = options.directory
+    ? await mountLocalPluginDirectory({
+        app: options.app,
+        db: options.database,
+        root: options.directory.root,
+        owner: options.directory.owner,
+        service,
+        artifacts,
+        shipped: new Set(options.hostBundles?.bundles.map((bundle) => bundle.supply.packageKey))
+      })
+    : undefined;
   clientAssets.register(options.app, options.resolveActor);
   const feishu = options.hostBundles?.bundles.find(
     (bundle) => bundle.supply.packageKey === '@keeco/plugins/feishu'
   );
   registerStandardPluginRoutes(options.app, {
+    ...(localFiles ? { localFiles } : {}),
     platformEntries: () => options.hostBundles?.composition.snapshot() ?? [],
     ...(options.runtimeControls ? { runtimeControls: options.runtimeControls } : {}),
     ...(options.native?.access ? { connections: options.native.access.connections } : {}),
@@ -218,6 +233,7 @@ export async function openLocalPluginHost(options: {
             'tencent-meeting',
             'enterprise-link',
             'device-link',
+            'starmap',
             'permission-control',
             'model-routing'
           ].some((key) => bundle.supply.packageKey === '@keeco/plugins/' + key)

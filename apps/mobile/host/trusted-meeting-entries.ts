@@ -1,7 +1,7 @@
 import type { Composition } from '@keeco/plugins/composition/portable';
 import { meetingProjection } from '@keeco/plugins/meeting/portable';
 import { mobileMeetingPayloads } from '@keeco/contracts/mobile-native-bridge';
-import { meetingSnapshot } from '@keeco/contracts';
+import { meetingRoutes, type MeetingRouteContext } from '@keeco/contracts/meeting-routes';
 import {
   createMeetingService,
   createSqliteMeetingStore,
@@ -13,7 +13,8 @@ import type { MobileSqliteDriver } from './sqlite-driver.js';
 import type { TrustedLocalOwnerView } from './trusted-entries.js';
 import type { TrustedChatServices } from './trusted-chat-entries.js';
 import type { TrustedSessionStores } from './trusted-session-entries.js';
-import { TrustedEntryFailure, type TrustedEntryHandler } from './trusted-engine-core.js';
+import type { TrustedEntryHandler } from './trusted-engine-core.js';
+import { trustedRouteEntry } from './trusted-route-entry.js';
 
 export async function openTrustedMeetings(
   composition: Pick<Composition, 'mount'>,
@@ -90,41 +91,39 @@ async function openMeetingEntries(
     })
   });
   const entries = new Map<string, TrustedEntryHandler>();
-  for (const operation of Object.keys(
-    mobileMeetingPayloads
-  ) as (keyof typeof mobileMeetingPayloads)[]) {
-    entries.set(operation, async (raw) => {
-      const parsed = mobileMeetingPayloads[operation].safeParse(raw);
-      if (!parsed.success)
-        throw new TrustedEntryFailure('trusted_payload_invalid', 'invalid meeting request');
-      try {
-        const current = await actor();
-        if (operation === 'meeting.list')
-          return service.catalog(current, mobileMeetingPayloads['meeting.list'].parse(raw));
-        if (operation === 'meeting.get') {
-          const input = mobileMeetingPayloads['meeting.get'].parse(raw);
-          return meetingSnapshot(
-            await service.get(current, input.sessionId, input.history),
-            input,
-            input.history
-          );
-        }
-        const input = mobileMeetingPayloads['meeting.command'].parse(raw);
-        return meetingSnapshot(
-          await service.command(current, input.sessionId, input.command),
-          input
-        );
-      } catch (error) {
-        if (error instanceof Error && 'statusCode' in error && typeof error.statusCode === 'number')
+  for (const route of meetingRoutes)
+    entries.set(
+      route.operation,
+      trustedRouteEntry<MeetingRouteContext>(route, {
+        payload: mobileMeetingPayloads[route.operation],
+        request: ({ command, history, ...query }) => ({
+          query: { ...query, ...(history ? { history: '1' } : {}) },
+          body: command
+        }),
+        invalid: { ok: false, status: 400, code: 'INVALID_REQUEST', message: 'Invalid request' },
+        failure(error) {
+          if (
+            !(error instanceof Error) ||
+            !('statusCode' in error) ||
+            typeof error.statusCode !== 'number'
+          )
+            throw error;
           return {
             ok: false,
             status: error.statusCode,
-            code: 'meeting_request_failed',
+            code: error.statusCode === 503 ? 'SERVICE_UNAVAILABLE' : 'INVALID_REQUEST',
             message: error.message
           };
-        throw error;
-      }
-    });
-  }
+        },
+        async context() {
+          const current = await actor();
+          return {
+            catalog: (query) => service.catalog(current, query),
+            get: (sessionId, history) => service.get(current, sessionId, history),
+            command: (sessionId, command) => service.command(current, sessionId, command)
+          };
+        }
+      })
+    );
   return { service, entries };
 }

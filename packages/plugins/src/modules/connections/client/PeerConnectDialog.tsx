@@ -30,9 +30,9 @@ import {
   copyTextToClipboard
 } from '@keeco/components/basic';
 import { apiRequest } from '@keeco/shared/api/client';
-import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 
 const command = <T,>(action: string, body: unknown = {}) =>
   apiRequest<T>(`/api/v1/connectors/devices/lan/${action}`, { method: 'POST', body });
@@ -45,11 +45,12 @@ interface InvitationPreview {
 
 export function PeerConnectDialog({
   remoteAvailable,
-  clientOnly = hasMobileNativeCarrier(),
+  clientOnly = !hostCapability('peerHosting'),
   name,
   onClose,
   onChanged,
-  initialCode
+  initialCode,
+  initialTab
 }: {
   remoteAvailable: boolean;
   clientOnly?: boolean | undefined;
@@ -57,11 +58,16 @@ export function PeerConnectDialog({
   onClose(): void;
   onChanged(): void;
   initialCode?: string;
+  initialTab?: 'join' | 'invite' | 'nearby';
 }) {
   const client = useQueryClient();
   const [authorizing, setAuthorizing] = useState(false);
   const [tab, setTab] = useState(
-    clientOnly || initialCode || nativeCodeScanner() ? 'join' : 'invite'
+    initialTab && !(clientOnly && initialTab === 'invite')
+      ? initialTab
+      : clientOnly || initialCode || nativeCodeScanner()
+        ? 'join'
+        : 'invite'
   );
   const offeredInvitation = useRef(false);
   const [remote, setRemote] = useState(false);
@@ -329,7 +335,7 @@ export function PeerConnectDialog({
             <Tabs
               activeKey={tab}
               onChange={(key) => {
-                if (!busy) {
+                if (!busy && (key === 'invite' || key === 'join')) {
                   setTab(key);
                   setError('');
                   setNotice('');

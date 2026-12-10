@@ -3,10 +3,14 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SqliteLocalOwnerStore } from '@keeco/identity';
-import { SqliteRunBindingPort, SqliteSessionStore, SqliteSyncReplicas } from '@keeco/session';
+import { openSqliteLocalOwnerStore } from '@keeco/identity';
+import {
+  migrateSqliteSessions,
+  openSqliteSessionStore,
+  openSqliteSyncReplicas
+} from '@keeco/session';
 import { SqliteDatabase, type SqliteValue } from '@keeco/storage/local';
-import { SqliteGenuiStore } from '../../interactions/genui/src/sqlite.js';
+import { openSqliteGenuiStore } from '../../interactions/genui/src/sqlite.js';
 
 const cleanups: Array<() => Promise<unknown>> = [];
 afterEach(async () => {
@@ -25,7 +29,7 @@ async function openDatabase() {
   cleanups.push(() => db.close());
 
   await (
-    await SqliteLocalOwnerStore.open(db, {
+    await openSqliteLocalOwnerStore(db, {
       deviceName: 'Test',
       sessionTtlMs: 60_000,
       sealer: {
@@ -41,8 +45,7 @@ async function openDatabase() {
 describe('Sessions, sync-replicas, and GenUI SQLite forward-only indexes', () => {
   it('keeps the replica expiry index out of the v1 local-owner receipt', async () => {
     const db = await openDatabase();
-    const replicas = new SqliteSyncReplicas(db);
-    await replicas.initialize();
+    await openSqliteSyncReplicas(db);
 
     const receipt = await db.query(
       "SELECT evidence FROM host_owner_migration_receipts WHERE domain='sync_replicas'"
@@ -71,14 +74,14 @@ describe('Sessions, sync-replicas, and GenUI SQLite forward-only indexes', () =>
     {
       domain: 'sessions',
       previous: 5,
-      latest: 7,
-      open: (db: SqliteDatabase) => new SqliteSessionStore(db, new SqliteRunBindingPort(db))
+      latest: 13,
+      open: (db: SqliteDatabase) => ({ initialize: () => migrateSqliteSessions(db) })
     },
     {
       domain: 'sync-replicas',
       previous: 2,
       latest: 3,
-      open: (db: SqliteDatabase) => new SqliteSyncReplicas(db)
+      open: (db: SqliteDatabase) => ({ initialize: () => openSqliteSyncReplicas(db) })
     }
   ])(
     'serializes concurrent $domain upgrades from v$previous',
@@ -118,29 +121,27 @@ describe('Sessions, sync-replicas, and GenUI SQLite forward-only indexes', () =>
     }
   );
 
-  it('installs v7 sessions, v3 sync-replicas, and v2 genui indexes and EXPLAIN QUERY PLAN uses them', async () => {
+  it('installs v13 sessions, v3 sync-replicas, and v3 genui indexes and EXPLAIN QUERY PLAN uses them', async () => {
     const db = await openDatabase();
-    const sessions = new SqliteSessionStore(db, new SqliteRunBindingPort(db));
-    await sessions.initialize();
-    const replicas = new SqliteSyncReplicas(db);
-    await replicas.initialize();
+    await openSqliteSessionStore(db);
+    await openSqliteSyncReplicas(db);
     const migrate = db.migrate.bind(db);
     const beforeIndex = vi
       .spyOn(db, 'migrate')
       .mockImplementation(async (domain, version, steps) => {
-        if (domain !== 'genui' || version !== 2) await migrate(domain, version, steps);
+        if (domain !== 'genui' || version < 2) await migrate(domain, version, steps);
       });
-    await SqliteGenuiStore.open(db);
+    await openSqliteGenuiStore(db);
     beforeIndex.mockRestore();
-    const genui = await SqliteGenuiStore.open(db);
-    await SqliteGenuiStore.open(db);
+    await openSqliteGenuiStore(db);
+    await openSqliteGenuiStore(db);
 
     expect(
       Number(
         (await db.query("SELECT version FROM keeco_schema_versions WHERE domain='sessions'"))
           .rows[0]?.['version']
       )
-    ).toBe(7);
+    ).toBe(13);
     expect(
       Number(
         (await db.query("SELECT version FROM keeco_schema_versions WHERE domain='sync-replicas'"))
@@ -152,7 +153,7 @@ describe('Sessions, sync-replicas, and GenUI SQLite forward-only indexes', () =>
         (await db.query("SELECT version FROM keeco_schema_versions WHERE domain='genui'"))
           .rows[0]?.['version']
       )
-    ).toBe(2);
+    ).toBe(3);
 
     expect(
       await explainDetails(
@@ -195,16 +196,24 @@ describe('Sessions, sync-replicas, and GenUI SQLite forward-only indexes', () =>
       )
     ).toContain('session_events_session_type_seq_idx');
     expect(
+      await explainDetails(
+        db,
+        'SELECT id FROM sessions WHERE tenant_id=? AND fork_source_session_id=?',
+        ['t1', 's1']
+      )
+    ).toContain('sessions_fork_source_idx');
+    expect(
       await explainDetails(db, 'SELECT id FROM sync_replica_streams WHERE expires_at<=?', [
         new Date().toISOString()
       ])
     ).toContain('sync_replica_streams_expires_idx');
-    const query = vi.spyOn(db, 'query');
-    await genui.claimPendingActions(new Date(), 10);
-    const [sql, params] = query.mock.calls[0]!;
-    query.mockRestore();
-    expect(sql).toMatch(/^UPDATE .* RETURNING intent$/);
-    const genuiPlan = await explainDetails(db, sql, params);
+    const genuiPlan = await explainDetails(
+      db,
+      `SELECT action_token FROM surface_action_executions
+        WHERE (execution_scope IS NULL) AND (outcome='pending' OR projected_at IS NULL) AND draft_params IS NOT NULL
+          AND executed_at<=? ORDER BY executed_at,action_token LIMIT ?`,
+      [new Date().toISOString(), 10]
+    );
     expect(genuiPlan).toContain('genui_pending_unprojected_actions_idx');
     expect(genuiPlan).not.toContain('USE TEMP B-TREE FOR ORDER BY');
   });

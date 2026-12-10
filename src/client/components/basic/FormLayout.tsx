@@ -1,4 +1,4 @@
-import { Divider, Space } from 'antd';
+import { Space } from 'antd';
 import type { CSSProperties, ReactNode } from 'react';
 import './FormLayout.css';
 
@@ -46,11 +46,7 @@ export function FormSection({
       {hasHead ? (
         <div className="tm-form-section-head">
           <div>
-            {title ? (
-              <Divider titlePlacement="left" plain>
-                {title}
-              </Divider>
-            ) : null}
+            {title ? <h3 className="tm-form-section-title">{title}</h3> : null}
             {description ? <p>{description}</p> : null}
           </div>
           {extra ? <div className="tm-form-section-extra">{extra}</div> : null}

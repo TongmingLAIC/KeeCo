@@ -2,22 +2,19 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { SqliteDatabase } from '@keeco/storage';
+import { SqliteDatabase, type GuardStatement } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
-  SqliteAccountConnections,
-  SqliteDeviceTrustStore,
-  SqliteAccountIdentityStore,
-  SqliteLocalOwnerStore
+  openSqliteAccountConnections,
+  openSqliteDeviceTrustStore,
+  openSqliteAccountIdentityStore,
+  openSqliteLocalOwnerStore
 } from '@keeco/identity';
-import {
-  SqliteCredentialStore,
-  credentialKey,
-  type CredentialMutationReader
-} from '@keeco/credentials';
+import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
 import {
   ConnectionsService,
-  SqliteConnectionCoreStore,
+  migrateSqliteProviderAppOwners,
+  openSqliteConnectionCoreStore,
   type ConnectorAdapter
 } from '@keeco/connections';
 import { newEntityId } from '@keeco/ids';
@@ -50,16 +47,16 @@ afterEach(async () => {
 
 async function setup() {
   const box = new SecretsBox({ masterKey: generateMasterKey() });
-  const accounts = await SqliteAccountIdentityStore.open(db, {
+  const accounts = await openSqliteAccountIdentityStore(db, {
     sessionTtlMs: 60_000,
     rememberMeTtlMs: 60_000
   });
   const old = await accounts.localDefault({ ip: null, userAgent: null });
   const accountId = old.login.principal.authentication.accountId;
   const user = (await accounts.ownerUser(accountId))!;
-  const store = await SqliteCredentialStore.open(db, box);
+  const store = await openSqliteCredentialStore(db, box);
   const owner = await (
-    await SqliteLocalOwnerStore.open(db, {
+    await openSqliteLocalOwnerStore(db, {
       sessionTtlMs: 60_000,
       deviceName: 'isolated',
       sealer: {
@@ -92,7 +89,7 @@ it('rekeys encrypted local credentials, preserves provider identity, and refuses
   }));
   const before = (await db.query('SELECT sealed_payload FROM credential_records ORDER BY scope'))
     .rows;
-  await migrateLocalConnectorCredentials(store, owner.ownerId, aliases);
+  await migrateLocalConnectorCredentials(db, store, owner.ownerId, aliases);
   expect(
     (await db.query('SELECT sealed_payload FROM credential_owner_backup ORDER BY scope')).rows
   ).toEqual(before);
@@ -100,8 +97,8 @@ it('rekeys encrypted local credentials, preserves provider identity, and refuses
   expect(
     await store.readRecord(user.tenantId, credentialKey('meeting-agenda-feishu', owner.ownerId))
   ).toEqual({ app: { appId: 'external-app', appSecret: 'preserved-app-secret' } });
-  const reopened = await SqliteCredentialStore.open(db, box);
-  await migrateLocalConnectorCredentials(reopened, owner.ownerId, aliases);
+  const reopened = await openSqliteCredentialStore(db, box);
+  await migrateLocalConnectorCredentials(db, reopened, owner.ownerId, aliases);
   const native = new ConnectionsService({
     store: reopened,
     resolveOwnerId: async () => owner.ownerId,
@@ -144,7 +141,7 @@ it('rolls back every credential change when any legacy owner is unmapped', async
     connectorId: 'protocol-test'
   }));
   const before = (await db.query('SELECT * FROM credential_records ORDER BY scope')).rows;
-  await expect(migrateLocalConnectorCredentials(store, owner.ownerId, aliases)).rejects.toThrow(
+  await expect(migrateLocalConnectorCredentials(db, store, owner.ownerId, aliases)).rejects.toThrow(
     'connector_legacy_owner_unresolved'
   );
   expect((await db.query('SELECT * FROM credential_records ORDER BY scope')).rows).toEqual(before);
@@ -153,8 +150,7 @@ it('rolls back every credential change when any legacy owner is unmapped', async
 
 it('moves only proven provider app owners and rolls back conflicting personal client IDs', async () => {
   const { accountId, owner, user } = await setup();
-  const core = new SqliteConnectionCoreStore(db);
-  await core.migrate();
+  const core = await openSqliteConnectionCoreStore(db);
   const declared = {
     providerId: 'feishu',
     appType: 'personal' as const,
@@ -187,12 +183,12 @@ it('moves only proven provider app owners and rolls back conflicting personal cl
   ]);
   const local = { kind: 'local-owner' as const, id: owner.ownerId };
   const conflicting = await core.saveApp({ ...declared, clientId: legacy.clientId, owner: local });
-  await expect(core.migrateLocalProviderAppOwners()).rejects.toThrow();
+  await expect(migrateSqliteProviderAppOwners(db)).rejects.toThrow();
   expect(await core.appOf(legacy.appId)).toEqual(legacy);
   expect(await core.appOf(interim.appId)).toEqual(interim);
   await db.query('DELETE FROM connection_provider_apps WHERE id=?', [conflicting.appId]);
-  await core.migrateLocalProviderAppOwners();
-  await new SqliteConnectionCoreStore(db).migrateLocalProviderAppOwners();
+  await migrateSqliteProviderAppOwners(db);
+  await migrateSqliteProviderAppOwners(db);
   for (const app of [legacy, interim])
     expect(await core.appOf(app.appId)).toEqual({ ...app, owner: local });
   expect(await core.appOf(remote.appId)).toEqual(remote);
@@ -206,8 +202,8 @@ it('binds revocation proof and link transitions to the whole link and preserves 
     seal: async (text: string, aad?: Uint8Array) => box.encrypt(text, Buffer.from(aad ?? [])),
     unseal: async (text: string, aad?: Uint8Array) => box.decrypt(text, Buffer.from(aad ?? []))
   };
-  const links = new SqliteAccountConnections(db, sealer);
-  const trust = await SqliteDeviceTrustStore.open(db, { outboundSealer: sealer });
+  const links = openSqliteAccountConnections(db, sealer);
+  const trust = await openSqliteDeviceTrustStore(db, { outboundSealer: sealer });
   const old = await links.begin({
     ownerId: owner.ownerId,
     accountId: newEntityId(),
@@ -255,7 +251,12 @@ it('binds revocation proof and link transitions to the whole link and preserves 
 });
 
 it('rolls a credential write back when a verified owner alias disappears at commit', async () => {
-  const { store, owner, accountId, user } = await setup();
+  const { box, owner, accountId, user } = await setup();
+  const checks: GuardStatement[] = [];
+  const store = await openSqliteCredentialStore(db, box, {
+    collect: (work) => work(),
+    collected: () => checks
+  });
   const key = credentialKey('connection', newEntityId());
   await store.modifyRecord(user.tenantId, key, () => ({
     ownerId: owner.ownerId,
@@ -263,21 +264,16 @@ it('rolls a credential write back when a verified owner alias disappears at comm
   }));
   await db.query(`CREATE TRIGGER change_owner_during_seal AFTER UPDATE ON credential_records
     BEGIN DELETE FROM host_owner_legacy_accounts; END`);
-  let retained: CredentialMutationReader | undefined;
-  const params = [accountId, owner.ownerId];
   await expect(
-    store.modifyRecord(user.tenantId, key, (_current, reader) => {
-      retained = reader;
-      reader!.beforeCommit!([
-        {
-          sql: 'SELECT 1 FROM host_owner_legacy_accounts WHERE account_id=? AND owner_id=?',
-          params,
-          expectRows: 1
-        }
-      ]);
+    store.modifyRecord(user.tenantId, key, () => {
+      checks.push({
+        sql: 'SELECT 1 FROM host_owner_legacy_accounts WHERE account_id=? AND owner_id=?',
+        params: [accountId, owner.ownerId],
+        expectRows: 1
+      });
       return { ownerId: owner.ownerId, token: 'replacement' };
     })
-  ).rejects.toThrow();
+  ).rejects.toMatchObject({ code: 'engine_expectation_failed' });
   expect(await store.readRecord(user.tenantId, key)).toEqual({
     ownerId: owner.ownerId,
     token: 'original'
@@ -289,7 +285,6 @@ it('rolls a credential write back when a verified owner alias disappears at comm
       ])
     ).rows
   ).toEqual([{ owner_id: owner.ownerId }]);
-  expect(() => retained!.beforeCommit!([])).toThrow('credential_mutation_reader_closed');
 });
 
 it('resolves an old tool pin against live owner aliases for an already migrated shared credential', async () => {

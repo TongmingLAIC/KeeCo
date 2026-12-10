@@ -3,15 +3,15 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { configPath, loadConfig } from '@keeco/config';
 import { SecretsAccess } from '@keeco/secrets';
+import { resolvePersonalDataRoot } from '@keeco/storage';
 import {
   createNativeModelCall,
   PersonalLocalModelAccessPolicy,
   ProviderCredentialResolver,
   resolveAuthorizedModel,
-  SqliteModelCatalogStore
+  SqlModelCatalogStore
 } from '@keeco/model-gateway';
 import { desktopLayout } from '../../apps/desktop/dist/config-bootstrap.js';
 import {
@@ -23,7 +23,9 @@ export async function openOwnerDefaultInference() {
   const { personal } = await loadConfig(configPath([]));
   assert(personal?.dataRoot, '当前开发宿主尚未配置个人数据目录。');
   const layout = desktopLayout(personal.dataRoot, process.platform, tmpdir());
-  const db = new DatabaseSync(join(layout.data, 'keeco.sqlite3'), { readOnly: true });
+  const db = new DatabaseSync(resolvePersonalDataRoot(personal.dataRoot).databaseFile, {
+    readOnly: true
+  });
   const transport = new SocketHostControlTransport({
     socketPath: layout.socketPath,
     handshakePath: layout.noncePath
@@ -54,7 +56,7 @@ export async function openOwnerDefaultInference() {
       FROM host_owners h JOIN model_catalog_account_preferences p ON h.owner_id=p.owner_id WHERE h.singleton=1`);
     const owner = current.get();
     assert(owner, '请先在当前 KeeCo 宿主的模型设置中选择默认模型。');
-    const store = new SqliteModelCatalogStore({
+    const store = new SqlModelCatalogStore({
       async query(sql, args = []) {
         assert(/^\s*(SELECT|WITH)\b/i.test(sql));
         return { rows: db.prepare(sql).all(...args), changes: 0 };

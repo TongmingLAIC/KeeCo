@@ -1,9 +1,13 @@
-import { SqliteLocalOwnerStore, type LocalOwnerStoreOptions } from '@keeco/identity';
+import {
+  LocalOwnerStore,
+  openSqliteLocalOwnerStore,
+  type LocalOwnerStoreOptions
+} from '@keeco/identity';
 import type { PluginRegistration } from './mount.js';
 
 declare module '@keeco/cordis' {
   interface Context {
-    device: SqliteLocalOwnerStore;
+    device: LocalOwnerStore;
   }
 }
 
@@ -16,7 +20,7 @@ export function deviceOwnerRegistration(options: LocalOwnerStoreOptions): Plugin
       inject: ['sqliteDatabase'],
       provide: ['device'],
       async apply(ctx) {
-        const owner = await SqliteLocalOwnerStore.open(ctx.sqliteDatabase, options);
+        const owner = await openSqliteLocalOwnerStore(ctx.sqliteDatabase, options);
         await owner.ensure();
         ctx.provide('device', owner);
       }

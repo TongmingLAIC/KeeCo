@@ -6,13 +6,13 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   SkillService,
-  SqliteSkillStore,
+  openSqliteSkillStore,
   SkillPublicationService,
-  SqliteSkillPublicationStore
+  openSqliteSkillPublicationStore
 } from '@keeco/skills';
 import {
-  SqliteAppStoreCatalog,
-  SqliteAppStoreInstallations
+  openSqliteAppStoreCatalog,
+  openSqliteAppStoreInstallations
 } from '@keeco/plugin-platform/resources';
 import {
   ExecutionBindingAuthority,
@@ -26,12 +26,12 @@ import { SkillInstallationHost } from '../packages/plugins/dist/modules/skills/i
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'keeco-native-skill-host-'));
   const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
-  const catalog = await SqliteAppStoreCatalog.open(db),
-    installations = await SqliteAppStoreInstallations.open(db);
-  const service = new SkillService(await SqliteSkillStore.open(db));
+  const catalog = await openSqliteAppStoreCatalog(db),
+    installations = await openSqliteAppStoreInstallations(db);
+  const service = new SkillService(await openSqliteSkillStore(db));
   const publications = new SkillPublicationService(
     service,
-    await SqliteSkillPublicationStore.open(db)
+    await openSqliteSkillPublicationStore(db)
   );
   const owner = { kind: 'local-owner' as const, id: newEntityId() },
     tenantId = newEntityId(),

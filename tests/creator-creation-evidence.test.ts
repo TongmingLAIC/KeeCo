@@ -5,9 +5,9 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import { openTestLocalOwner } from './helpers/local-owner.js';
-import { InMemoryAgentPlatformStore, SqliteAgentPlatformStore } from '@keeco/agent-platform';
+import { InMemoryAgentPlatformStore, openSqliteAgentPlatformStore } from '@keeco/agent-platform';
 import { creatorAgentOriginContract } from './helpers/creator-agent-origin.js';
 import {
   MemoryCreatorStore,
@@ -23,7 +23,7 @@ import {
 import { creatorInputCreationContext } from '@keeco/execution-plane';
 import { creatorModelJob } from '@keeco/plugins/authoring';
 import type { ExecutionPrincipal } from '@keeco/agent-runtime';
-import { SqliteCreatorStore } from '../apps/api/src/local-creator-store.js';
+import { openSqliteCreatorStore } from '../apps/api/src/local-creator-store.js';
 import {
   creatorEvidenceJob,
   creatorEvidenceContext,
@@ -57,16 +57,16 @@ it('retains the SQLite Creator-to-Agent origin across close and reopen', async (
   let db = await SqliteDatabase.open(path);
   try {
     const { job, agent, root } = await creatorAgentOriginContract(
-      await SqliteCreatorStore.open(db),
-      await SqliteAgentPlatformStore.open(db)
+      (await openSqliteCreatorStore(db)).jobs,
+      await openSqliteAgentPlatformStore(db)
     );
     await db.close();
     db = await SqliteDatabase.open(path);
-    expect((await (await SqliteCreatorStore.open(db)).get(job, job.id))?.creation).toEqual(
+    expect((await (await openSqliteCreatorStore(db)).jobs.get(job, job.id))?.creation).toEqual(
       job.creation
     );
     expect(
-      await (await SqliteAgentPlatformStore.open(db)).getCreationEvidence(job.tenantId, agent.id)
+      await (await openSqliteAgentPlatformStore(db)).getCreationEvidence(job.tenantId, agent.id)
     ).toEqual(root);
   } finally {
     await db.close();
@@ -79,12 +79,12 @@ it('keeps evidence with the actual SQLite job across two readers and restart', a
   const path = join(root, 'isolated.sqlite');
   let db = await SqliteDatabase.open(path);
   try {
-    const first = await SqliteCreatorStore.open(db),
-      second = await SqliteCreatorStore.open(db);
+    const first = (await openSqliteCreatorStore(db)).jobs,
+      second = (await openSqliteCreatorStore(db)).jobs;
     const { job, original } = await creatorEvidenceStoreContract(first, second);
     await db.close();
     db = await SqliteDatabase.open(path);
-    const reopened = await SqliteCreatorStore.open(db);
+    const reopened = (await openSqliteCreatorStore(db)).jobs;
     expect((await reopened.get(job, job.id))?.creation).toEqual(original);
     await db.query(
       "UPDATE session_creations SET body=json_set(body,'$.creation.contentDigest',?) WHERE id=?",
@@ -305,7 +305,7 @@ it('captures the actual SQLite owner without an account and rechecks its active 
     const owners = await openTestLocalOwner(db);
     const owner = await owners.ensure();
     const ceiling = await (
-      await SqliteAuthorityCeilingSource.open(db)
+      await openSqliteAuthorityCeilingSource(db)
     ).ceiling({
       subject: { kind: 'local-owner', ownerId: owner.ownerId },
       workspaceId: 'personal'

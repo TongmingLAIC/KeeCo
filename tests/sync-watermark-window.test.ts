@@ -4,8 +4,6 @@ import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import {
-  SqliteSessionStore,
-  SqliteRunBindingPort,
   SessionSyncDomain,
   SyncEngine,
   SyncHorizonUnprovenError,
@@ -19,7 +17,8 @@ import {
   type SyncAuthorizationSnapshot,
   type SyncDomainPort,
   type SyncScope,
-  type SyncStateStore
+  type SyncStateStore,
+  openSqliteSessionStore
 } from '@keeco/session';
 
 /**
@@ -71,12 +70,12 @@ interface Fixture {
 async function openFixture(stamps: ReadonlyArray<readonly [string, number]>): Promise<Fixture> {
   const dir = await mkdtemp(join(tmpdir(), 'keeco-sync-s16-'));
   const db = await SqliteDatabase.open(join(dir, 's16.db'));
-  await new SqliteSessionStore(db, new SqliteRunBindingPort(db)).initialize();
+  await openSqliteSessionStore(db);
   await db.transaction([
     ...stamps.map(([id, stamp]) => ({
       sql: `INSERT INTO sessions (id,tenant_id,workspace_id,owner_id,title,created_at,updated_at) VALUES
         (?,'t1','w1','u1',?,?,?)`,
-      params: [id, id, stamp, stamp]
+      params: [id, id, new Date(stamp).toISOString(), new Date(stamp).toISOString()]
     }))
   ]);
   return {
@@ -233,7 +232,7 @@ describe('SessionSyncDomain S16 horizon', () => {
       // afterwards. The theorem guarantees 2500 > 2000, so the next pull finds
       // it after the advanced position instead of losing it.
       await fixture.query(
-        `INSERT INTO sessions (id,tenant_id,workspace_id,owner_id,title,created_at,updated_at) VALUES ('s3','t1','w1','u1','s3',2500,2500)`,
+        `INSERT INTO sessions (id,tenant_id,workspace_id,owner_id,title,created_at,updated_at) VALUES ('s3','t1','w1','u1','s3','1970-01-01T00:00:02.500Z','1970-01-01T00:00:02.500Z')`,
         []
       );
       dbNow = 4000; // through = 3000

@@ -5,8 +5,7 @@
  * need: the authorization policy port, the tenant-scoped default policy, and
  * identifier → authorized-binding resolution. This module is deliberately
  * Node-free and adapter-free — its only imports are the catalog store port,
- * the catalog record types and the PURE protocol registry
- * (`@keeco/model-adapters/providers/catalog.js`, a dependency-free table) —
+ * the catalog record types and the pure protocol and Model service registries —
  * so non-Node closures (the mobile trusted bundle) load the SAME resolution
  * and authorization rules the desktop gateway runs. The ModelClient binding
  * and dispatch half stays in `resolver.ts`; that module re-exports this core
@@ -14,10 +13,17 @@
  */
 import {
   isLanguageProtocol,
+  lookupProtocol,
   supportsEmbeddingTranslation,
   supportsVideoTranslation
 } from '@keeco/model-adapters/providers/catalog';
+import {
+  connectionModelServiceRoute,
+  modelServiceBinding,
+  type ModelServiceConnection
+} from '@keeco/contracts/omniroute/model-service-setup';
 import type { ModelCatalogStore } from './catalog/port.js';
+import { syncModelServicePolicy } from './model-service-policy.js';
 import type { ModelRecord, ProviderRecord, RouteRecord } from './catalog/types.js';
 import { CatalogError } from './catalog/types.js';
 
@@ -215,37 +221,46 @@ export async function resolveModelRoute(
     (route) => route.status === 'enabled'
   );
   const configuredProtocols = [...new Set(routes.map((route) => route.protocol))].sort();
+  const matchesProtocol = (upstream: string) =>
+    protocol
+      ? compatibleNativeProtocol(protocol, upstream) ||
+        supportsEmbeddingTranslation(protocol, upstream) ||
+        supportsVideoTranslation(protocol, upstream) ||
+        (allowLanguageTranslation && isLanguageProtocol(protocol) && isLanguageProtocol(upstream))
+      : isLanguageProtocol(upstream);
+  const unregisteredProtocols = new Set<string>();
+  let unavailableService = false;
+  await syncModelServicePolicy(store, model.tenantId);
   for (const route of routes) {
     const provider = await store.getProvider(model.tenantId, route.providerId);
     if (!provider) continue;
     if (provider.status !== 'active') continue;
     if (!provider.credentialRef) continue;
-    if (
-      protocol
-        ? !(
-            compatibleNativeProtocol(protocol, route.protocol) ||
-            supportsEmbeddingTranslation(protocol, route.protocol) ||
-            supportsVideoTranslation(protocol, route.protocol) ||
-            (allowLanguageTranslation &&
-              isLanguageProtocol(protocol) &&
-              isLanguageProtocol(route.protocol))
-          )
-        : !isLanguageProtocol(route.protocol)
-    )
+    if (!matchesProtocol(route.protocol)) continue;
+    // A connection to a service the tenant disabled or no longer has installed is not used.
+    if (modelServiceBinding(provider)?.state === 'unavailable') {
+      unavailableService = true;
       continue;
+    }
+    if (!protocolAllowsProvider(route.protocol, provider)) {
+      unregisteredProtocols.add(route.protocol);
+      continue;
+    }
     return { model, route, provider, ...(resourcePrincipal ? { resourcePrincipal } : {}) };
   }
   const protocolMismatch =
-    protocol &&
-    configuredProtocols.length > 0 &&
-    !configuredProtocols.some((configured) => compatibleNativeProtocol(protocol, configured));
+    protocol && configuredProtocols.length > 0 && !configuredProtocols.some(matchesProtocol);
   const publicDetails = protocolMismatch
     ? {
         reason: 'protocol_mismatch',
         requiredProtocol: protocol,
         configuredProtocols
       }
-    : undefined;
+    : unregisteredProtocols.size
+      ? { reason: 'endpoint_not_registered', protocols: [...unregisteredProtocols].sort() }
+      : unavailableService
+        ? { reason: 'model_service_unavailable' }
+        : undefined;
   throw new CatalogError(
     protocolMismatch ? 'model_protocol_mismatch' : 'model_route_unavailable',
     protocolMismatch ? 400 : 503,
@@ -260,6 +275,16 @@ export function compatibleNativeProtocol(ingress: string, upstream: string): boo
     ingress === upstream ||
     (['openai.chat', 'ark.chat'].includes(ingress) &&
       ['openai.chat', 'ark.chat'].includes(upstream))
+  );
+}
+
+export function protocolAllowsProvider(
+  protocol: string,
+  provider: ModelServiceConnection
+): boolean {
+  return (
+    !lookupProtocol(protocol)?.registeredEndpoint ||
+    !!connectionModelServiceRoute(provider, protocol)
   );
 }
 

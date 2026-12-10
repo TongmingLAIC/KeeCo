@@ -189,9 +189,11 @@ describe('GatewayRequestTracesPage layout', () => {
 
     expect(document.querySelector('.gateway-request-page')).toBeTruthy();
     expect(document.querySelector('.data-pro-table')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '模型请求' })).toBeTruthy();
     expect(screen.getByText('请求列表')).toBeTruthy();
-    expect(document.querySelector('button[aria-label="刷新"]')).toBeNull();
-    expect(screen.getByRole('columnheader', { name: '请求' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: '刷新' })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: '查询' })).toBeNull();
+    expect(screen.getByRole('columnheader', { name: '时间' })).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: '调用方' })).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Token' })).toBeTruthy();
     expect(screen.queryByRole('columnheader', { name: '隐式缓存命中' })).toBeNull();
@@ -200,7 +202,7 @@ describe('GatewayRequestTracesPage layout', () => {
     expect(screen.queryByText('请求详情')).toBeNull();
   });
 
-  it('renders compact two-line cells without decorative list chrome', () => {
+  it('renders compact cells with whole-number tokens and a link into the request', () => {
     traces.push({
       requestId: '20260717120000abcdef123456',
       tenantId: 'Tenant123456',
@@ -244,10 +246,12 @@ describe('GatewayRequestTracesPage layout', () => {
     expect(screen.getByText('张三')).toBeTruthy();
     expect(screen.getByText('sophnet/gpt-5.5')).toBeTruthy();
     expect(screen.getByText('sophnet')).toBeTruthy();
-    expect(screen.getByText(/入 .* · 出 /)).toBeTruthy();
-    expect(getRoleElement(document, 'button', '查看请求')).toBeTruthy();
-    expect(document.querySelector('.gateway-icon-button')).toBeNull();
-    expect(document.querySelector('.gateway-caller-cell')).toBeNull();
+    expect(screen.getByText('1,540')).toBeTruthy();
+    expect(screen.getByText('失败 500')).toBeTruthy();
+    expect(document.querySelector('.gateway-request-open')?.getAttribute('href')).toContain(
+      'request=20260717120000abcdef123456'
+    );
+    expect(document.querySelector('.ant-typography-copy')).toBeNull();
   });
 
   it('navigates to trace detail route with DataProDetail sections', () => {
@@ -309,63 +313,47 @@ describe('GatewayRequestTracesPage layout', () => {
 
     renderTraceStudio('/console/traces?tid=Tenant123456&model=channel-model');
 
-    fireEvent.click(getRoleElement(document, 'button', '查看请求'));
+    fireEvent.click(getElement('.gateway-request-open'));
 
-    expect(screen.getByText('返回请求列表')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '返回请求列表' })).toBeTruthy();
     expect(document.querySelector('.data-pro-detail-stack')).toBeTruthy();
-    expect(document.querySelector('.data-pro-section')).toBeTruthy();
-    expect(screen.getByText('Trace')).toBeTruthy();
-    const gantt = screen.getByTestId('span-gantt-chart');
-    expect(gantt.getAttribute('data-x-field')).toBe('spanKey');
-    expect(gantt.getAttribute('data-y-field')).toBe('["startMs","endMs"]');
-    expect(gantt.getAttribute('data-color-field')).toBe('statusTone');
-    expect(gantt.querySelector('[data-gantt-span="span-root"]')?.getAttribute('data-range')).toBe(
-      '0:1000'
-    );
-    expect(gantt.querySelector('[data-gantt-span="span-llm"]')?.getAttribute('data-range')).toBe(
-      '100:900'
-    );
-    expect(screen.getAllByText('gateway.request').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('llm.chat').length).toBeGreaterThan(0);
-    expect(screen.getByText(/时间窗/)).toBeTruthy();
-    expect(screen.getByLabelText('Trace Span 甘特图')).toBeTruthy();
-    expect(screen.getByLabelText('Trace Span 调用树')).toBeTruthy();
-    const workspace = getElement('.gateway-trace-workspace');
-    expect(getRoleElement(workspace, 'tab', '时间轴')).toBeTruthy();
-    expect(getRoleElement(workspace, 'tab', '甘特')).toBeTruthy();
-    expect(workspace).toBeTruthy();
-    expect(document.querySelector('.gateway-span-tree-column')).toBeTruthy();
-    expect(document.querySelector('.gateway-span-tree-lane')).toBeTruthy();
-    expect(
-      document.querySelector('[data-timeline-span="span-llm"]')?.getAttribute('data-span-depth')
-    ).toBe('1');
-    expect(
-      document.querySelector('[data-timeline-span="span-root"]')?.getAttribute('data-child-count')
-    ).toBe('1');
-    expect(getRoleElement(workspace, 'button', '全部折叠')).toBeTruthy();
-    fireEvent.click(getRoleElement(workspace, 'button', '全部折叠'));
-    expect(document.querySelector('[data-timeline-span="span-llm"]')).toBeNull();
-    fireEvent.click(getRoleElement(workspace, 'button', '全部展开'));
-    expect(document.querySelector('[data-timeline-span="span-llm"]')).toBeTruthy();
-    expect(screen.queryByText('点击 Span 打开独立详情页')).toBeNull();
-    expect(document.querySelector('.gateway-trace-span-detail')).toBeTruthy();
-    const spanDetail = getElement('.gateway-trace-span-detail');
-    expect(getRoleElement(spanDetail, 'tab', '属性')).toBeTruthy();
-    expect(getRoleElement(spanDetail, 'button', '独立页打开')).toBeTruthy();
+    expect(screen.getByRole('region', { name: '执行链路' })).toBeTruthy();
+    const tree = screen.getByRole('tree', { name: '执行链路步骤' });
+    const rows = () => Array.from(tree.querySelectorAll<HTMLElement>('[role="treeitem"]'));
+    expect(rows().map((row) => row.getAttribute('aria-level'))).toEqual(['1', '2']);
+    expect(rows()[0]?.textContent).toContain('gateway.request');
+    expect(rows()[0]?.textContent).toContain('1 s');
+    expect(rows()[1]?.textContent).toContain('llm.chat');
+    expect(rows()[1]?.textContent).toContain('800 ms');
+    expect(rows()[0]?.getAttribute('aria-selected')).toBe('true');
+
+    fireEvent.keyDown(rows()[0]!, { key: 'ArrowDown' });
+    expect(rows()[1]?.getAttribute('aria-selected')).toBe('true');
+    const inspector = screen.getByRole('complementary', { name: '所选步骤' });
+    expect(inspector.textContent).toContain('llm.chat');
+
+    const chain = getElement('.gateway-trace-chain');
+    fireEvent.click(getRoleElement(chain, 'button', '全部折叠'));
+    expect(rows()).toHaveLength(1);
+    fireEvent.click(getRoleElement(chain, 'button', '全部展开'));
+    expect(rows()).toHaveLength(2);
+
     expect(screen.getByText('更多信息')).toBeTruthy();
     const moreInformation = getElement('.gateway-trace-more');
     expect(getRoleElement(moreInformation, 'tab', '输入输出')).toBeTruthy();
     expect(getRoleElement(moreInformation, 'tab', '原始上下文')).toBeTruthy();
-    expect(getRoleElement(moreInformation, 'tab', '记录信息')).toBeTruthy();
+    expect(getRoleElement(moreInformation, 'tab', '调用方')).toBeTruthy();
 
+    const spanDetail = getElement('.gateway-waterfall-inspector');
     fireEvent.click(getRoleElement(spanDetail, 'button', '独立页打开'));
-    expect(screen.getByText('步骤详情')).toBeTruthy();
-    expect(screen.getByText('调用关系')).toBeTruthy();
-    const listHref = screen.getByRole('link', { name: '请求列表' }).getAttribute('href')!;
-    const listUrl = new URL(listHref, 'https://localhost');
-    expect(listUrl.pathname).toBe('/console/traces');
-    expect(listUrl.searchParams.get('model')).toBe('channel-model');
-    expect(document.querySelector('.gateway-span-detail-stats')).toBeTruthy();
+    expect(screen.getByRole('region', { name: '调用关系' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: '步骤指标' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '返回请求详情' }));
+    expect(screen.getByRole('region', { name: '执行链路' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '返回请求列表' }));
+    expect(screen.getByText('请求列表')).toBeTruthy();
+    expect((screen.getByLabelText('模型标识') as HTMLInputElement).value).toBe('channel-model');
   });
 
   it('exposes the complete request record through task-oriented tabs and raw JSON', () => {
@@ -455,56 +443,48 @@ describe('GatewayRequestTracesPage layout', () => {
       '/tenant/traces/detail?tid=Tenant123456&request=20260717120000complete123456'
     );
 
-    expect(screen.getByText('返回请求列表')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '返回请求列表' })).toBeTruthy();
     expect(screen.getByText('更多信息')).toBeTruthy();
-    expect(document.querySelector('.gateway-trace-span-detail')).toBeTruthy();
-
-    const spanDetail = getElement('.gateway-trace-span-detail');
-    fireEvent.click(getRoleElement(spanDetail, 'tab', '原始'));
-    const rawSpan = document.querySelector('.gateway-trace-span-detail .gateway-json-preview');
+    const spanDetail = getElement('.gateway-waterfall-inspector');
+    fireEvent.click(screen.getByText('查看 JSON'));
+    const rawSpan = spanDetail.querySelector('.gateway-json-preview');
     expect(rawSpan).toBeTruthy();
     for (const key of Object.keys(completeSpan)) {
       expect(rawSpan?.textContent).toContain(`"${key}"`);
     }
 
     const moreInformation = getElement('.gateway-trace-more');
-    fireEvent.click(getRoleElement(moreInformation, 'tab', '记录信息'));
-    const traceRecord = getElement('.gateway-trace-record');
+    const activePanel = () =>
+      getElement('.gateway-trace-more [role="tabpanel"]:not([aria-hidden="true"])');
+    fireEvent.click(getRoleElement(moreInformation, 'tab', '标识与状态'));
     expect(screen.getByText('TenantFull001')).toBeTruthy();
     expect(screen.getByText('team-observability')).toBeTruthy();
     expect(screen.getByText('instance-gateway-a')).toBeTruthy();
 
-    fireEvent.click(getRoleElement(traceRecord, 'tab', '调用方'));
+    fireEvent.click(getRoleElement(moreInformation, 'tab', '调用方'));
     expect(screen.getByText('client-version-2.4.1')).toBeTruthy();
     expect(screen.getByText('application-coding')).toBeTruthy();
     expect(screen.getByText('node-22')).toBeTruthy();
 
-    fireEvent.click(getRoleElement(traceRecord, 'tab', '模型与路由'));
+    fireEvent.click(getRoleElement(moreInformation, 'tab', '模型与路由'));
     expect(screen.getByText('catalog-gpt-5-5')).toBeTruthy();
     expect(screen.getByText('provider-sophnet')).toBeTruthy();
-    expect(document.querySelector('.gateway-trace-record')?.textContent).toContain(
-      'gpt-5.5-2026-07-01'
-    );
+    expect(activePanel().textContent).toContain('gpt-5.5-2026-07-01');
     expect(document.querySelector('.gateway-trace-route-decision')).toBeTruthy();
     fireEvent.click(screen.getByText('原始路由决策'));
     expect(
       document.querySelector('.gateway-trace-route-decision .gateway-json-preview')
     ).toBeTruthy();
 
-    fireEvent.click(getRoleElement(traceRecord, 'tab', '用量与时间'));
-    expect(document.querySelector('.gateway-trace-record')?.textContent).toContain('1,540.00');
-    expect(document.querySelector('.gateway-trace-record')?.textContent).toContain('1.42 s');
-    expect(document.querySelector('.gateway-trace-record')?.textContent).toContain(
-      '显式缓存创建（5 分钟）'
-    );
-    expect(document.querySelector('.gateway-trace-record')?.textContent).toContain(
-      '显式缓存创建（1 小时）'
-    );
+    fireEvent.click(getRoleElement(moreInformation, 'tab', '用量与时间'));
+    expect(activePanel().textContent).toContain('1,540');
+    expect(activePanel().textContent).not.toContain('1,540.00');
+    expect(activePanel().textContent).toContain('1.42 s');
+    expect(activePanel().textContent).toContain('显式缓存创建（5 分钟）');
+    expect(activePanel().textContent).toContain('显式缓存创建（1 小时）');
 
-    fireEvent.click(getRoleElement(traceRecord, 'tab', '完整记录'));
-    const rawRecord = document.querySelector(
-      '.gateway-trace-record [role="tabpanel"][aria-hidden="false"] .gateway-json-preview'
-    );
+    fireEvent.click(getRoleElement(moreInformation, 'tab', '完整记录'));
+    const rawRecord = activePanel().querySelector('.gateway-json-preview');
     expect(rawRecord).toBeTruthy();
     for (const key of Object.keys(detail)) {
       expect(rawRecord?.textContent).toContain(`"${key}"`);
@@ -581,8 +561,7 @@ describe('GatewayRequestTracesPage layout', () => {
     renderTraceStudio(
       '/tenant/traces/detail?tid=Tenant123456&request=20260717120000providerfail123'
     );
-    fireEvent.click(getRoleElement(getElement('.gateway-trace-more'), 'tab', '记录信息'));
-    fireEvent.click(getRoleElement(getElement('.gateway-trace-record'), 'tab', '模型与路由'));
+    fireEvent.click(getRoleElement(getElement('.gateway-trace-more'), 'tab', '模型与路由'));
 
     const routePanel = document.querySelector('.gateway-trace-route-decision');
     expect(routePanel?.textContent).toContain('edge · 已选中');
@@ -642,7 +621,7 @@ describe('GatewayRequestTracesPage layout', () => {
     expect(timeline.querySelector('.ant-timeline')).toBeTruthy();
     expect(screen.getByText('authentication')).toBeTruthy();
     expect(screen.getByText('model_inference')).toBeTruthy();
-    expect(screen.queryByTestId('span-gantt-chart')).toBeNull();
+    expect(screen.queryByRole('tree', { name: '执行链路步骤' })).toBeNull();
   });
 
   it('uses an error Alert for failed request diagnostics', () => {

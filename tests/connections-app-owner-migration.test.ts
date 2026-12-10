@@ -4,7 +4,11 @@ import { tmpdir } from 'node:os';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteConnectionCoreStore, type ProviderAppOwner } from '@keeco/connections';
+import {
+  SqlConnectionCoreStore,
+  openSqliteConnectionCoreStore,
+  type ProviderAppOwner
+} from '@keeco/connections';
 
 /**
  * 个人提供方应用所有者迁移（2026-10-30 计划 §固定契约 4）：v1 库升级到
@@ -114,7 +118,7 @@ const V1_STATEMENTS: { sql: string }[] = [
 
 let dir: string;
 let db: SqliteDatabase;
-let store: SqliteConnectionCoreStore;
+let store: SqlConnectionCoreStore;
 
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'keeco-connections-owner-mig-'));
@@ -151,8 +155,7 @@ beforeAll(async () => {
   await v1Db.close();
   // 新运行时：重开同一数据库，v1 被跳过（校验和核对），v2 追加所有者列。
   db = await SqliteDatabase.open(path);
-  store = new SqliteConnectionCoreStore(db);
-  await store.migrate();
+  store = await openSqliteConnectionCoreStore(db);
 });
 
 afterAll(async () => {
@@ -295,9 +298,8 @@ describe('connections-core v1 → v2 (personal provider app owners)', () => {
     const beforeApp = await store.appOf('legacy-personal-1');
     await db.close();
     db = await SqliteDatabase.open(join(dir, 'core.db'));
-    store = new SqliteConnectionCoreStore(db);
     // 重开后再 migrate：已记录的迁移被跳过，版本和旧数据保持不变。
-    await store.migrate();
+    store = await openSqliteConnectionCoreStore(db);
     // 旧运行时（只认识 v1）对已升级的库必须拒绝，不回退。
     await expect(db.migrate('connections-core', 1, V1_STATEMENTS)).rejects.toMatchObject({
       code: 'sqlite_domain_schema_newer_than_runtime'

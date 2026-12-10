@@ -11,16 +11,18 @@ import { expect, it } from 'vitest';
 import { strFromU8, unzipSync } from 'fflate';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { SqliteDocumentStore } from '@keeco/document';
-import { createSqliteSessionApprovalPolicy } from '../apps/api/src/local-session-approval.js';
+import { SqliteDocumentStore, createDocumentContentStore } from '@keeco/document';
+import { resolvePersonalDataRoot } from '@keeco/storage';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
-import { nativeToolResultJson } from '../scripts/acceptance/native-tool-result.mjs';
+import { createSessionToolApprovalPolicy } from '@keeco/execution-plane';
+import { createSqliteOfficeUseAuthorizer } from '@keeco/plugins/documents';
+import { withoutToolReceipt } from './helpers/native-peer-tool.js';
 
 type Version = { documentId: string; version: number; digest: string };
 function versionOf(value: unknown): Version | undefined {
   if (typeof value === 'string') {
     try {
-      return versionOf(JSON.parse(nativeToolResultJson(value)));
+      return versionOf(JSON.parse(withoutToolReceipt(value)));
     } catch {
       return;
     }
@@ -41,7 +43,7 @@ function versionOf(value: unknown): Version | undefined {
 function titleBlock(value: unknown): string | undefined {
   if (typeof value === 'string') {
     try {
-      return titleBlock(JSON.parse(nativeToolResultJson(value)));
+      return titleBlock(JSON.parse(withoutToolReceipt(value)));
     } catch {
       return;
     }
@@ -65,6 +67,15 @@ async function exerciseOfficeSession(format: 'text' | 'docx') {
   const contents = (bytes: Uint8Array) =>
     docx ? strFromU8(unzipSync(bytes)['word/document.xml']!) : Buffer.from(bytes).toString();
   const root = await mkdtemp(join(tmpdir(), 'keeco-local-office-harness-'));
+  // The host keeps document revisions under its data layout, not beside the database.
+  const hostDocuments = (database: ConstructorParameters<typeof SqliteDocumentStore>[0]) =>
+    new SqliteDocumentStore(
+      database,
+      createDocumentContentStore({
+        directory: resolvePersonalDataRoot(root).documentVersionsRoot,
+        s3: null
+      })
+    );
   let host: Awaited<ReturnType<typeof startPersonalLocal>> | undefined;
   const requests: {
     messages?: { role: string; content?: unknown }[];
@@ -340,7 +351,7 @@ async function exerciseOfficeSession(format: 'text' | 'docx') {
     expect(calls.filter((row) => JSON.stringify(row.intent).includes('transact'))).toHaveLength(
       docx ? 2 : 1
     );
-    const documents = new SqliteDocumentStore(host.runtime.context.sqliteDatabase);
+    const documents = hostDocuments(host.runtime.context.sqliteDatabase);
     const latest = await documents.readDocument(
       { tenantId: me.scope.tenantId, userId: me.scope.userId },
       version.documentId,
@@ -369,11 +380,10 @@ async function exerciseOfficeSession(format: 'text' | 'docx') {
       expect(contents(latest.content)).toContain('0000FF');
       expect(contents(latest.content)).toMatch(/<w:b(?:\s|\/|>)/);
     }
-    const policy = createSqliteSessionApprovalPolicy(
-      host.runtime.context.sqliteDatabase,
-      host.runs!.store,
-      documents
-    );
+    const policy = createSessionToolApprovalPolicy({
+      runs: host.runs!.store,
+      officeUse: createSqliteOfficeUseAuthorizer(host.runtime.context.sqliteDatabase)
+    });
     const waiver = {
       runId: run!.id,
       tenantId: me.scope.tenantId,
@@ -503,7 +513,7 @@ async function exerciseOfficeSession(format: 'text' | 'docx') {
     expect(JSON.stringify(referenceRun?.input)).toContain(resourceId);
     await host.close();
     host = await startPersonalLocal(config, options);
-    const reopened = new SqliteDocumentStore(host.runtime.context.sqliteDatabase);
+    const reopened = hostDocuments(host.runtime.context.sqliteDatabase);
     expect(
       contents(
         (

@@ -3,8 +3,8 @@ import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgDeviceTrustStore } from '@keeco/identity';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { DeviceTrustStore } from '@keeco/identity';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { newEntityId } from '@keeco/ids';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
@@ -24,7 +24,9 @@ test('persists the attested link through PostgreSQL rotation and clears it on un
       seal: async (text: string, aad?: Uint8Array) => box.encrypt(text, Buffer.from(aad ?? [])),
       unseal: async (text: string, aad?: Uint8Array) => box.decrypt(text, Buffer.from(aad ?? []))
     };
-    const store = new PgDeviceTrustStore(pool, { outboundSealer });
+    const store = new DeviceTrustStore(postgresEngine(pool, { detached: true }), {
+      outboundSealer
+    });
     const accountLink = {
       linkId: newEntityId(),
       accountId: newEntityId(),
@@ -47,7 +49,9 @@ test('persists the attested link through PostgreSQL rotation and clears it on un
         generation: 2
       })
     ).toMatchObject({ accountLink });
-    const reopened = new PgDeviceTrustStore(pool, { outboundSealer });
+    const reopened = new DeviceTrustStore(postgresEngine(pool, { detached: true }), {
+      outboundSealer
+    });
     expect(await reopened.outboundCredentialOf(record.targetScope)).toMatchObject({
       kind: 'ok',
       accountLink

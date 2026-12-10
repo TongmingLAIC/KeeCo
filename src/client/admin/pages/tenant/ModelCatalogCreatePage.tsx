@@ -3,8 +3,16 @@ import { isGenerativeProtocolRouteProtocol } from '../../../shared/domain/protoc
 import { useManagementFormDraft } from '@keeco/shared/auth/managementDrafts';
 import { localizedAsset, assetLocalization } from '@keeco/contracts';
 import { PrimaryActionButton } from '@keeco/components/basic';
-import { Alert, App, Button, Form, Space, Typography } from '@keeco/components/basic';
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Alert,
+  App,
+  Button,
+  Form,
+  ListItemButton,
+  Space,
+  Typography
+} from '@keeco/components/basic';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   catalogApi,
@@ -24,7 +32,6 @@ import {
   hasOpenProtocolRoute,
   parseTokenWindow
 } from '@keeco/shared/domain';
-import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeContext';
 import { useCreateCatalog, useModelSpecs, useProviders } from '@keeco/shared/hooks';
 import {
   ModelCatalogForm,
@@ -34,6 +41,7 @@ import {
   type ModelCatalogProviderOption
 } from '@keeco/components/advanced';
 import { ProPageContainer } from '@keeco/components/advanced';
+import { PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import {
   buildModelPriceTiersPayload,
   matchProviderModelSpec,
@@ -42,6 +50,7 @@ import {
 } from './ModelsPage';
 import './ModelCatalogCreatePage.css';
 import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '../../routing';
+import { modelCatalogPath } from './modelDetailNavigation';
 
 import { normalizeInferencePricing } from '@keeco/components/advanced';
 
@@ -71,7 +80,6 @@ export default function ModelCatalogCreatePage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useAuth();
-  const toolbar = useContext(ManagementToolbarContext);
   const { message } = App.useApp();
   const tenantId = routeTenantId || user?.tenantId || '';
 
@@ -109,6 +117,7 @@ export default function ModelCatalogCreatePage() {
       providers.map((p) => ({
         label: p.name,
         value: p.id,
+        baseUrl: p.baseUrl,
         searchLabel: `${p.providerKey} ${p.name} ${p.baseUrl}`
       })),
     [providers]
@@ -153,6 +162,12 @@ export default function ModelCatalogCreatePage() {
 
   const modelPath = (id?: string) =>
     rebaseAdminHref(tenantRoute(tenantId, 'models', { id }), location.pathname);
+  // Leaving returns to the page that opened the form; a direct visit returns to the
+  // model list filtered by the provider the form was opened for.
+  const leave = () => {
+    if (location.key !== 'default') navigate(-1);
+    else navigate(rebaseAdminHref(modelCatalogPath(tenantId, searchParams), location.pathname));
+  };
 
   const handleCheckUpstreamModel = async () => {
     try {
@@ -328,156 +343,192 @@ export default function ModelCatalogCreatePage() {
   if (createdId)
     return (
       <ProPageContainer surface="admin" className="model-catalog-create-page">
-        <Space orientation="vertical">
-          <Alert
-            showIcon
-            type={saveError ? 'error' : 'info'}
-            title={
-              submitting ? '渠道模型已创建，正在保存协议路由' : '渠道模型已创建，请继续确认协议路由'
-            }
-            description={saveError || undefined}
-          />
-          <Space wrap>
-            {pendingGraph && (
-              <PrimaryActionButton loading={submitting} onClick={() => void handleSubmit()}>
-                重试保存协议路由
-              </PrimaryActionButton>
-            )}
-            <Button
-              disabled={submitting}
-              onClick={() => navigate(modelPath(createdId), { replace: true })}
-            >
-              查看模型
-            </Button>
-          </Space>
-        </Space>
+        <div className="model-catalog-create-content">
+          <PageHeader title="新增模型" description="渠道模型已创建，协议路由尚未保存。" />
+          <PagePanel>
+            <Space orientation="vertical">
+              <Alert
+                showIcon
+                type={saveError ? 'error' : 'warning'}
+                title={
+                  submitting
+                    ? '渠道模型已创建，正在保存协议路由'
+                    : '渠道模型已创建，请继续确认协议路由'
+                }
+                description={saveError || undefined}
+              />
+              <Space wrap>
+                {pendingGraph && (
+                  <PrimaryActionButton loading={submitting} onClick={() => void handleSubmit()}>
+                    重试保存协议路由
+                  </PrimaryActionButton>
+                )}
+                <Button
+                  disabled={submitting}
+                  onClick={() => navigate(modelPath(createdId), { replace: true })}
+                >
+                  查看模型
+                </Button>
+              </Space>
+            </Space>
+          </PagePanel>
+        </div>
       </ProPageContainer>
     );
 
   return (
     <ProPageContainer surface="admin" className="model-catalog-create-page">
       <div className={`model-catalog-create-content${step === 2 ? ' is-route-step' : ''}`}>
-        <div className="model-catalog-create-header">
-          <Text strong className="model-catalog-create-title">
-            新增模型
-          </Text>
-          <Button disabled={submitting} onClick={() => navigate(modelPath())}>
-            退出
-          </Button>
-        </div>
-
-        {providersQuery.isError && (
-          <Alert
-            showIcon
-            type="error"
-            title="供应商资料加载失败"
-            description={providersQuery.error.message}
-            action={<Button onClick={() => void providersQuery.refetch()}>重试加载供应商</Button>}
-          />
-        )}
-        {saveError && (
-          <Alert showIcon type="error" title="渠道模型保存失败" description={saveError} />
-        )}
-        <ol className="model-catalog-create-steps">
-          {STEP_ITEMS.map((item, index) => (
-            <li key={item.title} aria-current={step === index ? 'step' : undefined}>
-              {index + 1}. {item.title}
-            </li>
-          ))}
-        </ol>
-
-        <Form
-          form={form}
-          layout="vertical"
-          onValuesChange={pageDraft.changed}
-          className="model-catalog-create-form"
-          disabled={submitting}
-          initialValues={{
-            modelSource: 'unknown',
-            priceUnit: DEFAULT_MODEL_PRICE_INPUT_UNIT,
-            priceTiers: [defaultModelCatalogPriceTierValue()]
-          }}
-        >
-          <div style={{ display: step === 0 ? 'block' : 'none' }}>
-            <ModelCatalogForm<CatalogForm>
-              form={form}
-              omitFormWrapper
-              showSectionTitles={false}
-              sections={['asset']}
-              priceMode="tiers"
-              providerOptions={catalogProviderOptions}
-              modelSpecsQuery={modelSpecsQuery}
+        <PageHeader
+          title="新增模型"
+          description="选择标准资产，填写渠道信息、协议路由与价格后创建渠道模型。"
+          back={{ label: '返回', onBack: () => !submitting && leave() }}
+        />
+        <PagePanel className="model-catalog-create-panel">
+          {providersQuery.isError && (
+            <Alert
+              showIcon
+              type="error"
+              title="供应商资料加载失败"
+              description={providersQuery.error.message}
+              action={<Button onClick={() => void providersQuery.refetch()}>重试加载供应商</Button>}
             />
-          </div>
+          )}
+          {saveError && (
+            <Alert showIcon type="error" title="渠道模型保存失败" description={saveError} />
+          )}
+          <ol className="model-catalog-create-steps">
+            {STEP_ITEMS.map((item, index) => (
+              <li
+                key={item.title}
+                aria-current={step === index ? 'step' : undefined}
+                data-done={index < step || undefined}
+              >
+                {index < step ? (
+                  <ListItemButton
+                    variant="row"
+                    disabled={submitting}
+                    onClick={() => setStep(index)}
+                  >
+                    <span className="model-catalog-create-step-index">{index + 1}</span>
+                    {item.title}
+                  </ListItemButton>
+                ) : (
+                  <span>
+                    <span className="model-catalog-create-step-index">{index + 1}</span>
+                    {item.title}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ol>
 
-          <div style={{ display: step === 1 ? 'block' : 'none' }}>
-            <ModelCatalogForm<CatalogForm>
-              form={form}
-              omitFormWrapper
-              showSectionTitles={false}
-              sections={['channel']}
-              priceMode="tiers"
-              providerOptions={catalogProviderOptions}
-              modelSpecsQuery={modelSpecsQuery}
-              providerPlaceholder="先在「API 与供应商」接入"
-              checkingModel={checkingUpstreamModel}
-              onCheckModel={() => void handleCheckUpstreamModel()}
-            />
-          </div>
-
-          <div style={{ display: step === 2 ? 'block' : 'none' }}>
-            <Space orientation="vertical" size={12} style={{ width: '100%' }}>
-              {!selectedProviderId ? (
-                <Alert showIcon type="warning" title="请先完成渠道信息中的供应商选择" />
-              ) : null}
-              {!seedPreview.ok && hasOpenProtocolRoute(draftRouteEdges) ? (
-                <Alert showIcon type="error" title={seedPreview.reason} />
-              ) : null}
-              <ProtocolRouteTableEditor
-                edges={draftRouteEdges}
-                disabled={submitting}
-                onChange={(edges) => {
-                  pageDraft.changed();
-                  setDraftRouteEdges(edges);
-                }}
+          <Form
+            form={form}
+            layout="vertical"
+            onValuesChange={pageDraft.changed}
+            className="model-catalog-create-form"
+            disabled={submitting}
+            initialValues={{
+              modelSource: 'unknown',
+              priceUnit: DEFAULT_MODEL_PRICE_INPUT_UNIT,
+              priceTiers: [defaultModelCatalogPriceTierValue()]
+            }}
+          >
+            <div
+              className="model-catalog-create-fields"
+              style={{ display: step === 0 ? 'block' : 'none' }}
+            >
+              <ModelCatalogForm<CatalogForm>
+                form={form}
+                omitFormWrapper
+                showSectionTitles={false}
+                sections={['asset']}
+                priceMode="tiers"
+                providerOptions={catalogProviderOptions}
+                modelSpecsQuery={modelSpecsQuery}
               />
-            </Space>
-          </div>
+            </div>
 
-          <div style={{ display: step === 3 ? 'block' : 'none' }}>
-            <ModelCatalogForm<CatalogForm>
-              form={form}
-              omitFormWrapper
-              showSectionTitles={false}
-              sections={['pricing']}
-              priceMode="tiers"
-              providerOptions={catalogProviderOptions}
-              modelSpecsQuery={modelSpecsQuery}
-            />
-          </div>
-        </Form>
+            <div
+              className="model-catalog-create-fields"
+              style={{ display: step === 1 ? 'block' : 'none' }}
+            >
+              <ModelCatalogForm<CatalogForm>
+                form={form}
+                omitFormWrapper
+                showSectionTitles={false}
+                sections={['channel']}
+                priceMode="tiers"
+                providerOptions={catalogProviderOptions}
+                modelSpecsQuery={modelSpecsQuery}
+                providerPlaceholder="先在「供应商」中接入"
+                checkingModel={checkingUpstreamModel}
+                onCheckModel={() => void handleCheckUpstreamModel()}
+              />
+            </div>
 
-        <div className="model-catalog-create-actions">
-          <Text type="secondary" className="model-catalog-create-step-name">
-            {toolbar?.name}
-          </Text>
-          {step > 0 ? (
-            <Button type="text" disabled={submitting} onClick={goPrev}>
-              上一步
-            </Button>
-          ) : (
-            <Button type="text" disabled={submitting} onClick={() => navigate(modelPath())}>
+            <div style={{ display: step === 2 ? 'block' : 'none' }}>
+              <Space orientation="vertical" size={12} style={{ width: '100%' }}>
+                {!selectedProviderId ? (
+                  <Alert showIcon type="warning" title="请先完成渠道信息中的供应商选择" />
+                ) : null}
+                {!seedPreview.ok && hasOpenProtocolRoute(draftRouteEdges) ? (
+                  <Alert showIcon type="error" title={seedPreview.reason} />
+                ) : null}
+                {selectedProviderId && !hasOpenProtocolRoute(draftRouteEdges) ? (
+                  <Alert
+                    showIcon
+                    type="info"
+                    title="还没有开通的协议通路"
+                    description="点击「查看全部协议组合」，至少将一组入口协议设为原生或通路后再继续。"
+                  />
+                ) : null}
+                <ProtocolRouteTableEditor
+                  edges={draftRouteEdges}
+                  disabled={submitting}
+                  onChange={(edges) => {
+                    pageDraft.changed();
+                    setDraftRouteEdges(edges);
+                  }}
+                />
+              </Space>
+            </div>
+
+            <div style={{ display: step === 3 ? 'block' : 'none' }}>
+              <ModelCatalogForm<CatalogForm>
+                form={form}
+                omitFormWrapper
+                showSectionTitles={false}
+                sections={['pricing']}
+                priceMode="tiers"
+                providerOptions={catalogProviderOptions}
+                modelSpecsQuery={modelSpecsQuery}
+              />
+            </div>
+          </Form>
+
+          <div className="model-catalog-create-actions">
+            <Text type="secondary" className="model-catalog-create-step-name">
+              第 {step + 1} 步，共 {STEP_ITEMS.length} 步
+            </Text>
+            <Button type="text" disabled={submitting} onClick={leave}>
               取消
             </Button>
-          )}
-          {step < STEP_ITEMS.length - 1 ? (
-            <PrimaryActionButton onClick={() => void goNext()}>下一步</PrimaryActionButton>
-          ) : (
-            <PrimaryActionButton loading={submitting} onClick={() => void handleSubmit()}>
-              创建
-            </PrimaryActionButton>
-          )}
-        </div>
+            {step > 0 && (
+              <Button disabled={submitting} onClick={goPrev}>
+                上一步
+              </Button>
+            )}
+            {step < STEP_ITEMS.length - 1 ? (
+              <PrimaryActionButton onClick={() => void goNext()}>下一步</PrimaryActionButton>
+            ) : (
+              <PrimaryActionButton loading={submitting} onClick={() => void handleSubmit()}>
+                创建模型
+              </PrimaryActionButton>
+            )}
+          </div>
+        </PagePanel>
       </div>
     </ProPageContainer>
   );

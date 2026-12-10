@@ -267,7 +267,9 @@ export const queryKeys = {
     providers: ['self', 'maas', 'providers'] as const,
     models: ['self', 'maas', 'models'] as const,
     modelSpecs: ['self', 'maas', 'modelSpecs'] as const,
-    protocolSpecs: ['self', 'maas', 'protocolSpecs'] as const
+    protocolSpecs: ['self', 'maas', 'protocolSpecs'] as const,
+    modelServices: ['self', 'maas', 'modelServices'] as const,
+    modelServiceConnections: ['self', 'maas', 'modelServiceConnections'] as const
   },
   gatewayAPIKeys: {
     all: ['self', 'gateway', 'apiKeys'] as const,
@@ -325,9 +327,5 @@ export const queryKeys = {
     centerList: (params?: unknown) => ['audit', 'center', params ?? 'latest'] as const,
     tenant: ['audit', 'tenant'] as const,
     tenantList: (params?: unknown) => ['audit', 'tenant', params ?? 'latest'] as const
-  },
-  websearch: {
-    policy: ['websearch', 'policy'] as const,
-    overview: ['websearch', 'overview'] as const
   }
 };

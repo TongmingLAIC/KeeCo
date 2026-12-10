@@ -473,7 +473,7 @@ class KeecoKeystore private constructor(
      * through the provisioning gate — first use provisions and records the
      * keyring durably; a provisioned keyring whose entry vanished answers the
      * typed INVALIDATED loss failure (the same failure a seal would throw).
-     * `SqliteAccountConnections.ready()` builds on this, so alias metadata
+     * `AccountConnections.ready()` builds on this, so alias metadata
      * alone can never be mistaken for a working keyring — and a lost one can
      * never be silently re-minted into looking ready.
      */

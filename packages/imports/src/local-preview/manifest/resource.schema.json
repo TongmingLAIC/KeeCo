@@ -9,7 +9,7 @@
       "const": "keeco.dev/v1alpha1"
     },
     "kind": {
-      "enum": ["Plugin", "Agent", "Skill", "Mcp", "Workflow"]
+      "enum": ["Plugin", "Agent", "Skill", "Mcp", "Workflow", "Model"]
     },
     "metadata": {
       "$ref": "#/$defs/metadata"
@@ -52,12 +52,29 @@
           "required": ["spec"]
         },
         "else": {
-          "properties": {
-            "spec": {
-              "$ref": "#/$defs/fileResource"
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "Model"
+              }
             }
           },
-          "required": ["spec"]
+          "then": {
+            "properties": {
+              "spec": {
+                "$ref": "#/$defs/modelService"
+              }
+            },
+            "required": ["spec"]
+          },
+          "else": {
+            "properties": {
+              "spec": {
+                "$ref": "#/$defs/fileResource"
+              }
+            },
+            "required": ["spec"]
+          }
         }
       }
     }
@@ -1023,6 +1040,388 @@
           }
         }
       },
+      "additionalProperties": false
+    },
+    "modelService": {
+      "type": "object",
+      "properties": {
+        "credentials": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "secret": {
+                "const": true
+              },
+              "kind": {
+                "enum": ["api-key", "oauth2-access-token", "access-key-pair"]
+              },
+              "purpose": {
+                "enum": ["inference", "administration"]
+              },
+              "i18n": {
+                "type": "object",
+                "propertyNames": {
+                  "minLength": 1
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["label", "secret"],
+            "additionalProperties": false
+          }
+        },
+        "endpoints": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/modelEndpoint"
+          }
+        },
+        "services": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "enum": ["language", "embeddings", "rerank", "image", "audio", "video"]
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "routes": {
+                "type": "object",
+                "minProperties": 1,
+                "propertyNames": {
+                  "$ref": "#/$defs/name"
+                },
+                "additionalProperties": {
+                  "$ref": "#/$defs/modelRoute"
+                }
+              }
+            },
+            "required": ["routes"],
+            "additionalProperties": false
+          }
+        },
+        "modelQueries": {
+          "$ref": "#/$defs/modelQueryMap"
+        },
+        "usageQueries": {
+          "$ref": "#/$defs/modelQueryMap"
+        },
+        "presentation": {
+          "type": "object",
+          "properties": {
+            "mark": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[a-z0-9][a-z0-9-]*$"
+            },
+            "featured": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "requestUsage": {
+          "$ref": "#/$defs/modelQuery"
+        }
+      },
+      "required": ["credentials", "endpoints", "services"],
+      "additionalProperties": false
+    },
+    "modelEndpoint": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "i18n": {
+          "$ref": "#/$defs/i18n"
+        },
+        "baseUrl": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "aliases": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        },
+        "credentialOptions": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/name"
+          }
+        },
+        "connection": {
+          "$ref": "#/$defs/modelEndpointConnection"
+        }
+      },
+      "required": ["baseUrl", "credentialOptions"],
+      "additionalProperties": false
+    },
+    "modelEndpointConnection": {
+      "type": "object",
+      "minProperties": 1,
+      "properties": {
+        "credentialUrl": {
+          "$ref": "#/$defs/modelConnectionPage"
+        },
+        "documentationUrl": {
+          "$ref": "#/$defs/modelConnectionPage"
+        },
+        "credentialHelp": {
+          "$ref": "#/$defs/modelConnectionText"
+        },
+        "modelIdHelp": {
+          "$ref": "#/$defs/modelConnectionText"
+        },
+        "modelIdPlaceholder": {
+          "$ref": "#/$defs/modelConnectionText"
+        },
+        "i18n": {
+          "type": "object",
+          "propertyNames": {
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "credentialHelp": {
+                "$ref": "#/$defs/modelConnectionText"
+              },
+              "modelIdHelp": {
+                "$ref": "#/$defs/modelConnectionText"
+              },
+              "modelIdPlaceholder": {
+                "$ref": "#/$defs/modelConnectionText"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "modelConnectionPage": {
+      "type": "string",
+      "maxLength": 2048,
+      "pattern": "^[Hh][Tt][Tt][Pp][Ss]://[^/\\s\\\\]"
+    },
+    "modelConnectionText": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240
+    },
+    "modelQueryMap": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/modelQuery"
+      }
+    },
+    "modelQuery": {
+      "type": "object",
+      "properties": {
+        "endpoint": {
+          "$ref": "#/$defs/name"
+        },
+        "credential": {
+          "$ref": "#/$defs/name"
+        },
+        "protocol": {
+          "$ref": "#/$defs/modelProtocol"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": ["endpoint", "credential", "protocol", "version"],
+      "additionalProperties": false
+    },
+    "modelProtocol": {
+      "type": "string",
+      "maxLength": 127,
+      "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$"
+    },
+    "modelRoute": {
+      "type": "object",
+      "properties": {
+        "endpoint": {
+          "$ref": "#/$defs/name"
+        },
+        "protocol": {
+          "$ref": "#/$defs/modelProtocol"
+        },
+        "setup": {
+          "type": "object",
+          "properties": {
+            "order": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "suggestedModel": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "models": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "vision": {
+                    "type": "boolean"
+                  },
+                  "audio": {
+                    "type": "boolean"
+                  },
+                  "video": {
+                    "type": "boolean"
+                  },
+                  "tools": {
+                    "type": "boolean"
+                  },
+                  "reasoning": {
+                    "type": "boolean"
+                  },
+                  "contextLength": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "required": ["id"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": ["order"],
+          "additionalProperties": false
+        },
+        "operations": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "discovery": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "const": "manual"
+                }
+              },
+              "required": ["mode"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "const": "list"
+                },
+                "protocol": {
+                  "$ref": "#/$defs/modelProtocol"
+                },
+                "endpoint": {
+                  "$ref": "#/$defs/name"
+                }
+              },
+              "required": ["mode", "protocol"],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "wire": {
+          "type": "object",
+          "minProperties": 1,
+          "properties": {
+            "outputTokens": {
+              "enum": ["max_tokens", "max_completion_tokens"]
+            },
+            "chatReasoningModels": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            },
+            "contentBlockToolHistoryModels": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            },
+            "modelPrefix": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "retryParameterRefusalModels": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": ["endpoint", "protocol", "operations", "discovery"],
       "additionalProperties": false
     },
     "fileResource": {

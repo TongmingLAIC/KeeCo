@@ -6,12 +6,12 @@ import { expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import {
-  SqliteModelCatalogStore,
   ModelCatalogService,
   ModelDescriptorRevisionService,
   ProviderCredentialResolver,
   ProviderProbe,
-  TenantScopeModelAccessPolicy
+  TenantScopeModelAccessPolicy,
+  openSqliteModelCatalogStore
 } from '@keeco/model-gateway';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
@@ -32,8 +32,7 @@ it('dispatches only the known model descriptor producer and refuses captured sou
     const fiber = await composition.mount(pluginResourceRegistration({ sqlite: true }));
     const services = ctx.pluginResources,
       db = ctx.sqliteDatabase;
-    const store = new SqliteModelCatalogStore(db);
-    await store.initialize();
+    const store = await openSqliteModelCatalogStore(db);
     const credentials = new ProviderCredentialResolver(
       new SecretsBox({ masterKey: generateMasterKey() })
     );

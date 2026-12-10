@@ -2,9 +2,9 @@ import {
   assetLocalization,
   deviceModelConversationSchema,
   DEVICE_MODEL_CONVERSATION_BYTES,
+  enterpriseCapabilityKinds,
   type AccountResourceCatalog,
-  type AccountResourceCatalogEntry,
-  type EnterpriseCapabilityKind
+  type AccountResourceCatalogEntry
 } from '@keeco/contracts';
 import { registerAsrStreamRoute, type AsrActor } from './asr.js';
 import type { SpeechModelResources } from './speech-models.js';
@@ -61,6 +61,7 @@ export const DEVICE_RESOURCE_PATHS = [
   '/api/v1/device-resources/approval'
 ] as const;
 const reference = z.string().min(1).max(200);
+const deviceCapabilityKinds = enterpriseCapabilityKinds.filter((kind) => kind !== 'agents');
 const resourceInput = z.strictObject({ tenantId: reference, resourceId: reference });
 const modelInput = resourceInput.extend({
   messages: z
@@ -100,7 +101,7 @@ export interface DeviceResourceOptions {
   checkGraph?: (spec: AgentSpec) => void;
   enterpriseCapabilities?: Partial<
     Record<
-      'skills' | 'plugins',
+      (typeof deviceCapabilityKinds)[number],
       (actor: { tenantId: string; userId: string }) => Promise<DeviceCapabilityMetadata[] | null>
     >
   >;
@@ -243,9 +244,11 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
     const enterpriseCatalog: NonNullable<AccountResourceCatalog['enterpriseCatalog']> = {
       agents: { denied }
     };
-    const resources: Partial<Record<EnterpriseCapabilityKind, AccountResourceCatalogEntry[]>> = {};
+    const resources: Partial<
+      Record<(typeof deviceCapabilityKinds)[number], AccountResourceCatalogEntry[]>
+    > = {};
     await Promise.all(
-      (['skills', 'plugins'] as const).map(async (kind) => {
+      deviceCapabilityKinds.map(async (kind) => {
         const read = deps.enterpriseCapabilities?.[kind];
         if (!read) return;
         const outcomes = await Promise.allSettled(
@@ -353,9 +356,20 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
       if (!includeCapabilities)
         return { accountId: auth.proof.accountId, models, agents, speechModels };
 
-      const capabilities = await readEnterpriseCapabilities(
+      const { enterpriseCatalog, ...capabilities } = await readEnterpriseCapabilities(
         auth.members.filter((member) => member.kind === 'organization'),
         usable
+      );
+      const withdrawn = new Set(
+        (
+          await Promise.all(
+            auth.members
+              .filter((member) => usable.has(member.tenant_id))
+              .map(async (member) =>
+                (await deps.canUse(memberActor(member))) ? null : member.tenant_id
+              )
+          )
+        ).filter((id) => id !== null)
       );
       const current = await authenticate(request);
       if (
@@ -374,20 +388,27 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
           .map((member) => member.tenant_id)
       );
       const visible = <T extends AccountResourceCatalogEntry>(rows: T[]) =>
-        rows.filter((row) => currentMembers.has(row.source.id));
-      for (const state of Object.values(capabilities.enterpriseCatalog)) {
-        if (state.denied) state.denied = state.denied.filter((id) => currentMembers.has(id));
+        rows.filter((row) => currentMembers.has(row.source.id) && !withdrawn.has(row.source.id));
+      for (const kind of deviceCapabilityKinds) {
+        const entries = capabilities[kind];
+        if (entries) capabilities[kind] = visible(entries);
+      }
+      for (const state of Object.values(enterpriseCatalog)) {
+        state.denied = [...new Set([...(state.denied ?? []), ...withdrawn])].filter((id) =>
+          currentMembers.has(id)
+        );
         if (state.unavailable)
-          state.unavailable = state.unavailable.filter((id) => currentMembers.has(id));
+          state.unavailable = state.unavailable.filter(
+            (id) => currentMembers.has(id) && !withdrawn.has(id)
+          );
       }
       return {
         accountId: auth.proof.accountId,
         models: visible(models),
         agents: visible(agents),
         speechModels: visible(speechModels),
-        ...(capabilities.skills ? { skills: visible(capabilities.skills) } : {}),
-        ...(capabilities.plugins ? { plugins: visible(capabilities.plugins) } : {}),
-        enterpriseCatalog: capabilities.enterpriseCatalog
+        ...capabilities,
+        enterpriseCatalog
       };
     },
     model: async (request: FastifyRequest) => {

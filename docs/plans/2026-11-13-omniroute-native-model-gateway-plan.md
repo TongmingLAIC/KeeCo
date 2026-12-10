@@ -246,7 +246,7 @@ measurement 记录 `unit`、精确数量、`source`（供应商报告/可信推�
 
 估算只能用于准入和预留，不充当最终消费。缺失 usage 是 unknown，进入待对账，不能以公开响应中的默认 `0` 结清。个人 provider-direct 继续保留消费事实但不扣平台余额；供应商成本分析与平台收费分别展示。
 
-同时修改 [usage port](../../packages/usage/src/port.ts)、[PG store](../../packages/usage/src/pg.ts)、[SQLite store](../../apps/api/src/storage/usage-store-sqlite.ts) 和对应预算存储。落账、预留结算、回执去重在同一存储事务内完成；outbox 负责可重投的后续处理，不能把内存日志视为可靠账本。
+同时修改 [usage port](../../packages/usage/src/port.ts)、[usage store](../../packages/usage/src/usage-store.ts) 和对应预算存储。落账、预留结算、回执去重在同一存储事务内完成；outbox 负责可重投的后续处理，不能把内存日志视为可靠账本。
 
 ### 6.3 失败与取消
 
@@ -500,7 +500,7 @@ P1 增加自定义 provider 的协议契约测试，P4/P5 分别验证媒体和�
 
 **统计接口不能只改前端标签。** 当前用量页通过 `/api/v1/billing/cost-governance` 读取账本投影；其 [后端](../../apps/api/src/cost-governance.ts) 显式返回 `apiKeyAttribution: 'unavailable'`，因为账本没有可信 API key 身份。新 attempt 需要在准入时保存 key/service-account 的可信关联后，才能启用按 key 的真实统计；不能把供应商 key 或客户端字段作为替代。
 
-当前 [PG cost store](../../apps/api/src/storage/cost-governance-store-pg.ts) 按 usage 行计数，并通过 request ID 关联 trace。引入每 attempt 回执时，必须同时修改 PG/SQLite 投影和 trace 关联：逻辑请求按 logicalRequestId 去重，实际尝试另计，费用聚合所有真实消费。token 图继续只展示 token，媒体提供各自单位，不相加成无意义的“总用量”。
+当前 [cost store](../../apps/api/src/storage/cost-governance-store.ts) 按 usage 行计数，并通过 request ID 关联 trace。引入每 attempt 回执时，必须同时修改 PG/SQLite 投影和 trace 关联：逻辑请求按 logicalRequestId 去重，实际尝试另计，费用聚合所有真实消费。token 图继续只展示 token，媒体提供各自单位，不相加成无意义的“总用量”。
 
 P2/P4 增加统计兼容和去重测试，P6 接入现有页面；对旧 API 增量增加字段，历史数据缺少的维度标记未知，不编造归属。
 

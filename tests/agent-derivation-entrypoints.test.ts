@@ -5,8 +5,8 @@ import { expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteRunStore } from '@keeco/agent-runtime';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
-import { SqliteAgentPlatformStore } from '@keeco/agent-platform';
-import { SqliteCreatorStore } from '../apps/api/src/local-creator-store.js';
+import { openSqliteAgentPlatformStore } from '@keeco/agent-platform';
+import { openSqliteCreatorStore } from '../apps/api/src/local-creator-store.js';
 import {
   nativeDerivationContract,
   creatorDerivationContract
@@ -26,12 +26,12 @@ it.each([false, true])(
       const result = await nativeDerivationContract(
         runs,
         new SqliteRunLedgerPort(db),
-        await SqliteAgentPlatformStore.open(db),
+        await openSqliteAgentPlatformStore(db),
         legacy
       );
       await db.close();
       db = await SqliteDatabase.open(path);
-      const store = await SqliteAgentPlatformStore.open(db);
+      const store = await openSqliteAgentPlatformStore(db);
       expect(
         (await store.getDraft(result.tenantId, result.agentId))?.sourceEvidence?.derivations?.[0]
           ?.candidateId
@@ -48,20 +48,20 @@ it('preserves Creator upstream sources through draft, revision and SQLite restar
   let db = await SqliteDatabase.open(path);
   try {
     const result = await creatorDerivationContract(
-      await SqliteCreatorStore.open(db),
-      await SqliteAgentPlatformStore.open(db)
+      (await openSqliteCreatorStore(db)).jobs,
+      await openSqliteAgentPlatformStore(db)
     );
     await db.close();
     db = await SqliteDatabase.open(path);
     expect(
       (
         await (
-          await SqliteAgentPlatformStore.open(db)
+          await openSqliteAgentPlatformStore(db)
         ).getDraft(result.actor.tenantId, result.agentId)
       )?.sourceEvidence?.derivations?.[0]?.candidateId
     ).toBe(result.source.id);
     expect(
-      (await (await SqliteCreatorStore.open(db)).get(result.actor, result.jobId))?.artifacts[0]
+      (await (await openSqliteCreatorStore(db)).jobs.get(result.actor, result.jobId))?.artifacts[0]
         ?.content?.['sourceCandidate']
     ).toEqual(result.source);
   } finally {

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { newEntityId, isEntityId } from '@keeco/ids';
 import type { SqliteDatabase } from '@keeco/storage';
 import { applyDomainMigrations } from '@keeco/storage/driver';
+import { syncDirectory } from '@keeco/storage/local';
 import {
   MaterialError,
   type MaterialDescriptor,
@@ -319,14 +320,7 @@ export class ResumableMaterialTransfer {
         await file.close();
       }
       await rename(path + '.part', path);
-      if (process.platform !== 'win32') {
-        const dir = await open(join(this.directory, id), 'r');
-        try {
-          await dir.sync();
-        } finally {
-          await dir.close();
-        }
-      }
+      await syncDirectory(join(this.directory, id));
       await this.db.query(
         'INSERT INTO material_transfer_chunks(transfer_id,position,digest,size_bytes) VALUES(?,?,?,?)',
         [id, index, chunk.digest, chunk.sizeBytes]

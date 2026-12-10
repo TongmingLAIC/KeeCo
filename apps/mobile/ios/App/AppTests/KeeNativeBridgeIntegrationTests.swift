@@ -2192,26 +2192,23 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
         XCTFail("the test-owned database handle failed to close — root retained")
       }
     }
-    // The shared SQLite catalog stores each provider as ONE row in
-    // model_catalog_entries (entity='provider'); the sealed credentialRef
-    // travels inside the row's record JSON — there is no api-key column.
+    // The shared SQLite catalog keeps each provider's sealed credential in
+    // model_providers.credential_ref.
     let read = try database.execute(
-      "SELECT record FROM model_catalog_entries WHERE entity = 'provider' AND id = ?",
+      "SELECT credential_ref FROM model_providers WHERE id = ?",
       params: [.text(providerId)])
     XCTAssertEqual(read.rows.count, 1)
     let storedRow = try XCTUnwrap(read.rows.first)
-    let recordText: String
-    switch storedRow["record"] {
-    case .text(let text): recordText = text
+    let ref: String
+    switch storedRow["credential_ref"] {
+    case .text(let text): ref = text
     default:
-      XCTFail("the provider record must be stored as JSON text")
+      XCTFail("the provider credential must be stored as text")
       return
     }
     let boundPrefix = "provider:v2:"
     guard
-      let recordData = recordText.data(using: .utf8),
-      var record = (try? JSONSerialization.jsonObject(with: recordData)) as? [String: Any],
-      let ref = record["credentialRef"] as? String, ref.hasPrefix(boundPrefix),
+      ref.hasPrefix(boundPrefix),
       let object = (try? JSONSerialization.jsonObject(with: Data(ref.dropFirst(boundPrefix.count).utf8))) as? [String: Any],
       Set(object.keys) == ["v", "k", "n", "c", "t"], object["v"] as? Int == 2
     else {
@@ -2222,9 +2219,16 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     // appears in a failure diagnostic.
     XCTAssertFalse(
       ref.contains(secret), "no api-key plaintext may be stored in SQLite")
-    XCTAssertFalse(
-      recordText.contains(secret),
-      "the ENTIRE owned record JSON must be free of the api-key plaintext")
+    let plaintext = try database.execute(
+      "SELECT COUNT(*) AS leaked FROM model_providers WHERE id = ? AND ("
+        + "instr(name, ?) > 0 OR instr(base_url, ?) > 0 OR instr(credential_ref, ?) > 0)",
+      params: [.text(providerId), .text(secret), .text(secret), .text(secret)])
+    switch plaintext.rows.first?["leaked"] {
+    case .integer(let count):
+      XCTAssertEqual(count, 0, "the provider row must be free of the api-key plaintext")
+    default:
+      XCTFail("the plaintext probe must come back as an integer")
+    }
 
     // Tamper the envelope TAG's first base64 character (still canonical,
     // still the exact shape): the GCM tag check must fail as the typed
@@ -2242,12 +2246,11 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
         "c": object["c"] as Any, "t": tag
       ],
       options: [.withoutEscapingSlashes])
-    record["credentialRef"] = boundPrefix + String(decoding: tamperedEnvelope, as: UTF8.self)
-    let tamperedRecord = try JSONSerialization.data(
-      withJSONObject: record, options: [.withoutEscapingSlashes])
     let update = try database.execute(
-      "UPDATE model_catalog_entries SET record = ? WHERE entity = 'provider' AND id = ?",
-      params: [.text(try XCTUnwrap(String(data: tamperedRecord, encoding: .utf8))), .text(providerId)])
+      "UPDATE model_providers SET credential_ref = ? WHERE id = ?",
+      params: [
+        .text(boundPrefix + String(decoding: tamperedEnvelope, as: UTF8.self)), .text(providerId)
+      ])
     XCTAssertEqual(update.changes, 1)
     do {
       try database.closeReportingFailure()
@@ -2396,8 +2399,7 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
       }
     }
     let rows = try database.execute(
-      "SELECT COUNT(*) AS provider_rows FROM model_catalog_entries "
-        + "WHERE entity = 'provider' AND deleted = 0")
+      "SELECT COUNT(*) AS provider_rows FROM model_providers WHERE deleted = 0")
     switch rows.rows.first?["provider_rows"] {
     case .integer(let count):
       XCTAssertEqual(
@@ -2441,7 +2443,7 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
       _ sql: String, params: [KeeSqliteDatabase.Value]
     ) throws -> KeeSqliteDatabase.Outcome {
       lock.lock()
-      let shouldRefuse = refusals == 0 && sql.contains("INSERT INTO model_catalog_entries")
+      let shouldRefuse = refusals == 0 && sql.contains("INSERT INTO model_providers")
       if shouldRefuse { refusals += 1 }
       lock.unlock()
       if shouldRefuse {
@@ -2642,8 +2644,7 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     let clock = InjectableEpochClock()
     let keychain = makeKeychain(label: "expiry")
     let owned = adoptRuntime(
-      container: container, root: root, keychain: keychain,
-      nativeVault: KeeCredentialVault(keychainStore: keychain), engineClock: { clock.now })
+      container: container, root: root, keychain: keychain, engineClock: { clock.now })
     try startAndWait(owned)
     let box = try makeLoadedController(runtime: owned, attachVisibleWindow: true)
     let web = try XCTUnwrap(box.webView)

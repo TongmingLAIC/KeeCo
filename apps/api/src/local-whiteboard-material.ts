@@ -76,7 +76,7 @@ export function localWhiteboardMaterial(options: {
         expectRows: 1
       },
       {
-        sql: "SELECT 1 FROM artifacts WHERE tenant_id=? AND id=? AND idempotency_key IS ? AND json_extract(record,'$.createdBy') IS ?",
+        sql: 'SELECT 1 FROM artifacts WHERE tenant_id=? AND id=? AND idempotency_key IS ? AND created_by IS ?',
         params: [actor.tenantId, record.id, key, record.createdBy],
         expectRows: 1
       }

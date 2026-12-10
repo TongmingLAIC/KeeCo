@@ -46,8 +46,7 @@ const report: CostReport = {
   summary: group(),
   trend: [group({ id: '2026-11-06' })],
   byAgent: [group({ requests: 2, label: null })],
-  byModel: [],
-  apiKeyAttribution: 'unavailable'
+  byModel: []
 };
 
 beforeEach(() => {
@@ -78,7 +77,9 @@ function open() {
 
 it('keeps original usage visible when the exchange rate and metering are missing', async () => {
   open();
-  expect((await screen.findAllByText('¥148.20 · US$4.00（部分）')).length).toBeGreaterThan(1);
+  expect(await screen.findByText('¥148.20（部分）')).toBeTruthy();
+  expect(screen.getByText('另有 US$4.00 · 各币种分别汇总')).toBeTruthy();
+  expect(screen.getAllByText('¥148.20 · US$4.00（部分）').length).toBeGreaterThan(0);
   expect(screen.getByText('输入 1,200,000 · 输出 未返回（部分）')).toBeTruthy();
   expect(screen.getByText(/1 次调用缺少结算汇率/)).toBeTruthy();
   expect(screen.getByText(/1 次调用的 Token 未返回/)).toBeTruthy();
@@ -93,18 +94,17 @@ it('keeps original usage visible when the exchange rate and metering are missing
     )
   ).toBeTruthy();
 
-  fireEvent.click(screen.getByRole('tab', { name: 'API Key 用量' }));
-  expect(screen.getByText('当前计量记录未提供 API Key 归因。')).toBeTruthy();
-
-  fireEvent.click(screen.getByRole('button', { name: '查看明细' }));
+  fireEvent.click(screen.getByRole('link', { name: '查看明细' }));
+  expect(screen.getByRole('heading', { level: 1, name: '统计缺口' })).toBeTruthy();
   expect(screen.getByText('1 次调用 · USD')).toBeTruthy();
   expect(screen.getByText('¥148.20 · US$4.00（部分）')).toBeTruthy();
   expect(screen.getByText('1,500,000（部分）')).toBeTruthy();
   expect(screen.getByText('Tokens；费用按原币种')).toBeTruthy();
-  expect(screen.getByText('周')).toBeTruthy();
+  expect(screen.getByText('近 7 天')).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: '返回' }));
-  fireEvent.click(screen.getByRole('button', { name: '查看 Token 构成' }));
+  expect(screen.getByRole('heading', { level: 1, name: '用量分析' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('link', { name: /Token 用量/ }));
   expect(screen.getByRole('heading', { name: 'Token 构成' })).toBeTruthy();
   expect(screen.getAllByText('未返回').length).toBeGreaterThan(0);
   expect(screen.getByText('缓存为独立细项，不将这些数字再次加到总 Tokens。')).toBeTruthy();

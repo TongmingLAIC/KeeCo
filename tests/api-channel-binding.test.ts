@@ -6,11 +6,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { configSchema } from '@keeco/config';
+import { postgresEngine } from '@keeco/storage';
 
 import {
   ChannelBindingService,
   InMemoryChannelBindingCodeStore,
-  PgExternalIdentityBindingRepository
+  SqlExternalIdentityBindingRepository
 } from '@keeco/identity';
 import { buildApp } from '../apps/api/src/app.js';
 
@@ -93,7 +94,7 @@ describePg('channel identity binding plane wired end to end (PostgreSQL)', () =>
     const bindingService = new ChannelBindingService({
       identityPolicy,
       codes: new InMemoryChannelBindingCodeStore(),
-      bindings: new PgExternalIdentityBindingRepository(pool),
+      bindings: new SqlExternalIdentityBindingRepository(postgresEngine(pool, { detached: true })),
       users: credentialReader,
       audit: {
         record: async (entry) => {

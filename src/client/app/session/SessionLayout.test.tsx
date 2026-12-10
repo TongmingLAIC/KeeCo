@@ -38,8 +38,8 @@ vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
     return { available: historyData.directoryAvailable, projects: [] };
   }
 }));
-vi.mock('../../shared/hooks/useCompactViewport', () => ({
-  useCompactViewport: () => appearance.compact
+vi.mock('../../shared/hooks/useMobileForm', () => ({
+  useMobileForm: () => appearance.compact
 }));
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ status: 'authenticated', user: { id: 'test', tenantId: 'test' } })

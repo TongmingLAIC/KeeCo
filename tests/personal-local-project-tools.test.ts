@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
-import { SqliteProjects } from '@keeco/plugins/sessions';
+import { sqliteProjects } from '@keeco/plugins/sessions';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 
 describe('personal-local project and authorization owners', () => {
@@ -175,7 +175,7 @@ describe('personal-local project and authorization owners', () => {
     expect(await store.getSession({ tenantId: actor.tenantId }, orphanId)).toBeNull();
   });
   it('preserves grouping when revision conflicts or a blocking question exists', async () => {
-    const projects = new SqliteProjects(runtime.runtime.context.sqliteDatabase);
+    const projects = sqliteProjects(runtime.runtime.context.sqliteDatabase);
     const project = await projects.create(actor, {
       name: '调整归属',
       description: '',
@@ -193,13 +193,13 @@ describe('personal-local project and authorization owners', () => {
     });
     await projects.assign(actor, session.id, project.id, session.revision);
     await expect(projects.assign(actor, session.id, null, session.revision)).rejects.toMatchObject({
-      code: 'project_busy'
+      code: 'project_conflict'
     });
     expect((await projects.sessionProjects(actor, [session.id]))[session.id]).toBe(project.id);
     const latest = (await store.getSession({ tenantId: actor.tenantId }, session.id))!;
     await runtime.runtime.context.sqliteDatabase.query(
       `INSERT INTO session_questions(tenant_id,session_id,question_id,question,blocking,status,created_at) VALUES(?,?,?,?,?,'asked',?)`,
-      [actor.tenantId, session.id, newEntityId(), '等待答复', 'run', Date.now()]
+      [actor.tenantId, session.id, newEntityId(), '等待答复', 'run', new Date().toISOString()]
     );
     await expect(projects.assign(actor, session.id, null, latest.revision)).rejects.toMatchObject({
       code: 'project_busy'

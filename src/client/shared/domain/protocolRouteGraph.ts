@@ -7,12 +7,14 @@ export const PROTOCOL_ROUTE_PROTOCOLS = [
   'gemini.generate_content',
   'openai.embeddings',
   'multimodal.embeddings',
+  'ark.multimodal.embeddings',
   'jina.embeddings',
   'gemini.embeddings',
   'llamacpp.embeddings',
   'video.generations',
   'omniroute.video-job',
   'runway.video',
+  'ark.video',
 
   'ark.chat',
   'cohere.rerank',
@@ -20,6 +22,7 @@ export const PROTOCOL_ROUTE_PROTOCOLS = [
   'openai.images.edits',
   'openai.images.variations',
   'openai.audio.speech',
+  'ark.audio.generations',
   'openai.audio.transcriptions',
   'dashscope.asr.realtime',
   'openai.audio.translations'
@@ -94,12 +97,17 @@ export function isValidProtocolRouteEdge(edge: ProtocolRouteEdge): boolean {
     case 'pass':
       if (
         ingress === 'multimodal.embeddings' &&
-        ['jina.embeddings', 'gemini.embeddings', 'llamacpp.embeddings'].includes(upstream)
+        [
+          'jina.embeddings',
+          'gemini.embeddings',
+          'llamacpp.embeddings',
+          'ark.multimodal.embeddings'
+        ].includes(upstream)
       )
         return true;
       if (
         ingress === 'video.generations' &&
-        ['omniroute.video-job', 'runway.video'].includes(upstream)
+        ['omniroute.video-job', 'runway.video', 'ark.video'].includes(upstream)
       )
         return true;
       return (
@@ -340,6 +348,7 @@ export const MEDIA_INFERENCE_INTERFACES = [
   { protocol: 'video.generations', label: '视频生成', path: '/videos' },
   { protocol: 'omniroute.video-job', label: '兼容视频任务', path: '/videos' },
   { protocol: 'runway.video', label: 'Runway 视频', path: '/videos' },
+  { protocol: 'ark.video', label: '方舟 Seedance 视频', path: '/videos' },
 
   {
     protocol: 'dashscope.asr.realtime',
@@ -365,6 +374,11 @@ export const MEDIA_INFERENCE_INTERFACES = [
     protocol: 'openai.images.variations',
     label: '图像变体',
     path: '/images/variations'
+  },
+  {
+    protocol: 'ark.audio.generations',
+    label: '方舟 Seed-Audio 音频生成',
+    path: '/contents/generations'
   },
   {
     protocol: 'openai.audio.speech',
@@ -410,6 +424,7 @@ export function protocolRouteIngressPath(protocol?: string | null): string | und
 /** Upstream provider-style path relative to a versioned BaseURL (e.g. …/v1). */
 export function protocolRouteUpstreamPath(protocol?: string | null): string | undefined {
   if (protocol === 'runway.video') return '/text_to_video';
+  if (protocol === 'ark.video') return '/contents/generations/tasks';
   if (protocol === 'gemini.embeddings') return '/models/{route}:embedContent';
   if (protocol === 'jina.embeddings' || protocol === 'llamacpp.embeddings') return '/embeddings';
   const media = MEDIA_INFERENCE_INTERFACES.find(
@@ -427,6 +442,8 @@ export function protocolRouteUpstreamPath(protocol?: string | null): string | un
       return '/models/{route}:generateContent';
     case 'openai.embeddings':
       return '/embeddings';
+    case 'ark.multimodal.embeddings':
+      return '/embeddings/multimodal';
     case 'ark.chat':
       return '/chat/completions';
     default:
@@ -529,6 +546,8 @@ export function protocolRouteProtocolLabel(protocol: string): string {
       return 'Gemini Generate';
     case 'openai.embeddings':
       return 'OpenAI Embeddings';
+    case 'ark.multimodal.embeddings':
+      return '方舟多模态向量';
     case 'ark.chat':
       return 'Ark Chat';
     default:

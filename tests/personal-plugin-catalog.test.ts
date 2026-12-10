@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os';
 import Fastify from 'fastify';
 import { expect, it } from 'vitest';
 import type { FastifyRequest } from 'fastify';
-import { StandardPluginService, SqliteStandardPluginStore } from '@keeco/plugin-platform';
+import { StandardPluginService, openSqliteStandardPluginStore } from '@keeco/plugin-platform';
 import { registerStandardPluginRoutes } from '../apps/api/src/standard-plugin-import.js';
 import { PLUGIN_SCHEMA } from '@keeco/imports';
 import { SqliteDatabase } from '@keeco/storage';
-import { ArtifactService, FsBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
+import { ArtifactService, FsBlobStore, openSqliteArtifactMetaStore } from '@keeco/artifacts';
 import { newEntityId } from '@keeco/ids';
 import { readHostBundle } from '@keeco/plugins/composition';
 it('refuses personal plugin imports into an enterprise or a different personal catalog before staging bytes', async () => {
@@ -20,15 +20,14 @@ it('refuses personal plugin imports into an enterprise or a different personal c
     const personalTenant = newEntityId(),
       enterpriseTenant = newEntityId();
     let tenantId = enterpriseTenant;
-    const store = await SqliteStandardPluginStore.open(db, async (id) =>
+    const store = await openSqliteStandardPluginStore(db, async (id) =>
       id === personalTenant
         ? { kind: 'account', id: accountId }
         : id === enterpriseTenant
           ? { kind: 'enterprise', id }
           : { kind: 'account', id: newEntityId() }
     );
-    const meta = new SqliteArtifactMetaStore(db);
-    await meta.initialize();
+    const meta = await openSqliteArtifactMetaStore(db);
     const artifacts = new ArtifactService(meta, new FsBlobStore(join(directory, 'bytes')));
     const service = new StandardPluginService(store, {
       artifacts,

@@ -8,18 +8,21 @@ import {
   isBindingIntact,
   type ExecutionBinding,
   type ExecutionPrincipal,
-  type RunStore
+  type RunStore,
+  SqliteRunStore
 } from '@keeco/agent-runtime';
+import { insertLedgerRun } from './helpers/session-ledger-run.js';
 import { createAgentRunSessionExecutionPort } from '@keeco/execution-plane';
 import {
   SessionContextService,
   SessionGoalContinuation,
   SessionService,
   SqliteSessionAdmission,
-  SqliteSessionStore,
+  migrateSqliteSessions,
   type SessionAdmissionRunPort
 } from '@keeco/session';
 import { PRINCIPAL, echoCapability, makeAuthority } from './execution-binding/fixtures.js';
+import { unmigratedSessionStore } from './helpers/unmigrated-session-store.js';
 
 const idle: SessionAdmissionRunPort = {
   ownsExecution: async () => true,
@@ -39,14 +42,25 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
+/** A session row as a version 7 host stored it. */
+function insertLegacySession(
+  database: SqliteDatabase,
+  input: { sessionId: string; tenantId: string; ownerId: string; at: number }
+) {
+  return database.query(
+    `INSERT INTO sessions (id,tenant_id,workspace_id,owner_id,title,created_at,updated_at)
+     VALUES (?,?,?,?,'legacy conversation',?,?)`,
+    [input.sessionId, input.tenantId, newEntityId(), input.ownerId, input.at, input.at]
+  );
+}
+
 async function openStore() {
   const root = await mkdtemp(join(tmpdir(), 'keeco-retired-companion-'));
   roots.push(root);
   const database = await SqliteDatabase.open(join(root, 'owner.db'));
-  const store = new SqliteSessionStore(database, {
-    bindSessionRun: async () => ({ outcome: 'bound' })
-  });
-  await store.initialize();
+  const store = unmigratedSessionStore(database);
+  await migrateSqliteSessions(database);
+  await SqliteRunStore.open(database);
   return { database, store };
 }
 
@@ -80,7 +94,7 @@ it('treats a reserved personal-companion session as an ordinary session', async 
   await database.query(
     `INSERT INTO session_aliases (tenant_id, source_kind, source_id, session_id, created_at)
      VALUES (?, 'personal-companion', ?, ?, ?)`,
-    [tenantId, ownerId, sessionId, now.getTime()]
+    [tenantId, ownerId, sessionId, now.toISOString()]
   );
   const greetingEventId = newEntityId();
   const handoffTarget = newEntityId();
@@ -122,8 +136,8 @@ it('treats a reserved personal-companion session as an ordinary session', async 
       JSON.stringify(greetingCeiling),
       'advance',
       JSON.stringify({ text: '早上好' }),
-      now.getTime(),
-      now.getTime()
+      now.toISOString(),
+      now.toISOString()
     ]
   );
   await database.query('UPDATE sessions SET next_input_seq=2 WHERE id=?', [sessionId]);
@@ -171,7 +185,11 @@ it('treats a reserved personal-companion session as an ordinary session', async 
         seen.push(input);
         return { ok: true };
       },
-      submitRun: async () => ({ outcome: 'created', runId: newEntityId() }),
+      submitRun: async (input) => {
+        const runId = newEntityId();
+        await insertLedgerRun(database, input.sessionId, runId);
+        return { outcome: 'created', runId };
+      },
       cancelRun: async () => true
     }
   });
@@ -266,23 +284,13 @@ it('stops only active or paused goals stamped with the retired companion policy'
     .mockImplementation(async (domain, version, steps) => {
       if (domain !== 'sessions' || version <= 7) await migrate(domain, version, steps);
     });
-  const store = new SqliteSessionStore(database, {
-    bindSessionRun: async () => ({ outcome: 'bound' })
-  });
-  await store.initialize();
+  const store = unmigratedSessionStore(database);
+  await migrateSqliteSessions(database);
   legacy.mockRestore();
   const tenantId = newEntityId();
   const sessionId = newEntityId();
   const now = Date.now();
-  await store.createSession({
-    sessionId,
-    tenantId,
-    workspaceId: newEntityId(),
-    ownerType: 'human',
-    ownerId: newEntityId(),
-    title: 'goals',
-    now: new Date(now)
-  });
+  await insertLegacySession(database, { sessionId, tenantId, ownerId: newEntityId(), at: now });
   const stamp = JSON.stringify({
     principalId: 'owner',
     companionPolicy: { accountId: 'account', revision: 1 }
@@ -300,7 +308,7 @@ it('stops only active or paused goals stamped with the retired companion policy'
   await insert('stamped-complete', 'complete', stamp);
   await insert('stamped-null', 'active', JSON.stringify({ companionPolicy: null }));
   await insert('plain-active', 'active', JSON.stringify({ principalId: 'owner' }));
-  await store.initialize();
+  await migrateSqliteSessions(database);
   const rows = await database.query(
     'SELECT id,status,next_wake,attention FROM session_goals ORDER BY id'
   );
@@ -318,20 +326,17 @@ it('stops only active or paused goals stamped with the retired companion policy'
   expect(byId['stamped-complete']?.['status']).toBe('complete');
   expect(byId['stamped-null']?.['status']).toBe('active');
   expect(byId['plain-active']?.['status']).toBe('active');
-  expect(byId['plain-active']?.['next_wake']).toBe(now);
+  expect(byId['plain-active']?.['next_wake']).toBe(new Date(now).toISOString());
 
   const empty = await mkdtemp(join(tmpdir(), 'keeco-companion-goal-none-'));
   roots.push(empty);
   const none = await SqliteDatabase.open(join(empty, 'owner.db'));
-  const emptyStore = new SqliteSessionStore(none, {
-    bindSessionRun: async () => ({ outcome: 'bound' })
-  });
-  await emptyStore.initialize();
-  await emptyStore.initialize();
+  await migrateSqliteSessions(none);
+  await migrateSqliteSessions(none);
   expect(
     (await none.query("SELECT version FROM keeco_schema_versions WHERE domain='sessions'"))
       .rows[0]?.['version']
-  ).toBe(10);
+  ).toBe(14);
   expect((await none.query('SELECT id FROM session_goals')).rows).toEqual([]);
 
   const service = new SessionService({
@@ -362,11 +367,9 @@ it('rejects undelivered Kee inputs and greetings, including in a paused queue', 
     .mockImplementation(async (domain, version, steps) => {
       if (domain !== 'sessions' || version <= 7) await migrate(domain, version, steps);
     });
-  const store = new SqliteSessionStore(database, {
-    bindSessionRun: async () => ({ outcome: 'bound' })
-  });
+  const store = unmigratedSessionStore(database);
   try {
-    await store.initialize();
+    await migrateSqliteSessions(database);
     legacy.mockRestore();
     // Use the original v8 step bytes to check compatibility with an existing database.
     await migrate('sessions', 8, [
@@ -384,15 +387,7 @@ it('rejects undelivered Kee inputs and greetings, including in a paused queue', 
     const sessionId = newEntityId();
     const ownerId = newEntityId();
     const now = new Date();
-    await store.createSession({
-      tenantId,
-      workspaceId: newEntityId(),
-      sessionId,
-      ownerType: 'human',
-      ownerId,
-      title: 'legacy conversation',
-      now
-    });
+    await insertLegacySession(database, { sessionId, tenantId, ownerId, at: now.getTime() });
     await database.query('UPDATE sessions SET dispatch_paused=1 WHERE id=?', [sessionId]);
 
     const stamp = JSON.stringify({ companionPolicy: { ownerId, revision: 1 } });
@@ -446,8 +441,8 @@ it('rejects undelivered Kee inputs and greetings, including in a paused queue', 
       );
     }
 
-    await store.initialize();
-    await store.initialize();
+    await migrateSqliteSessions(database);
+    await migrateSqliteSessions(database);
     const rows = (
       await database.query(
         'SELECT id,status,blocked_reason,content,authority_ceiling FROM session_inputs ORDER BY input_seq'

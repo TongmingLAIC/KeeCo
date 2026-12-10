@@ -1,6 +1,7 @@
 import type {
   TaskDefinition,
   Schedule,
+  AutomationCreationSession,
   AutomationResourceChoice
 } from '@keeco/automation/contracts';
 import type { RequestOptions } from '@keeco/shared/api/client';
@@ -46,6 +47,7 @@ export interface AutomationTask {
   schedule: AutomationSchedule;
   enabled: boolean;
   source: AutomationSource;
+  creationSession?: AutomationCreationSession;
   /** 2026-11 自动化设计: 完成后向任务所有者发送站内通知。 */
   notifyOnCompletion?: boolean;
   nextDueAt?: string;

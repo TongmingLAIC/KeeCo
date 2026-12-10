@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import Fastify from 'fastify';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
-import { ArtifactService, SqliteArtifactMetaStore, FsBlobStore } from '@keeco/artifacts';
+import { ArtifactService, FsBlobStore, openSqliteArtifactMetaStore } from '@keeco/artifacts';
 import {
   trustedServiceSignaturePayload,
   trustedServiceArtifactRetainer,
@@ -29,8 +29,7 @@ async function open(sealedContext?: () => Promise<StandardResourceContext | null
   const owner = await ensureTestLocalOwner(db);
   Object.assign(actor, { tenantId: owner.tenantId, subjectId: owner.userId });
   app = Fastify();
-  const meta = new SqliteArtifactMetaStore(db);
-  await meta.initialize();
+  const meta = await openSqliteArtifactMetaStore(db);
   host = await openLocalPluginHost({
     app,
     database: db,

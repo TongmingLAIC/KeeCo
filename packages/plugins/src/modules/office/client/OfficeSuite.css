@@ -90,7 +90,7 @@
   box-shadow: none;
 }
 .office-word-pages.is-continuous .office-word-paper + .office-word-paper {
-  border-top: 1px dashed var(--app-border-soft, #e3e7ed);
+  border-top: 1px dashed var(--keeco-color-split);
 }
 .office-word-pages.is-web .office-word-paper {
   max-width: 960px;
@@ -327,7 +327,7 @@
   display: grid;
   gap: 4px;
   padding-top: 8px;
-  border-top: 1px solid var(--app-border-soft, #e3e7ed);
+  border-top: 1px solid var(--keeco-color-split);
 }
 .office-ppt-table-row {
   display: flex;
@@ -481,7 +481,7 @@
   width: min(100%, 240px);
   box-sizing: border-box;
 }
-@media (min-width: 720px) {
+@media (min-width: 768px) {
   .office-outline-editor li:has(.office-template-preview) {
     grid-template-columns: minmax(0, 1fr) 240px;
     align-items: start;
@@ -626,7 +626,7 @@
 .office-slide-filmstrip > .office-ribbon-tabs {
   padding-inline: 4px;
 }
-@media (max-width: 560px) {
+@container workspace (max-width: 560px) {
   .office-suite-toolbar {
     padding-left: 4px;
     margin-left: 1px;
@@ -885,7 +885,7 @@
   place-items: center;
   overflow: hidden;
   min-height: 48px;
-  background: var(--keeco-color-bg-container, #fff);
+  background: var(--keeco-color-bg-container);
 }
 .office-pdf-thumbnail-frame canvas {
   display: block;

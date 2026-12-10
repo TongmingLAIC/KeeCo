@@ -1,3 +1,4 @@
+import { postgresEngine } from '@keeco/storage';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -8,7 +9,6 @@ import {
   AgentLifecycleService,
   CandidateConfigurationService,
   InMemoryAgentPlatformStore,
-  PgAgentPlatformStore,
   candidateConfigurationClosureDigest,
   decodeCandidateConfigurationSnapshot,
   encodeCandidateConfigurationSnapshot,
@@ -25,7 +25,8 @@ import {
   type ModelRevisionResolver,
   type PluginDefinitionRecord,
   type PluginProviderRevisionRecord,
-  type PluginResolutionRecord
+  type PluginResolutionRecord,
+  SqlAgentPlatformStore
 } from '@keeco/agent-platform';
 
 /**
@@ -804,7 +805,9 @@ describePg('candidate configuration resolution (PostgreSQL)', () => {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
     const pool = await openMigratedTestPool(fileConfig.database, cleanup);
-    const store = new PgAgentPlatformStore(pool);
+    const store = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+      personalDataOwner: 'accountId'
+    });
     return {
       authoring: new AgentAuthoringService(store),
       lifecycle: new AgentLifecycleService(store),

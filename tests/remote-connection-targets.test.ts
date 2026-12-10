@@ -8,9 +8,9 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
-  SqliteLocalOwnerStore,
-  SqliteAccountConnections,
-  SqliteDeviceTrustStore
+  openSqliteLocalOwnerStore,
+  openSqliteAccountConnections,
+  openSqliteDeviceTrustStore
 } from '@keeco/identity';
 import { createHttpRemoteConnectionIndex, createHttpRemoteInvokeChannel } from '@keeco/connections';
 import { newEntityId } from '@keeco/ids';
@@ -32,14 +32,14 @@ async function fixture() {
     unseal: async (text: string, aad?: Uint8Array) => box.decrypt(text, Buffer.from(aad ?? []))
   };
   const owner = await (
-    await SqliteLocalOwnerStore.open(db, {
+    await openSqliteLocalOwnerStore(db, {
       sessionTtlMs: 60000,
       deviceName: 'isolated-links',
       sealer
     })
   ).ensure();
-  const links = new SqliteAccountConnections(db, sealer);
-  const trust = await SqliteDeviceTrustStore.open(db, { outboundSealer: sealer });
+  const links = openSqliteAccountConnections(db, sealer);
+  const trust = await openSqliteDeviceTrustStore(db, { outboundSealer: sealer });
   const scope = { tenantId: owner.tenantId, userId: owner.userId };
   const targets = createRemoteConnectionTargets({ currentOwner: async () => owner, links, trust });
   async function connect(origin: string, tenantId = newEntityId(), instanceId?: string) {
@@ -288,7 +288,7 @@ it('preserves the attested account/device link across credential rotation and st
   });
   const proof = { linkId: link.id, accountId: link.accountId, deviceId: link.deviceId };
   expect(rotated.accountLink).toEqual(proof);
-  const reopened = await SqliteDeviceTrustStore.open(f.db, { outboundSealer: f.sealer });
+  const reopened = await openSqliteDeviceTrustStore(f.db, { outboundSealer: f.sealer });
   expect(await reopened.outboundCredentialOf(link.targetScope)).toMatchObject({
     accountLink: proof,
     generation: 2

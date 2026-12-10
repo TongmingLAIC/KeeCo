@@ -2,23 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import { defaultProfile } from '@keeco/branding';
 import type { MonitorService } from '@keeco/monitor';
 import { profileDto } from './branding.js';
+import { markUnavailableRoute } from './host-feature-availability.js';
 import { registerTelemetryRoutes } from './telemetry.js';
-
-// Composition facts, not OS guesses or account permissions. Cloud resources
-// remain separate capabilities until their actual providers are mounted.
-export const LOCAL_UNAVAILABLE_FEATURES = [
-  'communityModelHub',
-  'agentCatalog',
-  'sessionAuthoring',
-  'asr',
-  'loginPresence',
-  'accountLoginMethods',
-  'sessionRecommendations',
-  'knowledge',
-  'matterHistory',
-  'workflowCatalog',
-  'enterpriseDeviceApproval'
-];
 
 export function registerLocalProductRoutes(
   app: FastifyInstance,
@@ -36,7 +21,6 @@ export function registerLocalProductRoutes(
     app.get('/api/public/v1/branding', async () => profileDto(defaultProfile(new Date(0))));
   registerTelemetryRoutes(app, { monitor: options.monitor });
   for (const [path, feature] of [
-    ['/api/v1/model-hub', 'communityModelHub'],
     ['/api/self/v1/agent-center/agents', 'agentCatalog'],
     ['/api/self/v1/asr-preference', 'asr'],
     ['/api/v1/session-commands', 'sessionAuthoring'],
@@ -52,5 +36,6 @@ export function registerLocalProductRoutes(
         error: { code: 'host_capability_unavailable', message: '此宿主尚未装配该能力。', feature }
       })
     );
+    markUnavailableRoute(app, 'GET', path);
   }
 }

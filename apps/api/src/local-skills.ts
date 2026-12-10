@@ -18,23 +18,24 @@ import type { StandardPluginService } from '@keeco/plugin-platform';
 import {
   SkillService,
   type SkillExternalPackageAccess,
-  SqliteSkillStore,
-  SqliteSkillPublicationStore,
+  openSqliteSkillStore,
+  openSqliteSkillPublicationStore,
   SkillPublicationService
 } from '@keeco/plugins/skills';
 import {
   SkillHubClient,
   SkillHubAcquisitionService,
-  SqliteSkillHubStore,
-  SqliteHubContributionStore,
+  openSqliteSkillHubStore,
+  openSqliteHubContributionStore,
   type HubSourceConfig
 } from '@keeco/plugins/skills';
 import { registerSkillHubRoutes } from './skill-hub.js';
-import { platform } from 'node:os';
+import { currentHostPlatform } from '@keeco/connections';
 import { artifactsSkillAccess, skillAuthorityOf } from '@keeco/execution-plane';
 import { registerSkillRoutes } from './skill.js';
 import { StandardSkillOwner } from './standard-skill-owner.js';
-import { SqliteStandardSkillOwnerStore } from './standard-skill-owner-store.js';
+import { openSqliteStandardSkillOwnerStore } from './standard-skill-owner-store.js';
+import { mountLocalSkillDirectory } from './local-skill-directory.js';
 
 export async function createLocalSkillService(
   db: SqliteDatabase,
@@ -42,7 +43,7 @@ export async function createLocalSkillService(
   externalPackages?: SkillExternalPackageAccess
 ) {
   return new SkillService(
-    await SqliteSkillStore.open(db),
+    await openSqliteSkillStore(db),
     undefined,
     artifactsSkillAccess(artifacts),
     externalPackages
@@ -60,10 +61,10 @@ export async function createLocalSkillServices(
     existingService ?? (await createLocalSkillService(db, artifacts, externalPackages));
   const publications = new SkillPublicationService(
     service,
-    await SqliteSkillPublicationStore.open(db)
+    await openSqliteSkillPublicationStore(db)
   );
   const owner = new StandardSkillOwner(
-    await SqliteStandardSkillOwnerStore.open(db),
+    await openSqliteStandardSkillOwnerStore(db),
     artifacts,
     service,
     publications
@@ -77,12 +78,14 @@ export async function openLocalSkills(options: {
   app: FastifyInstance;
   composition: Composition;
   db: SqliteDatabase;
+  directory?: string;
   artifacts: ArtifactService;
   standard?: StandardPluginService;
   workspaceId: string;
   services?: Awaited<ReturnType<typeof createLocalSkillServices>>;
   hostBundles?: InstalledCatalogOptions['hostBundles'];
   memoryGuide?: InstalledCatalogOptions['memoryGuide'];
+  builtinSkills?: InstalledCatalogOptions['builtinSkills'];
   skillOrigins?: InstalledCatalogOptions['skillOrigins'];
   publicSkillNetwork?: import('@keeco/websearch').SafeWebTransport;
   community?: import('./community-plugin-catalog.js').ResolveCommunity;
@@ -146,6 +149,7 @@ export async function openLocalSkills(options: {
     service,
     hostBundles: options.hostBundles,
     ...(options.memoryGuide ? { memoryGuide: options.memoryGuide } : {}),
+    ...(options.builtinSkills ? { builtinSkills: options.builtinSkills } : {}),
     ...(options.skillOrigins ? { skillOrigins: options.skillOrigins } : {}),
     acquisitionsFor: () => hub,
     resourceManagement: () =>
@@ -199,12 +203,23 @@ export async function openLocalSkills(options: {
       if (preparingCatalog.get(tenantId) === pending) preparingCatalog.delete(tenantId);
     }
   };
+  const localFiles = options.directory
+    ? await mountLocalSkillDirectory({
+        app: options.app,
+        db: options.db,
+        root: options.directory,
+        service,
+        artifacts: options.artifacts,
+        owner: options.actor
+      })
+    : undefined;
   registerSkillRoutes(options.app, {
     ...catalogOptions,
     artifacts: options.artifacts,
     authoringPrincipal: agentAuthoringPrincipal,
     prepareCatalog,
     publications,
+    ...(localFiles ? { localFiles } : {}),
     enterpriseSource: async () => false,
     resolveActor: (request) => request.localActor,
     authorize: async (actor) => {
@@ -223,17 +238,13 @@ export async function openLocalSkills(options: {
     sources: options.hubSources ?? [communitySkillSource()],
     credentials: { resolveApiKey: async () => null }
   });
-  const os = platform();
-  const target = {
-    operatingSystem: os === 'darwin' || os === 'win32' ? os : ('linux' as const),
-    clientType: 'desktop' as const
-  };
+  const target = { operatingSystem: currentHostPlatform(), clientType: 'desktop' as const };
   const hub = new SkillHubAcquisitionService(
     hubClient,
     service,
     options.artifacts,
     publications,
-    await SqliteSkillHubStore.open(options.db),
+    await openSqliteSkillHubStore(options.db),
     { target }
   );
   registerSkillHubRoutes(options.app, {
@@ -242,7 +253,7 @@ export async function openLocalSkills(options: {
     contributions: {
       skills: service,
       artifacts: artifactsSkillAccess(options.artifacts),
-      store: await SqliteHubContributionStore.open(options.db)
+      store: await openSqliteHubContributionStore(options.db)
     },
     clientFor: () => hubClient,
     acquisitionsFor: () => hub,

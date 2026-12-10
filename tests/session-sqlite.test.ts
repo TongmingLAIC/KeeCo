@@ -10,9 +10,10 @@ import {
   SessionError,
   SessionEventReader,
   SessionItemProjection,
-  SqliteSessionStore,
   type RunBindingInput,
-  type SessionRunBindingPort
+  openSqliteSessionStore,
+  migrateSqliteSessions,
+  type SqlSessionStore
 } from '@keeco/session';
 import { newEntityId } from '@keeco/ids';
 import { projectExternalActivity } from '../packages/plugins/src/modules/external-agents/presentation.js';
@@ -33,8 +34,7 @@ import { projectExternalActivity } from '../packages/plugins/src/modules/externa
  *    removed, and a removed member can be re-added;
  *  - events: seq is gap-free per session, a replayed source event returns the
  *    stored row (never a second append), and listEvents cursors are exclusive;
- *  - run binding: the store maps each binding outcome to its Session error
- *    and passes the session's policy revision / input seq into the context;
+ *  - run binding: without a run ledger the store refuses to bind;
  *  - listings: ordinary listing requires an active HUMAN membership, excludes
  *    debug sessions and tombstones, and pages by (updated_at, id) cursor.
  */
@@ -42,39 +42,13 @@ import { projectExternalActivity } from '../packages/plugins/src/modules/externa
 const T0 = new Date('2026-10-18T00:00:00.000Z');
 const after = (ms: number) => new Date(T0.getTime() + ms);
 
-interface BindingCall {
-  tenantId: string;
-  sessionId: string;
-  runId: string;
-  runRole: string;
-  parentRunId: string | null;
-  stopEpoch: number | null;
-  bindContext: { sessionId: string; policyRevision: number; sourceInputSeq: number };
-}
-
-/** Records every binding and answers with a scripted outcome per run id. */
-const bindingPort = (
-  script: Record<string, () => Awaited<ReturnType<SessionRunBindingPort['bindSessionRun']>>>
-) => {
-  const calls: BindingCall[] = [];
-  const port: SessionRunBindingPort = {
-    bindSessionRun: async (request) => {
-      calls.push(request as unknown as BindingCall);
-      const answer = script[request.runId];
-      if (!answer) return { outcome: 'run_not_found' };
-      return answer();
-    }
-  };
-  return { port, calls };
-};
-
 let directory: string;
 let database: SqliteDatabase;
-let store: SqliteSessionStore;
+let store: SqlSessionStore;
 
 const create = async (
   id: string,
-  overrides: Partial<Parameters<SqliteSessionStore['createSession']>[0]> = {}
+  overrides: Partial<Parameters<SqlSessionStore['createSession']>[0]> = {}
 ) => {
   return store.createSession({
     sessionId: id,
@@ -103,9 +77,7 @@ const append = async (sessionId: string, sourceEventId: string, type = 'session.
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'keeco-session-sqlite-'));
   database = await SqliteDatabase.open(join(directory, 'owner.db'));
-  const binding = bindingPort({});
-  store = new SqliteSessionStore(database, binding.port);
-  await store.initialize();
+  store = await openSqliteSessionStore(database);
 });
 
 afterEach(async () => {
@@ -491,49 +463,12 @@ describe('event stream', () => {
 });
 
 describe('run binding', () => {
-  it('maps the binding outcomes onto Session errors', async () => {
-    const binding = bindingPort({
-      r_live: () => ({ outcome: 'live_root_exists' }),
-      r_bound: () => ({ outcome: 'bound' }),
-      r_taken: () => ({ outcome: 'run_already_bound', sessionId: 'other' })
-    });
-    store = new SqliteSessionStore(database, binding.port);
+  it('refuses to bind a run when this owner has no run ledger', async () => {
     await create('s1');
-    const scope = { tenantId: 'tenant-a' };
-    const input: RunBindingInput = { sessionId: 's1', runId: 'r_bound', runRole: 'root' };
-
-    expect(await store.bindRun(scope, input, after(1000))).toEqual({
-      outcome: 'bound',
-      runId: 'r_bound'
-    });
-    expect(
-      await store.bindRun(
-        scope,
-        { ...input, runId: 'r_live', runRole: 'continuation' },
-        after(1000)
-      )
-    ).toEqual({ outcome: 'live_root_exists', runId: 'r_live' });
-    await expect(
-      store.bindRun(scope, { ...input, runId: 'r_taken' }, after(1000))
-    ).rejects.toMatchObject({ code: 'run_already_bound' });
-    await expect(
-      store.bindRun(scope, { ...input, runId: 'r_missing' }, after(1000))
-    ).rejects.toMatchObject({ code: 'run_not_bound' });
-
-    expect(binding.calls.map((call) => call.runId)).toEqual([
-      'r_bound',
-      'r_live',
-      'r_taken',
-      'r_missing'
-    ]);
-    // The ledger binding carries the session's current policy facts, not a
-    // caller snapshot.
-    expect(binding.calls[0]).toMatchObject({
-      tenantId: 'tenant-a',
-      sessionId: 's1',
-      runRole: 'root',
-      bindContext: { sessionId: 's1', policyRevision: 0, sourceInputSeq: 1 }
-    });
+    const input: RunBindingInput = { sessionId: 's1', runId: 'r_1', runRole: 'root' };
+    await expect(store.bindRun({ tenantId: 'tenant-a' }, input, after(1000))).rejects.toMatchObject(
+      { code: 'run_not_bound' }
+    );
   });
 
   it('points the session at its main run', async () => {
@@ -579,8 +514,8 @@ describe('listings', () => {
           's_debug',
           'tenant-a',
           JSON.stringify({ executionBinding: { agentDebug: { agentId: 'agent-1' } } }),
-          T0.getTime(),
-          T0.getTime()
+          T0.toISOString(),
+          T0.toISOString()
         ]
       }
     ]);
@@ -615,8 +550,8 @@ describe('listings', () => {
               principal: { subject: { kind: 'user', id: 'user-1' } }
             }
           }),
-          T0.getTime(),
-          T0.getTime()
+          T0.toISOString(),
+          T0.toISOString()
         ]
       }
     ]);
@@ -643,22 +578,130 @@ describe('restart re-entrancy', () => {
     // idempotent: a new store over the same file applies nothing and reads
     // the durable facts back.
     await create('kept');
-    const restarted = new SqliteSessionStore(database, bindingPort({}).port);
-    await restarted.initialize();
-    await restarted.initialize();
+    await openSqliteSessionStore(database);
+    const restarted = await openSqliteSessionStore(database);
     expect((await restarted.getSession({ tenantId: 'tenant-a' }, 'kept'))?.id).toBe('kept');
   });
 
-  it('refuses to reopen a v11 sessions database with the v10 runtime', async () => {
-    await database.migrate('sessions', 11, [
+  it('refuses to reopen a v15 sessions database with the v14 runtime', async () => {
+    await database.migrate('sessions', 15, [
       { sql: 'CREATE TABLE future_session_data(id TEXT PRIMARY KEY)' }
     ]);
     await database.close();
     database = await SqliteDatabase.open(join(directory, 'owner.db'));
-    const restarted = new SqliteSessionStore(database, bindingPort({}).port);
-    await expect(restarted.initialize()).rejects.toMatchObject({
+    await expect(openSqliteSessionStore(database)).rejects.toMatchObject({
       code: 'sqlite_domain_schema_newer_than_runtime'
     });
+  });
+
+  it('derives the v13 columns from rows written before the upgrade', async () => {
+    const path = join(directory, 'v12.db');
+    await database.close();
+    database = await SqliteDatabase.open(path);
+    const migrate = database.migrate.bind(database);
+    const legacy = vi
+      .spyOn(database, 'migrate')
+      .mockImplementation(async (domain, version, steps) => {
+        if (domain !== 'sessions' || version <= 12) await migrate(domain, version, steps);
+      });
+    await migrateSqliteSessions(database);
+    legacy.mockRestore();
+    const at = T0.toISOString();
+    await database.transaction([
+      {
+        sql: `INSERT INTO sessions (id,tenant_id,workspace_id,owner_id,fork_origin,created_at,updated_at)
+          VALUES ('fork','tenant-a','ws-1','user-1',?,?,?)`,
+        params: [JSON.stringify({ sourceSessionId: 'source', throughSeq: 0 }), at, at]
+      },
+      {
+        sql: `INSERT INTO session_inputs
+          (id,session_id,tenant_id,input_seq,actor_type,actor_id,authority_ceiling,kind,content,claim,created_at,updated_at)
+          VALUES ('input-1','fork','tenant-a',1,'human','user-1',?,'advance','{}',?,?,?)`,
+        params: [
+          JSON.stringify({
+            executionBinding: {
+              agentDebug: { agentId: 'agent-1' },
+              principal: { subject: { kind: 'user', id: 'user-1' } }
+            },
+            continuationRunId: 'run-0',
+            discussionReview: { inputId: 'input-0' }
+          }),
+          JSON.stringify({ claimedByRun: 'run-1', adoptedByRun: 'run-2' }),
+          at,
+          at
+        ]
+      },
+      {
+        sql: `INSERT INTO session_events
+          (session_id,seq,event_id,source_kind,source_id,source_event_id,actor_type,actor_id,type,payload,occurred_at)
+          VALUES ('fork',1,'event-1','test','src','e-1','human','user-1','approval.requested',?,?)`,
+        params: [
+          JSON.stringify({
+            decision: { point: 'x' },
+            processSource: { generation: 2, revision: 3 }
+          }),
+          at
+        ]
+      },
+      {
+        sql: `INSERT INTO session_items (id,session_id,tenant_id,kind,payload,updated_at)
+          VALUES ('item-1','fork','tenant-a','call',?,?)`,
+        params: [
+          JSON.stringify({
+            firstSeq: 1,
+            inputSeq: 2,
+            compacted: true,
+            status: 'running',
+            approval: { status: 'pending' },
+            pluginLifecycle: { state: 'installing' }
+          }),
+          at
+        ]
+      }
+    ]);
+
+    await openSqliteSessionStore(database);
+    store = await openSqliteSessionStore(database);
+    const row = async (sql: string) => (await database.query(sql)).rows[0];
+    expect(await row('SELECT fork_source_session_id FROM sessions')).toEqual({
+      fork_source_session_id: 'source'
+    });
+    expect(
+      await row(
+        `SELECT debug_agent_id,debug_user_id,claimed_by_run,adopted_by_run,continuation_run_id,
+          discussion_review_input_id FROM session_inputs`
+      )
+    ).toEqual({
+      debug_agent_id: 'agent-1',
+      debug_user_id: 'user-1',
+      claimed_by_run: 'run-1',
+      adopted_by_run: 'run-2',
+      continuation_run_id: 'run-0',
+      discussion_review_input_id: 'input-0'
+    });
+    expect(
+      await row(
+        'SELECT process_sourced,process_generation,process_revision,has_decision FROM session_events'
+      )
+    ).toEqual({ process_sourced: 1, process_generation: 2, process_revision: 3, has_decision: 1 });
+    expect(
+      await row(
+        `SELECT first_seq,input_seq,answering_input_seq,compacted,item_status,approval_status,
+          plugin_state,needs_attention FROM session_items`
+      )
+    ).toEqual({
+      first_seq: 1,
+      input_seq: 2,
+      answering_input_seq: null,
+      compacted: 1,
+      item_status: 'running',
+      approval_status: 'pending',
+      plugin_state: 'installing',
+      needs_attention: 1
+    });
+    expect(
+      (await store.listForks({ tenantId: 'tenant-a' }, 'source')).map((fork) => fork.sessionId)
+    ).toEqual(['fork']);
   });
 
   it('indexes run-raised pending questions when upgrading an existing v4 database', async () => {
@@ -672,15 +715,17 @@ describe('restart re-entrancy', () => {
       .mockImplementation(async (domain, version, steps) => {
         if (domain !== 'sessions' || version <= 4) await migrate(domain, version, steps);
       });
-    store = new SqliteSessionStore(database, bindingPort({}).port);
-    await store.initialize();
+    await migrateSqliteSessions(database);
     legacy.mockRestore();
-    await create('history');
+    await database.query(
+      `INSERT INTO sessions (id,tenant_id,workspace_id,owner_id,title,created_at,updated_at)
+       VALUES ('history','tenant-a','ws-1','user-1','History',0,0)`
+    );
     const questionId = newEntityId();
     await database.query(
       `INSERT INTO session_questions
        (tenant_id,session_id,question_id,question,blocking,status,asked_by_run,created_at)
-       VALUES ('tenant-a','history',?,'Pending','none','asked','run-1',0)`,
+       VALUES ('tenant-a','history',?,'Pending','none','asked','run-1','1970-01-01T00:00:00.000Z')`,
       [questionId]
     );
     const pendingIndex = () =>
@@ -691,8 +736,7 @@ describe('restart re-entrancy', () => {
 
     await database.close();
     database = await SqliteDatabase.open(path);
-    store = new SqliteSessionStore(database, bindingPort({}).port);
-    await store.initialize();
+    store = await openSqliteSessionStore(database);
     expect((await pendingIndex()).rows[0]?.['sql']).toMatch(
       /WHERE\s+status\s*=\s*'asked'\s+AND\s+asked_by_run IS NOT NULL/i
     );
@@ -705,10 +749,13 @@ describe('restart re-entrancy', () => {
       (await database.query("SELECT 1 FROM sqlite_schema WHERE name='session_questions_open_idx'"))
         .rows
     ).toHaveLength(1);
-    await store.initialize();
     expect((await database.query('SELECT question_id,status FROM session_questions')).rows).toEqual(
       [{ question_id: questionId, status: 'asked' }]
     );
+    expect(await store.getSession({ tenantId: 'tenant-a' }, 'history')).toMatchObject({
+      title: 'History',
+      createdAt: new Date(0)
+    });
   });
 });
 

@@ -5,20 +5,20 @@ import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { migrate, SqliteDatabase } from '@keeco/storage';
-import { SqliteCoreMemory } from '@keeco/plugins/memory';
-import { SqliteHighlights, enableMemoryHighlightRetention } from '@keeco/highlights';
+import { migrate, postgresEngine, SqliteDatabase } from '@keeco/storage';
+import { openSqliteCoreMemory } from '@keeco/plugins/memory';
+import { enableMemoryHighlightRetention, openSqliteHighlights } from '@keeco/highlights';
 import {
-  PgSessionStore,
-  PgSessionResourceStore,
-  SqliteSessionStore,
-  SqliteSessionResourceStore,
-  SqliteProjects,
+  SqlSessionResourceStore,
+  openSqliteSessionResourceStore,
+  openSqliteProjects,
   SessionItemProjection,
   SessionDelivery,
   type SessionDeliveryStore,
   type SessionProjectionStore,
-  type SessionStore
+  type SessionStore,
+  openSqliteSessionStore,
+  pgSessionStore
 } from '@keeco/session';
 import { memoryWithdrawalRule } from '../packages/highlights/src/retention.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
@@ -51,8 +51,8 @@ for (const engine of ['sqlite', 'pg'] as const) {
             "SELECT prosrc FROM pg_proc WHERE oid='highlight_withdraws_memory(text,text,boolean)'::regprocedure"
           );
           expect(policy.rows[0]?.prosrc).toContain(memoryWithdrawalRule);
-          sessions = new PgSessionStore(pool);
-          deliveries = new PgSessionResourceStore(pool);
+          sessions = pgSessionStore(pool);
+          deliveries = new SqlSessionResourceStore(postgresEngine(pool, { detached: true }));
           rollbackWithdrawal = async (id) => {
             const client = await pool.connect();
             try {
@@ -78,25 +78,18 @@ for (const engine of ['sqlite', 'pg'] as const) {
           const owner = await ensureTestLocalOwner(db);
           tenantId = owner.tenantId;
           userId = owner.userId;
-          const store = new SqliteSessionStore(db, {
-            bindSessionRun: async () => {
-              throw Error('unexpected run');
-            }
-          });
-          await store.initialize();
+          const store = await openSqliteSessionStore(db);
           sessions = store;
-          const resources = new SqliteSessionResourceStore(db);
-          await resources.initialize();
-          deliveries = resources;
-          const projects = await SqliteProjects.open(db);
-          await SqliteHighlights.open(db, projects, store);
-          await SqliteCoreMemory.open(db, async () => []);
+          deliveries = await openSqliteSessionResourceStore(db);
+          await openSqliteProjects(db);
+          await openSqliteHighlights(db);
+          await openSqliteCoreMemory(db, async () => []);
           await enableMemoryHighlightRetention(db);
           rollbackWithdrawal = async (id) => {
             await expect(
               db.transaction([
                 {
-                  sql: "UPDATE memory_records SET facts=json_set(facts,'$.body',NULL,'$.deleted',json('true')) WHERE id=?",
+                  sql: 'UPDATE memory_records SET body=NULL,enabled=0,deleted=1 WHERE id=?',
                   params: [id],
                   expectRows: 1
                 },
@@ -143,23 +136,10 @@ for (const engine of ['sqlite', 'pg'] as const) {
           evidence: evidenceIds.map((itemId) => ({ itemId, text }))
         };
         if (engine === 'sqlite') {
-          await query('INSERT INTO highlights VALUES(?,?,?,?,?)', '', [
-            id,
-            tenantId,
-            userId,
-            id,
-            JSON.stringify(facts)
-          ]);
           await query(
-            'INSERT INTO host_highlight_facts_backup(id,facts) SELECT id,facts FROM highlights WHERE id=?',
+            `INSERT INTO highlights(id,tenant_id,scope_kind,scope_id,type,actor_kind,actor_id,title,note,reason,excerpt,source_kind,source_id,source_locator,source_event_key,occurrence,created_at,updated_at)
+            VALUES(?1,?2,'session',?3,'quote','human',?4,?5,?5,?5,?5,?6,?7,?8,?1,?9,'1970-01-01T00:00:00.000Z','1970-01-01T00:00:00.000Z')`,
             '',
-            [id]
-          );
-        } else {
-          await query(
-            '',
-            `INSERT INTO highlights(id,tenant_id,scope_kind,scope_id,type,actor_kind,actor_id,title,note,reason,excerpt,source_kind,source_id,source_locator,source_event_key,occurrence,evidence_item_ids)
-          VALUES($1,$2,'session',$3,'quote','human',$4,$5,$5,$5,$5,$6,$7,$8,$1,$9,ARRAY(SELECT jsonb_array_elements_text($10::jsonb)))`,
             [
               id,
               tenantId,
@@ -169,10 +149,34 @@ for (const engine of ['sqlite', 'pg'] as const) {
               kind,
               sourceId,
               JSON.stringify(source.locator),
-              JSON.stringify(occurrence),
-              JSON.stringify(evidenceIds)
+              JSON.stringify(occurrence)
             ]
           );
+          for (const itemId of evidenceIds)
+            await query('INSERT INTO highlight_evidence_items VALUES(?,?)', '', [id, itemId]);
+          await query('INSERT INTO host_highlight_facts_backup(id,facts) VALUES(?,?)', '', [
+            id,
+            JSON.stringify(facts)
+          ]);
+        } else {
+          await query(
+            '',
+            `INSERT INTO highlights(id,tenant_id,scope_kind,scope_id,type,actor_kind,actor_id,title,note,reason,excerpt,source_kind,source_id,source_locator,source_event_key,occurrence)
+          VALUES($1,$2,'session',$3,'quote','human',$4,$5,$5,$5,$5,$6,$7,$8,$1,$9)`,
+            [
+              id,
+              tenantId,
+              sessionId,
+              userId,
+              text,
+              kind,
+              sourceId,
+              JSON.stringify(source.locator),
+              JSON.stringify(occurrence)
+            ]
+          );
+          for (const itemId of evidenceIds)
+            await query('', 'INSERT INTO highlight_evidence_items VALUES($1,$2)', [id, itemId]);
           await query(
             '',
             "INSERT INTO highlight_ops(id,highlight_id,op,actor_kind,actor_id,detail) VALUES($1,$2,'edit','human',$3,$4)",
@@ -184,7 +188,8 @@ for (const engine of ['sqlite', 'pg'] as const) {
 
       async function copies(id: string) {
         const rows = await query(
-          'SELECT facts AS data FROM highlights WHERE id=?1 UNION ALL SELECT facts FROM host_highlight_facts_backup WHERE id=?1',
+          `SELECT json_object('title',title,'note',note,'reason',reason,'excerpt',excerpt,'locator',source_locator,'occurrence',occurrence) AS data
+          FROM highlights WHERE id=?1 UNION ALL SELECT facts FROM host_highlight_facts_backup WHERE id=?1`,
           'SELECT to_jsonb(h)::text AS data FROM highlights h WHERE id=$1 UNION ALL SELECT detail::text FROM highlight_ops WHERE highlight_id=$1',
           [id]
         );
@@ -200,9 +205,11 @@ for (const engine of ['sqlite', 'pg'] as const) {
           const save = async (revision: number, body: string | null, deleted = false) => {
             if (engine === 'sqlite') {
               await query(
-                `INSERT INTO memory_records VALUES(?1,'global',?1,?2,?3) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,facts=excluded.facts`,
+                `INSERT INTO memory_records(id,scope_kind,scope_id,title,body,revision,enabled,private,deleted,created_at,updated_at)
+                VALUES(?1,'global',?1,'memory',?3,?2,NOT ?4,0,?4,'1970-01-01T00:00:00.000Z','1970-01-01T00:00:00.000Z')
+                ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,body=excluded.body,deleted=excluded.deleted,enabled=excluded.enabled`,
                 '',
-                [id, revision, JSON.stringify({ body, deleted, revision })]
+                [id, revision, body, Number(deleted)]
               );
             } else {
               await query(
@@ -241,13 +248,13 @@ for (const engine of ['sqlite', 'pg'] as const) {
         const itemId = newEntityId(),
           text = 'item-' + itemId;
         await query(
-          "INSERT INTO session_items(id,session_id,tenant_id,kind,payload,updated_at) VALUES(?,?,?,'user_message',?,0)",
+          "INSERT INTO session_items(id,session_id,tenant_id,kind,payload,updated_at) VALUES(?,?,?,'user_message',?,'1970-01-01T00:00:00.000Z')",
           "INSERT INTO session_items(id,session_id,tenant_id,kind,payload,through_seq) VALUES($1,$2,$3,'user_message',$4,1)",
           [itemId, sessionId, tenantId, JSON.stringify({ text })]
         );
         const otherId = newEntityId();
         await query(
-          "INSERT INTO session_items(id,session_id,tenant_id,kind,payload,updated_at) VALUES(?,?,?,'user_message',?,0)",
+          "INSERT INTO session_items(id,session_id,tenant_id,kind,payload,updated_at) VALUES(?,?,?,'user_message',?,'1970-01-01T00:00:00.000Z')",
           "INSERT INTO session_items(id,session_id,tenant_id,kind,payload,through_seq) VALUES($1,$2,$3,'user_message',$4,2)",
           [otherId, sessionId, tenantId, JSON.stringify({ text: 'unrelated' })]
         );

@@ -9,7 +9,7 @@ import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
 import { ExecutionBindingAuthority } from '@keeco/agent-runtime';
 import { AgentRunService } from '../packages/agent-runtime/src/service.js';
 import type { DriverPatch } from '../packages/agent-runtime/src/store/port.js';
-import { SqliteDelegationInboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-sqlite.js';
+import { openSqliteDelegationInboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-store.js';
 import {
   RemoteDelegationService,
   correlationDigest
@@ -312,8 +312,7 @@ describe('remote delegation execution over the real agent-runtime ledger', () =>
       store
     });
     expect(await broken.submit(submitOrder(order()))).toEqual({ outcome: 'unavailable' });
-    const inbox = new SqliteDelegationInboxStore(database);
-    await inbox.initialize();
+    const inbox = await openSqliteDelegationInboxStore(database);
     const facade = new RemoteDelegationService({
       inbox,
       execution: broken,
@@ -330,8 +329,7 @@ describe('remote delegation execution over the real agent-runtime ledger', () =>
   it.each([false, true])(
     'keeps same-Run admission replay and independent later cancel (%s)',
     async (cancelAfterRead) => {
-      const inbox = new SqliteDelegationInboxStore(database);
-      await inbox.initialize();
+      const inbox = await openSqliteDelegationInboxStore(database);
       let arrivals = 0;
       let release!: () => void;
       const bothSubmitted = new Promise<void>((resolve) => {
@@ -392,8 +390,7 @@ describe('remote delegation execution over the real agent-runtime ledger', () =>
   it.each(['completed', 'result_expired'] as const)(
     'keeps the exact terminal receipt while converging admission (%s)',
     async (state) => {
-      const inbox = new SqliteDelegationInboxStore(database);
-      await inbox.initialize();
+      const inbox = await openSqliteDelegationInboxStore(database);
       let cancellations = 0;
       const facade = new RemoteDelegationService({
         inbox,
@@ -447,8 +444,7 @@ describe('remote delegation execution over the real agent-runtime ledger', () =>
   );
 
   it('still cancels the submitted Run when a real cancel barrier wins admission', async () => {
-    const inbox = new SqliteDelegationInboxStore(database);
-    await inbox.initialize();
+    const inbox = await openSqliteDelegationInboxStore(database);
     let submitted!: () => void;
     const reached = new Promise<void>((resolve) => {
       submitted = resolve;
@@ -486,8 +482,7 @@ describe('remote delegation execution over the real agent-runtime ledger', () =>
   });
 
   it('runs the 06a vertical: inbox + facade + real ledger end to end', async () => {
-    const inbox = new SqliteDelegationInboxStore(database);
-    await inbox.initialize();
+    const inbox = await openSqliteDelegationInboxStore(database);
     const facade = new RemoteDelegationService({
       inbox,
       execution: port,
@@ -530,8 +525,7 @@ describe('remote delegation execution over the real agent-runtime ledger', () =>
   });
 
   it('settles a canceled run as a failed order with the cancel facts preserved', async () => {
-    const inbox = new SqliteDelegationInboxStore(database);
-    await inbox.initialize();
+    const inbox = await openSqliteDelegationInboxStore(database);
     const facade = new RemoteDelegationService({
       inbox,
       execution: port,

@@ -3,7 +3,7 @@ import { newEntityId } from '@keeco/ids';
 import { sha256BytesHex } from '@keeco/contracts/sha256';
 import {
   ArtifactService,
-  SqliteArtifactMetaStore,
+  openSqliteArtifactMetaStore,
   type ArtifactByteReader
 } from '@keeco/artifacts/portable';
 import { PortableDocumentHostAttachments } from '@keeco/execution-plane/portable';
@@ -51,13 +51,12 @@ function sameActor(a: Actor, b: Actor): boolean {
 
 /** Bounded attachment transport. Publication and access remain with the shared owner. */
 export async function openTrustedAttachments(
-  driver: ConstructorParameters<typeof SqliteArtifactMetaStore>[0],
+  driver: Parameters<typeof openSqliteArtifactMetaStore>[0],
   files: TrustedFileFacility,
   resolveCurrent: () => Promise<TrustedLocalOwnerView | null>,
   now: () => number = Date.now
 ) {
-  const meta = new SqliteArtifactMetaStore(driver);
-  await meta.initialize();
+  const meta = await openSqliteArtifactMetaStore(driver);
   const blobs = new MobileArtifactBlobStore(files);
   const artifactService = new ArtifactService(
     meta,

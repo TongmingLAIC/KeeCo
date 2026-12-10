@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HostOAuthSettings } from '@keeco/shared/api';
-import {
-  buildHostOAuthUpdateRequest,
-  getFeishuSetupReadiness,
-  hostOAuthSettingsToForm
-} from './hostOAuthForm';
+import { buildFeishuOAuthUpdateRequest, getFeishuSetupReadiness } from './hostOAuthForm';
 
 const emptyFeishuSettings: HostOAuthSettings = {
   provider: 'feishu',
@@ -12,142 +8,59 @@ const emptyFeishuSettings: HostOAuthSettings = {
   hasClientSecret: false,
   hasEventVerificationToken: false,
   hasEventEncryptKey: false,
-  messagingEnabled: false,
-  messagingReady: false
+  messagingEnabled: false
 };
 
-describe('buildHostOAuthUpdateRequest', () => {
-  it('supports the recommended long-connection setup without webhook secrets', () => {
-    const body = buildHostOAuthUpdateRequest(
-      'feishu',
-      {
-        enabled: false,
-        messagingEnabled: true,
-        webhookFallbackEnabled: false,
-        clientId: ' cli-app ',
-        clientSecret: ' app-secret ',
-        redirectUri: ''
-      },
-      emptyFeishuSettings
-    );
-
-    expect(body).toEqual({
-      enabled: false,
-      messagingEnabled: true,
+describe('buildFeishuOAuthUpdateRequest', () => {
+  it('trims credentials and leaves a blank secret out so the stored one is kept', () => {
+    expect(
+      buildFeishuOAuthUpdateRequest(
+        { enabled: true, clientId: ' cli-app ', clientSecret: '  ', redirectUri: ' https://a/ ' },
+        { ...emptyFeishuSettings, hasClientSecret: true }
+      )
+    ).toEqual({
+      enabled: true,
       clientId: 'cli-app',
-      clientSecret: 'app-secret',
-      redirectUri: ''
+      redirectUri: 'https://a/',
+      messagingEnabled: false
     });
   });
 
-  it('submits a messaging-only setup when the hidden redirect field is unmounted', () => {
-    const body = buildHostOAuthUpdateRequest(
-      'feishu',
-      {
-        enabled: false,
-        messagingEnabled: true,
-        webhookFallbackEnabled: false,
-        clientId: 'cli-app',
-        clientSecret: 'app-secret'
-      },
-      emptyFeishuSettings
+  it('sends the stored messaging flag back unchanged and never touches event secrets', () => {
+    const body = buildFeishuOAuthUpdateRequest(
+      { enabled: false, clientId: 'cli-app', clientSecret: ' app-secret ' },
+      { ...emptyFeishuSettings, messagingEnabled: true, hasEventVerificationToken: true }
     );
-
     expect(body).toEqual({
       enabled: false,
-      messagingEnabled: true,
       clientId: 'cli-app',
       clientSecret: 'app-secret',
-      redirectUri: ''
+      redirectUri: '',
+      messagingEnabled: true
     });
-  });
-
-  it('includes webhook secrets only when webhook fallback is enabled', () => {
-    const body = buildHostOAuthUpdateRequest(
-      'feishu',
-      {
-        enabled: false,
-        messagingEnabled: true,
-        webhookFallbackEnabled: true,
-        clientId: 'cli-app',
-        eventVerificationToken: ' verify-token ',
-        eventEncryptKey: ' encrypt-key ',
-        redirectUri: ''
-      },
-      emptyFeishuSettings
-    );
-
-    expect(body.eventVerificationToken).toBe('verify-token');
-    expect(body.eventEncryptKey).toBe('encrypt-key');
-  });
-
-  it('clears stored webhook secrets when fallback is explicitly disabled', () => {
-    const body = buildHostOAuthUpdateRequest(
-      'feishu',
-      {
-        enabled: false,
-        messagingEnabled: true,
-        webhookFallbackEnabled: false,
-        clientId: 'cli-app',
-        redirectUri: ''
-      },
-      {
-        ...emptyFeishuSettings,
-        hasClientSecret: true,
-        hasEventVerificationToken: true,
-        hasEventEncryptKey: true
-      }
-    );
-
-    expect(body.eventVerificationToken).toBe('');
-    expect(body.eventEncryptKey).toBe('');
   });
 });
 
-describe('Feishu setup state', () => {
-  it('treats App ID and App Secret as sufficient for long-connection messaging', () => {
-    const readiness = getFeishuSetupReadiness(
-      {
-        enabled: false,
-        messagingEnabled: true,
-        webhookFallbackEnabled: false,
-        clientId: 'cli-app',
-        clientSecret: 'app-secret',
-        redirectUri: ''
-      },
-      emptyFeishuSettings
-    );
-
-    expect(readiness.credentialsReady).toBe(true);
-    expect(readiness.messagingReady).toBe(true);
-    expect(readiness.webhookReady).toBe(true);
-  });
-
-  it('requires a Verification Token only for webhook fallback', () => {
-    const readiness = getFeishuSetupReadiness(
-      {
-        enabled: false,
-        messagingEnabled: true,
-        webhookFallbackEnabled: true,
-        clientId: 'cli-app',
-        clientSecret: 'app-secret',
-        redirectUri: ''
-      },
-      emptyFeishuSettings
-    );
-
-    expect(readiness.credentialsReady).toBe(true);
-    expect(readiness.webhookReady).toBe(false);
-    expect(readiness.messagingReady).toBe(false);
-  });
-
-  it('restores webhook fallback only when webhook credentials already exist', () => {
+describe('getFeishuSetupReadiness', () => {
+  it('accepts a saved secret and requires a valid callback only while login is on', () => {
+    const saved = { ...emptyFeishuSettings, hasClientSecret: true };
+    expect(getFeishuSetupReadiness({ enabled: false, clientId: 'cli' }, saved)).toEqual({
+      credentialsReady: true,
+      loginReady: true
+    });
     expect(
-      hostOAuthSettingsToForm({
-        ...emptyFeishuSettings,
-        hasEventVerificationToken: true
-      }).webhookFallbackEnabled
+      getFeishuSetupReadiness({ enabled: true, clientId: 'cli', redirectUri: 'https://a/' }, saved)
+        .loginReady
+    ).toBe(false);
+    expect(
+      getFeishuSetupReadiness(
+        {
+          enabled: true,
+          clientId: 'cli',
+          redirectUri: 'https://a.example/auth/callback?provider=feishu'
+        },
+        saved
+      ).loginReady
     ).toBe(true);
-    expect(hostOAuthSettingsToForm(emptyFeishuSettings).webhookFallbackEnabled).toBe(false);
   });
 });

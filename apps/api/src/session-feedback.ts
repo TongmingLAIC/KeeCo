@@ -1,6 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { Pool } from 'pg';
-import { PgReplyFeedbackStore, type ReplyFeedbackStore } from './feedback-store.js';
+import type { ReplyFeedbackStore } from './feedback-store.js';
 import { replyFeedbackSchema } from '@keeco/contracts';
 import {
   contentSourceInputSeq,
@@ -15,15 +14,12 @@ export { REPLY_FEEDBACK_SOURCE } from './feedback-store.js';
 export function registerSessionFeedbackRoutes(
   app: FastifyInstance,
   options: {
-    pool?: Pool;
-    feedback?: ReplyFeedbackStore;
+    feedback: ReplyFeedbackStore;
     store: SessionStore & SessionProjectionStore;
     resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
   }
 ) {
-  const feedback =
-    options.feedback ?? (options.pool ? new PgReplyFeedbackStore(options.pool) : null);
-  if (!feedback) throw new Error('Reply feedback store required');
+  const { feedback } = options;
   const authorize = async (request: FastifyRequest, reply: FastifyReply) => {
     const actor = options.resolveActor(request);
     if (!actor) {

@@ -1,0 +1,22 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Model
+metadata:
+  namespace: keeco
+  name: jina
+  version: 0.1.0
+  title: Jina AI
+spec:
+  credentials:
+    api-key: { label: Jina API Key, secret: true }
+  endpoints:
+    standard:
+      baseUrl: https://api.jina.ai/v1
+      credentialOptions: [api-key]
+  services:
+    embeddings:
+      routes:
+        embeddings:
+          endpoint: standard
+          protocol: jina.embeddings
+          operations: { model.embed: 1.0.0 }
+          discovery: { mode: manual }

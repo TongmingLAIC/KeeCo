@@ -473,7 +473,7 @@
     display: none;
   }
 }
-@media (max-width: 950px) {
+@media (max-width: 767px) {
   .sess-meeting-pane {
     border-left: 0;
     border-top: 1px solid var(--sess-border);
@@ -599,7 +599,7 @@
 .sess-meeting-tabs {
   gap: clamp(12px, 3vw, 24px);
 }
-@media (max-width: 480px) {
+@container meeting-record (max-width: 480px) {
   .sess-meeting-pane-body {
     padding-inline: 14px;
   }

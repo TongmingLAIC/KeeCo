@@ -1,5 +1,5 @@
 import { localizedAssetField } from '@keeco/contracts';
-import { operationRisk, type OperationRisk } from './operation-risk.js';
+import { operationRisk, type OperationRisk } from '@keeco/plugins/permission-control';
 
 import type { AssetLocalization } from '@keeco/contracts';
 import {
@@ -18,6 +18,7 @@ import type { CapabilityProvider, ToolDefinition } from '@keeco/harness/runtime/
 export interface SystemCapability extends Omit<AssetLocalization, 'description'> {
   id: string;
   taskReadScope?: NonNullable<ToolDefinition['taskReadScope']>;
+  effects?: NonNullable<ToolDefinition['effects']>;
   provider?: CapabilityProvider;
   title: string;
   description?: import('@keeco/contracts').AssetText | undefined;
@@ -51,7 +52,7 @@ function domainOf(id: string, provider?: string): string {
   if (/^computer\./.test(id)) return '计算机';
   if (/office/.test(id)) return '办公文档';
   if (/^(project\.files|files\.)/.test(id)) return '文件';
-  if (/^project\.(?:process|shell)\./.test(id)) return '命令';
+  if (/^(project\.process|shell)\./.test(id)) return '命令';
   if (/^project/.test(id)) return '项目';
   if (/^knowledge/.test(id)) return '知识';
   if (/^organization/.test(id)) return '通讯录';
@@ -74,6 +75,7 @@ export type CatalogToolDefinition = Pick<
   | 'capabilityProvider'
   | 'executionPin'
   | 'taskReadScope'
+  | 'effects'
   | 'catalogScope'
   | 'sideEffect'
 >;
@@ -93,6 +95,7 @@ export class SystemCapabilityCatalog {
       ...(tool.taskReadScope && provider?.kind === 'builtin' && tool.sideEffect === 'none'
         ? { taskReadScope: tool.taskReadScope }
         : {}),
+      ...(tool.effects ? { effects: { ...tool.effects } } : {}),
       ...capabilityPresentation(tool.name, tool.display),
       ...capabilityLocalization(tool.name, tool.display),
       ...(provider ? { provider: { ...provider } } : {}),

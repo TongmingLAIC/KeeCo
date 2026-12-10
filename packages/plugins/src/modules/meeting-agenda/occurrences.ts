@@ -57,6 +57,49 @@ export function groupAgendaOccurrences(
   });
 }
 
+/** The occurrences whose reminder is due at `time`. */
+export function dueAgendaOccurrences(
+  { sources, events }: { sources: AgendaSource[]; events: AgendaEvent[] },
+  time: number
+) {
+  const enabled = new Set(
+    sources
+      .filter((item) => item.enabled && ['manual', 'connected'].includes(item.connection))
+      .map((item) => item.id)
+  );
+  return groupAgendaOccurrences(events, sources)
+    .map((group) => {
+      const dismissedUntil =
+        group.members
+          .map((event) => event.dismissedUntil)
+          .filter((value): value is string => !!value)
+          .sort()
+          .at(-1) ?? null;
+      return { ...group, event: { ...group.event, dismissedUntil } };
+    })
+    .filter(({ event }) => {
+      if (
+        !enabled.has(event.sourceId) ||
+        event.calendarMissing ||
+        event.allDay ||
+        event.reminderMinutesBefore === null ||
+        event.status !== 'scheduled' ||
+        (event.dismissedUntil && Date.parse(event.dismissedUntil) > time)
+      )
+        return false;
+      if (event.endsAt && Date.parse(event.endsAt) <= time) return false;
+      if (event.dismissedUntil && time - Date.parse(event.dismissedUntil) < 5 * 60_000) return true;
+      if (!event.startsAt)
+        return (
+          event.evidence === 'notification' && time - Date.parse(event.observedAt) < 5 * 60_000
+        );
+      const start = Date.parse(event.startsAt);
+      return (
+        start <= time + (event.reminderMinutesBefore ?? 5) * 60_000 && start >= time - 15 * 60_000
+      );
+    });
+}
+
 /** Compare timed, currently readable calendar occurrences. Todo deadlines carry no occupancy. */
 export function linkedAgendaOverlaps(
   snapshot: { events: AgendaEvent[]; sources: AgendaSource[] },

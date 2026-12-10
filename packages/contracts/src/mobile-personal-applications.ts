@@ -16,7 +16,10 @@ export const mobilePersonalPayloads = {
   'contact.delete': personalContactRemoveSchema.extend({ id }),
   'agenda.due': z.strictObject({}),
   'agenda.dismiss': z.strictObject({ eventId: id, until: z.iso.datetime({ offset: true }) }),
-  'agenda.snapshot': z.strictObject({}),
+  'agenda.snapshot': z.strictObject({
+    from: z.iso.date().optional(),
+    until: z.iso.date().optional()
+  }),
   'agenda.capabilities': z.strictObject({}),
   'agenda.create': z.strictObject({
     commandKey: z.string().min(1).max(200),

@@ -30,16 +30,15 @@ export interface CostReport {
   trend: CostGroup[];
   byAgent: CostGroup[];
   byModel: CostGroup[];
-  apiKeyAttribution: 'unavailable';
 }
 
 export type CostPeriod = 'day' | 'week' | 'month' | 'year' | 'billing' | 'custom';
 export type CostRange = { period: CostPeriod; start: string; end: string };
 export const periodOptions = [
-  { value: 'day', label: '日' },
-  { value: 'week', label: '周' },
-  { value: 'month', label: '月' },
-  { value: 'year', label: '年' },
+  { value: 'day', label: '当日' },
+  { value: 'week', label: '近 7 天' },
+  { value: 'month', label: '当月' },
+  { value: 'year', label: '当年' },
   { value: 'billing', label: '结算周期' },
   { value: 'custom', label: '自定义' }
 ] as const;
@@ -178,5 +177,3 @@ export function gapSentence(summary: CostGroup, unattributed: number) {
       : '已知费用仅作部分小计。';
   return parts.join('；') + '；' + tail;
 }
-
-export const apiKeyUnavailable = '当前计量记录未提供 API Key 归因。';

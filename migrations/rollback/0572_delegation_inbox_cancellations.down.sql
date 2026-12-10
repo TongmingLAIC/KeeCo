@@ -1,0 +1,1 @@
+DROP TABLE delegation_inbox_cancellations;

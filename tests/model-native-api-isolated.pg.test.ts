@@ -7,9 +7,9 @@ import { createServer } from 'node:http';
 import { describe, expect, it } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
 import { DEFAULT_MAX_TOKENS } from '@keeco/contracts/language-protocol';
-import { createPool, migrate, PgFairScheduler } from '@keeco/storage';
+import { createPool, migrate, PgFairScheduler, postgresEngine } from '@keeco/storage';
 import { isEntityId, newEntityId } from '@keeco/ids';
-import { PgBudgetReservations } from '@keeco/quota';
+import { SqlBudgetReservations } from '@keeco/quota';
 import { buildApp } from '../apps/api/src/app.js';
 import { createModelProviderFetch } from '@keeco/model-gateway';
 
@@ -331,7 +331,7 @@ describePg('native gateway in the actual API assembly (isolated DB/files/cookie)
         [JSON.stringify({ currency: 'CNY', inputPer1k: '1', outputPer1k: '1' })]
       );
       const providerRow = (await pool.query('SELECT id,tenant_id FROM model_providers')).rows[0];
-      const budgets = new PgBudgetReservations(pool),
+      const budgets = new SqlBudgetReservations(postgresEngine(pool, { detached: true })),
         hold = newEntityId();
       await budgets.reserve({
         id: hold,

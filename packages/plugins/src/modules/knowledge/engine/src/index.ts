@@ -1,6 +1,6 @@
 /**
  * @keeco/knowledge (P16 batches 3+4): knowledge-base domain, persistence
- * ports with in-memory + PostgreSQL adapters, the use-case service, and the
+ * ports with an in-memory adapter, the use-case service, and the
  * engine adapters (embedded/ragflow/fake) ported from the legacy Go
  * `knowledge` module. The lifecycle poller runs from the composition root.
  */
@@ -30,7 +30,6 @@ export type {
   UpdateKnowledgeDocumentProgressCommand
 } from './ports.js';
 export { InMemoryKnowledgeRepository, newKnowledgeId } from './memory.js';
-export { PgKnowledgeRepository } from './pg.js';
 export { KnowledgeService } from './service.js';
 export {
   EmbeddedKnowledgeEngine,

@@ -1,6 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Button, Drawer, Form, Input, Select, Space, StatusNotice } from '@keeco/components/basic';
+import {
+  Button,
+  ContentState,
+  Drawer,
+  Form,
+  Input,
+  Popconfirm,
+  Select,
+  StatusNotice
+} from '@keeco/components/basic';
 import {
   CommunityPublishConsent,
   canContribute,
@@ -130,23 +139,37 @@ function EnterpriseCommunityPanel({
     current?.reviewStatus !== 'pending';
 
   return (
-    <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-      <Space wrap>
+    <div className="creator-review">
+      <div className="creator-review-toolbar">
+        {status?.team && (
+          <span className="creator-review-hint">
+            已关联 {status.team.name} · {status.account?.username}
+          </span>
+        )}
         <Button loading={connection.isFetching} onClick={() => void connection.refetch()}>
           刷新状态
         </Button>
-        {status?.team && (
-          <span>
-            {status.team.name} · {status.account?.username}
-          </span>
-        )}
         {status?.account && status.canManageConnection && (
-          <Button onClick={() => change.mutate('disconnect')} loading={change.isPending}>
-            断开连接
-          </Button>
+          <Popconfirm
+            title="断开灵玑社区连接？"
+            description="断开后不能再向社区投稿，已投稿的作品不受影响。"
+            okText="断开连接"
+            okButtonProps={{ danger: true }}
+            cancelText="取消"
+            onConfirm={() => change.mutateAsync('disconnect')}
+          >
+            <Button danger loading={change.isPending}>
+              断开连接
+            </Button>
+          </Popconfirm>
         )}
-      </Space>
-      {connection.error && <StatusNotice tone="error">{connection.error.message}</StatusNotice>}
+      </div>
+      {connection.isPending && <ContentState busy title="正在读取社区连接" />}
+      {connection.error && (
+        <StatusNotice tone="error" role="alert">
+          {connection.error.message}
+        </StatusNotice>
+      )}
       {change.error && <StatusNotice tone="error">{change.error.message}</StatusNotice>}
       {status?.canManageConnection &&
         !linked &&
@@ -269,7 +292,9 @@ function EnterpriseCommunityPanel({
           {submit.error.message}
         </StatusNotice>
       )}
-      {!!work && work.delivery !== 'published' && !current && <span>企业发布后可向社区投稿。</span>}
-    </Space>
+      {!!work && work.delivery !== 'published' && !current && (
+        <StatusNotice tone="info">企业发布后可向社区投稿。</StatusNotice>
+      )}
+    </div>
   );
 }

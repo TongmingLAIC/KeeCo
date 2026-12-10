@@ -2,15 +2,22 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import Fastify from 'fastify';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
-import { SqliteIdentityStore } from '@keeco/identity';
+import { openSqliteIdentityStore } from '@keeco/identity';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
-import { ArtifactService, SqliteArtifactMetaStore, FsBlobStore } from '@keeco/artifacts';
-import { SqliteBudgetReservations, QuotaGuard, createInMemoryRateWindows } from '@keeco/quota';
+import {
+  ArtifactService,
+  FsBlobStore,
+  SqlArtifactMetaStore,
+  openSqliteArtifactMetaStore
+} from '@keeco/artifacts';
+import { sqliteEngine } from '@keeco/storage';
+import { openSqliteBudgetReservations, QuotaGuard, createInMemoryRateWindows } from '@keeco/quota';
 import { UsageMeter } from '@keeco/usage';
 import {
-  SqliteVideoJobStore,
+  openSqliteVideoJobStore,
   InMemoryModelCatalogStore,
   ModelCatalogService,
   ProviderCredentialResolver,
@@ -19,21 +26,22 @@ import {
   type VideoJob
 } from '@keeco/model-gateway';
 import { createGovernedVideoGateway } from '@keeco/execution-plane';
-import { SqliteUsageStore } from '../apps/api/src/storage/usage-store-sqlite.js';
+import { registerNativeVideoRoutes } from '../apps/api/src/gateway-video.js';
+import { openSqliteUsageStore } from '../apps/api/src/storage/usage-store-sqlite.js';
 
 const cleanups: Array<() => Promise<unknown>> = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 async function fixture(
-  protocol: 'omniroute.video-job' | 'runway.video' = 'omniroute.video-job',
+  protocol: 'omniroute.video-job' | 'runway.video' | 'ark.video' = 'omniroute.video-job',
   requiredTags?: string[]
 ) {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-video-contract-'));
   cleanups.push(() => rm(directory, { recursive: true, force: true }));
   let db = await SqliteDatabase.open(join(directory, 'state.sqlite'));
   cleanups.push(() => db.close());
-  await SqliteIdentityStore.open(db);
+  await openSqliteIdentityStore(db);
   const actor = {
     tenantId: newEntityId(),
     userId: newEntityId(),
@@ -54,9 +62,12 @@ async function fixture(
   const provider = await service.createProvider(actor, {
     providerKey: 'video',
     name: 'Video contract',
-    baseUrl: 'https://provider.example.test/v1',
+    baseUrl:
+      protocol === 'ark.video'
+        ? 'https://ark.cn-beijing.volces.com/api/v3'
+        : 'https://provider.example.test/v1',
     apiKey: 'fixture-only',
-    spendLimitMicros: 100000000
+    spendLimitMicros: protocol === 'ark.video' ? null : 100000000
   });
   const model = await service.createModel(actor, {
     providerId: provider.id,
@@ -67,29 +78,40 @@ async function fixture(
   });
   const pricing = {
     currency: 'CNY',
-    inferencePricing: { [protocol]: { unit: 'video_second', pricePerUnit: '0.125' } }
+    ...(protocol === 'ark.video' ? { inputPer1k: '0', outputPer1k: '0.5' } : {}),
+    inferencePricing: {
+      [protocol]:
+        protocol === 'ark.video'
+          ? { unit: 'token', reserveQuantity: 1000 }
+          : { unit: 'video_second', pricePerUnit: '0.125' }
+    }
   };
   await store.updateModel(actor.tenantId, model.id, { pricing });
   let clock = Date.now();
-  const requests: Array<{ url: string; method: string; headers: Headers }> = [];
+  const requests: Array<{ url: string; method: string; headers: Headers; body?: unknown }> = [];
   let reply: (url: string, method: string) => Response = (_, method) =>
     method === 'POST'
       ? Response.json({ id: 'job_123', status: 'queued' })
       : Response.json({ id: 'job_123', status: 'completed', usage: { video_seconds: 4 } });
   const fetchImpl: typeof fetch = async (url, init) => {
     const method = init?.method ?? 'GET';
-    requests.push({ url: String(url), method, headers: new Headers(init?.headers) });
+    requests.push({
+      url: String(url),
+      method,
+      headers: new Headers(init?.headers),
+      ...(typeof init?.body === 'string' ? { body: JSON.parse(init.body) as unknown } : {})
+    });
     if (String(url).endsWith('/content'))
       return new Response('video-fixture-bytes', { headers: { 'content-type': 'video/mp4' } });
     return reply(String(url), method);
   };
-  let jobs = await SqliteVideoJobStore.open(db);
-  let ledger = await SqliteUsageStore.open(db);
-  let reservations = new SqliteBudgetReservations(db);
-  await reservations.initialize();
+  let jobs = await openSqliteVideoJobStore(db, (fact) =>
+    new SqlArtifactMetaStore(sqliteEngine(db)).publicationOwners(fact)
+  );
+  let ledger = await openSqliteUsageStore(db);
+  let reservations = await openSqliteBudgetReservations(db);
   const artifactsFor = async () => {
-    const meta = new SqliteArtifactMetaStore(db);
-    await meta.initialize();
+    const meta = await openSqliteArtifactMetaStore(db);
     return new ArtifactService(meta, new FsBlobStore(join(directory, 'objects')));
   };
   let artifacts = await artifactsFor();
@@ -124,6 +146,7 @@ async function fixture(
       jobs,
       artifacts,
       fetchImpl,
+      ...(protocol === 'ark.video' ? { fetchMedia: fetchImpl } : {}),
       quotaGuard: new QuotaGuard({ ...createInMemoryRateWindows(), reservations }),
       usageMeter: new UsageMeter(ledger, { pricingFor: async () => pricing }),
       traceSink: {
@@ -179,10 +202,11 @@ async function fixture(
     async restart() {
       await db.close();
       db = await SqliteDatabase.open(join(directory, 'state.sqlite'));
-      jobs = await SqliteVideoJobStore.open(db);
-      ledger = await SqliteUsageStore.open(db);
-      reservations = new SqliteBudgetReservations(db);
-      await reservations.initialize();
+      jobs = await openSqliteVideoJobStore(db, (fact) =>
+        new SqlArtifactMetaStore(sqliteEngine(db)).publicationOwners(fact)
+      );
+      ledger = await openSqliteUsageStore(db);
+      reservations = await openSqliteBudgetReservations(db);
       artifacts = await artifactsFor();
       gateway = build();
     },
@@ -197,6 +221,210 @@ async function fixture(
 }
 
 describe('native durable video gateway', () => {
+  it('recovers a Seedance task by its upstream ID and settles tokens while delivering both artifacts', async () => {
+    const f = await fixture('ark.video');
+    const endpoint = 'https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks';
+    const videoUrl = 'https://media.example.test/video.mp4';
+    const frameUrl = 'https://media.example.test/frame.png';
+    let frameDownloads = 0;
+    f.reply((url, method) => {
+      if (method === 'POST') return Response.json({ id: 'cgt_fixture' });
+      if (url === videoUrl)
+        return new Response('video fixture', { headers: { 'content-type': 'video/mp4' } });
+      if (url === frameUrl)
+        return ++frameDownloads === 1
+          ? new Response(null, { status: 503 })
+          : new Response('frame fixture', { headers: { 'content-type': 'image/png' } });
+      return Response.json({
+        id: 'cgt_fixture',
+        status: 'succeeded',
+        content: { video_url: videoUrl, last_frame_url: frameUrl },
+        usage: { completion_tokens: 228, total_tokens: 228 }
+      });
+    });
+    const frame = { type: 'base64', media_type: 'image/png', data: 'Zmlyc3Q=' };
+    const job = await f.gateway.create(
+      f.actor,
+      {
+        ...f.input,
+        image: frame,
+        lastFrame: { ...frame, data: 'bGFzdA==' },
+        returnLastFrame: true
+      },
+      'seedance-recovery'
+    );
+    await f.gateway.tick();
+    expect((await f.jobs.get(job.id))?.upstreamTaskId).toBe('cgt_fixture');
+    expect(f.requests[0]).toMatchObject({
+      method: 'POST',
+      url: endpoint,
+      body: {
+        model: 'fixture-video',
+        content: [
+          { type: 'text', text: f.input.prompt },
+          {
+            type: 'image_url',
+            role: 'first_frame',
+            image_url: { url: 'data:image/png;base64,Zmlyc3Q=' }
+          },
+          {
+            type: 'image_url',
+            role: 'last_frame',
+            image_url: { url: 'data:image/png;base64,bGFzdA==' }
+          }
+        ],
+        duration: 4,
+        resolution: '720p',
+        ratio: 'adaptive',
+        return_last_frame: true
+      }
+    });
+    expect(f.requests[0]?.headers.get('authorization')).toBe('Bearer fixture-only');
+    await expect(f.gateway.cancel(f.actor, job.id)).rejects.toMatchObject({
+      code: 'video_cancel_unsupported'
+    });
+    await f.restart();
+    f.advance();
+    await f.gateway.tick();
+    const pending = await f.gateway.get(f.actor, job.id);
+    expect(pending).toMatchObject({
+      status: 'succeeded',
+      billing: 'recorded',
+      artifactId: expect.any(String),
+      lastFrameDelivery: 'pending'
+    });
+    const primary = await f.gateway.content(f.actor, job.id);
+    expect(primary.record.mediaType).toBe('video/mp4');
+    await primary.reader.close();
+    const persisted = JSON.stringify(await f.jobs.get(job.id));
+    expect(persisted).not.toContain(videoUrl);
+    expect(persisted).not.toContain(frameUrl);
+
+    await f.restart();
+    f.advance(60_000);
+    await f.gateway.tick();
+    const completed = await f.gateway.get(f.actor, job.id);
+    expect(completed).toMatchObject({
+      delivery: 'ready',
+      artifactId: pending.artifactId,
+      lastFrameDelivery: 'ready',
+      lastFrameArtifactId: expect.any(String)
+    });
+    const api = Fastify();
+    cleanups.push(() => api.close());
+    registerNativeVideoRoutes(api, '/v1', async () => f.actor, { videoGateway: f.gateway });
+    const lastFrame = await api.inject(`/v1/videos/${job.id}/last-frame`);
+    expect(lastFrame.statusCode).toBe(200);
+    expect(lastFrame.headers['content-type']).toBe('image/png');
+    expect(lastFrame.body).toBe('frame fixture');
+    expect(
+      await f.jobs.retained({
+        artifactId: completed.lastFrameArtifactId!,
+        digest: null,
+        blobKey: null
+      })
+    ).toBe(true);
+    expect(f.requests.map(({ url }) => url)).toEqual([
+      endpoint,
+      `${endpoint}/cgt_fixture`,
+      videoUrl,
+      frameUrl,
+      `${endpoint}/cgt_fixture`,
+      frameUrl
+    ]);
+    expect(
+      f.requests
+        .filter(({ url }) => url === videoUrl || url === frameUrl)
+        .every(({ headers }) => !headers.has('authorization'))
+    ).toBe(true);
+    expect(await f.ledger.list(f.actor.tenantId)).toMatchObject([
+      { requestId: job.id, usage: { completionTokens: 228 }, costDecimal: '0.114000000000' }
+    ]);
+  });
+
+  it('ends Seedance delivery when the upstream download window expires', async () => {
+    const f = await fixture('ark.video');
+    f.reply((url, method) => {
+      if (method === 'POST') return Response.json({ id: 'cgt_fixture' });
+      if (url === 'https://media.example.test/expired.mp4')
+        return new Response(null, { status: 503 });
+      return Response.json({
+        id: 'cgt_fixture',
+        status: 'succeeded',
+        content: { video_url: 'https://media.example.test/expired.mp4' },
+        usage: { completion_tokens: 228 }
+      });
+    });
+    const job = await f.gateway.create(f.actor, f.input, 'seedance-expiry');
+    await f.gateway.tick();
+    f.advance();
+    await f.gateway.tick();
+    expect(await f.gateway.get(f.actor, job.id)).toMatchObject({
+      delivery: 'pending',
+      billing: 'recorded'
+    });
+    await f.restart();
+    f.advance(24 * 60 * 60 * 1000);
+    await f.gateway.tick();
+    expect(await f.gateway.get(f.actor, job.id)).toMatchObject({
+      status: 'succeeded',
+      delivery: 'unavailable',
+      billing: 'recorded',
+      errorCode: 'video_output_expired'
+    });
+    expect(f.requests).toHaveLength(3);
+    expect((await f.jobs.get(job.id))?.nextPollAt).toBeNull();
+  });
+
+  it('keeps a delivered Seedance video when only its last frame expires', async () => {
+    const f = await fixture('ark.video');
+    const videoUrl = 'https://media.example.test/video.mp4';
+    const frameUrl = 'https://media.example.test/frame.png';
+    f.reply((url, method) => {
+      if (method === 'POST') return Response.json({ id: 'cgt_fixture' });
+      if (url === videoUrl)
+        return new Response('video fixture', { headers: { 'content-type': 'video/mp4' } });
+      if (url === frameUrl) return new Response(null, { status: 503 });
+      return Response.json({
+        id: 'cgt_fixture',
+        status: 'succeeded',
+        content: { video_url: videoUrl, last_frame_url: frameUrl },
+        usage: { completion_tokens: 228 }
+      });
+    });
+    const job = await f.gateway.create(
+      f.actor,
+      { ...f.input, returnLastFrame: true },
+      'seedance-frame-expiry'
+    );
+    await f.gateway.tick();
+    f.advance();
+    await f.gateway.tick();
+    f.advance(24 * 60 * 60 * 1000);
+    await f.gateway.tick();
+    expect(await f.gateway.get(f.actor, job.id)).toMatchObject({
+      status: 'succeeded',
+      delivery: 'ready',
+      artifactId: expect.any(String),
+      lastFrameDelivery: 'unavailable',
+      errorCode: null
+    });
+  });
+
+  it('refuses Seedance dispatch to a provider outside the registered endpoint', async () => {
+    const f = await fixture('ark.video');
+    await f.service.updateProvider(f.actor, f.provider.id, {
+      baseUrl: 'https://different.example.test/api/v3',
+      apiKey: 'new-fixture'
+    });
+    await expect(
+      f.gateway.create(f.actor, f.input, 'seedance-foreign-endpoint')
+    ).rejects.toMatchObject({
+      code: 'model_route_unavailable'
+    });
+    expect(f.requests).toEqual([]);
+  });
+
   it('resumes the accepted task after SQLite restart, records once and retains streamed artifacts', async () => {
     const f = await fixture();
     const created = await f.gateway.create(f.actor, f.input, 'create-1');
@@ -531,4 +759,81 @@ it('does not publish an artifact owned by another user after an idempotency coll
   await expect(f.gateway.content(f.actor, job.id)).rejects.toMatchObject({
     code: 'video_result_not_ready'
   });
+});
+
+it('carries jobs stored before the state and reservation columns', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-video-columns-'));
+  cleanups.push(() => rm(directory, { recursive: true, force: true }));
+  let db = await SqliteDatabase.open(join(directory, 'state.sqlite'));
+  cleanups.push(() => db.close());
+  await openSqliteIdentityStore(db);
+  await db.migrate('model-video-jobs', 1, [
+    {
+      sql: `CREATE TABLE model_video_jobs (
+      id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,user_id TEXT NOT NULL,model_identifier TEXT NOT NULL,
+      idempotency_key TEXT NOT NULL,record TEXT NOT NULL CHECK(json_valid(record)),version INTEGER NOT NULL DEFAULT 0,
+      next_poll_at INTEGER,lease_token TEXT,lease_until INTEGER NOT NULL DEFAULT 0,cancel_requested INTEGER NOT NULL DEFAULT 0,
+      UNIQUE(tenant_id,user_id,idempotency_key))`
+    },
+    {
+      sql: 'CREATE INDEX model_video_jobs_due ON model_video_jobs(next_poll_at,lease_until) WHERE next_poll_at IS NOT NULL'
+    },
+    { sql: 'CREATE INDEX model_video_jobs_owner ON model_video_jobs(tenant_id,user_id,id DESC)' }
+  ]);
+  const principal = { tenantId: newEntityId(), userId: newEntityId() };
+  const record = (state: VideoJob['state']) => ({
+    id: newEntityId(),
+    principal,
+    state,
+    reservationId: newEntityId(),
+    idempotencyKey: state
+  });
+  const running = record('running');
+  const finished = record('succeeded');
+  for (const job of [running, finished])
+    await db.query(
+      'INSERT INTO model_video_jobs(id,tenant_id,user_id,model_identifier,idempotency_key,record,next_poll_at,lease_token,lease_until) VALUES(?,?,?,?,?,?,?,?,?)',
+      [
+        job.id,
+        principal.tenantId,
+        principal.userId,
+        'model',
+        job.idempotencyKey,
+        JSON.stringify(job),
+        job === running ? 5 : null,
+        'lease',
+        9
+      ]
+    );
+  const artifact = {
+    tenantId: principal.tenantId,
+    createdBy: principal.userId,
+    idempotencyKey: `model-video:${finished.id}:${finished.reservationId}`
+  };
+  let owners = [artifact];
+  for (let opened = 0; opened < 2; opened += 1) {
+    const jobs = await openSqliteVideoJobStore(db, async () => owners);
+    expect(await jobs.get(running.id)).toMatchObject({ ...running, version: 0, leaseUntil: 9 });
+    expect(await jobs.nextPollAt(0)).toBe(9);
+    owners = [artifact];
+    expect(await jobs.retained({ artifactId: 'a', digest: null, blobKey: null })).toBe(true);
+    owners = [{ ...artifact, createdBy: newEntityId() }];
+    expect(await jobs.retained({ artifactId: 'a', digest: null, blobKey: null })).toBe(false);
+    await db.close();
+    db = await SqliteDatabase.open(join(directory, 'state.sqlite'));
+  }
+  const jobs = await openSqliteVideoJobStore(db, async () => []);
+  await jobs.cancel(finished.id, principal, 20);
+  await jobs.cancel(running.id, principal, 20);
+  expect((await jobs.get(finished.id))?.cancelRequested).toBe(false);
+  expect((await jobs.get(running.id))?.cancelRequested).toBe(true);
+  expect(
+    (
+      await db.query('SELECT resource_id FROM identity_audit_log WHERE action=?', [
+        'model.video.cancel'
+      ])
+    ).rows
+  ).toEqual([{ resource_id: running.id }]);
+  expect((await jobs.claim(20, 10))?.id).toBe(running.id);
+  expect(await jobs.claim(20, 10)).toBeNull();
 });

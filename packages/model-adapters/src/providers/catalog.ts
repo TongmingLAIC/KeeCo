@@ -1,3 +1,5 @@
+import type { ModelProtocol, ModelProtocolRole } from '@keeco/contracts/model-protocol';
+
 /**
  * Single registry for wire protocols, content modalities, and the clients
  * already calling production MaaS (Codex, Claude Code, Cursor, …).
@@ -8,13 +10,14 @@
  * agent-runtime ModelClient loop.
  */
 
-export type ProtocolRole = 'language' | 'embeddings' | 'rerank' | 'image' | 'audio' | 'video';
+export type ProtocolRole = ModelProtocolRole;
 export type ContentModality = 'text' | 'image' | 'audio' | 'video' | 'document';
 export type RequestEncoding = 'json' | 'multipart';
 export type ResponseEncoding = 'json' | 'sse' | 'binary';
 export const MULTIMODAL_EMBEDDING_PROVIDERS = [
   'jina.embeddings',
   'gemini.embeddings',
+  'ark.multimodal.embeddings',
   'llamacpp.embeddings'
 ] as const;
 export function supportsEmbeddingTranslation(ingress: string, upstream: string): boolean {
@@ -25,9 +28,43 @@ export function supportsEmbeddingTranslation(ingress: string, upstream: string):
 }
 
 export function supportsVideoTranslation(ingress: string, upstream: string): boolean {
-  return (
-    ingress === 'video.generations' && ['omniroute.video-job', 'runway.video'].includes(upstream)
-  );
+  return ingress === 'video.generations' && Object.hasOwn(videoTaskProtocols, upstream);
+}
+
+/** Durable video task protocols: wire paths and where each reports its task facts. */
+export const videoTaskProtocols = {
+  'omniroute.video-job': {
+    create: '/videos',
+    status: '/videos',
+    content: true,
+    resultUrl: 'url'
+  },
+  'runway.video': {
+    create: '/text_to_video',
+    image: '/image_to_video',
+    status: '/tasks',
+    cancel: true,
+    headers: { 'X-Runway-Version': '2024-11-06' },
+    deferredStatus: true,
+    resultUrl: 'output.0'
+  },
+  'ark.video': {
+    create: '/contents/generations/tasks',
+    status: '/contents/generations/tasks',
+    deferredStatus: true,
+    resultUrl: 'content.video_url',
+    lastFrameUrl: 'content.last_frame_url',
+    resultTtlMs: 24 * 60 * 60 * 1000,
+    completionTokens: 'usage.completion_tokens'
+  }
+} as const;
+
+export type VideoTaskProtocol = keyof typeof videoTaskProtocols;
+
+export function videoTaskProtocol(protocol: string) {
+  return Object.hasOwn(videoTaskProtocols, protocol)
+    ? videoTaskProtocols[protocol as VideoTaskProtocol]
+    : undefined;
 }
 
 export interface ProtocolOperation {
@@ -44,7 +81,10 @@ export interface ProtocolIngress {
 }
 
 export interface ProtocolDescriptor {
-  readonly id: string;
+  readonly id: ModelProtocol;
+  readonly registeredEndpoint?: true;
+  /** The Model service operation contract a native media route implements. */
+  readonly contract?: string;
   readonly transport?: 'websocket';
   readonly role: ProtocolRole;
   /** Path relative to the versioned provider base. Gemini uses a model verb. */
@@ -60,6 +100,38 @@ export interface ProtocolDescriptor {
   readonly operations: readonly ProtocolOperation[];
   /** Production clients that must stay on native passthrough for this id. */
   readonly nativeClients: readonly string[];
+}
+
+/** Host-implemented operation contracts; every contract is at version 1.0.0. */
+export function protocolContracts(descriptor: ProtocolDescriptor): readonly string[] {
+  if (descriptor.modelClient) return ['model.language.generate'];
+  if (descriptor.role === 'embeddings') return ['model.embed'];
+  if (descriptor.role === 'rerank') return ['model.rerank'];
+  return descriptor.contract ? [descriptor.contract] : [];
+}
+
+export function nativeProviderWireOperation(
+  descriptor: ProtocolDescriptor,
+  operation: ProtocolOperation
+) {
+  const geminiStream = descriptor.id === 'gemini.generate_content' && operation.name === 'stream';
+  const stream =
+    operation.name === 'inference' &&
+    descriptor.streaming &&
+    descriptor.id !== 'gemini.generate_content';
+  const responseEncodings: ResponseEncoding[] = [];
+  if (!geminiStream && (!stream || descriptor.nonStreaming))
+    responseEncodings.push(descriptor.response === 'sse' ? 'json' : descriptor.response);
+  if (geminiStream || stream) responseEncodings.push('sse');
+  return {
+    operation: operation.name,
+    method: 'POST' as const,
+    path: operation.path.replace(/^\/v1\//, '/'),
+    ...(geminiStream ? { query: { alt: 'sse' } } : {}),
+    requestEncoding: descriptor.encoding,
+    responseEncodings,
+    billable: operation.billable
+  };
 }
 
 const GATEWAY_V1 = '/api/gateway/v1';
@@ -253,11 +325,29 @@ export const PROTOCOL_CATALOG: readonly ProtocolDescriptor[] = [
           ],
     nativeClients: []
   })),
-  ...(['video.generations', 'omniroute.video-job', 'runway.video'] as const).map(
+  {
+    id: 'ark.multimodal.embeddings',
+    registeredEndpoint: true,
+    role: 'embeddings',
+    path: '/embeddings/multimodal',
+    encoding: 'json',
+    response: 'json',
+    streaming: false,
+    nonStreaming: true,
+    tools: false,
+    modalities: ['text', 'image', 'video'],
+    modelClient: false,
+    ingress: [],
+    operations: [{ name: 'inference', path: '/embeddings/multimodal', billable: true }],
+    nativeClients: []
+  },
+  ...(['video.generations', 'omniroute.video-job', 'runway.video', 'ark.video'] as const).map(
     (id): ProtocolDescriptor => ({
       id,
+      ...(id === 'ark.video' ? { registeredEndpoint: true as const } : {}),
+      ...(id === 'video.generations' ? {} : { contract: 'model.video.generate' }),
       role: 'video',
-      path: '/videos',
+      path: id === 'ark.video' ? '/contents/generations/tasks' : '/videos',
       encoding: 'json',
       response: 'json',
       streaming: false,
@@ -273,6 +363,7 @@ export const PROTOCOL_CATALOG: readonly ProtocolDescriptor[] = [
   ),
   {
     id: 'openai.images.generations',
+    contract: 'model.image.generate',
     role: 'image',
     path: '/images/generations',
     encoding: 'json',
@@ -288,6 +379,7 @@ export const PROTOCOL_CATALOG: readonly ProtocolDescriptor[] = [
   },
   {
     id: 'openai.images.edits',
+    contract: 'model.image.edit',
     role: 'image',
     path: '/images/edits',
     encoding: 'multipart',
@@ -317,7 +409,25 @@ export const PROTOCOL_CATALOG: readonly ProtocolDescriptor[] = [
     nativeClients: []
   },
   {
+    id: 'ark.audio.generations',
+    contract: 'model.audio.generate',
+    registeredEndpoint: true,
+    role: 'audio',
+    path: '/contents/generations',
+    encoding: 'json',
+    response: 'json',
+    streaming: false,
+    nonStreaming: true,
+    tools: false,
+    modalities: ['text', 'audio', 'image', 'video'],
+    modelClient: false,
+    ingress: languageIngress('/contents/generations'),
+    operations: [{ name: 'inference', path: '/contents/generations', billable: true }],
+    nativeClients: []
+  },
+  {
     id: 'openai.audio.speech',
+    contract: 'model.audio.synthesize',
     role: 'audio',
     path: '/audio/speech',
     encoding: 'json',
@@ -333,6 +443,7 @@ export const PROTOCOL_CATALOG: readonly ProtocolDescriptor[] = [
   },
   {
     id: 'openai.audio.transcriptions',
+    contract: 'model.audio.transcribe',
     role: 'audio',
     path: '/audio/transcriptions',
     encoding: 'multipart',
@@ -363,7 +474,7 @@ export const PROTOCOL_CATALOG: readonly ProtocolDescriptor[] = [
   }
 ];
 
-const BY_ID = new Map(PROTOCOL_CATALOG.map((item) => [item.id, item]));
+const BY_ID = new Map<string, ProtocolDescriptor>(PROTOCOL_CATALOG.map((item) => [item.id, item]));
 
 export function lookupProtocol(protocol: string): ProtocolDescriptor | undefined {
   return BY_ID.get(protocol.trim().toLowerCase());

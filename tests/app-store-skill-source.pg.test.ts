@@ -1,11 +1,12 @@
+import { pgAppStoreInstallations } from './helpers/app-store-pg.js';
 import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { beforeAll, afterAll } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgSkillStore, PgSkillPublicationStore } from '@keeco/skills';
-import { PgAppStoreCatalog, PgAppStoreInstallations } from '@keeco/plugin-platform/resources';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { SqlSkillStore, SqlSkillPublicationStore } from '@keeco/skills';
+import { SqlAppStoreCatalog } from '@keeco/plugin-platform/resources';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { skillStoreSourceContract } from './helpers/app-store-skill-source.js';
 const schema = `store_skill_${randomBytes(6).toString('hex')}`;
@@ -29,10 +30,10 @@ skillStoreSourceContract(async () => ({
       [tenantId]
     );
   },
-  store: new PgSkillStore(pool),
-  pins: new PgSkillPublicationStore(pool),
-  catalog: new PgAppStoreCatalog(pool),
-  installations: new PgAppStoreInstallations(pool),
+  store: new SqlSkillStore(postgresEngine(pool, { detached: true })),
+  pins: new SqlSkillPublicationStore(postgresEngine(pool, { detached: true })),
+  catalog: new SqlAppStoreCatalog(postgresEngine(pool)),
+  installations: pgAppStoreInstallations(pool),
   async failRevision(enabled) {
     await pool.query('DROP TRIGGER IF EXISTS fail_skill_revision ON skill_revisions');
     if (enabled) {
@@ -102,7 +103,7 @@ it('locks original native provenance and its immutable bindings while ordinary a
     scope,
     proof: { kind: 'session' as const, sessionId: newEntityId() }
   };
-  const skills = new SkillService(new PgSkillStore(pool));
+  const skills = new SkillService(new SqlSkillStore(postgresEngine(pool, { detached: true })));
   const native = await skills.createNativeFromInstruction(principal, {
     tenantId: scope.tenantId,
     actor: scope.userId,

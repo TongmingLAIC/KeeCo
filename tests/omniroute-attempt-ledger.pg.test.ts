@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { PgUsageStore, UsageMeter } from '@keeco/usage';
+import { WebUsageLedger, UsageMeter } from '@keeco/usage';
 import { openMigratedTestPool } from './helpers/bounded-test-database.js';
-import { PgCostGovernanceStore } from '../apps/api/src/storage/cost-governance-store-pg.js';
+import { postgresEngine } from '@keeco/storage';
+import {
+  SqlCostGovernanceStore,
+  webCostGovernanceHost
+} from '../apps/api/src/storage/cost-governance-store.js';
 
 const configPath = process.env.KEECO_TEST_DATABASE_CONFIG;
 const cleanups: (() => Promise<unknown>)[] = [];
@@ -21,7 +25,7 @@ describe.skipIf(!configPath)('native gateway attempts on isolated PostgreSQL', (
       "INSERT INTO identity_tenants(id,name,kind) VALUES($1,'Gateway fixture','organization')",
       [tenantId]
     );
-    const store = new PgUsageStore(pool);
+    const store = new WebUsageLedger(pool);
     const meter = new UsageMeter(store, {
       pricingFor: async () => ({
         currency: 'CNY',
@@ -51,12 +55,10 @@ describe.skipIf(!configPath)('native gateway attempts on isolated PostgreSQL', (
     expect(rows.map((row) => row.logicalRequestId)).toEqual([logicalRequestId, logicalRequestId]);
     expect(rows[0]!.measurements).toEqual([{ unit: 'image', quantity: '2' }]);
     expect(rows[0]!.costDecimal).toBe('0.246913578024');
-    const report = await new PgCostGovernanceStore(pool).read(
-      tenantId,
-      '2020-01-01',
-      '2030-01-01',
-      'day'
-    );
+    const report = await new SqlCostGovernanceStore(
+      postgresEngine(pool, { detached: true }),
+      webCostGovernanceHost(pool, async () => new Map())
+    ).read(tenantId, '2020-01-01', '2030-01-01', 'day');
     expect(report.groups.find((row) => row.dimension === 'summary')).toMatchObject({
       requests: 1,
       attempts: 2,

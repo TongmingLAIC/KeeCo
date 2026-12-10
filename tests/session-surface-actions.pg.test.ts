@@ -1,4 +1,4 @@
-import { PgGenuiStore } from '@keeco/genui';
+import { SqlGenuiStore } from '@keeco/genui';
 import { GenuiSurfaces, type SurfaceActionHandler } from '@keeco/genui';
 /**
  * US09 (docs/plans/2026-09-29-unified-session-runtime-implementation.md):
@@ -20,14 +20,14 @@ import { randomBytes } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import type { Pool } from 'pg';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { sessionA2uiCatalogId } from '@keeco/contracts/session-a2ui';
 import {
   PgSessionAdmission,
-  PgSessionStore,
   SessionService,
   type SessionActorRef,
-  type SessionExecutionPort
+  type SessionExecutionPort,
+  pgSessionStore
 } from '@keeco/session';
 
 const configPath = resolve('.local/test-database.yaml');
@@ -83,7 +83,7 @@ async function setup(
   pool: Pool,
   handlers: Record<string, SurfaceActionHandler> = {}
 ): Promise<Setup> {
-  const store = new PgSessionStore(pool);
+  const store = pgSessionStore(pool);
   const admission = new PgSessionAdmission(pool);
   const sessions = new SessionService({ store, admission, execution: new NullPort() });
   const handlerCalls: { actionKey: string; params: Record<string, unknown> }[] = [];
@@ -91,7 +91,7 @@ async function setup(
   const clock = { now: Date.parse('2026-09-29T00:00:00Z') };
   const surfaces = new GenuiSurfaces({
     store,
-    surfaces: new PgGenuiStore(pool),
+    surfaces: new SqlGenuiStore(postgresEngine(pool, { detached: true })),
     handlers: handlersMap,
     now: () => new Date(clock.now)
   });
@@ -159,7 +159,7 @@ describePg('US09 surface actions (PG twin)', () => {
     }
     expect(await surfaceRowCount(pool)).toBe(0);
     expect(
-      (await new PgSessionStore(pool).listEvents(scope, sessionId, { limit: 100 })).events.filter(
+      (await pgSessionStore(pool).listEvents(scope, sessionId, { limit: 100 })).events.filter(
         (event) => event.type === 'surface.published'
       )
     ).toHaveLength(0);
@@ -170,8 +170,8 @@ describePg('US09 surface actions (PG twin)', () => {
     });
     if (published.outcome !== 'published') throw new Error('publish failed');
     const reloaded = new GenuiSurfaces({
-      store: new PgSessionStore(pool),
-      surfaces: new PgGenuiStore(pool),
+      store: pgSessionStore(pool),
+      surfaces: new SqlGenuiStore(postgresEngine(pool, { detached: true })),
       handlers: new Map([['session.input', handler]]),
       now: () => new Date('2026-09-29T00:00:00Z')
     });
@@ -233,8 +233,8 @@ describePg('US09 surface actions (PG twin)', () => {
     });
     if (result.outcome !== 'published') throw new Error('publish failed');
     const reloaded = new GenuiSurfaces({
-      store: new PgSessionStore(pool),
-      surfaces: new PgGenuiStore(pool),
+      store: pgSessionStore(pool),
+      surfaces: new SqlGenuiStore(postgresEngine(pool, { detached: true })),
       handlers: new Map()
     });
     expect((await reloaded.get(scope, owner, result.surface.surfaceId))?.components).toEqual([
@@ -325,8 +325,8 @@ describePg('US09 surface actions (PG twin)', () => {
     );
     clock.now += 31_000;
     const restarted = new GenuiSurfaces({
-      store: new PgSessionStore(pool),
-      surfaces: new PgGenuiStore(pool),
+      store: pgSessionStore(pool),
+      surfaces: new SqlGenuiStore(postgresEngine(pool, { detached: true })),
       handlers: new Map([['session.input', handler]]),
       now: () => new Date(clock.now)
     });
@@ -348,7 +348,7 @@ describePg('US09 surface actions (PG twin)', () => {
       })
     ).toMatchObject({ outcome: 'rejected' });
     expect(
-      (await new PgSessionStore(pool).listEvents(scope, sessionId, { limit: 100 })).events.filter(
+      (await pgSessionStore(pool).listEvents(scope, sessionId, { limit: 100 })).events.filter(
         (event) => event.type === 'surface.action'
       )
     ).toHaveLength(1);
@@ -362,7 +362,7 @@ describePg('US09 surface actions (PG twin)', () => {
       components: [{ component: 'text', text: '早期内容' }]
     });
     if (result.outcome !== 'published') throw new Error('publish failed');
-    await new PgSessionStore(pool).addMembership({
+    await pgSessionStore(pool).addMembership({
       sessionId,
       tenantId: TENANT,
       principalType: 'human',
@@ -544,7 +544,7 @@ describePg('US09 surface actions (PG twin)', () => {
   it('viewers read surfaces but cannot publish; the token itself is the act grant', async () => {
     const pool = await freshSchema('session_surface');
     const handler: SurfaceActionHandler = async () => ({ inputRef: 'in-4' });
-    const store = new PgSessionStore(pool);
+    const store = pgSessionStore(pool);
     const { sessionId, surfaces } = await setup(pool, { 'poll.vote': handler });
     const published = await surfaces.publish(scope, owner, sessionId, {
       rendererKey: 'genui.v1',
@@ -598,7 +598,7 @@ describePg('GenUI durable admission regression (2026-09-30)', () => {
       ]
     });
     if (published.outcome !== 'published') throw new Error('fixture publication failed');
-    const resourceStore = new PgGenuiStore(pool);
+    const resourceStore = new SqlGenuiStore(postgresEngine(pool, { detached: true }));
     const base = {
       tenantId: TENANT,
       sessionId,
@@ -616,7 +616,7 @@ describePg('GenUI durable admission regression (2026-09-30)', () => {
     expect(results.filter((result) => result === 'claimed')).toHaveLength(1);
     expect(results.filter((result) => result === 'conflict')).toHaveLength(1);
     const winner = claims[results.indexOf('claimed')]!;
-    const restarted = new PgGenuiStore(pool);
+    const restarted = new SqlGenuiStore(postgresEngine(pool, { detached: true }));
     expect(await restarted.claimAction(winner)).toBe('claimed');
     expect(
       await restarted.claimAction({ ...winner, draftParams: { text: '不同的动作内容' } })

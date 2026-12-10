@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteAccountIdentityStore } from '@keeco/identity';
-import { SqliteHandoffStore } from '@keeco/session';
+import { openSqliteAccountIdentityStore } from '@keeco/identity';
+import { openSqliteHandoffStore } from '@keeco/session';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
 it.each([false, true])(
@@ -15,15 +15,14 @@ it.each([false, true])(
     const path = join(root, 'state.sqlite');
     let db = await SqliteDatabase.open(path);
     try {
-      const legacy = await SqliteAccountIdentityStore.open(db, {
+      const legacy = await openSqliteAccountIdentityStore(db, {
         sessionTtlMs: 60000,
         rememberMeTtlMs: 60000
       });
       const login = await legacy.localDefault({ ip: null, userAgent: null });
       const accountId = login.login.principal.authentication.accountId;
       const user = (await legacy.ownerUser(accountId))!;
-      const handoffs = new SqliteHandoffStore(db);
-      await handoffs.initialize();
+      const handoffs = await openSqliteHandoffStore(db);
       const transferId = newEntityId();
       const pairingId = newEntityId();
       const grantId = newEntityId();
@@ -66,8 +65,7 @@ it.each([false, true])(
         await db.query('INSERT INTO fence_checks VALUES(1)');
         await db.close();
         db = await SqliteDatabase.open(path);
-        const reopened = new SqliteHandoffStore(db);
-        await reopened.initialize();
+        const reopened = await openSqliteHandoffStore(db);
         expect((await reopened.localOwner(transferId))?.ownerId).toBe(owner.ownerId);
         expect((await db.query('SELECT * FROM sync_handoff_owner_backup')).rows).toEqual(before);
         await db.query('INSERT INTO fence_checks VALUES(2)');

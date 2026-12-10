@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
-  SqliteAccountIdentityStore,
-  SqliteDeviceTrustStore,
+  openSqliteAccountIdentityStore,
+  openSqliteDeviceTrustStore,
   type AccountUseCaseMetadata
 } from '@keeco/identity';
 import { createHostDelegationDirectory } from '../apps/api/src/local-entry.js';
@@ -44,12 +44,12 @@ async function openRegistry() {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-delegation-directory-'));
   const db = await SqliteDatabase.open(join(directory, 'keeco.sqlite3'));
   const clock = new Date('2026-10-18T10:00:00.000Z');
-  const accounts = await SqliteAccountIdentityStore.open(db, {
+  const accounts = await openSqliteAccountIdentityStore(db, {
     sessionTtlMs: 10 * 60_000,
     rememberMeTtlMs: 60 * 60_000,
     now: () => clock
   });
-  const trust = await SqliteDeviceTrustStore.open(db, { now: () => clock });
+  const trust = await openSqliteDeviceTrustStore(db, { now: () => clock });
   const cleanup = async () => {
     try {
       await db.close();

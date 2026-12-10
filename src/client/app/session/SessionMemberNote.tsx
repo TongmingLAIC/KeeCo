@@ -4,7 +4,6 @@ import { useMemo, useRef, useState } from 'react';
 import { Button } from '@keeco/components/basic/Controls';
 import { MultilineInput } from '@keeco/components/basic/TextFields';
 import { ApiError } from '@keeco/shared/api';
-import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import { useAgentCatalog } from '@keeco/plugins/agents/client/hooks/catalog';
 import { useInstalledSessionAgents } from './useSessionSkills';
 import { useRemoteSession, useSessionApi } from './SessionAccess';
@@ -12,6 +11,7 @@ import { Select } from '@keeco/components/basic';
 import { discussionAuthor } from './discussionAuthor';
 import type { SessionItemView } from './types';
 import type { SessionDiscussionReference } from '@keeco/contracts';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 
 type ReviewAgent = {
   id: string;
@@ -29,7 +29,7 @@ function ReviewAgentPicker({
   disabled: boolean;
 }) {
   const catalog = useAgentCatalog();
-  const installed = useInstalledSessionAgents(!hasMobileNativeCarrier());
+  const installed = useInstalledSessionAgents(hostCapability('hostProcesses'));
   const choices: ReviewAgent[] = [...(catalog.data ?? []), ...(installed.data ?? [])];
   const key = (a: ReviewAgent) => a.installationId ?? a.id;
   return (

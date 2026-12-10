@@ -1,0 +1,74 @@
+.platform-sandboxes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-5);
+  min-width: 0;
+}
+.platform-sandboxes .keeco-panel table :is(th, td):first-child {
+  padding-inline-start: var(--keeco-space-5);
+}
+.platform-sandboxes-row {
+  cursor: pointer;
+  transition: background-color var(--keeco-motion-fast) var(--keeco-ease-standard);
+}
+.platform-sandboxes-name {
+  display: grid;
+  justify-items: start;
+  gap: var(--keeco-space-1);
+  min-width: 0;
+}
+.platform-sandboxes-name small {
+  color: var(--keeco-color-text-tertiary);
+  font-family: var(--keeco-font-mono, monospace);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+.platform-sandboxes-muted,
+.platform-sandboxes-error {
+  margin: 0;
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+}
+.platform-sandboxes-muted {
+  color: var(--keeco-color-text-secondary);
+}
+.platform-sandboxes-checks,
+.platform-sandboxes-capabilities {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.platform-sandboxes-checks {
+  display: grid;
+  gap: var(--keeco-space-3);
+}
+.platform-sandboxes-checks > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--keeco-space-3);
+}
+.platform-sandboxes-checks strong {
+  color: var(--keeco-color-text-heading);
+  font-weight: var(--keeco-weight-medium);
+}
+.platform-sandboxes-checks p {
+  margin: var(--keeco-space-1) 0 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+}
+.platform-sandboxes-capabilities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+}
+.platform-sandboxes-capabilities > li {
+  padding: var(--keeco-space-1) var(--keeco-space-2);
+  border-radius: var(--keeco-radius-sm);
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-body);
+  font-family: var(--keeco-font-mono, monospace);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}

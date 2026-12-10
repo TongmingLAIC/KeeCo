@@ -1,0 +1,76 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Model
+metadata:
+  namespace: keeco
+  name: moonshot
+  version: 0.1.0
+  title: 'Moonshot AI · Kimi'
+spec:
+  credentials:
+    api-key: { label: API Key, secret: true }
+    cn-api-key:
+      {
+        label: Kimi 开放平台 API Key,
+        i18n: { en-US: { label: Kimi Open Platform API Key } },
+        secret: true
+      }
+  endpoints:
+    moonshot:
+      title: 'Moonshot AI · Kimi'
+      baseUrl: https://api.moonshot.ai/v1
+      credentialOptions: [api-key]
+    mainland:
+      title: 'Moonshot AI · Kimi（中国大陆）'
+      i18n: { en-US: { title: Moonshot AI · Kimi (Mainland China) } }
+      baseUrl: https://api.moonshot.cn/v1
+      credentialOptions: [cn-api-key]
+  services:
+    language:
+      routes:
+        moonshot:
+          endpoint: moonshot
+          protocol: openai.chat
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: openai.models }
+          setup:
+            order: 9
+            suggestedModel: 'kimi-k2.6'
+            models:
+              - {
+                  id: kimi-k3.1-pro,
+                  vision: true,
+                  video: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1048576
+                }
+              - {
+                  id: kimi-k3.1-pro-highspeed,
+                  vision: true,
+                  video: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1048576
+                }
+              - { id: kimi-k3, vision: true, tools: true, reasoning: true, contextLength: 1048576 }
+              - {
+                  id: kimi-k2.7-code,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 262144
+                }
+              - {
+                  id: kimi-k2.7-code-highspeed,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 262144
+                }
+              - { id: kimi-k2.6, vision: true, tools: true, reasoning: true, contextLength: 262144 }
+        moonshot-cn:
+          endpoint: mainland
+          protocol: openai.chat
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: openai.models }
+          setup: { order: 27 }

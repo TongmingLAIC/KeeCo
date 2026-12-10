@@ -8,7 +8,7 @@ import type { FastifyInstance } from 'fastify';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { PgProjects, SqliteProjects } from '@keeco/session';
+import { pgProjects, SqlProjects, openSqliteProjects } from '@keeco/session';
 import type { ProjectSessionPage } from '@keeco/contracts';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { buildApp } from '../apps/api/src/app.js';
@@ -22,7 +22,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
     let app: FastifyInstance;
     let headers: Record<string, string>;
     let actor: { tenantId: string; userId: string };
-    let projects: Pick<PgProjects, 'sessionPages'>;
+    let projects: Pick<SqlProjects, 'sessionPages'>;
     let otherUserId = newEntityId();
     let query: (sql: string, values: (string | number)[]) => Promise<unknown>;
     try {
@@ -63,7 +63,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
         };
         actor = { tenantId: login.owner.tenantId, userId: login.owner.userId };
         const db = host.runtime.context.sqliteDatabase;
-        projects = await SqliteProjects.open(db);
+        projects = await openSqliteProjects(db);
         query = (sql, values) => db.query(sql.replace(/\$\d+/g, '?'), values);
       } else {
         const config = await loadConfig('.local/test-database.yaml');
@@ -115,7 +115,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
             "SELECT id FROM identity_users WHERE email='project-pages-other@example.test'"
           )
         ).rows[0]!.id;
-        projects = new PgProjects(pool);
+        projects = pgProjects(pool);
         query = (sql, values) => pool.query(sql, values);
         const me = await app.inject({ url: '/api/v1/me', headers });
         expect(me.statusCode, me.body).toBe(200);
@@ -145,7 +145,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
       }
       // Stable timestamp ties exercise cursor identity; no model/run is fabricated.
       await query('UPDATE sessions SET updated_at=$1 WHERE tenant_id=$2', [
-        driver === 'sqlite' ? Date.parse('2026-10-29T01:00:00Z') : '2026-10-29T01:00:00.123456Z',
+        driver === 'sqlite' ? '2026-10-29T01:00:00.000Z' : '2026-10-29T01:00:00.123456Z',
         actor.tenantId
       ]);
       if (driver === 'postgres')

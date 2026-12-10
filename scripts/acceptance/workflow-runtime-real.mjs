@@ -11,10 +11,10 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import {
-  SqliteAgentPlatformStore,
   WorkflowAuthoringService,
   WorkflowDebugService,
-  WorkflowLifecycleService
+  WorkflowLifecycleService,
+  openSqliteAgentPlatformStore
 } from '@keeco/plugins/agents';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
 import { modelCallGraph } from '../../tests/helpers/graph-driver-fixtures.ts';
@@ -95,7 +95,7 @@ try {
     contextLength: provider.model.contextLength,
     maxOutputTokens: 1024
   });
-  const platform = await SqliteAgentPlatformStore.open(host.runtime.context.sqliteDatabase);
+  const platform = await openSqliteAgentPlatformStore(host.runtime.context.sqliteDatabase);
   const authoring = new WorkflowAuthoringService(platform),
     debug = new WorkflowDebugService(platform),
     lifecycle = new WorkflowLifecycleService(platform);

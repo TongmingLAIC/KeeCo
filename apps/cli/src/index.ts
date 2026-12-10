@@ -7,14 +7,15 @@ import {
   acquireRuntimeAdmission,
   assertTrialEntrypoint,
   assertReleaseSchema,
-  RuntimeAdmissionError
+  RuntimeAdmissionError,
+  postgresEngine
 } from '@keeco/storage';
 import { PgRunStore } from '@keeco/agent-runtime';
 import {
   IdentityService,
   AccountIdentityService,
   LoginThrottle,
-  PgIdentityStore
+  SqlIdentityStore
 } from '@keeco/identity';
 import { generateMasterKey } from '@keeco/secrets';
 import { runsCommand } from './runs.js';
@@ -44,7 +45,7 @@ async function main() {
     const pool = createPool(config.database, () => console.error('Database connection lost'));
     try {
       const identity = new IdentityService({
-        store: new PgIdentityStore(pool),
+        store: new SqlIdentityStore(postgresEngine(pool, { detached: true })),
         tenantId: config.runtime.tenantId
       });
       const accounts = new AccountIdentityService(pool, {

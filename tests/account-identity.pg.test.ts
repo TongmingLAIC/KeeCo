@@ -8,14 +8,14 @@ import { resolve } from 'node:path';
 import { Context } from '@keeco/cordis';
 import { afterEach, describe, expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import {
   createAccountIdentityPlugin,
   hashPassword,
   hashSessionToken,
   LoginThrottle,
   newSessionToken,
-  PgIdentityStore
+  SqlIdentityStore
 } from '@keeco/identity';
 import { buildApp } from '../apps/api/src/app.js';
 
@@ -77,7 +77,14 @@ async function world() {
     expect(response.statusCode, response.body).toBe(201);
     return cookieOf(response);
   };
-  return { pool, app, cookieName, register, login, store: new PgIdentityStore(pool) };
+  return {
+    pool,
+    app,
+    cookieName,
+    register,
+    login,
+    store: new SqlIdentityStore(postgresEngine(pool, { detached: true }))
+  };
 }
 
 describePg('account credentials independent of personal spaces', () => {

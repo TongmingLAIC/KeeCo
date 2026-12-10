@@ -6,8 +6,13 @@ import type { ApplicationInvocation, RunStatus } from '@keeco/contracts';
 import { SqliteDocumentStore } from '@keeco/document';
 import { newEntityId } from '@keeco/ids';
 import { ComputeHost, OfficeService } from '@keeco/office';
-import { firstPartyOfficeAuthorizer, openOfficeUseWrites } from '@keeco/plugins/documents';
+import {
+  firstPartyOfficeAuthorizer,
+  officeUseWritesTable,
+  openOfficeUseWrites
+} from '@keeco/plugins/documents';
 import { SqliteDatabase } from '@keeco/storage';
+import { schemaMismatches, sqliteEngine } from '@keeco/storage/driver';
 import { ensureTestLocalOwner } from '../helpers/local-owner.js';
 
 interface Version {
@@ -62,6 +67,7 @@ ${previous}        PRIMARY KEY (tenant_id,owner_id,document_id,run_id))`
       expect(
         (await db.query('SELECT version,name,previous_version FROM office_use_writes')).rows
       ).toEqual([{ version: 3, name: 'report.docx', previous_version: 0 }]);
+      expect(await schemaMismatches(sqliteEngine(db), officeUseWritesTable)).toEqual([]);
     } finally {
       await db.close();
       await rm(directory, { recursive: true, force: true });

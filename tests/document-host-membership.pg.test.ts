@@ -7,10 +7,10 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import {
   HostTokenSigner,
-  PgDocumentStore,
+  SqlDocumentStore,
   documentDigest,
   zeroInvocationScope,
   type DocumentActor
@@ -51,7 +51,10 @@ async function world() {
     })
   );
   cleanup.push(() => app.close());
-  const store = new PgDocumentStore(pool, createDocumentContentStore({ directory, s3: null }));
+  const store = new SqlDocumentStore(
+    postgresEngine(pool),
+    createDocumentContentStore({ directory, s3: null })
+  );
   const signer = new HostTokenSigner(key, 120_000);
 
   async function register(name: string) {

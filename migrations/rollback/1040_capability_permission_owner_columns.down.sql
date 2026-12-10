@@ -1,0 +1,11 @@
+DROP INDEX capability_authorization_records_owner_id;
+DROP INDEX account_capability_settings_owner;
+DROP TRIGGER capability_authorization_records_fill_owner ON capability_authorization_records;
+DROP FUNCTION capability_authorization_records_fill_owner();
+ALTER TABLE capability_authorization_records DROP COLUMN owner_id;
+DROP TRIGGER account_capability_setting_events_fill_owner ON account_capability_setting_events;
+DROP FUNCTION account_capability_setting_events_fill_owner();
+ALTER TABLE account_capability_setting_events DROP COLUMN owner_id;
+DROP TRIGGER account_capability_settings_fill_owner ON account_capability_settings;
+DROP FUNCTION account_capability_settings_fill_owner();
+ALTER TABLE account_capability_settings DROP COLUMN owner_id;

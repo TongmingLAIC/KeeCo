@@ -3,11 +3,11 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { SqlKnowledgeRepository } from '../packages/plugins/src/modules/knowledge/sql-repository.js';
 import {
   InMemoryKnowledgeRepository,
   KnowledgeService,
-  PgKnowledgeRepository,
   type KnowledgeActor,
   type KnowledgeEngineAdapter,
   type KnowledgeRepository,
@@ -277,7 +277,7 @@ describePg('knowledge repository (PostgreSQL)', () => {
       }
     });
     await migrate(pool, resolve('migrations'), schema);
-    return { repository: new PgKnowledgeRepository(pool) };
+    return { repository: new SqlKnowledgeRepository(postgresEngine(pool, { detached: true })) };
   }
 
   contractSuite('pg', makePg);
@@ -295,7 +295,7 @@ describePg('knowledge repository (PostgreSQL)', () => {
       }
     });
     await migrate(pool, resolve('migrations'), schema);
-    const repository = new PgKnowledgeRepository(pool);
+    const repository = new SqlKnowledgeRepository(postgresEngine(pool, { detached: true }));
     const tenant = newTenant();
     const base = await repository.create(tenant, {
       name: 'used',

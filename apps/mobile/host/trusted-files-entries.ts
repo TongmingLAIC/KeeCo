@@ -1,10 +1,16 @@
 import { mobileFilesPayloads } from '@keeco/contracts/mobile-native-bridge';
 import type { DocumentActor, SqliteDocumentStore } from '@keeco/document/portable';
-import { FileError, SqliteFileCatalog } from '@keeco/files';
+import { RouteError } from '@keeco/contracts/host-route';
+import {
+  SqliteFileCatalog,
+  fileReadRoutes,
+  fileRefusal,
+  type FileRouteContext
+} from '@keeco/files';
 import type { SqliteDriverPort } from '@keeco/storage/driver';
-import type { z } from 'zod';
 import type { TrustedLocalOwnerView } from './trusted-entries.js';
 import type { TrustedEntryHandler } from './trusted-engine-core.js';
+import { refused, trustedRouteEntry } from './trusted-route-entry.js';
 
 export function buildTrustedFilesEntries(
   driver: SqliteDriverPort,
@@ -21,73 +27,46 @@ export function buildTrustedFilesEntries(
         throw error;
       }));
 
-  function read<Input>(
-    schema: z.ZodType<Input>,
-    work: (files: SqliteFileCatalog, actor: DocumentActor, input: Input) => Promise<unknown>
-  ): TrustedEntryHandler {
-    return async (raw) => {
-      const parsed = schema.safeParse(raw);
-      if (!parsed.success)
-        return { ok: false, status: 400, code: 'invalid_file_request', message: '文件请求无效。' };
-      const owner = await resolve();
-      if (!owner)
-        return {
-          ok: false,
-          status: 401,
-          code: 'authentication_required',
-          message: '请重新打开 KeeCo。'
-        };
-      try {
-        const result = await work(await catalog(), owner.scope, parsed.data);
-        const current = await resolve();
-        if (
-          current?.ownerId !== owner.ownerId ||
-          current.deviceId !== owner.deviceId ||
-          current.scope.tenantId !== owner.scope.tenantId ||
-          current.scope.userId !== owner.scope.userId
-        )
+  const entries = new Map<string, TrustedEntryHandler>();
+  for (const route of fileReadRoutes)
+    entries.set(
+      route.operation,
+      trustedRouteEntry<FileRouteContext>(route, {
+        payload: mobileFilesPayloads[route.operation],
+        invalid: refused(new RouteError(400, 'file_operation_failed', '目录或文件参数无效')),
+        failure: (error) => ({ ok: false, ...fileRefusal(error) }),
+        async context() {
+          const owner = await resolve();
+          if (!owner) throw new RouteError(401, 'authentication_required', '请重新打开 KeeCo。');
+          const files = await catalog();
+          const actor: DocumentActor = owner.scope;
           return {
-            ok: false,
-            status: 403,
-            code: 'file_access_revoked',
-            message: '文件访问权限已变更。'
+            async read(_capability, action) {
+              const result = await action({
+                list: async ({ parentId, view, ...input }) => ({
+                  ...(await files.list(actor, {
+                    ...input,
+                    ...(parentId ? { parentId } : {}),
+                    ...(view ? { view } : {})
+                  })),
+                  access: { manage: false }
+                }),
+                get: (input) => files.get(actor, input, false)
+              });
+              const current = await resolve();
+              // A read that outlives the owner it started under is not delivered.
+              if (
+                current?.ownerId !== owner.ownerId ||
+                current.deviceId !== owner.deviceId ||
+                current.scope.tenantId !== owner.scope.tenantId ||
+                current.scope.userId !== owner.scope.userId
+              )
+                throw new RouteError(403, 'file_access_revoked', '文件访问权限已变更。');
+              return result;
+            }
           };
-        return result;
-      } catch (error) {
-        if (error instanceof FileError)
-          return {
-            ok: false,
-            status: error.status,
-            code: 'file_read_failed',
-            message: error.message
-          };
-        throw error;
-      }
-    };
-  }
-
-  return new Map<string, TrustedEntryHandler>([
-    [
-      'files.list',
-      read(mobileFilesPayloads['files.list'], async (files, actor, input) => {
-        const { parentId, view, query, type, offset } = input;
-        return {
-          ...(await files.list(actor, {
-            query,
-            type,
-            offset,
-            ...(parentId ? { parentId } : {}),
-            ...(view ? { view } : {})
-          })),
-          access: { manage: false }
-        };
+        }
       })
-    ],
-    [
-      'files.get',
-      read(mobileFilesPayloads['files.get'], (files, actor, input) =>
-        files.get(actor, input, false)
-      )
-    ]
-  ]);
+    );
+  return entries;
 }

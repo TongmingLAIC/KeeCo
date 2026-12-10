@@ -9,7 +9,7 @@ import {
   PeerTrustError,
   type AccountConnection,
   type OutboundCredentialPort,
-  type SqliteAccountConnections
+  type AccountConnections
 } from '@keeco/identity/portable';
 import { peerSessionOperation, type PeerSessionRequest } from './peer-sessions.js';
 
@@ -72,7 +72,7 @@ export class ConnectedPeerSessions {
   >();
   constructor(
     private readonly deps: {
-      links: Pick<SqliteAccountConnections, 'list'>;
+      links: Pick<AccountConnections, 'list'>;
       credentials: Pick<OutboundCredentialPort, 'outboundCredentialOf'>;
       verifyInstance(connection: AccountConnection): Promise<void>;
       fetchImpl?: typeof fetch;

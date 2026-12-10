@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse, stringify } from 'yaml';
 import { compileGraphPlan } from '@keeco/agent-runtime/graph';
+import { isGraphAgentSpec } from '@keeco/plugins/agents';
 import { Context } from '@keeco/cordis';
 import {
   ASSET_I18N_NAMESPACE,
@@ -591,9 +592,15 @@ describe('versioned resource package assembly', () => {
     expect(assembly.parts.get('Workflow/morning-agenda')?.asset).toMatchObject({
       definition: { kind: 'Workflow', metadata: { key: 'morning-agenda' } }
     });
-    for (const { asset } of assembly.parts.values())
-      if ('definition' in asset && asset.definition)
-        expect(() => compileGraphPlan(asset.definition)).not.toThrow();
+    for (const { asset } of assembly.parts.values()) {
+      if (!('definition' in asset) || !asset.definition) continue;
+      const definition = asset.definition;
+      if (asset.kind === 'Agent' && !isGraphAgentSpec(definition))
+        throw Error('Expected the Feishu fixture to include a graph Agent');
+      if (asset.kind === 'Workflow') expect(() => compileGraphPlan(asset.definition)).not.toThrow();
+      else if (isGraphAgentSpec(definition))
+        expect(() => compileGraphPlan(definition)).not.toThrow();
+    }
     const [declaration, patch] = parse(readFileSync(join(feishuDir, 'cordis.patch.yaml'), 'utf8'));
     const asset = assembly.parts.get(assembly.root)!.asset;
     if (asset.kind !== 'Plugin') throw Error('Expected root Plugin');

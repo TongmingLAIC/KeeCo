@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import {
-  PgUsageStore,
+  WebUsageLedger,
   UsageMeter,
   UsageOutboxFlusher,
   NonModelUsageMeter,
@@ -15,7 +15,7 @@ import {
 } from '@keeco/usage';
 import {
   createWebSearchUsageAdapter,
-  InMemoryPolicyStore,
+  InMemoryProviderStore,
   InMemoryWebSearchAudit,
   SafeWebTransport,
   WebSearchService
@@ -27,7 +27,7 @@ const describePg = existsSync(descriptor) ? describe : describe.skip;
 const cleanup: (() => Promise<unknown>)[] = [];
 const at = '2026-09-19T05:00:00.000Z';
 let pool: Pool;
-let ledger: PgUsageStore;
+let ledger: WebUsageLedger;
 function fact(overrides: Partial<NonModelUsageEvent> = {}): NonModelUsageEvent {
   return {
     kind: 'nonmodel',
@@ -51,7 +51,7 @@ describePg('non-model usage isolated PostgreSQL schema', () => {
     const config = await loadConfig(descriptor);
     if (!config.database) throw new Error('explicit test database required');
     pool = await openMigratedTestPool(config.database, cleanup);
-    ledger = new PgUsageStore(pool);
+    ledger = new WebUsageLedger(pool);
   });
   afterAll(async () => {
     for (const close of cleanup.splice(0).reverse()) await close();
@@ -59,7 +59,7 @@ describePg('non-model usage isolated PostgreSQL schema', () => {
   it('persists canonical non-model facts across reopen, isolates tenants, and keeps model cost semantics', async () => {
     const event = fact();
     await ledger.recordNonModel(event);
-    const reopened = new PgUsageStore(pool);
+    const reopened = new WebUsageLedger(pool);
     expect((await reopened.listNonModel(event.tenantId)).events).toContainEqual(
       expect.objectContaining(event)
     );
@@ -123,7 +123,7 @@ describePg('non-model usage isolated PostgreSQL schema', () => {
       code: 'identity_conflict'
     });
     expect((await ledger.listNonModel('recover')).events).toHaveLength(0);
-    const reopened = new PgUsageStore(pool);
+    const reopened = new WebUsageLedger(pool);
     down = false;
     const flusher = new UsageOutboxFlusher(
       reopened.nonModelOutbox(),
@@ -155,7 +155,7 @@ describePg('non-model usage isolated PostgreSQL schema', () => {
     expect(claims.flat()).toHaveLength(1);
     const old = claims.flat()[0]!;
     const later = '2026-09-19T05:00:00.011Z';
-    const current = (await new PgUsageStore(pool).nonModelOutbox().claimDue(1, later, 10))[0]!;
+    const current = (await new WebUsageLedger(pool).nonModelOutbox().claimDue(1, later, 10))[0]!;
     await outbox.markFailed(old.id, 1, 'record_failed', '2026-09-20T00:00:00.000Z', old.leaseToken);
     await outbox.markDelivered(old.id, old.leaseToken);
     await outbox.markFailed(current.id, 1, 'record_failed', later, current.leaseToken);
@@ -231,14 +231,13 @@ describePg('non-model usage isolated PostgreSQL schema', () => {
       workspaceId: 'workspace',
       subject: { kind: 'service' as const, id: 'actual-service' }
     };
-    const policies = new InMemoryPolicyStore([actor.tenantId]);
-    // Root assembly shape: one PgUsageStore instance feeds both the metering
+    // Root assembly shape: one WebUsageLedger instance feeds both the metering
     // unit (meter + replay flusher) and the WebSearch adapter.
     const metering = new NonModelUsageMetering(ledger);
     const service = new WebSearchService({
-      store: policies,
+      store: new InMemoryProviderStore(),
       audit: new InMemoryWebSearchAudit(),
-      credentials: null,
+      network: { internetBlacklist: [], internalWhitelist: ['fixture.test'] },
       authorization: {
         async authorize() {
           return true;
@@ -264,7 +263,6 @@ describePg('non-model usage isolated PostgreSQL schema', () => {
       })
     });
     try {
-      await service.putACL(actor, { internalWhitelist: ['fixture.test'] });
       const controller = new AbortController();
       const result = service
         .fetch(actor, { url: `${net.origin}/hang` }, controller.signal)
@@ -276,7 +274,7 @@ describePg('non-model usage isolated PostgreSQL schema', () => {
       await service.close();
       await metering.close();
       expect(await metering.pendingCount()).toBe(0);
-      const row = (await new PgUsageStore(pool).listNonModel(actor.tenantId)).events[0]!;
+      const row = (await new WebUsageLedger(pool).listNonModel(actor.tenantId)).events[0]!;
       expect(row).toMatchObject({
         subject: actor.subject,
         status: 'cancelled',
@@ -286,7 +284,7 @@ describePg('non-model usage isolated PostgreSQL schema', () => {
       });
       // Measured request bytes on the one-use socket, persisted as-is (never null-defaulted).
       expect(row.sentBytes).toBeGreaterThan(0);
-      expect(await new PgUsageStore(pool).list(actor.tenantId)).toEqual([]);
+      expect(await new WebUsageLedger(pool).list(actor.tenantId)).toEqual([]);
     } finally {
       await service.close();
       await metering.close();

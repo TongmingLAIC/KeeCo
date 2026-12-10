@@ -276,6 +276,7 @@ export interface BoundAgentDebug {
 }
 
 export interface BoundAgent {
+  readonly capabilityPolicy?: 'session';
   /** Present only for an actual admitted App Store installation revision. */
   readonly storeInstallation?: {
     readonly installationRevisionId: string;
@@ -744,10 +745,12 @@ export function buildExecutionBinding(
 ): ExecutionBinding {
   // Deep copy first: validation and sealing must observe a private snapshot.
   const source = structuredClone(input as object) as typeof input;
+  const inheritsSessionCapabilities = !source.agent || source.agent.capabilityPolicy === 'session';
   if (
     source.onDemandPluginContext !== undefined &&
     (source.onDemandPluginContext !== true ||
-      source.agent ||
+      !inheritsSessionCapabilities ||
+      source.agent?.storeInstallation ||
       source.agentDebug ||
       source.graph ||
       source.catalogConsultation ||
@@ -900,6 +903,11 @@ export function buildExecutionBinding(
     assertRowId(agent.decisionId, 'agent.decisionId');
     for (const field of ['revisionDigest', 'candidateDigest', 'behaviorDigest'] as const)
       assertDigest(agent[field], `agent.${field}`);
+    if (
+      agent.capabilityPolicy !== undefined &&
+      (agent.capabilityPolicy !== 'session' || agent.storeInstallation || source.graph)
+    )
+      throw new Error('execution binding: invalid agent capability policy');
     if (agent.storeInstallation) {
       if (!isEntityId(agent.installationId))
         throw new Error('execution binding: store Agent installationId must be a UUID v7');
@@ -978,7 +986,7 @@ export function buildExecutionBinding(
         'cordis' in tool.sessionPlugin ||
         !tool.plugin ||
         tool.cordis ||
-        source.agent ||
+        !inheritsSessionCapabilities ||
         source.agentDebug ||
         source.graph)
     )

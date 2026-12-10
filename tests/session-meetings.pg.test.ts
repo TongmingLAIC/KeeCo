@@ -12,9 +12,10 @@ import { chromium, type Page } from 'playwright';
 import { WebSocketServer } from 'ws';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
+import { postgresEngine } from '@keeco/storage';
 import { createMeetingPlugin } from '@keeco/plugins/meeting';
-import { createPgMeetingStore } from '@keeco/plugins/meeting';
-import { PgSessionStore } from '@keeco/session';
+import { createMeetingStore } from '@keeco/plugins/meeting';
+import { pgSessionStore } from '@keeco/session';
 import { createModelProviderFetch } from '@keeco/model-gateway';
 import { accountWorld, accountCookie } from './helpers/account-world.js';
 import {
@@ -450,11 +451,13 @@ it('uses the shared conversation and meeting plugin through the online Web compo
   report.checks.push('anonymous_other_account_and_foreign_attachment_rejected');
   // A second plugin owner shares the durable store, not an alternate domain implementation.
   const root = new Context();
-  const serviceStore = createPgMeetingStore(world.pool);
+  const serviceStore = createMeetingStore(postgresEngine(world.pool), {
+    failAbandonedAnalysis: true
+  });
   const plugin = root.plugin(
     createMeetingPlugin({
       store: serviceStore,
-      sessions: new PgSessionStore(world.pool),
+      sessions: pgSessionStore(world.pool),
       verifyAudio: async () => {}
     })
   );

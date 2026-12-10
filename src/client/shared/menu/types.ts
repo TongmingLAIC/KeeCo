@@ -40,8 +40,6 @@ export interface ApplicationPage {
    * 缺省表示只需入口权限。
    */
   permissions?: string[];
-  /** 企业必需但尚未接通的入口，界面显示“待接通”标记。 */
-  pending?: boolean;
   /** 归属本页的详情 / 编辑路由（同样按 scope 前缀解释），不进入左侧菜单。 */
   details?: string[];
 }

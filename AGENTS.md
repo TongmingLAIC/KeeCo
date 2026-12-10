@@ -17,7 +17,7 @@ Preserve data ownership, identity, authorization and persistent references.
 - **Enterprise policy follows the specific resource and operation** (企业策略跟随具体资源及操作): enterprise use is judged at the moment of use against the exact sealed endpoint row and a live membership. A revoked or re-registered row never matches.
 - **Enterprise revocation boundary** (企业资源撤销边界): revoking an endpoint invalidates every resource sealed to that endpoint id. Leases, tokens and tickets end at the fence rather than at their own expiry.
 - A retrievable secret never appears in plaintext in a database or a backup; key material stays in the keyring.
-- Entities receive lowercase UUID v7 IDs from the backend or trusted host through `@keeco/ids`. UI code consumes these IDs.
+- Entities the backend or trusted host creates receive lowercase UUID v7 IDs through `@keeco/ids`; a resource declared in a manifest keeps its manifest ID. UI code consumes these IDs.
 - Append database migrations and keep recovery paths for existing data.
 
 ## Architecture
@@ -25,7 +25,8 @@ Preserve data ownership, identity, authorization and persistent references.
 - Reuse shared Session components and the existing Cordis, model gateway, resource authorization and audit paths.
 - External integrations require explicit authorization. Setup and model debugging use real configured providers. Deterministic test adapters establish only the protocol or storage behavior under test.
 - Personal data uses the personal-local desktop host and SQLite. Web deployments and PostgreSQL are configured separately.
-- The plugin catalog renders the shared detail layout, declared data and host-owned installation and authorization controls. Product-specific views stay in their owning plugin, and active runtime views use the existing plugin surface. Register a shipped catalog contribution only for an interaction that needs a custom UI or must work before activation, and record the reason in the host.
+- Write a store once against the [storage engine interface](packages/storage/src/engine.ts) and declare its tables once; the host supplies the engine. Only an engine names a database product.
+- The plugin catalog renders the shared detail layout, declared data and host-owned installation and authorization controls. Product-specific views stay in their owning plugin, and active runtime views use the existing plugin surface. Register a shipped catalog contribution only for an interaction that needs a custom UI or must work before activation.
 
 ## Interface
 

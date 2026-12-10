@@ -1,5 +1,6 @@
 import { z } from 'zod';
 export * from './context-statistics.js';
+export type { AutomationSignalReader, OwnerAutomationSignal } from './automation-signals.js';
 export * from './mcp-profile.js';
 export * from './plugin-resources.js';
 export * from './retired-application.js';
@@ -9,6 +10,7 @@ export * from './resource-icon.js';
 export * from './plugin-delivery.js';
 export * from './plugin-definition.js';
 export * from './capability-origin.js';
+export * from './recorded-capability.js';
 export type {
   NativeToolDispatchReference,
   NativeToolPreparationReference
@@ -582,6 +584,7 @@ export * from './running-agents.js';
 export * from './session-import.js';
 
 export type * from './desktop-local-files.js';
+export { isPrivateArtifactPathSegment } from './desktop-local-files.js';
 export * from './connection-code.js';
 export * from './agent-card-link.js';
 export * from './linkee-community.js';

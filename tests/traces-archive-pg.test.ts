@@ -4,9 +4,9 @@ import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig, type DatabaseConfig } from '@keeco/config';
-import { createPool, InMemoryObjectStore, migrate } from '@keeco/storage';
+import { createPool, InMemoryObjectStore, migrate, postgresEngine } from '@keeco/storage';
 import {
-  PgTraceStore,
+  TraceStore,
   archiveDueTraces,
   decodeTraceArchive,
   traceArchiveKey,
@@ -224,7 +224,7 @@ describePg('rolling trace archiver (PostgreSQL)', () => {
   });
 
   it('list keeps archived traces visible alongside hot rows', async () => {
-    const pgStore = new PgTraceStore(pool);
+    const pgStore = new TraceStore(postgresEngine(pool, { detached: true }));
     const page = await pgStore.listTraces(TENANT, { page: 1, pageSize: 10 });
     expect(page.pagination.total).toBe(3);
     const archived = page.data.find((t) => t['requestId'] === 'req_due');
@@ -237,7 +237,7 @@ describePg('rolling trace archiver (PostgreSQL)', () => {
   });
 
   it('detail falls back to the cold tier with verified bytes', async () => {
-    const pgStore = new PgTraceStore(pool);
+    const pgStore = new TraceStore(postgresEngine(pool, { detached: true }));
     const detail = await pgStore.getTrace(store, TENANT, 'req_due');
     expect(detail).toMatchObject({
       requestId: 'req_due',
@@ -254,7 +254,7 @@ describePg('rolling trace archiver (PostgreSQL)', () => {
   });
 
   it('missing or corrupt cold objects fail loudly — no smoke data', async () => {
-    const pgStore = new PgTraceStore(pool);
+    const pgStore = new TraceStore(postgresEngine(pool, { detached: true }));
     const missing = new InMemoryObjectStore();
     await expect(pgStore.getTrace(missing, TENANT, 'req_due')).rejects.toThrow(
       'trace_archive_missing'
@@ -271,7 +271,7 @@ describePg('rolling trace archiver (PostgreSQL)', () => {
   });
 
   it('statistics cover hot + archived rows', async () => {
-    const pgStore = new PgTraceStore(pool);
+    const pgStore = new TraceStore(postgresEngine(pool, { detached: true }));
     const stats = await pgStore.statistics(
       TENANT,
       { from: new Date('2026-07-01T00:00:00Z'), to: NOW },
@@ -283,7 +283,7 @@ describePg('rolling trace archiver (PostgreSQL)', () => {
     expect(totals['totalTokens']).toBe(45);
   });
   it('uses the same search and status filters for the list, totals and time buckets', async () => {
-    const store = new PgTraceStore(pool);
+    const store = new TraceStore(postgresEngine(pool, { detached: true }));
     const range = { from: new Date('2026-07-01T00:00:00Z'), to: NOW };
     const filters = { search: 'req_recent', status: 'succeeded' };
     const page = await store.listTraces(TENANT, { ...range, ...filters, page: 1, pageSize: 10 });

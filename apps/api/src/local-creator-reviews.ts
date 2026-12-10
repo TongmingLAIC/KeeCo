@@ -1,6 +1,6 @@
 import type { HttpRemoteIndexOptions } from '@keeco/connections';
 import { verifyConnectionInstance } from '@keeco/execution-plane/portable';
-import type { SqliteAccountConnections } from '@keeco/identity';
+import type { AccountConnections } from '@keeco/identity';
 import { AgentPlatformError } from '@keeco/plugins/agents';
 import { SkillError } from '@keeco/plugins/skills';
 import { StandardPluginError } from '@keeco/plugin-platform';
@@ -77,7 +77,7 @@ export function registerLocalCreatorReviews(
   app: FastifyInstance,
   options: {
     assets: ReviewAssets;
-    links: Pick<SqliteAccountConnections, 'list'>;
+    links: Pick<AccountConnections, 'list'>;
     targets: Pick<HttpRemoteIndexOptions, 'targetFor' | 'linkIdsFor'>;
     currentOwner: () => Promise<LocalReviewActor | null>;
     fetchImpl?: typeof fetch;

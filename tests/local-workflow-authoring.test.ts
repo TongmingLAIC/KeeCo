@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { configSchema } from '@keeco/config';
-import { SqliteAgentPlatformStore, WorkflowAuthoringService } from '@keeco/agent-platform';
+import { WorkflowAuthoringService, openSqliteAgentPlatformStore } from '@keeco/agent-platform';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 
 it('authors an optional workflow through authorized session calls, audit and isolated SQLite recovery', async () => {
@@ -188,7 +188,7 @@ it('authors an optional workflow through authorized session calls, audit and iso
     ).capabilities.filter((c: { id: string }) => required.includes(c.id));
     expect(capabilities).toHaveLength(required.length);
     const service = new WorkflowAuthoringService(
-      await SqliteAgentPlatformStore.open(host.runtime.context.sqliteDatabase)
+      await openSqliteAgentPlatformStore(host.runtime.context.sqliteDatabase)
     );
     let tenantId = '';
     const execute = async (op: string, args: Record<string, unknown>) => {
@@ -276,7 +276,7 @@ it('authors an optional workflow through authorized session calls, audit and iso
     await originalHost.close();
     host = await startPersonalLocal(config, options);
     const restored = new WorkflowAuthoringService(
-      await SqliteAgentPlatformStore.open(host.runtime.context.sqliteDatabase)
+      await openSqliteAgentPlatformStore(host.runtime.context.sqliteDatabase)
     );
     expect(await restored.getDraft(tenantId, workflow!.id)).toEqual(saved);
   } finally {

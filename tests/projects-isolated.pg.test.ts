@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { isEntityId } from '@keeco/ids';
-import { PgProjects, PgSessionAdmission, PgSessionStore } from '@keeco/session';
+import { pgProjects, PgSessionAdmission, pgSessionStore } from '@keeco/session';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { buildApp } from '../apps/api/src/app.js';
 
@@ -108,7 +108,7 @@ describePg('personal Projects in the actual API and admission transaction', () =
         (await app.inject({ url: '/api/v1/projects', headers: other.headers })).json().projects
       ).toEqual([]);
 
-      const projects = new PgProjects(pool);
+      const projects = pgProjects(pool);
       const appearanceUpdate = {
         expectedRevision: project.revision,
         name: project.name,
@@ -120,7 +120,7 @@ describePg('personal Projects in the actual API and admission transaction', () =
         projects.update(other.actor, project.id, appearanceUpdate)
       ).rejects.toMatchObject({ code: 'project_denied' });
       const marked = await projects.update(owner.actor, project.id, appearanceUpdate);
-      expect((await new PgProjects(pool).get(owner.actor, project.id)).appearance).toEqual(
+      expect((await pgProjects(pool).get(owner.actor, project.id)).appearance).toEqual(
         appearanceUpdate.appearance
       );
       const renamed = await projects.update(owner.actor, project.id, {
@@ -148,7 +148,7 @@ describePg('personal Projects in the actual API and admission transaction', () =
       ]);
       expect(links.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
       expect((await projects.get(owner.actor, project.id)).repository).toEqual(link);
-      expect((await new PgProjects(pool).get(owner.actor, project.id)).repository).toEqual(link);
+      expect((await pgProjects(pool).get(owner.actor, project.id)).repository).toEqual(link);
       const linked = await projects.get(owner.actor, project.id);
       await projects.setRepository(owner.actor, project.id, linked.revision, null);
       expect((await projects.get(owner.actor, project.id)).repository).toBeUndefined();
@@ -259,7 +259,7 @@ describePg('personal Projects in the actual API and admission transaction', () =
       const restored = await update(archived.json().project.revision, 'active');
       expect(restored.statusCode).toBe(200);
 
-      const store = new PgSessionStore(pool);
+      const store = pgSessionStore(pool);
       const currentRevision = async () =>
         (await store.getSession({ tenantId: owner.actor.tenantId }, sessionId))!.revision;
       const revision = await currentRevision();

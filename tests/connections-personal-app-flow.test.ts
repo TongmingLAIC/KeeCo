@@ -2,15 +2,16 @@ import {
   AuthMethodError,
   ConnectorRegistry,
   EgressService,
-  SqliteConnectionCoreStore,
+  SqlConnectionCoreStore,
+  openSqliteConnectionCoreStore,
   createAuthMethodPlugin,
   createConnectionsPlugin,
   type ConnectionsHost
 } from '@keeco/connections';
 import type { AuthStep, HostFacts, Principal } from '@keeco/contracts';
 import { Context } from '@keeco/cordis';
-import { SqliteCredentialStore, credentialKey } from '@keeco/credentials';
-import { AuthorizationPortService, SqliteLocalOwnerStore } from '@keeco/identity';
+import { SqlCredentialStore, openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { AuthorizationPortService, openSqliteLocalOwnerStore } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
 import {
   authMethodRegistration,
@@ -32,7 +33,7 @@ import {
 
 /**
  * 个人提供方应用的使用闭环（2026-10-30 设计 §5/§6，任务 3）：
- * 真实 SqliteConnectionCoreStore + 真实统一授权端口（归属内默认允许
+ * 真实 SqlConnectionCoreStore + 真实统一授权端口（归属内默认允许
  * 评估器）+ 裸 Fastify 路由，覆盖 登记 → 列表 → 选应用（个人优先/显式
  * appId）→ begin/continue → 连接建立 → 隔离 → 重开持久化。
  *
@@ -116,11 +117,11 @@ function registryFixture(): ConnectorRegistry {
 
 interface Assembled {
   db: SqliteDatabase;
-  coreStore: SqliteConnectionCoreStore;
+  coreStore: SqlConnectionCoreStore;
   ctx: Context;
   fiber: { dispose(): Promise<void> };
   host: ConnectionsHost;
-  credentials: SqliteCredentialStore;
+  credentials: SqlCredentialStore;
 }
 
 async function assemble(
@@ -130,11 +131,10 @@ async function assemble(
   sharedDb?: SqliteDatabase
 ): Promise<Assembled> {
   const db = sharedDb ?? (await SqliteDatabase.open(dbPath));
-  const coreStore = new SqliteConnectionCoreStore(db);
-  await coreStore.migrate();
+  const coreStore = await openSqliteConnectionCoreStore(db);
   const ctx = new Context();
   const port = new AuthorizationPortService(ctx, { hostAuthority: 'account' });
-  const credentials = await SqliteCredentialStore.open(db, credentialBox);
+  const credentials = await openSqliteCredentialStore(db, credentialBox);
   const fiber = await ctx.plugin(
     createConnectionsPlugin({
       resolveAccountId: async (_tenant, accountId) => accountId,
@@ -795,7 +795,7 @@ async function managedAuthFixture(
   registry.provider(registryFixture().providerOf('github')!);
   const host = await assemble(join(dir, name + '.db'), registry, undefined, sharedDb);
   const owner = await (
-    await SqliteLocalOwnerStore.open(host.db, {
+    await openSqliteLocalOwnerStore(host.db, {
       sessionTtlMs: 60_000,
       deviceName: 'isolated-auth-management',
       sealer: {

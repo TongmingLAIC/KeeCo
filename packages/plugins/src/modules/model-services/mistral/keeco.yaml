@@ -1,0 +1,65 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Model
+metadata:
+  namespace: keeco
+  name: mistral
+  version: 0.1.0
+  title: 'Mistral AI'
+spec:
+  credentials:
+    api-key: { label: API Key, secret: true }
+  endpoints:
+    mistral:
+      title: 'Mistral AI'
+      baseUrl: https://api.mistral.ai/v1
+      credentialOptions: [api-key]
+    codestral:
+      title: 'Mistral Codestral'
+      baseUrl: https://codestral.mistral.ai/v1
+      credentialOptions: [api-key]
+  services:
+    language:
+      routes:
+        mistral:
+          endpoint: mistral
+          protocol: openai.chat
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: openai.models }
+          setup:
+            order: 17
+            suggestedModel: 'mistral-small-latest'
+            models:
+              - { id: mistral-large-latest, vision: true, tools: true, contextLength: 262144 }
+              - {
+                  id: mistral-large-4,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1048576
+                }
+              - {
+                  id: mistral-medium-3-5,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 262144
+                }
+              - {
+                  id: mistral-small-latest,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 262144
+                }
+              - { id: codestral-latest, tools: true, contextLength: 131072 }
+              - { id: ministral-14b-latest, tools: true, contextLength: 262144 }
+              - { id: ministral-8b-latest, tools: true, contextLength: 262144 }
+              - { id: ministral-3b-latest, tools: true, contextLength: 262144 }
+              - { id: voxtral-small-latest, audio: true, tools: true, contextLength: 32768 }
+              - { id: labs-leanstral-1-5-1, tools: true, reasoning: true, contextLength: 262144 }
+        codestral:
+          endpoint: codestral
+          protocol: openai.chat
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: openai.models }
+          setup: { order: 19, suggestedModel: 'codestral-latest' }

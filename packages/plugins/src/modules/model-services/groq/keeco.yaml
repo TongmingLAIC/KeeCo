@@ -1,0 +1,29 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Model
+metadata:
+  namespace: keeco
+  name: groq
+  version: 0.1.0
+  title: 'Groq'
+spec:
+  credentials:
+    api-key: { label: API Key, secret: true }
+  endpoints:
+    groq:
+      title: 'Groq'
+      baseUrl: https://api.groq.com/openai/v1
+      credentialOptions: [api-key]
+  services:
+    language:
+      routes:
+        groq:
+          endpoint: groq
+          protocol: openai.chat
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: openai.models }
+          setup:
+            order: 18
+            suggestedModel: 'openai/gpt-oss-20b'
+            models:
+              - { id: groq/compound, reasoning: false }
+              - { id: allam-2-7b, reasoning: false }

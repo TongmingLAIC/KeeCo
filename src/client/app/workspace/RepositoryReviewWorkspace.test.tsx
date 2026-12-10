@@ -66,7 +66,7 @@ afterEach(() => {
   vi.resetAllMocks();
   localStorage.clear();
 });
-it('opens the versioned file tree, paginates without losing the current diff, and displays missing patches honestly', async () => {
+it('loads more review files from the shared browser and opens their versioned patches', async () => {
   vi.mocked(apiGet).mockImplementation(async (path, options) =>
     path.endsWith('/pull')
       ? { pull }
@@ -89,11 +89,11 @@ it('opens the versioned file tree, paginates without losing the current diff, an
   expect(
     vi.mocked(apiGet).mock.calls.find(([path]) => path.endsWith('/pull-files'))?.[1]?.query
   ).toMatchObject({ head, base, number: 12 });
+  fireEvent.click(screen.getByRole('button', { name: '返回文件列表' }));
+  fireEvent.click(screen.getByRole('button', { name: '上级文件夹' }));
   fireEvent.click(screen.getByRole('button', { name: '加载更多文件' }));
-  await screen.findByRole('treeitem', { name: 'assets' });
-  expect(screen.getByLabelText('审阅差异').textContent).toBe(file.patch);
-  fireEvent.click(screen.getByText('assets'));
-  fireEvent.click(await screen.findByText('picture.png'));
+  fireEvent.click(await screen.findByRole('button', { name: 'assets' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'assets/picture.png' }));
   await screen.findByText(/提供方未返回可显示的文本差异/);
 });
 it('hides outdated files on a revision conflict and reloads the complete review', async () => {
@@ -118,6 +118,7 @@ it('hides outdated files on a revision conflict and reloads the complete review'
   });
   show(<RepositoryReviewWorkspace reference={reference} />);
   await screen.findByLabelText('审阅差异');
+  fireEvent.click(screen.getByRole('button', { name: '返回文件列表' }));
   fireEvent.click(screen.getByRole('button', { name: '加载更多文件' }));
   await screen.findByRole('alert');
   expect(screen.queryByLabelText('审阅差异')).toBeNull();

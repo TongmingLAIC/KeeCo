@@ -1,15 +1,22 @@
+import { pgExternalPublicationStore } from './app-store-pg.js';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { SqliteDatabase, createPool, migrate } from '@keeco/storage';
+import {
+  SqliteDatabase,
+  createPool,
+  migrate,
+  postgresEngine,
+  postgresIsolatedEngine
+} from '@keeco/storage';
 import {
   ArtifactService,
-  SqliteArtifactMetaStore,
-  PgArtifactMetaStore,
-  FsBlobStore
+  FsBlobStore,
+  SqlArtifactMetaStore,
+  openSqliteArtifactMetaStore
 } from '@keeco/artifacts';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { newEntityId } from '@keeco/ids';
@@ -30,13 +37,14 @@ export async function externalWorld(kind: 'sqlite' | 'pg' = 'sqlite', scannerCon
     await migrate(pool, resolve('migrations'), schema);
   }
   const state = db
-    ? await store.SqliteExternalPublicationStore.open(db)
-    : new store.PgExternalPublicationStore(pool!);
+    ? await store.openSqliteExternalPublicationStore(db)
+    : pgExternalPublicationStore(pool!);
   const catalog = db
-    ? await store.SqliteAppStoreCatalog.open(db)
-    : new store.PgAppStoreCatalog(pool!);
-  const meta = db ? new SqliteArtifactMetaStore(db) : new PgArtifactMetaStore(pool!);
-  if (meta instanceof SqliteArtifactMetaStore) await meta.initialize();
+    ? await store.openSqliteAppStoreCatalog(db)
+    : new store.SqlAppStoreCatalog(postgresEngine(pool!));
+  const meta = db
+    ? await openSqliteArtifactMetaStore(db)
+    : new SqlArtifactMetaStore(postgresEngine(pool!), postgresIsolatedEngine(pool!));
   const blobs = new FsBlobStore(join(root, 'bytes'));
   const artifacts = new ArtifactService(meta, blobs, undefined, undefined, state);
   const owner = { kind: 'local-owner' as const, id: newEntityId() };

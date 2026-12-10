@@ -1,13 +1,15 @@
-import { PgUsageStatisticsStore } from '../apps/api/src/storage/usage-statistics-store-pg.js';
+import { SqlUsageStatisticsStore } from '../apps/api/src/storage/usage-statistics-store.js';
+import { webUsageStatisticsHost } from '../apps/api/src/storage/usage-statistics-hosts.js';
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import Fastify, { type FastifyRequest } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { billingPeriod } from '@keeco/usage';
+import { MonthlyBudgetService, billingPeriod } from '@keeco/usage';
+import type { Pool } from 'pg';
 import { registerUsageStatisticsRoutes } from '../apps/api/src/usage-statistics.js';
 import { allocateUsageCents } from '../apps/api/src/usage-breakdown.js';
 
@@ -21,6 +23,14 @@ it('allocates only display cents while preserving exact costs', () => {
   expect(rows[2]!.settled_cost).toBe('0.004000000001');
   expect(allocateUsageCents([])).toEqual([]);
 });
+
+function usageStatisticsStore(pool: Pool) {
+  const engine = postgresEngine(pool, { detached: true });
+  return new SqlUsageStatisticsStore(
+    engine,
+    webUsageStatisticsHost(pool, engine, new MonthlyBudgetService(pool), async () => new Map())
+  );
+}
 
 describe.skipIf(!existsSync('.local/test-database.yaml'))(
   'profile usage reconciliation (isolated database)',
@@ -61,7 +71,7 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
         Object.assign(req, { sessionPrincipal: { user: { id: user, tenantId: tenant } } });
       });
       registerUsageStatisticsRoutes(app, {
-        store: new PgUsageStatisticsStore(pool),
+        store: usageStatisticsStore(pool),
         resolveActor: (request) => request.sessionPrincipal?.user ?? null,
         authorize: async () => allowed,
         authorizePlatform: async () => false

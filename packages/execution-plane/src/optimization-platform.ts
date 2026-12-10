@@ -17,14 +17,15 @@ import { modelOriginForActor } from './goal-model-budget.js';
 import { resolveDefaultModelIdentifier } from '@keeco/model-gateway';
 import type { EvaluationPort } from '@keeco/evaluation';
 import type { Pool } from 'pg';
+import { postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import { canUseSessionAuthoring } from './session-authoring-access.js';
-import { PgSessionStore } from '@keeco/plugins/sessions';
+import { pgSessionStore } from '@keeco/plugins/sessions';
 import { newEntityId } from '@keeco/ids';
 import {
   AkoService,
-  PgAkoStore,
+  SqlAkoStore,
   SkillPublicationService,
-  PgSkillPublicationStore,
+  SqlSkillPublicationStore,
   canonicalSkillManifest,
   checkSchema,
   checkOutput,
@@ -38,12 +39,12 @@ import {
   NativeAgentBuildService,
   AgentAdmissionService,
   CandidateConfigurationService,
-  PgAgentPlatformStore,
   canonicalizeSpec,
   parseAgentSpec,
   isGraphAgentSpec,
   NATIVE_ARTIFACT_DEPENDENCY,
-  type GraphAgentSpec
+  type GraphAgentSpec,
+  SqlAgentPlatformStore
 } from '@keeco/plugins/agents';
 import {
   compileGraphSource,
@@ -59,7 +60,7 @@ import {
 } from '@keeco/agent-runtime';
 import {
   ModelPublicationRevisionService,
-  PgModelPublicationRevisionStore,
+  SqlModelPublicationRevisionStore,
   resolveAuthorizedModelById,
   type ModelCatalogStore,
   type ModelAccessPolicy
@@ -68,7 +69,7 @@ import {
   OptimizationError,
   OptimizationCallError,
   OptimizationService,
-  PgOptimizationStore,
+  SqlOptimizationStore,
   optimizationDigest as digest,
   optimizationModelView,
   type OptimizationRegistry,
@@ -151,13 +152,18 @@ export function createPersonalOptimizationServices(options: {
 }) {
   const { skills, registry, pool } = options;
   if (!pool && !options.storage) throw new OptimizationError('optimization_storage_unavailable');
+  const akoStore = options.storage
+    ? null
+    : new SqlAkoStore(postgresEngine(pool!, { detached: true }));
   const storage: OptimizationHostStorage = options.storage ?? {
-    sessions: new PgSessionStore(pool!),
-    agents: new PgAgentPlatformStore(pool!),
-    models: new PgModelPublicationRevisionStore(pool!),
-    skills: new PgSkillPublicationStore(pool!),
-    jobs: new PgOptimizationStore(pool!),
-    ako: new PgAkoStore(pool!),
+    sessions: pgSessionStore(pool!),
+    agents: new SqlAgentPlatformStore(postgresEngine(pool!, { detached: true }), {
+      personalDataOwner: 'accountId'
+    }),
+    models: new SqlModelPublicationRevisionStore(postgresEngine(pool!, { detached: true })),
+    skills: new SqlSkillPublicationStore(postgresEngine(pool!, { detached: true })),
+    jobs: new SqlOptimizationStore(postgresIsolatedEngine(pool!)),
+    ako: akoStore!,
     canAuthor: (actor) => canUseSessionAuthoring(pool!, actor),
     selectedModel: async (tenantId, runId) =>
       (
@@ -165,13 +171,7 @@ export function createPersonalOptimizationServices(options: {
           binding: { model?: { modelCatalogId?: string; identifier?: string } };
         }>('SELECT binding FROM agent_runs WHERE id=$1 AND tenant_id=$2', [runId, tenantId])
       ).rows[0]?.binding?.model,
-    suites: async (actor) =>
-      (
-        await pool!.query<{ body: { id: string; name: string; skillId?: string } }>(
-          "SELECT body FROM ako_suites WHERE tenant_id=$1 AND body->>'createdBy'=$2 ORDER BY body->>'createdAt' DESC LIMIT 100",
-          [actor.tenantId, actor.userId]
-        )
-      ).rows.map((r) => r.body),
+    suites: (actor) => akoStore!.listSuites(actor.tenantId, actor.userId),
     recoverUsage: async (actor, operationId) =>
       (
         await pool!.query<{ total_tokens: number }>(

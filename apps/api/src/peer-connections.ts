@@ -39,6 +39,7 @@ export function registerPeerConnectionRoutes(
     'revoke-grant',
     'inspect',
     'check-connection',
+    'resource-grants',
     'nearby-verify',
     'files-projects',
     'files-local-list'

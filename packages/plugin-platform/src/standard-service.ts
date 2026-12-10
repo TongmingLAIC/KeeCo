@@ -22,6 +22,7 @@ import {
   type PluginOwner
 } from '@keeco/contracts';
 import { sha256Hex, sha256BytesHex } from '@keeco/contracts/sha256';
+import { ArtifactUploadCapacityError } from '@keeco/artifacts/portable';
 import { readBundleDeclaration } from '@keeco/harness/bundle-patch';
 import {
   ensureManifestBinding,
@@ -420,8 +421,8 @@ export class StandardPluginService {
       if (existing) {
         await this.checkAssets(actor, existing.assets);
         assets.push(...existing.assets);
-      } else
-        for (const file of supply.files) {
+      } else {
+        const upload = async (file: StandardPackageSupply['files'][number]) => {
           const uploaded = await this.options.artifacts.put({
             tenantId: actor.tenantId,
             name: file.path.length <= 500 ? file.path : `standard-${hash(file.path).slice(7)}`,
@@ -440,13 +441,26 @@ export class StandardPluginService {
             sizeBytes: file.content.byteLength
           };
           await this.checkAssets(actor, [asset]);
-          assets.push(asset);
           await this.store.transactStandard(actor.tenantId, (state) => {
             const current = state.imports.find((row) => row.id === job.id)!;
             if (!current.assets.some((row) => row.path === asset.path)) current.assets.push(asset);
             current.updatedAt = this.now().toISOString();
           });
+          return asset;
+        };
+        const batchSize = acquisition?.channel === 'builtin' ? 3 : 1;
+        for (let offset = 0; offset < supply.files.length; offset += batchSize) {
+          const files = supply.files.slice(offset, offset + batchSize);
+          const writes = await Promise.allSettled(files.map(upload));
+          for (const [index, write] of writes.entries()) {
+            if (write.status === 'fulfilled') assets.push(write.value);
+            // The other uploads have released their slots. A tight quota can still import serially.
+            else if (files.length > 1 && write.reason instanceof ArtifactUploadCapacityError)
+              assets.push(await upload(files[index]!));
+            else throw write.reason;
+          }
         }
+      }
       await this.checkAssets(actor, assets);
       await this.authorize(actor, 'import', { packageKey: supply.packageKey });
       return await this.store.transactStandard(actor.tenantId, (state) => {
@@ -476,13 +490,24 @@ export class StandardPluginService {
           if ((head?.digest ?? null) !== expectedHeadDigest)
             fail('conflict', 'Package head changed; review and supply its explicit digest');
           const packageId = newEntityId();
+          const sequence = (releases[0]?.sequence ?? 0) + 1;
+          // A package whose local files were deleted keeps its row; a re-import is a new release.
+          const contentVersion = `content:${supply.digest}`;
+          const version = state.packages.some(
+            (row) =>
+              row.sourceNamespace === supply.format &&
+              row.packageKey === supply.packageKey &&
+              row.version === contentVersion
+          )
+            ? `${contentVersion}~${sequence}`
+            : contentVersion;
           result = {
             owner,
             packageId,
             tenantId: actor.tenantId,
             packageKey: supply.packageKey,
             digest: supply.digest,
-            sequence: (releases[0]?.sequence ?? 0) + 1,
+            sequence,
             format: supply.format,
             ...(manifestIndex ? { manifestIndex } : {}),
             originalVersion: supply.originalVersion,
@@ -500,7 +525,7 @@ export class StandardPluginService {
             tenantId: actor.tenantId,
             sourceNamespace: supply.format,
             packageKey: supply.packageKey,
-            version: `content:${supply.digest}`,
+            version,
             digest: supply.digest,
             kind: supply.format,
             trust: 'untrusted',
@@ -747,7 +772,7 @@ export class StandardPluginService {
           'session-command',
           'client-module',
           'bundle-host',
-          ...(supply.format === 'keeco-manifest' ? ['manifest-member'] : [])
+          ...(supply.format === 'keeco-manifest' ? ['manifest-member', 'model-service'] : [])
         ].includes(component.kind) ||
         component.assetPaths.some((path) => !paths.has(path))
       )
@@ -794,6 +819,9 @@ export class StandardPluginService {
       scopeId
     };
     await this.authorize(actor, 'install', authorizationTarget);
+    // A Model service registers for every member of the tenant, so only the tenant installs it.
+    if (scopeKind !== 'tenant' && target.components.some(({ kind }) => kind === 'model-service'))
+      fail('invalid_package', 'Install a Model service for the organization');
     assertCurrentBundleFormat(target);
     await this.checkAssets(actor, target.assets);
     await this.authorize(actor, 'install', authorizationTarget);
@@ -1072,12 +1100,15 @@ export class StandardPluginService {
     await this.authorize(actor, 'read', { packageId, packageKey });
     return { asset, mediaType };
   }
-  async listRevisions(actor: StandardActor): Promise<StandardRevision[]> {
+  async listRevisions(actor: StandardActor, packageKey?: string): Promise<StandardRevision[]> {
     await this.authorize(actor, 'read');
     return this.readStandard(actor.tenantId, (state) =>
       structuredClone(
         state.revisions.filter(
-          (rev) => !rev.localFilesDeleted && !isWithdrawnBuiltinPackage(rev.packageKey)
+          (rev) =>
+            (packageKey === undefined || rev.packageKey === packageKey) &&
+            !rev.localFilesDeleted &&
+            !isWithdrawnBuiltinPackage(rev.packageKey)
         )
       ).sort((a, b) =>
         a.packageKey === b.packageKey
@@ -1162,7 +1193,8 @@ export class StandardPluginService {
   }
   async listInstallations(
     actor: StandardActor,
-    componentKind?: StandardComponent['kind']
+    componentKind?: StandardComponent['kind'],
+    builtinPackageKey?: string
   ): Promise<
     {
       installation: PluginInstallationRecord;
@@ -1176,6 +1208,11 @@ export class StandardPluginService {
       state.installations.flatMap((row) => {
         const installed = revision(state, row.packageId);
         if (isWithdrawnBuiltinPackage(installed.packageKey)) return [];
+        if (
+          builtinPackageKey !== undefined &&
+          storedBuiltinPackageName(installed.packageKey) !== builtinPackageKey
+        )
+          return [];
         if (
           componentKind &&
           !installed.components.some((component) => component.kind === componentKind)
@@ -1215,6 +1252,33 @@ export class StandardPluginService {
   }
   /** The exclusive personal host calls this before serving requests. It restores process resources
    * with the initiating actor's current authority and the already approved immutable revision. */
+  /**
+   * The components of one kind a tenant has active now: the state a process converges to when
+   * another process enabled or disabled them.
+   */
+  async activeComponents(tenantId: string, kind: StandardComponent['kind']) {
+    return this.readStandard(tenantId, (state) =>
+      state.installations.flatMap((row) => {
+        const control = state.controls.find((value) => value.installationId === row.id);
+        if (
+          !control ||
+          row.desiredState !== 'enabled' ||
+          !['active', 'partially_active'].includes(row.observedState)
+        )
+          return [];
+        const installed = revision(state, row.packageId);
+        return control.acquisitions.flatMap((acquisition) => {
+          const component = installed.components.find(
+            (value) => value.id === acquisition.componentId
+          );
+          return !acquisition.released && !acquisition.failure && component?.kind === kind
+            ? [{ installationId: row.id, acquisitionKey: acquisition.key, component }]
+            : [];
+        });
+      })
+    );
+  }
+
   async restoreProcessResources(
     kinds: readonly StandardComponent['kind'][],
     shouldRestore?: (row: PluginInstallationRecord, revision: StandardRevision) => boolean
@@ -1422,6 +1486,14 @@ export class StandardPluginService {
           control.acquisitions.some((value) => !value.released)
         )
           fail('operation_pending', 'Release existing resources before enabling');
+        // A Model service decides where members' credentials are sent: enable only reviewed bytes.
+        const current = revision(state, row.packageId);
+        if (
+          approvedDigest === undefined &&
+          current.components.some(({ kind }) => kind === 'model-service') &&
+          codeDecision(state, current) !== 'code_approved'
+        )
+          fail('conflict', 'Review the Model service endpoints before enabling it');
         if (approvedDigest !== undefined) {
           const rev = revision(state, row.packageId);
           if (rev.digest !== approvedDigest)

@@ -1,6 +1,6 @@
 import { assetLocalization, type Principal } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
-import { sha256Digest, SkillService, SqliteSkillStore } from '@keeco/skills';
+import { sha256Digest, SkillService, openSqliteSkillStore } from '@keeco/skills';
 import { SqliteDatabase } from '@keeco/storage';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -37,7 +37,7 @@ describe('a creator editing skills of their own', () => {
   beforeAll(async () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-creator-skills-'));
     db = await SqliteDatabase.open(join(directory, 'isolated.sqlite'));
-    service = new SkillService(await SqliteSkillStore.open(db));
+    service = new SkillService(await openSqliteSkillStore(db));
     app = Fastify();
     registerSkillRoutes(app, {
       service,

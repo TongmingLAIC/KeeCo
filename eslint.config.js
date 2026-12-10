@@ -41,15 +41,13 @@ export default tseslint.config(
       // never part of this tree's acceptance face, and their tsconfig.json
       // makes typescript-eslint's tsconfigRootDir inference ambiguous.
       '.worktree/**',
+      '.claude/worktrees/**',
       // Generated mobile-auth preview bundle (the source workspace is linted separately).
       'runtime/mobile-auth-build/**',
       // The client workspace and docs site lint with their own pinned toolchain.
       'src/client/**',
       // Plugin browser code uses the client lint command and React toolchain.
       'packages/plugins/src/modules/**/client/**',
-      'docs/site/**',
-      // Restored Docusaurus sources retain their JSX/CommonJS build toolchain.
-      'src/documentation/**',
       // Hand-written browser UX prototypes: no build step, browser globals.
       'docs/ux/**',
       // Same prototype category (desktop-layout design proof): a standalone
@@ -180,10 +178,6 @@ export default tseslint.config(
     // the no-require-imports rule targets ESM files mixing require, not CJS.
     files: ['scripts/audit/**/*.cjs', 'scripts/**/*.cjs'],
     rules: { '@typescript-eslint/no-require-imports': 'off' }
-  },
-  {
-    files: ['scripts/maintenance/documentation-host.mjs'],
-    languageOptions: { globals: { fetch: 'readonly', AbortSignal: 'readonly' } }
   },
   {
     // Vendored Cordis kernel packages: adopted upstream source kept

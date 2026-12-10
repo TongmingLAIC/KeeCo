@@ -12,8 +12,8 @@ import { request } from 'node:https';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import {
-  SqliteLocalOwnerStore,
-  SqlitePeerTrustStore,
+  openSqliteLocalOwnerStore,
+  openSqlitePeerTrustStore,
   type PeerInvitation,
   type PeerGrant,
   type PeerPairReceipt
@@ -56,7 +56,7 @@ async function host(label: string, portable = false, automatic = false) {
     historical: async () => null
   });
   let db = await SqliteDatabase.open(join(directory, 'local.sqlite'));
-  const accounts = await SqliteLocalOwnerStore.open(db, {
+  const accounts = await openSqliteLocalOwnerStore(db, {
     sessionTtlMs: 86400_000,
     deviceName: label,
     sealer: new SecretsAccessOutboundSealer(secrets),
@@ -68,7 +68,7 @@ async function host(label: string, portable = false, automatic = false) {
   });
   const token = bootstrap.token;
   const ownerId = bootstrap.owner.ownerId;
-  let trust = await SqlitePeerTrustStore.open(
+  let trust = await openSqlitePeerTrustStore(
     db,
     new SecretsAccessOutboundSealer(secrets),
     () => new Date(clock),
@@ -157,7 +157,7 @@ async function host(label: string, portable = false, automatic = false) {
       await service.close();
       await db.close();
       db = await SqliteDatabase.open(join(directory, 'local.sqlite'));
-      trust = await SqlitePeerTrustStore.open(
+      trust = await openSqlitePeerTrustStore(
         db,
         new SecretsAccessOutboundSealer(secrets),
         () => new Date(clock),
@@ -261,6 +261,9 @@ describe('isolated cloud-free peer pairing and authorization over real TLS', () 
     expect((await a.status()).pairs[0]?.state).toBe('pending');
     expect((await b.status()).pairs[0]?.state).toBe('pending');
     await expect(b.command('inspect', { pairingId })).rejects.toThrow('peer_not_authorized');
+    await expect(b.command('resource-grants', { pairingId })).rejects.toThrow(
+      'peer_not_authorized'
+    );
     // An incoming sync cannot substitute for this owner's local confirmation.
     await a.command('sync', { pairingId });
     expect((await a.status()).pairs[0]?.state).toBe('pending');
@@ -269,7 +272,11 @@ describe('isolated cloud-free peer pairing and authorization over real TLS', () 
     expect((await a.status()).pairs[0]?.acknowledged).toBe(true);
     expect((await b.status()).pairs[0]?.acknowledged).toBe(true);
     await expect(b.command('inspect', { pairingId })).rejects.toThrow('peer_grant_unavailable');
-    await grant(a, pairingId);
+    const issued = await grant(a, pairingId);
+    await expect(b.command('resource-grants', { pairingId })).resolves.toMatchObject({
+      grants: [{ id: issued.id, pairingId, action: 'device.status.read' }]
+    });
+    await expect(a.command('resource-grants', { pairingId })).resolves.toEqual({ grants: [] });
     expect(await b.command('inspect', { pairingId })).toMatchObject({
       label: '电脑',
       transport: 'TLSv1.3'
@@ -291,6 +298,9 @@ describe('isolated cloud-free peer pairing and authorization over real TLS', () 
     const outsider = await host('C');
     const { pairingId } = await connected(a, b);
     const g = await grant(a, pairingId);
+    await expect(outsider.command('resource-grants', { pairingId })).rejects.toThrow(
+      'peer_pair_not_found'
+    );
     const issued = (await wire(b, a, '/v1/credentials', {
       version: 1,
       pairingId,
@@ -320,6 +330,7 @@ describe('isolated cloud-free peer pairing and authorization over real TLS', () 
     );
     expect(persisted).not.toContain(issued.token);
     await a.command('revoke-grant', { pairingId, grantId: g.id });
+    await expect(b.command('resource-grants', { pairingId })).resolves.toEqual({ grants: [] });
     await expect(wire(b, a, '/v1/resources/status', operation, issued.token)).rejects.toThrow(
       'peer_resource_denied'
     );

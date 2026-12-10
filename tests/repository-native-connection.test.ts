@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteCredentialStore } from '@keeco/credentials';
+import { openSqliteCredentialStore } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import type { Decision, HostFacts, Principal } from '@keeco/contracts';
 import {
@@ -14,7 +14,7 @@ import {
   ConnectionInvocationService,
   ConnectorRegistry,
   EgressService,
-  SqliteConnectionCoreStore,
+  openSqliteConnectionCoreStore,
   createSecretInputAuthMethod
 } from '@keeco/connections';
 import { createRepositoryReadConnector } from '@keeco/repository-hosting';
@@ -33,9 +33,8 @@ for (const provider of ['github', 'gitee'] as const) {
       cleanup.push(() => rm(root, { force: true, recursive: true }));
       const database = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
       cleanup.push(() => database.close());
-      const core = new SqliteConnectionCoreStore(database);
-      await core.migrate();
-      const credentials = await SqliteCredentialStore.open(
+      const core = await openSqliteConnectionCoreStore(database);
+      const credentials = await openSqliteCredentialStore(
         database,
         new SecretsBox({ masterKey: generateMasterKey() })
       );

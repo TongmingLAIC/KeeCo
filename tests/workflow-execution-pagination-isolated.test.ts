@@ -6,16 +6,16 @@ import { tmpdir } from 'node:os';
 import Fastify from 'fastify';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { SqliteDatabase, createPool, migrate } from '@keeco/storage';
+import { SqliteDatabase, createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
-  PgAgentPlatformStore,
-  SqliteAgentPlatformStore,
-  type AgentPlatformStore
+  type AgentPlatformStore,
+  SqlAgentPlatformStore,
+  openSqliteAgentPlatformStore
 } from '@keeco/agent-platform';
 import {
-  PgWorkflowExecutionStore,
-  SqliteWorkflowExecutionStore,
+  SqlWorkflowExecutionStore,
+  openSqliteWorkflowExecutionStore,
   type WorkflowExecutionStore,
   type CreateWorkflowExecution
 } from '@keeco/execution-plane';
@@ -36,18 +36,19 @@ for (const driver of ['sqlite', 'postgres'] as const) {
       let platform: AgentPlatformStore;
       if (driver === 'sqlite') {
         db = await SqliteDatabase.open(join(root, 'queue.sqlite'));
-        const sqlite = new SqliteWorkflowExecutionStore(db);
-        await sqlite.initialize();
+        const sqlite = await openSqliteWorkflowExecutionStore(db);
         store = sqlite;
-        platform = await SqliteAgentPlatformStore.open(db);
+        platform = await openSqliteAgentPlatformStore(db);
       } else {
         const config = await loadConfig('.local/test-database.yaml');
         if (!config.database) throw new Error('Isolated TEST database required');
         schema = `workflow_pages_${randomBytes(6).toString('hex')}`;
         pool = createPool(boundedTestDatabase(config.database, schema), () => {});
         await migrate(pool, resolve('migrations'), schema);
-        store = new PgWorkflowExecutionStore(pool);
-        platform = new PgAgentPlatformStore(pool);
+        store = new SqlWorkflowExecutionStore(postgresEngine(pool, { detached: true }));
+        platform = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+          personalDataOwner: 'accountId'
+        });
       }
       const tenantId = newEntityId(),
         userId = newEntityId();

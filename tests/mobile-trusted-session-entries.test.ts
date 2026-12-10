@@ -10,7 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { isEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteSessionStore } from '@keeco/session';
+import { openSqliteSessionStore } from '@keeco/session';
 import {
   TRUSTED_HOST_ABI,
   adoptTrustedBundle,
@@ -181,12 +181,16 @@ const readSessions = (value: unknown): { sessionId: string; title: string }[] =>
 };
 
 describe('trusted session/model entries are durable and authorized (phase 5b)', () => {
-  it('projects actual Cordis memory and meeting owners only for the authenticated account and changes generations on host restart', async () => {
+  it('enables Starmap by default and preserves the user’s choice across restarts', async () => {
     await withFile(async (path) => {
       let engine = await freshHost(path, Date.now());
       try {
         const denied = (await raw(engine.host, 'runtime.ui.snapshot', null)) as Settlement;
-        expect(denied.ok).toBe(false);
+        expect(denied.result).toMatchObject({
+          ok: false,
+          status: 401,
+          code: 'authentication_required'
+        });
         await ok(engine.host, 'owner.bootstrap', null);
         const read = async () => {
           const result = await ok(engine.host, 'runtime.ui.snapshot', null);
@@ -200,7 +204,11 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
           ).sort((a, b) => a.pluginKey.localeCompare(b.pluginKey));
         };
         const first = await read();
-        expect(first.map((row) => row.pluginKey)).toEqual(['keeco.meeting', 'keeco.memory']);
+        expect(first.map((row) => row.pluginKey)).toEqual([
+          'keeco.meeting',
+          'keeco.memory',
+          'keeco.starmap'
+        ]);
         expect(first.every((row) => row.active && row.generation !== null)).toBe(true);
         expect(first[0]).toMatchObject({ active: true, version: '0.1.0' });
         expect(first[0]!.generation).toEqual(expect.any(String));
@@ -213,6 +221,29 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
         expect(
           next.every((row, index) => row.active && row.generation !== first[index]!.generation)
         ).toBe(true);
+        const catalog = await ok(engine.host, 'plugin.installations.list', null);
+        const starmap = (
+          catalog as unknown as {
+            installation: { id: string; controlVersion: number };
+            revision: { packageKey: string };
+          }[]
+        ).find((row) => row.revision.packageKey === '@keeco/plugins/starmap')!.installation;
+        await ok(engine.host, 'plugin.installations.control', {
+          id: starmap.id,
+          action: 'disable',
+          expectedControlVersion: starmap.controlVersion
+        });
+        expect((await read()).find((row) => row.pluginKey === 'keeco.starmap')).toMatchObject({
+          active: false,
+          generation: null
+        });
+        await engine.close();
+        engine = await freshHost(path, Date.now());
+        await ok(engine.host, 'owner.bootstrap', null);
+        expect((await read()).find((row) => row.pluginKey === 'keeco.starmap')).toMatchObject({
+          active: false,
+          generation: null
+        });
       } finally {
         await engine.close();
       }
@@ -322,11 +353,7 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
           const row = (
             await db.query('SELECT tenant_id,owner_id FROM sessions WHERE id=?', [sessionId])
           ).rows[0]!;
-          const store = new SqliteSessionStore(db, {
-            bindSessionRun: async () => {
-              throw new Error('No execution in event cursor test');
-            }
-          });
+          const store = await openSqliteSessionStore(db);
           await store.appendEvents({ tenantId: String(row['tenant_id']) }, sessionId, [
             {
               eventId: 'first-native-title',
@@ -395,19 +422,22 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
           baseUrl: 'https://api.example.com/v1',
           apiKey: 'sk-test-1234567890abcdef'
         });
-        expect(provider['provider']).toMatchObject({
-          providerKey: 'openai-test',
-          hasCredential: true
+        expect(provider).toMatchObject({
+          status: 201,
+          body: { data: { providerKey: 'openai-test', hasCredential: true, apiKeyPreview: null } }
         });
         // The plaintext key NEVER crosses the ABI in either direction.
         expect(JSON.stringify(provider)).not.toContain('sk-test-1234567890abcdef');
 
         const model = await ok(first.host, 'model.model.save', {
-          providerId: (provider['provider'] as Record<string, unknown>)['id'],
+          providerId: (provider['body'] as { data: Record<string, unknown> }).data['id'],
           modelId: 'gpt-test-1',
           displayName: 'GPT Test'
         });
-        expect(model['model']).toMatchObject({ modelId: 'gpt-test-1', name: 'GPT Test' });
+        expect(model).toMatchObject({
+          status: 201,
+          body: { data: { modelId: 'gpt-test-1', name: 'GPT Test' } }
+        });
 
         // no-dead-defaults is REAL: a model that does not resolve is refused.
         const dead = (await raw(first.host, 'model.settings.save', {
@@ -431,10 +461,12 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
         expect(refused.ok).toBe(false);
         expect(refused.failure?.code).toBe('trusted_payload_invalid');
         const after = await ok(first.host, 'model.settings.get', null);
-        expect(after['defaultModelId']).toBe('gpt-test-1');
+        expect(await ok(first.host, 'model.default.get', null)).toMatchObject({
+          defaultModelId: 'gpt-test-1'
+        });
         // The saved provider reads back with an OPENED (masked) credential
         // status 'ok' — open is wired — and still no key material.
-        const providers = after['providers'] as Record<string, unknown>[];
+        const providers = (after['providers'] as { data: Record<string, unknown>[] }).data;
         expect(providers).toHaveLength(1);
         expect(providers[0]).toMatchObject({ providerKey: 'openai-test', credentialStatus: 'ok' });
         expect(JSON.stringify(after)).not.toContain('sk-test-1234567890abcdef');
@@ -449,20 +481,22 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
         const again = await ok(second.host, 'owner.bootstrap', null);
         expect(String(again['ownerId'])).toBe(accountId);
         const settings = await ok(second.host, 'model.settings.get', null);
-        expect(settings['defaultModelId']).toBe('gpt-test-1');
-        expect(settings['defaultModelName']).toEqual('GPT Test');
-        const providers = settings['providers'] as Record<string, unknown>[];
+        expect(await ok(second.host, 'model.default.get', null)).toMatchObject({
+          defaultModelId: 'gpt-test-1',
+          displayName: 'GPT Test'
+        });
+        const providers = (settings['providers'] as { data: Record<string, unknown>[] }).data;
         expect(providers).toHaveLength(1);
         expect(providers[0]).toMatchObject({ credentialStatus: 'ok' });
-        const models = settings['models'] as Record<string, unknown>[];
+        const models = (settings['models'] as { data: Record<string, unknown>[] }).data;
         expect(models).toHaveLength(1);
         expect(models[0]).toMatchObject({ modelId: 'gpt-test-1' });
         const speech = await ok(second.host, 'model.model.save', {
-          providerId: (settings['providers'] as Record<string, unknown>[])[0]!['id'],
+          providerId: providers[0]!['id'],
           modelId: 'paraformer-isolated',
           protocol: 'dashscope.asr.realtime'
         });
-        expect(speech['model']).toMatchObject({ modelTypes: ['audio'] });
+        expect(speech).toMatchObject({ body: { data: { modelTypes: ['audio'] } } });
 
         expect(JSON.stringify(settings)).not.toContain('sk-test-1234567890abcdef');
       } finally {
@@ -500,7 +534,10 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
     await withFile(async (path) => {
       let engine = await freshHost(path, Date.now());
       try {
-        expect(await ok(engine.host, 'project.list', null)).toMatchObject({ status: 401 });
+        expect(await ok(engine.host, 'project.list', null)).toMatchObject({
+          status: 401,
+          code: 'authentication_required'
+        });
         await ok(engine.host, 'owner.bootstrap', null);
         const input = { name: '手机项目', commandKey: 'navigation-project' };
         const created = await ok(engine.host, 'project.create', input);
@@ -514,12 +551,10 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
           await ok(engine.host, 'project.get', {
             projectId: '0192abba-0000-7000-8000-000000000099'
           })
-        ).toMatchObject({ ok: false, status: 404 });
-        const forged = (await raw(engine.host, 'project.create', {
-          ...input,
-          accountId: 'someone-else'
-        })) as Settlement;
-        expect(forged.failure?.code).toBe('trusted_payload_invalid');
+        ).toMatchObject({ ok: false, status: 403, code: 'project_denied' });
+        expect(
+          await ok(engine.host, 'project.create', { ...input, accountId: 'someone-else' })
+        ).toMatchObject({ ok: false, status: 400, code: 'project_invalid' });
         await engine.close();
         engine = await freshHost(path, Date.now());
         await ok(engine.host, 'owner.bootstrap', null);
@@ -580,11 +615,9 @@ describe('trusted session/model entries are durable and authorized (phase 5b)', 
         expect(denied).toEqual([
           { ok: false, error: { code: 'project_denied', message: '项目不存在或不可访问。' } }
         ]);
-        const forged = (await raw(engine.host, 'project.sessionPages', {
-          queries: [query],
-          accountId: 'forged'
-        })) as Settlement;
-        expect(forged.failure?.code).toBe('trusted_payload_invalid');
+        expect(
+          await ok(engine.host, 'project.sessionPages', { queries: [query], accountId: 'forged' })
+        ).toMatchObject({ ok: false, status: 400, code: 'project_invalid' });
       } finally {
         await engine.close();
       }
@@ -769,16 +802,11 @@ describe('trusted todo entries', () => {
         expect(
           db.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'store_%'").all()
         ).toHaveLength(0);
-        const before = JSON.parse(
-          String(db.prepare('SELECT state FROM standard_plugin_state').get()!.state)
-        );
-        const original = before.installations.find(
-          (row: { packageId: string }) =>
-            before.revisions.find(
-              (revision: { packageId: string; packageKey: string }) =>
-                revision.packageId === row.packageId
-            )?.packageKey === '@keeco/plugins/todos'
-        );
+        const original = db
+          .prepare(
+            "SELECT i.id FROM plugin_installations i JOIN plugin_packages p ON p.id = i.package_id WHERE p.package_key = '@keeco/plugins/todos'"
+          )
+          .get() as { id: string };
         engine = await freshHost(path, Date.now());
         await ok(engine.host, 'owner.bootstrap', null);
         expect(await ok(engine.host, 'todo.list', {})).toMatchObject({ todos: [] });
@@ -972,6 +1000,10 @@ describe('mobile personal applications', () => {
         expect(notices).toMatchObject({ data: [{ body: '手机到期提醒' }], unreadCount: 1 });
         await ok(engine.host, 'todo.list', {});
         expect(await ok(engine.host, 'notification.list', {})).toMatchObject({ unreadCount: 1 });
+        const [notice] = notices.data as Array<{ id: string }>;
+        const receipt = await ok(engine.host, 'notification.read', { id: notice!.id });
+        expect(Object.keys(receipt).sort()).toEqual(['id', 'readAt', 'updatedAt']);
+        expect(await ok(engine.host, 'notification.list', {})).toMatchObject({ unreadCount: 0 });
       } finally {
         await engine.close();
       }

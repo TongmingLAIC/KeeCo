@@ -18,13 +18,14 @@ import { createPool, migrate } from '@keeco/storage';
 import { dropTestSchema } from './helpers/bounded-test-database.js';
 import {
   PgSessionAdmission,
-  PgSessionStore,
   SessionGoalContinuation,
   SessionFork,
   SessionService,
   type SessionActorRef,
   type SessionExecutionPort,
-  type SessionGoalRecord
+  type SessionGoalRecord,
+  pgSessionStore,
+  type SqlSessionStore
 } from '@keeco/session';
 
 const configPath = resolve('.local/test-database.yaml');
@@ -103,7 +104,7 @@ class LedgerPort implements SessionExecutionPort {
 
 interface Ctx {
   pool: Pool;
-  store: PgSessionStore;
+  store: SqlSessionStore;
   admission: PgSessionAdmission;
   port: LedgerPort;
   service: SessionService;
@@ -115,7 +116,7 @@ interface Ctx {
 const BASE_MS = Date.parse('2026-01-01T00:00:00.000Z');
 
 function ctx(pool: Pool): Ctx {
-  const store = new PgSessionStore(pool);
+  const store = pgSessionStore(pool);
   const admission = new PgSessionAdmission(pool);
   const port = new LedgerPort(pool);
   let clockMs = BASE_MS;
@@ -935,7 +936,7 @@ describePg('goal completion persistence', () => {
     expect(await c.store.getGoal(scope, sessionId, goal.id)).toEqual(goal);
     await c.pool.query('DROP TRIGGER fail_completion ON session_events');
     await c.store.updateGoal(scope, sessionId, goal.id, patch);
-    expect(await new PgSessionStore(c.pool).getGoal(scope, sessionId, goal.id)).toMatchObject({
+    expect(await pgSessionStore(c.pool).getGoal(scope, sessionId, goal.id)).toMatchObject({
       status: 'complete',
       completion
     });

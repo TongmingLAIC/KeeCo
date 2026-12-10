@@ -138,7 +138,7 @@ try {
   assert.equal(await page.getByRole('dialog').count(), 0);
   await page.screenshot({ path: join(evidence, 'sidebar.png') });
   await page.getByRole('link', { name: '设置', exact: true }).click();
-  await page.locator('.mobile-settings-index').waitFor();
+  await page.locator('.settings-layout-index').waitFor();
   await page.screenshot({ path: join(evidence, 'settings.png') });
   report.checks.push('push navigation and grouped settings');
   await page.getByRole('combobox', { name: '主题模式', exact: true }).click();
@@ -147,7 +147,7 @@ try {
     .filter({ hasText: /^暗色$/ })
     .click();
   await page.reload();
-  await page.locator('.mobile-settings-index').waitFor();
+  await page.locator('.settings-layout-index').waitFor();
   assert.equal(
     await page.locator('html').evaluate((el) => el.classList.contains('theme-dark')),
     true

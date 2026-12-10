@@ -21,6 +21,7 @@ import {
  */
 
 interface AgentCenterRouteOptions {
+  initialize?: (request: FastifyRequest) => Promise<void>;
   resolveActor?: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
   enterpriseSource?: (tenantId: string) => Promise<boolean>;
   service: AgentAuthoringService;
@@ -169,6 +170,11 @@ export function registerAgentCenterRoutes(
         ? { tenantId: principal.user.tenantId, userId: principal.user.id }
         : null;
     if (!actor) return unauthorized(reply, request);
+    await options
+      .initialize?.(request)
+      .catch((error: unknown) =>
+        request.log.error({ err: error }, 'Resident Agent initialization failed')
+      );
     const tenantId = actor.tenantId;
     const executable = await executableAgentConfigs(
       options.lifecycle,

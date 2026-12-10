@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { PersonalSkillOwner, SkillService, SqliteSkillStore } from '@keeco/skills';
+import { PersonalSkillOwner, SkillService, openSqliteSkillStore } from '@keeco/skills';
 import {
   UnifiedDataStore,
   DataAnswerLedger,
@@ -209,7 +209,7 @@ it('syncs only the selected directory, reuses unchanged generations and publishe
   ).rejects.toThrow('data_collection_unavailable');
 });
 it('reads and searches the shared versioned skill owner without changing executable bindings', async () => {
-  const service = new SkillService(await SqliteSkillStore.open(db));
+  const service = new SkillService(await openSqliteSkillStore(db));
   let allowed = true;
   const owner = new PersonalSkillOwner<DataInvocation>(service, async (request) =>
     allowed ? { subjectId: request.subjectId, tenantId: inv.subjectId } : null
@@ -366,7 +366,7 @@ it('extracts actual multi-sheet XLSX bytes through the Office engine without rou
 it.each(['data.methods.read', 'data.methods.search'] as const)(
   'revalidates original personal method results for %s through their real owner',
   async (tool) => {
-    const service = new SkillService(await SqliteSkillStore.open(db));
+    const service = new SkillService(await openSqliteSkillStore(db));
     let allowed = true;
     const owner = new PersonalSkillOwner<DataInvocation>(service, async (request) =>
       allowed ? { subjectId: request.subjectId, tenantId: inv.subjectId } : null

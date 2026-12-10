@@ -75,9 +75,9 @@ describe('插件配置生效', () => {
     expect(
       screen.getByText('当前仍使用原配置。正在等待已有调用结束，生效结果尚未确认。')
     ).toBeTruthy();
-    expect(screen.getAllByText('字符规范化：NFKC')).toHaveLength(2);
-    expect(screen.getByText('大小写：保持原样')).toBeTruthy();
-    expect(screen.getByText('大小写：转为小写')).toBeTruthy();
+    expect(screen.getAllByText('NFKC')).toHaveLength(2);
+    expect(screen.getByText('保持原样')).toBeTruthy();
+    expect(screen.getByText('转为小写')).toBeTruthy();
     expect(screen.queryByText('配置已生效')).toBeNull();
   });
 
@@ -86,5 +86,17 @@ describe('插件配置生效', () => {
     expect(screen.getByText('配置生效 · 林晓')).toBeTruthy();
     expect(screen.getByText(/插件已加载，操作已注册/)).toBeTruthy();
     expect(screen.queryByText('配置已保存，尚未生效')).toBeNull();
+  });
+
+  it('没有配置项的插件只提供启用与停用', () => {
+    const base = detail(false);
+    renderDetail({
+      ...base,
+      entry: { ...base.entry, textConfiguration: false, operations: [] },
+      configuration: null
+    });
+    expect(screen.getByText('启用、停用')).toBeTruthy();
+    expect(screen.getByText('此插件没有可调整的配置项，只能查看状态并启用或停用。')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '编辑配置' })).toBeNull();
   });
 });

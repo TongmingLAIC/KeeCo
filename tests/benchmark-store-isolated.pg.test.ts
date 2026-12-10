@@ -3,8 +3,8 @@ import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgEvaluationStore } from '@keeco/evaluation';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { SqlEvaluationStore } from '@keeco/evaluation';
 import { newEntityId } from '@keeco/ids';
 import { evaluationFixture } from './evaluation-fixture.js';
 it.skipIf(!existsSync('.local/test-database.yaml'))(
@@ -16,8 +16,8 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     try {
       await migrate(pool, resolve('migrations'), schema);
       const f = await evaluationFixture();
-      const a = new PgEvaluationStore(pool),
-        b = new PgEvaluationStore(pool);
+      const a = new SqlEvaluationStore(postgresEngine(pool, { detached: true })),
+        b = new SqlEvaluationStore(postgresEngine(pool, { detached: true }));
       const plan = await a.plan(f.plan);
       expect((await b.plan({ ...plan, id: newEntityId() })).id).toBe(plan.id);
       const record = {

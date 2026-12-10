@@ -39,20 +39,20 @@ it('lets read-only work finish without a runner and verifies workspace changes a
     await record('project.files.read', 'index.ts');
     await record('project.files.edit', 'README.md');
     await expect(verify()).resolves.toBeUndefined();
-    await db.query('CREATE TABLE project_shell_executions(run_id,status,result)');
-    await db.query("INSERT INTO project_shell_executions VALUES(?,'running',NULL)", [run]);
-    await expect(verify(true)).rejects.toThrow('running project shell');
-    await db.query("UPDATE project_shell_executions SET status='completed',result=?", [
+    await db.query('CREATE TABLE shell_executions(run_id,status,result)');
+    await db.query("INSERT INTO shell_executions VALUES(?,'running',NULL)", [run]);
+    await expect(verify(true)).rejects.toThrow('running shell command');
+    await db.query("UPDATE shell_executions SET status='completed',result=?", [
       JSON.stringify({ sourceChanged: false })
     ]);
     await expect(verify()).resolves.toBeUndefined();
-    await db.query('UPDATE project_shell_executions SET result=?', [
+    await db.query('UPDATE shell_executions SET result=?', [
       JSON.stringify({ sourceChanged: true })
     ]);
     await expect(verify()).rejects.toThrow('unavailable');
     await verify(true);
     expect(verifyTestedSource).toHaveBeenCalledWith(actor, root, session, run, true);
-    await db.query('DELETE FROM project_shell_executions');
+    await db.query('DELETE FROM shell_executions');
     await record('project.files.write', 'index.ts');
     await expect(verify()).rejects.toThrow('unavailable');
     verifyTestedSource.mockResolvedValue(false);

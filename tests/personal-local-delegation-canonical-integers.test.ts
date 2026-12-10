@@ -5,14 +5,21 @@ import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 // Pending A01 export requests (same note as the other personal-local
 // suites): deep-src imports until the sessions service index exports land.
-import { SqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
+import { openSqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
 import { SqliteSessionDelegationStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-sqlite.js';
-import { SqliteDelegationInboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-sqlite.js';
-import { SqliteDelegationOutboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-sqlite.js';
 import {
-  SqliteDelegationUsageStore,
-  DelegationBudgetReconciler
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-usage.js';
+  openSqliteDelegationInboxStore,
+  type SqlDelegationInboxStore
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-store.js';
+import {
+  openSqliteDelegationOutboxStore,
+  type SqlDelegationOutboxStore
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-store.js';
+import { DelegationBudgetReconciler } from '../packages/plugins/src/modules/sessions/service/src/delegation-usage.js';
+import {
+  openSqliteDelegationUsageStore,
+  type SqlDelegationUsageStore
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-usage-store.js';
 import { RemoteDelegationInitiator } from '../packages/plugins/src/modules/sessions/service/src/delegation-initiator.js';
 import type { DelegationTransportPort } from '../packages/plugins/src/modules/sessions/service/src/delegation-initiator.js';
 import {
@@ -29,12 +36,8 @@ import type {
   DelegationHandoffFenceInput
 } from '../packages/plugins/src/modules/sessions/service/src/delegation-authority-fence.js';
 import type { CreateDelegationInput } from '../packages/plugins/src/modules/sessions/service/src/delegation.js';
-import type { SessionRunBindingPort } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
 
 const T0 = new Date();
-const BINDING: SessionRunBindingPort = {
-  bindSessionRun: async () => ({ outcome: 'run_not_found' })
-};
 const SCOPE = { tenantId: 'tenant-a' };
 
 /**
@@ -48,9 +51,9 @@ describe('delegation canonical integers (R22, SQLite)', () => {
   let directory: string;
   let database: SqliteDatabase;
   let delegations: SqliteSessionDelegationStore;
-  let inbox: SqliteDelegationInboxStore;
-  let outbox: SqliteDelegationOutboxStore;
-  let usage: SqliteDelegationUsageStore;
+  let inbox: SqlDelegationInboxStore;
+  let outbox: SqlDelegationOutboxStore;
+  let usage: SqlDelegationUsageStore;
   let initiator: RemoteDelegationInitiator;
   let nowMs: number;
 
@@ -75,8 +78,7 @@ describe('delegation canonical integers (R22, SQLite)', () => {
   beforeEach(async () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-delegation-r22-'));
     database = await SqliteDatabase.open(join(directory, 'loop.db'));
-    const sessions = new SqliteSessionStore(database, BINDING);
-    await sessions.initialize();
+    const sessions = await openSqliteSessionStore(database);
     await sessions.createSession({
       sessionId: 'sess_c',
       tenantId: 'tenant-a',
@@ -88,12 +90,9 @@ describe('delegation canonical integers (R22, SQLite)', () => {
     });
     delegations = new SqliteSessionDelegationStore(database);
     await delegations.initialize();
-    inbox = new SqliteDelegationInboxStore(database);
-    await inbox.initialize();
-    outbox = new SqliteDelegationOutboxStore(database);
-    await outbox.initialize();
-    usage = new SqliteDelegationUsageStore(database);
-    await usage.initialize();
+    inbox = await openSqliteDelegationInboxStore(database);
+    outbox = await openSqliteDelegationOutboxStore(database);
+    usage = await openSqliteDelegationUsageStore(database);
     nowMs = T0.getTime();
     // Minimal transport: delegation dispatch lands unreachable — the outbox
     // row (all renew needs) is still recorded by the initiator facade.

@@ -15,7 +15,7 @@
 
 import type { Pool } from 'pg';
 import { sessionItemVisibleSql } from '@keeco/session';
-import { HighlightsError, itemTextOf, PgHighlights } from './service.js';
+import { HighlightsError, itemTextOf, SqlHighlights } from './store.js';
 
 export interface SemanticCandidate {
   type: 'decision' | 'observation';
@@ -73,7 +73,7 @@ export class HighlightsDiscovery {
   private stopped = false;
   constructor(
     private readonly pool: Pool,
-    private readonly highlights: PgHighlights,
+    private readonly highlights: SqlHighlights,
     private readonly options: HighlightsDiscoveryOptions = {}
   ) {}
   start(): void {

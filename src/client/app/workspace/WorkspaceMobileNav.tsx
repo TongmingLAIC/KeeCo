@@ -8,15 +8,17 @@ import { sessionReturnPath } from '../session/sessionReturnPath';
 import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { useSharedSessionLayout } from '../session/SessionLayout';
-import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
-import { workspaceNavEntries } from './workspaceNavEntries';
+import type { WorkspaceNavEntry } from './workspaceNavEntries';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 
 /** Navigation shares the workspace's retained routes; SessionLayout owns the push motion. */
 export function WorkspaceMobileNav({
+  entries,
   surfaces,
   activateApplication
 }: {
+  entries: readonly WorkspaceNavEntry[];
   surfaces: { id: string; location: Location }[];
   activateApplication: (id: string, fallback: string) => void;
 }) {
@@ -29,7 +31,6 @@ export function WorkspaceMobileNav({
   const guardLink = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!(history?.beforeNavigate?.() ?? true)) event.preventDefault();
   };
-  const entries = workspaceNavEntries;
   const returnTo = sessionReturnPath(location.state?.sessionReturnTo);
   const device = /^\/session\//.test(location.pathname)
     ? new URLSearchParams(location.search).get('device')
@@ -87,7 +88,7 @@ export function WorkspaceMobileNav({
         )}
       </div>
       <footer className="mobile-menu-footer">
-        {status === 'authenticated' && !hasMobileNativeCarrier() ? (
+        {status === 'authenticated' && hostCapability('accountMenu') ? (
           <WorkspaceAccountMenu beforeNavigate={history?.beforeNavigate} />
         ) : status === 'authenticated' ? (
           <Link

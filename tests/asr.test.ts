@@ -1,16 +1,28 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import {
+  SqliteDatabase,
+  createPool,
+  migrate,
+  postgresEngine,
+  sqliteEngine,
+  type StorageEngine
+} from '@keeco/storage';
 import { SecretsBox } from '@keeco/secrets';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import { ensureTestLocalOwner, seedLegacyLocalAccount } from './helpers/local-owner.js';
 import {
   ASR_DEFAULT_MODE,
   AsrService,
   MemoryAsrStore,
-  PgAsrStore,
+  SqlAsrStore,
+  asrAccountDirectory,
+  openSqliteAsrStore,
   asrSettingsConfigured,
   asrUserConfigured,
   maskAsrValue,
@@ -20,6 +32,8 @@ import {
   parseXfyunRTASRMessage,
   validateAsrProviderConfig,
   xfyunRTASRSignature,
+  type AsrAccountCipher,
+  type AsrAccountDirectory,
   type AsrCredentialCipher,
   type AsrSettings,
   type AsrStore,
@@ -38,10 +52,33 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
-const cipher: AsrCredentialCipher = (() => {
-  const box = new SecretsBox({ masterKey: randomBytes(32).toString('base64') });
-  return { seal: (v) => box.encrypt(v), open: (c) => box.decrypt(c) };
-})();
+const box = new SecretsBox({ masterKey: randomBytes(32).toString('base64') });
+const cipher: AsrCredentialCipher = { seal: (v) => box.encrypt(v), open: (c) => box.decrypt(c) };
+const keyring: AsrAccountCipher = {
+  seal: async (plaintext, aad) => box.encrypt(plaintext, aad),
+  unseal: async (ciphertext, aad) => box.decrypt(ciphertext, aad)
+};
+/** Each test user is its own account unless a test says otherwise. */
+const ownAccounts: AsrAccountDirectory = { accountOf: async (_tenant, user) => `acct-${user}` };
+
+function sqlStore(engine: StorageEngine, directory: AsrAccountDirectory = ownAccounts) {
+  return new SqlAsrStore({
+    engine,
+    directory,
+    cipher: keyring,
+    openLegacyField: (ciphertext) => box.decrypt(ciphertext)
+  });
+}
+
+async function isolatedSqlite(): Promise<SqliteDatabase> {
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-asr-store-'));
+  const db = await SqliteDatabase.open(join(directory, 'keeco.sqlite3'));
+  cleanup.push(() => rm(directory, { recursive: true, force: true }));
+  cleanup.push(() => db.close());
+  await ensureTestLocalOwner(db);
+  await openSqliteAsrStore(db, keyring);
+  return db;
+}
 
 const newIds = (): { tenantId: string; userId: string } => ({
   tenantId: `t-${randomBytes(3).toString('hex')}`,
@@ -217,13 +254,13 @@ function contractSuite(label: string, make: () => Promise<{ store: AsrStore }>):
         );
         expect(raw?.config.apiKey).not.toBe('sk-live-secret');
       }
-      if (store instanceof PgAsrStore) {
-        const pool = (store as unknown as { pool: import('pg').Pool }).pool;
-        const row = await pool.query<{ provider_config: { apiKey: string } }>(
-          'SELECT provider_config FROM asr_settings WHERE tenant_id = $1',
-          [ids.tenantId]
-        );
-        expect(row.rows[0]?.provider_config.apiKey).not.toBe('sk-live-secret');
+      if (store instanceof SqlAsrStore) {
+        const engine = (store as unknown as { options: { engine: StorageEngine } }).options.engine;
+        const { rows } = await engine.query('SELECT * FROM asr_settings WHERE tenant_id = ?', [
+          ids.tenantId
+        ]);
+        expect(rows).toHaveLength(1);
+        expect(JSON.stringify(rows)).not.toContain('sk-live-secret');
       }
     });
 
@@ -270,12 +307,13 @@ function contractSuite(label: string, make: () => Promise<{ store: AsrStore }>):
 }
 
 contractSuite('memory', () => Promise.resolve({ store: new MemoryAsrStore(cipher) }));
+contractSuite('SQLite', async () => ({ store: sqlStore(sqliteEngine(await isolatedSqlite())) }));
 
 const databaseConfig = resolve('.local/test-database.yaml');
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('asr store (PostgreSQL)', () => {
-  async function makePg(): Promise<{ store: AsrStore }> {
+  async function makePg(): Promise<{ store: AsrStore; engine: StorageEngine }> {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
     const schema = `asr_test_${randomBytes(8).toString('hex')}`;
@@ -288,10 +326,300 @@ describePg('asr store (PostgreSQL)', () => {
       }
     });
     await migrate(pool, resolve('migrations'), schema);
-    return { store: new PgAsrStore(pool, cipher) };
+    const engine = postgresEngine(pool, { detached: true });
+    return { store: sqlStore(engine), engine };
   }
 
   contractSuite('pg', makePg);
+
+  it('lets an earlier writer replace a sealed row with a complete earlier row', async () => {
+    const { store, engine } = await makePg();
+    const ids = newIds();
+    await store.upsertPreference(ids.tenantId, ids.userId, {
+      tenantId: ids.tenantId,
+      userId: ids.userId,
+      mode: 'stream',
+      provider: 'openai_compatible',
+      config: { baseUrl: 'wss://x', apiKey: 'sealed-key' }
+    });
+    await store.upsertSettings(ids.tenantId, {
+      tenantId: ids.tenantId,
+      enabled: true,
+      provider: 'aliyun_dashscope',
+      config: { apiKey: 'sealed-tenant-key' },
+      updatedAt: null
+    });
+    // The statements of the release before 0710, verbatim apart from placeholders.
+    await engine.query(
+      `INSERT INTO asr_user_preferences (tenant_id, user_id, mode, provider, provider_config, updated_at)
+       VALUES (?, ?, ?, ?, ?, now())
+       ON CONFLICT (tenant_id, user_id) DO UPDATE SET
+         mode = EXCLUDED.mode, provider = EXCLUDED.provider,
+         provider_config = EXCLUDED.provider_config, updated_at = now()`,
+      [
+        ids.tenantId,
+        ids.userId,
+        'browser',
+        'xfyun_rtasr',
+        JSON.stringify({ appId: 'app', apiKey: box.encrypt('earlier-key') })
+      ]
+    );
+    await engine.query(
+      `INSERT INTO asr_settings (tenant_id, enabled, provider, provider_config, updated_at)
+       VALUES (?, ?, ?, ?, now())
+       ON CONFLICT (tenant_id) DO UPDATE SET enabled = EXCLUDED.enabled,
+         provider = EXCLUDED.provider, provider_config = EXCLUDED.provider_config,
+         updated_at = now()`,
+      [
+        ids.tenantId,
+        1,
+        'aliyun_dashscope',
+        JSON.stringify({ apiKey: box.encrypt('earlier-tenant') })
+      ]
+    );
+    expect(await store.getPreference(ids.tenantId, ids.userId)).toMatchObject({
+      mode: 'browser',
+      provider: 'xfyun_rtasr',
+      config: { appId: 'app', apiKey: 'earlier-key' }
+    });
+    expect((await store.getSettings(ids.tenantId)).config).toEqual({ apiKey: 'earlier-tenant' });
+    const [row] = (
+      await engine.query(
+        'SELECT account_id, sealed_config, config_format FROM asr_user_preferences WHERE tenant_id = ?',
+        [ids.tenantId]
+      )
+    ).rows;
+    expect(row).toEqual({
+      account_id: `acct-${ids.userId}`,
+      sealed_config: null,
+      config_format: null
+    });
+  });
+});
+
+describe('asr SQL store', () => {
+  const preference = (tenantId: string, userId: string, apiKey: string) => ({
+    tenantId,
+    userId,
+    mode: 'stream' as const,
+    provider: 'openai_compatible' as const,
+    config: { baseUrl: 'wss://speech.invalid', apiKey }
+  });
+
+  it('refuses a caller whose account cannot be resolved', async () => {
+    const store = sqlStore(sqliteEngine(await isolatedSqlite()), { accountOf: async () => null });
+    const ids = newIds();
+    await expect(store.getPreference(ids.tenantId, ids.userId)).rejects.toMatchObject({
+      code: 'asr_unavailable'
+    });
+    await expect(
+      store.upsertPreference(ids.tenantId, ids.userId, preference(ids.tenantId, ids.userId, 'k'))
+    ).rejects.toMatchObject({ code: 'asr_unavailable' });
+  });
+
+  it('keys a personal preference by account and binds its ciphertext to that account', async () => {
+    const db = await isolatedSqlite();
+    const engine = sqliteEngine(db);
+    const accounts: Record<string, string> = { former: 'acct-a', current: 'acct-a', b: 'acct-b' };
+    const store = sqlStore(engine, { accountOf: async (_t, user) => accounts[user] ?? null });
+    const tenant = 'tenant-1';
+    await store.upsertPreference(tenant, 'former', preference(tenant, 'former', 'key-a'));
+    expect((await store.getPreference(tenant, 'current')).config.apiKey).toBe('key-a');
+    await store.upsertPreference(tenant, 'current', preference(tenant, 'current', 'key-a2'));
+    await store.upsertPreference(tenant, 'b', preference(tenant, 'b', 'key-b'));
+    expect(
+      (
+        await engine.query(
+          'SELECT user_id, account_id FROM asr_user_preferences ORDER BY account_id'
+        )
+      ).rows
+    ).toEqual([
+      { user_id: 'current', account_id: 'acct-a' },
+      { user_id: 'b', account_id: 'acct-b' }
+    ]);
+    expect((await store.getPreference(tenant, 'former')).config.apiKey).toBe('key-a2');
+    await engine.query(
+      `UPDATE asr_user_preferences SET sealed_config =
+         (SELECT sealed_config FROM asr_user_preferences WHERE account_id = 'acct-a')
+       WHERE account_id = 'acct-b'`
+    );
+    await expect(store.getPreference(tenant, 'b')).rejects.toMatchObject({
+      code: 'asr_preference_read'
+    });
+    accounts['b'] = 'acct-c';
+    await expect(
+      store.upsertPreference(tenant, 'b', preference(tenant, 'b', 'key-c'))
+    ).rejects.toThrow();
+    expect(
+      (await engine.query("SELECT account_id FROM asr_user_preferences WHERE user_id = 'b'")).rows
+    ).toEqual([{ account_id: 'acct-b' }]);
+  });
+
+  it('reads earlier Web rows, reseals them in place and keeps those it cannot open', async () => {
+    const engine = sqliteEngine(await isolatedSqlite());
+    const now = new Date().toISOString();
+    const earlier = (fields: Record<string, string>) =>
+      JSON.stringify(
+        Object.fromEntries(
+          Object.entries(fields).map(([key, value]) => [
+            key,
+            key === 'apiKey' ? box.encrypt(value) : value
+          ])
+        )
+      );
+    await engine.query(
+      `INSERT INTO asr_settings (tenant_id, enabled, provider, provider_config, updated_at)
+       VALUES ('t-old', 1, 'aliyun_dashscope', ?, ?), ('t-broken', 1, 'aliyun_dashscope', ?, ?)`,
+      [earlier({ apiKey: 'tenant-old' }), now, JSON.stringify({ apiKey: 'not-a-ciphertext' }), now]
+    );
+    await engine.query(
+      `INSERT INTO asr_user_preferences (tenant_id, user_id, account_id, mode, provider, provider_config, updated_at)
+       VALUES ('t-old', 'u-old', 'acct-u-old', 'stream', 'openai_compatible', ?, ?),
+              ('t-old', 'u-left', NULL, 'stream', 'openai_compatible', ?, ?)`,
+      [
+        earlier({ baseUrl: 'wss://speech.invalid', apiKey: 'personal-old' }),
+        now,
+        earlier({ apiKey: 'unbound' }),
+        now
+      ]
+    );
+    const store = sqlStore(engine);
+    expect((await store.getSettings('t-old')).config).toEqual({ apiKey: 'tenant-old' });
+    expect((await store.getPreference('t-old', 'u-old')).config.apiKey).toBe('personal-old');
+    const withoutEarlierKey = new SqlAsrStore({ engine, directory: ownAccounts, cipher: keyring });
+    await expect(withoutEarlierKey.getSettings('t-old')).rejects.toMatchObject({
+      code: 'asr_settings_read'
+    });
+
+    expect(await store.resealLegacyConfigs()).toEqual({ resealed: 2, failed: 1, unbound: 1 });
+    expect(await withoutEarlierKey.getSettings('t-old')).toMatchObject({
+      config: { apiKey: 'tenant-old' }
+    });
+    expect((await withoutEarlierKey.getPreference('t-old', 'u-old')).config.apiKey).toBe(
+      'personal-old'
+    );
+    const rows = [
+      ...(await engine.query('SELECT * FROM asr_settings ORDER BY tenant_id')).rows,
+      ...(await engine.query('SELECT * FROM asr_user_preferences ORDER BY user_id')).rows
+    ];
+    expect(JSON.stringify(rows)).not.toContain('tenant-old');
+    expect(JSON.stringify(rows)).not.toContain('personal-old');
+    expect(rows.map((row) => [row['config_format'], row['reseal_failed_at'] !== null])).toEqual([
+      [null, true],
+      ['keyring-aad', false],
+      [null, false],
+      ['keyring-aad', false]
+    ]);
+    await engine.query(
+      "UPDATE asr_settings SET config_format = 'unknown' WHERE tenant_id = 't-old'"
+    );
+    await expect(store.getSettings('t-old')).rejects.toMatchObject({ code: 'asr_settings_read' });
+  });
+
+  it('the Web directory resolves only an active account through a linked membership', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'keeco-asr-directory-'));
+    const db = await SqliteDatabase.open(join(directory, 'keeco.sqlite3'));
+    cleanup.push(() => rm(directory, { recursive: true, force: true }));
+    cleanup.push(() => db.close());
+    const accountId = await seedLegacyLocalAccount(db);
+    const engine = sqliteEngine(db);
+    const [member] = (
+      await engine.query(
+        'SELECT user_id, tenant_id FROM identity_account_memberships WHERE account_id = ?',
+        [accountId]
+      )
+    ).rows;
+    const tenantId = String(member!['tenant_id']);
+    const userId = String(member!['user_id']);
+    const accounts = asrAccountDirectory(engine);
+    expect(await accounts.accountOf(tenantId, userId)).toBe(accountId);
+    expect(await accounts.accountOf('another-tenant', userId)).toBeNull();
+    await engine.query(
+      "UPDATE identity_account_memberships SET status = 'left' WHERE user_id = ?",
+      [userId]
+    );
+    expect(await accounts.accountOf(tenantId, userId)).toBeNull();
+  });
+
+  it('carries the personal host owner preference into the shared table on open', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'keeco-asr-upgrade-'));
+    const db = await SqliteDatabase.open(join(directory, 'keeco.sqlite3'));
+    cleanup.push(() => rm(directory, { recursive: true, force: true }));
+    cleanup.push(() => db.close());
+    const accountId = await seedLegacyLocalAccount(db);
+    const owner = await ensureTestLocalOwner(db);
+    // The schema the release before this one left, statement for statement.
+    await db.migrate('asr', 1, [
+      {
+        sql: `CREATE TABLE asr_account_preferences (
+      account_id TEXT PRIMARY KEY REFERENCES identity_accounts(id),
+      mode TEXT NOT NULL CHECK(mode IN ('browser','stream')),
+      provider TEXT NOT NULL,
+      sealed_config TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`
+      }
+    ]);
+    await db.migrate('asr', 2, [
+      {
+        sql: 'SELECT p.account_id FROM asr_account_preferences p LEFT JOIN host_owner_legacy_accounts m ON m.account_id=p.account_id WHERE m.owner_id IS NULL',
+        expectRows: 0
+      },
+      {
+        script: true,
+        sql: `
+        CREATE TABLE host_speech_preferences (
+          owner_id TEXT PRIMARY KEY REFERENCES host_owners(owner_id),
+          mode TEXT NOT NULL CHECK(mode IN ('browser','stream')), provider TEXT NOT NULL,
+          sealed_config TEXT NOT NULL, sealed_aad TEXT NOT NULL, updated_at TEXT NOT NULL);
+        INSERT INTO host_speech_preferences
+          SELECT m.owner_id,p.mode,p.provider,p.sealed_config,
+            'asr-account-config'||char(0)||p.account_id||char(0)||p.provider,p.updated_at
+          FROM asr_account_preferences p JOIN host_owner_legacy_accounts m ON m.account_id=p.account_id;
+        DROP TABLE asr_account_preferences;
+      `
+      }
+    ]);
+    const config = { baseUrl: 'wss://speech.invalid', apiKey: 'carried-key' };
+    const aad = `asr-account-config\0${accountId}\0openai_compatible`;
+    await db.query('INSERT INTO host_speech_preferences VALUES (?, ?, ?, ?, ?, ?)', [
+      owner.ownerId,
+      'stream',
+      'openai_compatible',
+      await keyring.seal(JSON.stringify(config), new TextEncoder().encode(aad)),
+      aad,
+      new Date().toISOString()
+    ]);
+    const locked: AsrAccountCipher = {
+      seal: () => Promise.reject(new Error('keyring locked')),
+      unseal: () => Promise.reject(new Error('keyring locked'))
+    };
+    await openSqliteAsrStore(db, locked);
+    const [kept] = (await db.query('SELECT * FROM asr_user_preferences')).rows;
+    expect(kept).toMatchObject({
+      tenant_id: owner.tenantId,
+      user_id: owner.userId,
+      account_id: owner.ownerId,
+      config_format: 'host-owner-aad',
+      sealed_aad: aad
+    });
+    expect(kept!['reseal_failed_at']).not.toBeNull();
+    const store = await openSqliteAsrStore(db, keyring);
+    expect(await store.getPreference(owner.tenantId, owner.userId)).toEqual({
+      tenantId: owner.tenantId,
+      userId: owner.userId,
+      mode: 'stream',
+      provider: 'openai_compatible',
+      config
+    });
+    expect(
+      (await db.query('SELECT config_format, sealed_aad FROM asr_user_preferences')).rows
+    ).toEqual([{ config_format: 'keyring-aad', sealed_aad: null }]);
+    expect(
+      (await (await openSqliteAsrStore(db, keyring)).getPreference(owner.tenantId, owner.userId))
+        .config
+    ).toEqual(config);
+  });
 });
 
 describe('asr service', () => {

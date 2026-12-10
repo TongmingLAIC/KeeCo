@@ -1,0 +1,24 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Model
+metadata:
+  namespace: keeco
+  name: together
+  version: 0.1.0
+  title: 'Together AI'
+spec:
+  credentials:
+    api-key: { label: API Key, secret: true }
+  endpoints:
+    together:
+      title: 'Together AI'
+      baseUrl: https://api.together.xyz/v1
+      credentialOptions: [api-key]
+  services:
+    language:
+      routes:
+        together:
+          endpoint: together
+          protocol: openai.chat
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: openai.models }
+          setup: { order: 23, suggestedModel: 'meta-llama/Llama-3.3-70B-Instruct-Turbo' }

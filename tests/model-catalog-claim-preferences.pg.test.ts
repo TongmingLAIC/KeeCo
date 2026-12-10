@@ -3,8 +3,8 @@ import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
-import { PgClaimPreferencePort } from '../packages/model-gateway/src/catalog/account-preferences.js';
+import { createPool, postgresEngine } from '@keeco/storage';
+import { SqlClaimPreferencePort } from '../packages/model-gateway/src/catalog/account-preferences.js';
 
 /**
  * Account-claim preference port, cloud parity (source only; executed by A05 in
@@ -70,7 +70,7 @@ suite('PG claim preferences (isolated TEST)', () => {
     );
 
   it('reads the account-keyed row and reports an absent preference as null', async () => {
-    const port = new PgClaimPreferencePort(db());
+    const port = new SqlClaimPreferencePort(postgresEngine(db(), { detached: true }));
     expect(await port.read('account-missing')).toBeNull();
     await seed('account-read', 'model-a', 'Model A');
     expect(await port.read('account-read')).toEqual({
@@ -80,7 +80,7 @@ suite('PG claim preferences (isolated TEST)', () => {
   });
 
   it('moves only when the target has no row, then deletes the source', async () => {
-    const port = new PgClaimPreferencePort(db());
+    const port = new SqlClaimPreferencePort(postgresEngine(db(), { detached: true }));
     await seed('claim-from', 'model-b', 'Model B');
     expect(await port.move('claim-from', 'claim-to')).toBe(true);
     expect(await port.read('claim-from')).toBeNull();
@@ -96,7 +96,7 @@ suite('PG claim preferences (isolated TEST)', () => {
   });
 
   it('keeps the target authoritative and leaves the source as evidence', async () => {
-    const port = new PgClaimPreferencePort(db());
+    const port = new SqlClaimPreferencePort(postgresEngine(db(), { detached: true }));
     await seed('both-from', 'model-from', 'From');
     await seed('both-to', 'model-to', 'To');
     expect(await port.move('both-from', 'both-to')).toBe(false);
@@ -105,7 +105,7 @@ suite('PG claim preferences (isolated TEST)', () => {
   });
 
   it('lets exactly one of two concurrent claims win the target', async () => {
-    const port = new PgClaimPreferencePort(db());
+    const port = new SqlClaimPreferencePort(postgresEngine(db(), { detached: true }));
     await seed('race-a', 'model-race-a', 'A');
     await seed('race-b', 'model-race-b', 'B');
     const [first, second] = await Promise.all([

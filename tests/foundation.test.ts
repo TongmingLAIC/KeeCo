@@ -304,7 +304,9 @@ describe('API and lifecycle', () => {
     });
     expect(navigation.body).toBe(html);
     expect(navigation.headers['cache-control']).toBe('no-store');
-    expect((await app.inject('/assets/app.js')).body).toContain('original = true');
+    const asset = await app.inject('/assets/app.js');
+    expect(asset.body).toContain('original = true');
+    expect(asset.headers['cache-control']).toBe('public, max-age=31536000, immutable');
     for (const url of ['/api/unimplemented', '/assets/missing.js', '/platform-config.json']) {
       const response = await app.inject({ url, headers: { accept: 'text/html' } });
       expect(response.statusCode).toBe(404);

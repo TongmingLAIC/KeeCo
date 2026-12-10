@@ -1,6 +1,7 @@
-import type {
-  MobileNativeBridge,
-  MobileNativeOperation
+import {
+  mobilePersonalPayloads,
+  type MobileNativeBridge,
+  type MobileNativeOperation
 } from '@keeco/contracts/mobile-native-bridge';
 export async function mobileNativePersonalResponse(
   bridge: MobileNativeBridge,
@@ -30,7 +31,10 @@ export async function mobileNativePersonalResponse(
         ? Object.fromEntries(query)
         : { ...data, ...(contact[1] ? { id: contact[1] } : {}) };
   }
-  if (path === '/api/v1/meeting-agenda' && method === 'GET') operation = 'agenda.snapshot';
+  if (path === '/api/v1/meeting-agenda' && method === 'GET') {
+    operation = 'agenda.snapshot';
+    payload = Object.fromEntries(query);
+  }
   if (path === '/api/v1/meeting-agenda/due' && method === 'GET') operation = 'agenda.due';
   if (path === '/api/v1/meeting-agenda/capability' && method === 'GET')
     operation = 'agenda.capabilities';
@@ -62,6 +66,15 @@ export async function mobileNativePersonalResponse(
     payload = body;
   }
   if (!operation) return null;
+  if (
+    operation.startsWith('agenda.') &&
+    !mobilePersonalPayloads[operation as keyof typeof mobilePersonalPayloads].safeParse(payload)
+      .success
+  )
+    return new Response(
+      JSON.stringify({ error: { code: 'agenda_request_failed', message: '日程操作参数无效。' } }),
+      { status: 400, headers: { 'content-type': 'application/json' } }
+    );
   try {
     const result = await bridge.request(operation, payload as Record<string, unknown>, { signal });
     const failure =

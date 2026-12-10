@@ -35,12 +35,13 @@ import {
   PeerStatusResourceSchema,
   type HostNetworkAddress,
   type PeerConnectionsStatus,
+  type PeerResourceGrantsView,
   type PeerNearbyIdentification
 } from '@keeco/contracts';
 import {
   PeerTrustError,
-  SqlitePeerAuthorizationStore,
-  type SqlitePeerTrustStore,
+  PeerAuthorizationStore,
+  type PeerTrustStore,
   type LocalPeerDevice,
   type PeerListenerSettings,
   type PeerCertificate,
@@ -108,6 +109,7 @@ export interface PeerSyncPort {
 export interface PeerSessionPort extends PeerTaskPort {
   readonly attachmentsAvailable?: boolean;
   readonly ownerAccessAvailable?: boolean;
+  readOwnerAccess?(pair: PeerPair, signal: AbortSignal): Promise<boolean>;
   validateScope(token: string, scope: NonNullable<PeerGrant['session']>): Promise<void>;
   local(token: string, action: string, input: unknown): Promise<unknown>;
 }
@@ -460,7 +462,7 @@ export class PeerConnectionsCore {
       if (this.files === files) this.files = undefined;
     };
   }
-  readonly authorization: SqlitePeerAuthorizationStore;
+  readonly authorization: PeerAuthorizationStore;
   private listener: PeerTlsListener | undefined;
   private advertisement: { close(): Promise<void> } | undefined;
   private configured: { device: LocalPeerDevice; settings: PeerListenerSettings } | null = null;
@@ -482,13 +484,13 @@ export class PeerConnectionsCore {
 
   constructor(
     private readonly platform: PeerPlatform,
-    readonly trust: SqlitePeerTrustStore,
+    readonly trust: PeerTrustStore,
     private readonly network: HostNetworkPort,
     private readonly publisher?: PeerAdvertisementPort,
     private readonly discovery?: DeviceDiscoveryPort,
     private readonly options: { clientOnly?: boolean } = {}
   ) {
-    this.authorization = new SqlitePeerAuthorizationStore(trust);
+    this.authorization = new PeerAuthorizationStore(trust);
     this.webRtc = platform.webRtc?.(() => {
       const settings = this.configured?.settings;
       if (!settings?.enabled) return null;
@@ -1063,6 +1065,8 @@ export class PeerConnectionsCore {
           throw new PeerTrustError('peer_not_authorized');
         return { label: pair.label };
       }
+      case 'resource-grants':
+        return this.readResourceGrants(token, parse(PeerLocalRefSchema, input).pairingId);
       case 'inspect': {
         const { pairingId } = parse(PeerLocalRefSchema, input);
         const pair = await this.trust.owned(token, pairingId);
@@ -1119,6 +1123,62 @@ export class PeerConnectionsCore {
       : null;
   }
 
+  private async readResourceGrants(
+    token: string,
+    pairingId: string
+  ): Promise<PeerResourceGrantsView> {
+    const live = (pair: PeerPair) =>
+      pair.state === 'paired' && pair.acknowledged && !pair.revocationPending;
+    const pair = await this.trust.owned(token, pairingId);
+    if (!live(pair)) throw new PeerTrustError('peer_not_authorized');
+
+    const signal = AbortSignal.timeout(12000);
+    const actions = PeerGrantSchema.shape.action.options;
+    const hello = parse(
+      PeerHelloSchema,
+      await this.call(
+        pair,
+        '/v1/hello',
+        { version: 1, capabilities: actions.filter((action) => action !== 'device.status.read') },
+        undefined,
+        false,
+        signal
+      )
+    );
+    if (hello.deviceId !== pair.peerDeviceId)
+      throw new PeerTrustError('peer_response_invalid', 502);
+
+    const ownerSessions =
+      hello.capabilities.includes('session.access') &&
+      (await this.sessionAccess?.readOwnerAccess?.(pair, signal));
+    const grants: PeerResourceGrantsView['grants'] = [];
+    for (const action of actions) {
+      if (!hello.capabilities.includes(action)) continue;
+      const result = parse(
+        z.array(PeerGrantViewSchema).max(100),
+        await this.call(
+          pair,
+          '/v1/grants',
+          { version: 1, pairingId, action },
+          undefined,
+          false,
+          signal
+        )
+      );
+      if (result.some((grant) => grant.pairingId !== pairingId || grant.action !== action))
+        throw new PeerTrustError('peer_response_invalid', 502);
+      grants.push(...result);
+    }
+
+    const current = await this.trust.owned(token, pairingId);
+    if (!live(current) || current.peerFingerprint !== pair.peerFingerprint)
+      throw new PeerTrustError('peer_not_authorized');
+    return {
+      grants: grants.filter((grant) => !grant.revoked),
+      ...(ownerSessions ? { ownerSessions: true } : {})
+    };
+  }
+
   private async status(token: string): Promise<PeerConnectionsStatus> {
     const device = await this.trust.local(token);
     const now = await this.trust.time();
@@ -1147,6 +1207,7 @@ export class PeerConnectionsCore {
           ? 'unavailable'
           : 'off',
       error: this.error,
+      observedAt: now,
       endpoint: this.endpoint(),
       settings: this.configured?.settings ?? null,
       device: device

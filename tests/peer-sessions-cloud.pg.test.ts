@@ -2,10 +2,10 @@ import { createModelProviderFetch } from '@keeco/model-gateway';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { newSessionToken } from '@keeco/identity';
-import { PgSessionStore } from '@keeco/session';
+import { PgSessionDelegationStore } from '@keeco/session';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 import { createServer } from 'node:http';
-import { revalidateSessionRun } from '../packages/agent-runtime/src/store/session-authorization.js';
+import { revalidateSessionRun } from '../packages/agent-runtime/src/store/pg.js';
 
 it('uses one cloud node and separate account/session grants, original drafts and revocation fences', async () => {
   const world = await cloudCredentialWorld({
@@ -74,7 +74,7 @@ it('uses one cloud node and separate account/session grants, original drafts and
           [accountId]
         )
       ).rows[0];
-      const session = await new PgSessionStore(world.pool).createSession({
+      const session = await new PgSessionDelegationStore(world.pool).createSession({
         sessionId: newEntityId(),
         tenantId: member.tenant_id,
         workspaceId: 'default',
@@ -244,7 +244,7 @@ it('uses one cloud node and separate account/session grants, original drafts and
       await world.pool.query('SELECT id FROM agent_runs WHERE session_id=$1', [a.session.id])
     ).rows[0];
     expect(await revalidateSessionRun(world.pool, run.id)).toEqual({ ok: true });
-    const questions = new PgSessionStore(world.pool);
+    const questions = new PgSessionDelegationStore(world.pool);
     const questionId = newEntityId();
     await questions.createQuestion({ tenantId: a.member.tenant_id }, a.session.id, {
       questionId,

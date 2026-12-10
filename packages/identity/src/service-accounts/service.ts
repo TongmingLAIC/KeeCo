@@ -20,7 +20,7 @@ import { ServiceAccountError, cleanScopeStrings, normalizeServiceAccountStatus }
  * - create/update run in ONE transaction with their audit record: an audit
  *   failure rolls the mutation back, exactly like role replacement;
  * - the account never validates its own owner in the service: the store's
- *   owner-joined SQL (or the memory store's user lookup) is the authority;
+ *   owner-checked write is the authority;
  * - the service principal exposed to credential consumers is the ACCOUNT
  *   (`{kind:'service', id}`), never the owner — owner is attribution only.
  *

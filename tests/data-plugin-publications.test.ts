@@ -1056,10 +1056,9 @@ it('freezes exact bytes, resumes across runs, verifies after source updates and 
 });
 
 it('exports through the artifact owner, restores an immutable build and refuses tampering and revoked access', async () => {
-  const { ArtifactService, SqliteArtifactMetaStore, FsBlobStore } =
+  const { ArtifactService, openSqliteArtifactMetaStore, FsBlobStore } =
     await import('@keeco/artifacts');
-  const metadata = new SqliteArtifactMetaStore(db);
-  await metadata.initialize();
+  const metadata = await openSqliteArtifactMetaStore(db);
   const artifacts = new ArtifactService(metadata, new FsBlobStore(join(root, 'artifacts')));
   const withArchives = await DataPublications.open(db, store, {
     put: async (content, name, idempotencyKey) => {

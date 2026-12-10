@@ -14,7 +14,7 @@ import { PackageStore } from '@keeco/harness';
 import type { HarnessBootstrap } from './bootstrap.js';
 import {
   HarnessInstallationService,
-  PgPluginPlatformStore,
+  pgPluginPlatformStore,
   type PluginPlatformStore
 } from '@keeco/plugin-platform';
 
@@ -25,7 +25,7 @@ export interface InstallationLifecycleSurfaceOptions {
   readonly role: 'api' | 'worker' | 'cli' | 'acp';
   /** Digest-addressed content root for installed package closures. */
   readonly packageStoreRoot: string;
-  /** Store override; defaults to a new PgPluginPlatformStore over the pool. */
+  /** Store override; defaults to the pool's plugin platform store. */
   readonly store?: PluginPlatformStore;
   /** Explicit owner identity; defaults to the bootstrap's owner. */
   readonly ownerId?: string;
@@ -66,7 +66,7 @@ export interface InstallationLifecycleSurface {
 export function createInstallationLifecycleSurface(
   options: InstallationLifecycleSurfaceOptions
 ): InstallationLifecycleSurface {
-  const store = options.store ?? new PgPluginPlatformStore(options.pool);
+  const store = options.store ?? pgPluginPlatformStore(options.pool);
   const packageStore = new PackageStore(options.packageStoreRoot);
   const ownerId = options.ownerId ?? options.bootstrap.ownerId;
   const service = new HarnessInstallationService(

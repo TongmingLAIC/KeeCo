@@ -23,11 +23,13 @@ import {
 } from 'node:fs/promises';
 import path from 'node:path';
 import type { Pool } from 'pg';
+import { postgresEngine } from '@keeco/storage';
 import { acquireProjectWorkspaceLock } from './project-workspace-lock.js';
 import {
-  PgProjectFiles,
+  pgProjectFiles,
+  pgProjects,
   type ProjectWorkspaceFileStore,
-  PgProjectExecutions,
+  SqlProjectExecutions,
   isTextContent,
   ProjectGitIndex,
   ProjectGitBranches,
@@ -426,9 +428,10 @@ export function workspaceGitAvailable(): boolean {
 
 export class ProjectWorkspaceManager {
   static forPostgres(pool: Pool, options: ProjectWorkspaceManagerOptions) {
-    return new ProjectWorkspaceManager(pool, options, new PgProjectFiles(pool));
+    return new ProjectWorkspaceManager(pool, options, pgProjectFiles(pool));
   }
-  private readonly executions: PgProjectExecutions;
+  private readonly executions: SqlProjectExecutions;
+  private readonly projects: ReturnType<typeof pgProjects>;
   private readonly timeoutMs: number;
   private readonly outputBytes: number;
 
@@ -437,7 +440,11 @@ export class ProjectWorkspaceManager {
     private readonly options: ProjectWorkspaceManagerOptions,
     private readonly files: ProjectWorkspaceFileStore
   ) {
-    this.executions = new PgProjectExecutions(pool);
+    const projects = (this.projects = pgProjects(pool));
+    this.executions = new SqlProjectExecutions(
+      postgresEngine(pool, { detached: true }),
+      async (actor, projectId) => (await readOwnedProject(projects, actor, projectId)) !== null
+    );
     this.timeoutMs = options.commandTimeoutMs ?? 180_000;
     this.outputBytes = options.commandOutputBytes ?? 65_536;
   }
@@ -447,7 +454,7 @@ export class ProjectWorkspaceManager {
     actor: ProjectActor,
     sessionId: string
   ): Promise<{ projectId: string; lifecycle: 'active' | 'archived' }> {
-    const resolved = await ownedSessionProjectFile(this.pool, actor, sessionId);
+    const resolved = await ownedSessionProjectFile(this.projects, actor, sessionId);
     if (resolved === null || 'unavailable' in resolved)
       throw new Error(
         resolved === null
@@ -471,7 +478,7 @@ export class ProjectWorkspaceManager {
     signal?: AbortSignal,
     settled?: (value: T, sync: WorkspaceSyncReport) => Promise<void>
   ): Promise<{ value: T; sync: WorkspaceSyncReport }> {
-    const project = await readOwnedProject(this.pool, actor, projectId);
+    const project = await readOwnedProject(this.projects, actor, projectId);
     if (!project) throw new ProjectError('project_denied', '项目不存在或不可访问。');
     if (project.lifecycle !== 'active')
       throw new ProjectError('project_archived', '项目已归档，恢复后才能操作执行工作区。');
@@ -481,7 +488,7 @@ export class ProjectWorkspaceManager {
     if (!lock) throw new ProjectError('project_unavailable', '项目执行工作区暂不可用。');
     try {
       // Ownership/lifecycle may have changed while waiting behind another command.
-      const currentProject = await readOwnedProject(this.pool, actor, projectId);
+      const currentProject = await readOwnedProject(this.projects, actor, projectId);
       if (!currentProject) throw new ProjectError('project_denied', '项目不存在或不可访问。');
       if (currentProject.lifecycle !== 'active')
         throw new ProjectError('project_archived', '项目已归档，恢复后才能操作执行工作区。');
@@ -738,7 +745,7 @@ export class ProjectWorkspaceManager {
     busy?: () => T
   ): Promise<T> {
     const check = async () => {
-      const project = await readOwnedProject(this.pool, actor, projectId);
+      const project = await readOwnedProject(this.projects, actor, projectId);
       if (!project) throw new ProjectError('project_denied', '项目不存在或不可访问。');
       if (writable && project.lifecycle !== 'active')
         throw new ProjectError('project_archived', '项目已归档，恢复后才能处理执行结果。');
@@ -763,7 +770,7 @@ export class ProjectWorkspaceManager {
     }
   }
   async recoveryReview(actor: ProjectActor, projectId: string) {
-    const project = await readOwnedProject(this.pool, actor, projectId);
+    const project = await readOwnedProject(this.projects, actor, projectId);
     if (!project) throw new ProjectError('project_denied', '项目不存在或不可访问。');
     const directory = projectWorkspaceDirectory(this.options.directory, actor.tenantId, projectId);
     await assertSafePath(path.resolve(this.options.directory), directory);
@@ -2014,7 +2021,7 @@ export class ProjectWorkspaceManager {
       branch = parsed.branch;
       dirtyFiles = parsed.dirtyFiles;
     }
-    await recordProjectWorkspaceState(this.pool, actor, projectId, {
+    await recordProjectWorkspaceState(this.projects.engine, actor, projectId, {
       branch,
       dirtyFiles,
       lastCommand

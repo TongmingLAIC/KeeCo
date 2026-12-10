@@ -2,6 +2,7 @@ import { readStyles } from '../../shared/test/readStyles';
 import { resolve } from 'node:path';
 import postcss from 'postcss';
 import { describe, expect, it } from 'vitest';
+import { MOBILE_FORM_QUERY } from '../../shared/hooks/useMobileForm';
 
 const sidebarStyles = readStyles(resolve(__dirname, 'AppSidebar.css'));
 
@@ -11,7 +12,7 @@ describe('AppSidebar compact layout', () => {
       .parse(sidebarStyles)
       .nodes.filter(
         (node) =>
-          node.type === 'atrule' && node.name === 'media' && node.params === '(max-width: 720px)'
+          node.type === 'atrule' && node.name === 'media' && node.params === MOBILE_FORM_QUERY
       )
       .map((node) => node.toString())
       .join('\n');

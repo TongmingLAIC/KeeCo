@@ -1,6 +1,13 @@
 import { createHash } from 'node:crypto';
-import type { Pool, QueryResultRow } from 'pg';
 import {
+  StorageEngineError,
+  defineTable,
+  type EngineValue,
+  type StorageEngine,
+  type StorageTransaction
+} from '@keeco/storage/driver';
+import {
+  canonical,
   lockProfile,
   type CompositionArtifactPin,
   type LockedProfile,
@@ -101,7 +108,7 @@ function cloneProfile(profile: LockedProfile): LockedProfile {
   return structuredClone(profile);
 }
 
-/** Recompute the sealed publicationId; shared by the SQLite adapter. */
+/** Recompute the sealed publicationId. */
 export function assertPublicationIntegrity(profile: LockedProfile): void {
   if (lockProfile(profile, profile.artifacts).publicationId !== profile.publicationId)
     throw new Error('Composition publication failed integrity validation');
@@ -312,49 +319,229 @@ export class InMemoryCompositionPublicationStore implements CompositionPublicati
   }
 }
 
-interface HeadRow extends QueryResultRow {
-  scope: string;
-  generation: string | number;
-  publication_id: string;
-}
-
-interface PublicationRow extends QueryResultRow {
-  publication_id: string;
-  profile: LockedProfile;
-}
-
-interface PinRow extends QueryResultRow {
-  name: string;
-  tenant_id: string;
-  artifact_id: string;
-  digest: string;
-}
-
-interface OwnerRow extends QueryResultRow {
-  scope: string;
-  publication_id: string;
-  owner_id: string;
-  role: CompositionOwnerRole;
-  fence: string | number;
-  lease_expires_at: Date;
-}
-
-interface UnconfirmedOwnerRow extends OwnerRow {
-  state: UnconfirmedCompositionOwner['state'];
-}
-
-const claimOf = (row: OwnerRow): CompositionOwnerClaim => ({
-  scope: row.scope,
-  publicationId: row.publication_id,
-  ownerId: row.owner_id,
-  role: row.role,
-  fence: Number(row.fence),
-  leaseExpiresAt: row.lease_expires_at
+export const compositionPublicationsTable = defineTable({
+  name: 'plugin_composition_publications',
+  columns: {
+    publication_id: { type: 'text', primaryKey: true },
+    profile: { type: 'json' },
+    created_at: { type: 'timestamp' }
+  }
 });
 
-/** Migration 0123. PostgreSQL owns the single published generation per scope. */
-export class PgCompositionPublicationStore implements CompositionPublicationStore {
-  constructor(private readonly pool: Pool) {}
+export const compositionArtifactPinsTable = defineTable({
+  name: 'plugin_composition_artifact_pins',
+  columns: {
+    publication_id: { type: 'text' },
+    name: { type: 'text' },
+    tenant_id: { type: 'text' },
+    artifact_id: { type: 'text' },
+    digest: { type: 'text' }
+  },
+  unique: [['publication_id', 'name']]
+});
+
+export const compositionHeadsTable = defineTable({
+  name: 'plugin_composition_heads',
+  columns: {
+    scope: { type: 'text', primaryKey: true },
+    generation: { type: 'integer' },
+    publication_id: { type: 'text' },
+    updated_at: { type: 'timestamp' }
+  }
+});
+
+export const compositionOwnersTable = defineTable({
+  name: 'plugin_composition_owners',
+  columns: {
+    scope: { type: 'text' },
+    publication_id: { type: 'text' },
+    owner_id: { type: 'text' },
+    role: { type: 'text' },
+    fence: { type: 'integer' },
+    state: { type: 'text' },
+    lease_expires_at: { type: 'timestamp' },
+    acquired_at: { type: 'timestamp' },
+    released_at: { type: 'timestamp', nullable: true }
+  },
+  unique: [['scope', 'publication_id', 'owner_id']]
+});
+
+/** The coordinate key that Run admission against a published composition also holds. */
+export const compositionScopeKey = (scope: string): string => `composition-scope:${scope}`;
+
+type Row = Record<string, EngineValue>;
+
+const OWNER = 'scope = ? AND publication_id = ? AND owner_id = ? AND fence = ? AND role = ?';
+
+const ownerParams = (claim: CompositionOwnerClaim): EngineValue[] => [
+  claim.scope,
+  claim.publicationId,
+  claim.ownerId,
+  claim.fence,
+  claim.role
+];
+
+const claimOf = (row: Row): CompositionOwnerClaim => ({
+  scope: String(row['scope']),
+  publicationId: String(row['publication_id']),
+  ownerId: String(row['owner_id']),
+  role: String(row['role']) as CompositionOwnerRole,
+  fence: Number(row['fence']),
+  leaseExpiresAt: new Date(String(row['lease_expires_at']))
+});
+
+const after = (now: string, ms: number): string => new Date(Date.parse(now) + ms).toISOString();
+
+/** An engine may normalize stored JSON and reorder its keys, so equality is judged on a canonical form. */
+const canonicalProfile = (text: string): string => JSON.stringify(canonical(JSON.parse(text)));
+
+const expectationFailed = (error: unknown): boolean =>
+  error instanceof StorageEngineError && error.code === 'engine_expectation_failed';
+
+/**
+ * Holds one owner row matching `where` until the transaction ends. Every
+ * lease comparison takes the database clock as a parameter, so no host's
+ * wall clock expires or revives an owner.
+ */
+async function holdOwner(
+  tx: StorageTransaction,
+  where: string,
+  params: readonly EngineValue[]
+): Promise<boolean> {
+  const candidates = await tx.query(
+    `SELECT owner_id FROM plugin_composition_owners WHERE ${where}`,
+    params
+  );
+  for (const candidate of candidates.rows) {
+    try {
+      await tx.guard([
+        {
+          sql: `SELECT owner_id FROM plugin_composition_owners WHERE ${where} AND owner_id = ?`,
+          params: [...params, candidate['owner_id']!],
+          expectRows: 1
+        }
+      ]);
+      return true;
+    } catch (error) {
+      if (!expectationFailed(error)) throw error;
+    }
+  }
+  return false;
+}
+
+/** The single published generation per scope, with fenced owner leases judged by the database clock. */
+export class SqlCompositionPublicationStore implements CompositionPublicationStore {
+  constructor(private readonly engine: StorageEngine) {}
+
+  async save(profile: LockedProfile): Promise<void> {
+    assertPublicationIntegrity(profile);
+    const body = JSON.stringify(profile);
+    await this.engine.transact(async (tx) => {
+      for (const pin of profile.artifacts)
+        try {
+          await tx.guard([
+            {
+              sql: `SELECT id FROM artifacts
+                WHERE id = ? AND tenant_id = ? AND digest = ? AND status = 'available'
+                  AND blob_key IS NOT NULL`,
+              params: [pin.artifactId, pin.tenantId, pin.digest],
+              expectRows: 1
+            }
+          ]);
+        } catch (error) {
+          if (!expectationFailed(error)) throw error;
+          throw new Error(`Executable artifact ${pin.name} is unavailable or has changed`, {
+            cause: error
+          });
+        }
+      await tx.query(
+        `INSERT INTO plugin_composition_publications (publication_id, profile, created_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT (publication_id) DO NOTHING`,
+        [profile.publicationId, body, await tx.now()]
+      );
+      const stored = (
+        await tx.query(
+          'SELECT profile FROM plugin_composition_publications WHERE publication_id = ?',
+          [profile.publicationId]
+        )
+      ).rows[0];
+      if (!stored || canonicalProfile(String(stored['profile'])) !== canonicalProfile(body))
+        throw new Error('Composition publication ID collision');
+      for (const pin of profile.artifacts)
+        await tx.query(
+          `INSERT INTO plugin_composition_artifact_pins
+             (publication_id, name, tenant_id, artifact_id, digest)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT (publication_id, name) DO NOTHING`,
+          [profile.publicationId, pin.name, pin.tenantId, pin.artifactId, pin.digest]
+        );
+    });
+  }
+
+  async get(publicationId: string): Promise<LockedProfile | null> {
+    const row = (
+      await this.engine.query(
+        'SELECT publication_id, profile FROM plugin_composition_publications WHERE publication_id = ?',
+        [publicationId]
+      )
+    ).rows[0];
+    if (!row) return null;
+    const profile = JSON.parse(String(row['profile'])) as LockedProfile;
+    if (profile.publicationId !== String(row['publication_id']))
+      throw new Error('Stored composition publication ID drift');
+    assertPublicationIntegrity(profile);
+    const pins = (
+      await this.engine.query(
+        `SELECT name, tenant_id, artifact_id, digest FROM plugin_composition_artifact_pins
+          WHERE publication_id = ? ORDER BY name`,
+        [publicationId]
+      )
+    ).rows;
+    const expectedPins = new Map(profile.artifacts.map((pin) => [pin.name, pin]));
+    if (
+      pins.length !== profile.artifacts.length ||
+      pins.some((pin) => {
+        const expected = expectedPins.get(String(pin['name']));
+        return (
+          !expected ||
+          String(pin['name']) !== expected.name ||
+          String(pin['tenant_id']) !== expected.tenantId ||
+          String(pin['artifact_id']) !== expected.artifactId ||
+          String(pin['digest']) !== expected.digest
+        );
+      })
+    )
+      throw new Error('Stored composition artifact pins drifted from the publication');
+    return profile;
+  }
+
+  async savedAt(publicationId: string): Promise<string | null> {
+    const row = (
+      await this.engine.query(
+        'SELECT created_at FROM plugin_composition_publications WHERE publication_id = ?',
+        [publicationId]
+      )
+    ).rows[0];
+    return row ? String(row['created_at']) : null;
+  }
+
+  async head(scope: string): Promise<CompositionPublicationHead> {
+    validateScope(scope);
+    const row = (
+      await this.engine.query(
+        'SELECT scope, generation, publication_id FROM plugin_composition_heads WHERE scope = ?',
+        [scope]
+      )
+    ).rows[0];
+    return row
+      ? {
+          scope: String(row['scope']),
+          generation: Number(row['generation']),
+          publicationId: String(row['publication_id'])
+        }
+      : { scope, generation: 0, publicationId: null };
+  }
 
   async claim(
     scope: string,
@@ -367,278 +554,181 @@ export class PgCompositionPublicationStore implements CompositionPublicationStor
     validateScope(scope);
     validateOwner(ownerId);
     validateTtl(ttlMs);
-    const row = (
-      await this.pool.query<OwnerRow>(
-        `INSERT INTO plugin_composition_owners
-           (scope, publication_id, owner_id, role, fence, state, lease_expires_at, acquired_at)
-         VALUES ($1, $2, $3, $5, 1, 'preparing',
-                 clock_timestamp() + ($4::integer * interval '1 millisecond'), clock_timestamp())
-         ON CONFLICT (scope, publication_id, owner_id) DO UPDATE
-           SET fence = plugin_composition_owners.fence + 1,
-               state = 'preparing', lease_expires_at = EXCLUDED.lease_expires_at,
-               acquired_at = EXCLUDED.acquired_at, released_at = NULL
-         WHERE plugin_composition_owners.state = 'released'
-           AND plugin_composition_owners.role = EXCLUDED.role
-         RETURNING scope, publication_id, owner_id, role, fence, lease_expires_at`,
-        [scope, publicationId, ownerId, ttlMs, role]
-      )
-    ).rows[0];
-    if (!row) throw new Error('Composition owner still holds resources');
-    return claimOf(row);
+    return this.engine.transact(async (tx) => {
+      const known = await tx.query(
+        'SELECT publication_id FROM plugin_composition_publications WHERE publication_id = ?',
+        [publicationId]
+      );
+      if (known.rows.length !== 1) throw new Error('Unknown composition publication');
+      const now = await tx.now();
+      const row = (
+        await tx.query(
+          `INSERT INTO plugin_composition_owners
+             (scope, publication_id, owner_id, role, fence, state, lease_expires_at, acquired_at)
+           VALUES (?, ?, ?, ?, 1, 'preparing', ?, ?)
+           ON CONFLICT (scope, publication_id, owner_id) DO UPDATE
+             SET fence = plugin_composition_owners.fence + 1,
+                 state = 'preparing',
+                 lease_expires_at = excluded.lease_expires_at,
+                 acquired_at = excluded.acquired_at,
+                 released_at = NULL
+           WHERE plugin_composition_owners.state = 'released'
+             AND plugin_composition_owners.role = excluded.role
+           RETURNING scope, publication_id, owner_id, role, fence, lease_expires_at`,
+          [scope, publicationId, ownerId, role, after(now, ttlMs), now]
+        )
+      ).rows[0];
+      if (row) return claimOf(row);
+      const existing = (
+        await tx.query(
+          `SELECT role FROM plugin_composition_owners
+            WHERE scope = ? AND publication_id = ? AND owner_id = ?`,
+          [scope, publicationId, ownerId]
+        )
+      ).rows[0];
+      if (existing && String(existing['role']) !== role)
+        throw new Error('Composition owner role cannot change');
+      throw new Error('Composition owner still holds resources');
+    });
   }
 
   async ready(claim: CompositionOwnerClaim, _now: Date): Promise<boolean> {
-    const result = await this.pool.query(
-      `UPDATE plugin_composition_owners SET state = 'active'
-        WHERE scope = $1 AND publication_id = $2 AND owner_id = $3 AND fence = $4
-          AND role = $5
-          AND state = 'preparing' AND lease_expires_at > clock_timestamp()`,
-      [claim.scope, claim.publicationId, claim.ownerId, claim.fence, claim.role]
+    return this.engine.transact(
+      async (tx) =>
+        (
+          await tx.query(
+            `UPDATE plugin_composition_owners SET state = 'active'
+              WHERE ${OWNER} AND state = 'preparing' AND lease_expires_at > ?`,
+            [...ownerParams(claim), await tx.now()]
+          )
+        ).changes === 1
     );
-    return result.rowCount === 1;
   }
 
   async drain(claim: CompositionOwnerClaim, _now: Date): Promise<boolean> {
-    const result = await this.pool.query(
-      `UPDATE plugin_composition_owners SET state = 'draining'
-        WHERE scope = $1 AND publication_id = $2 AND owner_id = $3 AND fence = $4
-          AND role = $5
-          AND state = 'active'`,
-      [claim.scope, claim.publicationId, claim.ownerId, claim.fence, claim.role]
+    const result = await this.engine.query(
+      `UPDATE plugin_composition_owners SET state = 'draining' WHERE ${OWNER} AND state = 'active'`,
+      ownerParams(claim)
     );
-    return result.rowCount === 1;
+    return result.changes === 1;
   }
 
   async renew(claim: CompositionOwnerClaim, _now: Date, ttlMs: number): Promise<boolean> {
     validateTtl(ttlMs);
-    const result = await this.pool.query(
-      `UPDATE plugin_composition_owners
-          SET lease_expires_at = clock_timestamp() + ($6::integer * interval '1 millisecond')
-        WHERE scope = $1 AND publication_id = $2 AND owner_id = $3 AND fence = $4
-          AND role = $5
-          AND state IN ('preparing', 'active', 'draining')
-          AND lease_expires_at > clock_timestamp()`,
-      [claim.scope, claim.publicationId, claim.ownerId, claim.fence, claim.role, ttlMs]
-    );
-    return result.rowCount === 1;
+    return this.engine.transact(async (tx) => {
+      const now = await tx.now();
+      const result = await tx.query(
+        `UPDATE plugin_composition_owners SET lease_expires_at = ?
+          WHERE ${OWNER} AND state IN ('preparing', 'active', 'draining')
+            AND lease_expires_at > ?`,
+        [after(now, ttlMs), ...ownerParams(claim), now]
+      );
+      return result.changes === 1;
+    });
   }
 
   async beginRelease(claim: CompositionOwnerClaim, _now: Date): Promise<boolean> {
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      // Run submission and publication use the same scope lock. Take it before
-      // locking the owner row so release cannot race with admission or handoff.
-      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))', [
-        claim.scope
-      ]);
-      const owner = await client.query<{ state: OwnerState }>(
-        `SELECT state FROM plugin_composition_owners
-          WHERE scope = $1 AND publication_id = $2 AND owner_id = $3 AND fence = $4
-            AND role = $5
-            AND state IN ('preparing', 'active', 'draining', 'release_failed')
-          FOR UPDATE`,
-        [claim.scope, claim.publicationId, claim.ownerId, claim.fence, claim.role]
-      );
-      if (owner.rowCount !== 1) {
-        await client.query('COMMIT');
-        return false;
-      }
-      // API owns admission, not execution of a bound Run. A preparing owner
-      // also never served one; both may release after local requests quiesce.
-      const activeRun =
-        claim.role === 'api' || owner.rows[0]?.state === 'preparing'
-          ? null
-          : await client.query(
-              `SELECT 1 FROM agent_runs
-                WHERE composition_publication_id = $2
-                  AND (composition_scope = $1 OR composition_scope IS NULL)
-                  AND status IN ('pending', 'running', 'canceling')
-                LIMIT 1`,
-              [claim.scope, claim.publicationId]
-            );
-      if (activeRun?.rowCount) {
-        const replacement = await client.query(
-          `SELECT 1 FROM plugin_composition_owners
-            WHERE scope = $1 AND publication_id = $2 AND state = 'active'
-              AND role = $5
-              AND lease_expires_at > clock_timestamp()
-              AND (owner_id <> $3 OR fence <> $4)
-            LIMIT 1 FOR SHARE`,
-          [claim.scope, claim.publicationId, claim.ownerId, claim.fence, claim.role]
+    return this.engine.coordinate(compositionScopeKey(claim.scope), () =>
+      this.engine.transact(async (tx) => {
+        // Run admission and publication hold this lock, so no Run binds to
+        // the publication while the decision below is made.
+        await tx.lock(claim.scope);
+        const held = await tx.query(
+          `UPDATE plugin_composition_owners SET state = state
+            WHERE ${OWNER} AND state IN ('preparing', 'active', 'draining', 'release_failed')`,
+          ownerParams(claim)
         );
-        if (!replacement.rowCount) {
-          await client.query('COMMIT');
-          return false;
+        if (held.changes !== 1) return false;
+        const state = (
+          await tx.query(
+            `SELECT state FROM plugin_composition_owners WHERE ${OWNER}`,
+            ownerParams(claim)
+          )
+        ).rows[0]?.['state'];
+        // API owns admission, not execution of a bound Run. A preparing owner
+        // never served one; both may release after local requests quiesce.
+        if (claim.role !== 'api' && state !== 'preparing') {
+          const bound = await tx.query(
+            `SELECT id FROM agent_runs
+              WHERE composition_publication_id = ?
+                AND (composition_scope = ? OR composition_scope IS NULL)
+                AND status IN ('pending', 'running', 'canceling')
+              LIMIT 1`,
+            [claim.publicationId, claim.scope]
+          );
+          if (
+            bound.rows.length > 0 &&
+            !(await holdOwner(
+              tx,
+              `scope = ? AND publication_id = ? AND role = ? AND state = 'active'
+                AND lease_expires_at > ? AND (owner_id <> ? OR fence <> ?)`,
+              [
+                claim.scope,
+                claim.publicationId,
+                claim.role,
+                await tx.now(),
+                claim.ownerId,
+                claim.fence
+              ]
+            ))
+          )
+            return false;
         }
-      }
-      await client.query(
-        `UPDATE plugin_composition_owners
-            SET state = 'releasing'
-          WHERE scope = $1 AND publication_id = $2 AND owner_id = $3 AND fence = $4
-            AND role = $5`,
-        [claim.scope, claim.publicationId, claim.ownerId, claim.fence, claim.role]
-      );
-      await client.query('COMMIT');
-      return true;
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw error;
-    } finally {
-      client.release();
-    }
+        const result = await tx.query(
+          `UPDATE plugin_composition_owners SET state = 'releasing' WHERE ${OWNER}`,
+          ownerParams(claim)
+        );
+        return result.changes === 1;
+      })
+    );
   }
 
   async released(claim: CompositionOwnerClaim, _now: Date): Promise<boolean> {
-    const result = await this.pool.query(
-      `UPDATE plugin_composition_owners
-          SET state = 'released', released_at = clock_timestamp()
-        WHERE scope = $1 AND publication_id = $2 AND owner_id = $3 AND fence = $4
-          AND role = $5
-          AND state = 'releasing'`,
-      [claim.scope, claim.publicationId, claim.ownerId, claim.fence, claim.role]
+    const result = await this.engine.query(
+      `UPDATE plugin_composition_owners SET state = 'released', released_at = ?
+        WHERE ${OWNER} AND state = 'releasing'`,
+      [await this.engine.now(), ...ownerParams(claim)]
     );
-    return result.rowCount === 1;
+    return result.changes === 1;
   }
 
   async releaseFailed(claim: CompositionOwnerClaim): Promise<boolean> {
-    const result = await this.pool.query(
+    const result = await this.engine.query(
       `UPDATE plugin_composition_owners SET state = 'release_failed'
-        WHERE scope = $1 AND publication_id = $2 AND owner_id = $3 AND fence = $4
-          AND role = $5
-          AND state IN ('preparing', 'active', 'draining', 'releasing')`,
-      [claim.scope, claim.publicationId, claim.ownerId, claim.fence, claim.role]
+        WHERE ${OWNER} AND state IN ('preparing', 'active', 'draining', 'releasing')`,
+      ownerParams(claim)
     );
-    return result.rowCount === 1;
+    return result.changes === 1;
   }
 
   async isReady(claim: CompositionOwnerClaim, _now: Date): Promise<boolean> {
-    const result = await this.pool.query(
-      `SELECT 1 FROM plugin_composition_owners
-        WHERE scope = $1 AND publication_id = $2 AND owner_id = $3 AND fence = $4
-          AND role = $5
-          AND state = 'active' AND lease_expires_at > clock_timestamp()`,
-      [claim.scope, claim.publicationId, claim.ownerId, claim.fence, claim.role]
+    const now = await this.engine.now();
+    const result = await this.engine.query(
+      `SELECT owner_id FROM plugin_composition_owners
+        WHERE ${OWNER} AND state = 'active' AND lease_expires_at > ?`,
+      [...ownerParams(claim), now]
     );
-    return result.rowCount === 1;
+    return result.rows.length === 1;
   }
 
   async unconfirmed(scope: string, _now: Date): Promise<readonly UnconfirmedCompositionOwner[]> {
     validateScope(scope);
-    const rows = await this.pool.query<UnconfirmedOwnerRow>(
-      `SELECT scope, publication_id, owner_id, role, fence, lease_expires_at, state
-         FROM plugin_composition_owners
-        WHERE scope = $1 AND state IN ('preparing', 'active', 'draining', 'releasing', 'release_failed')
-          AND (state = 'release_failed' OR lease_expires_at <= clock_timestamp())
-        ORDER BY lease_expires_at, owner_id`,
-      [scope]
-    );
-    return rows.rows.map((row) => ({
+    const now = await this.engine.now();
+    const rows = (
+      await this.engine.query(
+        `SELECT scope, publication_id, owner_id, role, fence, lease_expires_at, state
+           FROM plugin_composition_owners
+          WHERE scope = ?
+            AND state IN ('preparing', 'active', 'draining', 'releasing', 'release_failed')
+            AND (state = 'release_failed' OR lease_expires_at <= ?)
+          ORDER BY lease_expires_at, owner_id`,
+        [scope, now]
+      )
+    ).rows;
+    return rows.map((row) => ({
       ...claimOf(row),
-      state: row.state
+      state: String(row['state']) as UnconfirmedCompositionOwner['state']
     }));
-  }
-
-  async save(profile: LockedProfile): Promise<void> {
-    assertPublicationIntegrity(profile);
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      for (const pin of profile.artifacts) {
-        const artifact = await client.query(
-          `SELECT id FROM artifacts
-           WHERE id = $1 AND tenant_id = $2 AND digest = $3
-             AND status = 'available' AND blob_key IS NOT NULL
-           FOR UPDATE`,
-          [pin.artifactId, pin.tenantId, pin.digest]
-        );
-        if (artifact.rowCount !== 1)
-          throw new Error(`Executable artifact ${pin.name} is unavailable or has changed`);
-      }
-      const result = await client.query<PublicationRow>(
-        `INSERT INTO plugin_composition_publications (publication_id, profile)
-         VALUES ($1, $2::jsonb)
-         ON CONFLICT (publication_id) DO UPDATE SET publication_id = EXCLUDED.publication_id
-         WHERE plugin_composition_publications.profile = EXCLUDED.profile
-         RETURNING publication_id, profile`,
-        [profile.publicationId, JSON.stringify(profile)]
-      );
-      if (result.rowCount !== 1) throw new Error('Composition publication ID collision');
-      for (const pin of profile.artifacts) {
-        await client.query(
-          `INSERT INTO plugin_composition_artifact_pins
-           (publication_id, name, tenant_id, artifact_id, digest)
-           VALUES ($1, $2, $3, $4, $5)
-           ON CONFLICT (publication_id, name) DO NOTHING`,
-          [profile.publicationId, pin.name, pin.tenantId, pin.artifactId, pin.digest]
-        );
-      }
-      await client.query('COMMIT');
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw error;
-    } finally {
-      client.release();
-    }
-  }
-
-  async get(publicationId: string): Promise<LockedProfile | null> {
-    const row = (
-      await this.pool.query<PublicationRow>(
-        'SELECT publication_id, profile FROM plugin_composition_publications WHERE publication_id = $1',
-        [publicationId]
-      )
-    ).rows[0];
-    if (!row) return null;
-    if (row.profile.publicationId !== row.publication_id)
-      throw new Error('Stored composition publication ID drift');
-    assertPublicationIntegrity(row.profile);
-    const pins = await this.pool.query<PinRow>(
-      `SELECT name, tenant_id, artifact_id, digest FROM plugin_composition_artifact_pins
-       WHERE publication_id = $1 ORDER BY name`,
-      [publicationId]
-    );
-    const expectedPins = new Map(row.profile.artifacts.map((pin) => [pin.name, pin]));
-    if (
-      pins.rows.length !== row.profile.artifacts.length ||
-      pins.rows.some((pin) => {
-        const expected = expectedPins.get(pin.name);
-        return (
-          !expected ||
-          pin.name !== expected.name ||
-          pin.tenant_id !== expected.tenantId ||
-          pin.artifact_id !== expected.artifactId ||
-          pin.digest !== expected.digest
-        );
-      })
-    )
-      throw new Error('Stored composition artifact pins drifted from the publication');
-    return row.profile;
-  }
-
-  async savedAt(publicationId: string): Promise<string | null> {
-    // created_at is set by the column DEFAULT on insert and never updated by
-    // save()'s ON CONFLICT branch, so this reads the original first-save time.
-    const row = (
-      await this.pool.query<{ created_at: Date }>(
-        'SELECT created_at FROM plugin_composition_publications WHERE publication_id = $1',
-        [publicationId]
-      )
-    ).rows[0];
-    return row ? new Date(row.created_at).toISOString() : null;
-  }
-
-  async head(scope: string): Promise<CompositionPublicationHead> {
-    validateScope(scope);
-    const row = (
-      await this.pool.query<HeadRow>(
-        'SELECT scope, generation, publication_id FROM plugin_composition_heads WHERE scope = $1',
-        [scope]
-      )
-    ).rows[0];
-    return row
-      ? { scope: row.scope, generation: Number(row.generation), publicationId: row.publication_id }
-      : { scope, generation: 0, publicationId: null };
   }
 
   async publish(
@@ -662,59 +752,49 @@ export class PgCompositionPublicationStore implements CompositionPublicationStor
     )
       throw new Error('Published composition has no ready API admission owner');
     for (const pin of profile.artifacts) await verifyArtifact(pin);
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      // Run admission takes this lock inside its insert transaction. It also
-      // fences the previously absent head row on first publication.
-      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))', [scope]);
-      const workerReady = await client.query(
-        `SELECT 1 FROM plugin_composition_owners
-          WHERE scope = $1 AND publication_id = $2 AND role = 'worker'
-            AND state = 'active' AND lease_expires_at > clock_timestamp()
-          LIMIT 1 FOR SHARE`,
-        [scope, publicationId]
-      );
-      if (workerReady.rowCount !== 1)
-        throw new Error('Published composition has no ready execution owner');
-      const apiReady = await client.query(
-        `SELECT 1 FROM plugin_composition_owners
-            WHERE scope = $1 AND publication_id = $2 AND owner_id = $3 AND fence = $4
-              AND role = 'api' AND state = 'active'
-              AND lease_expires_at > clock_timestamp()
-            LIMIT 1 FOR SHARE`,
-        [scope, publicationId, requiredOwner.ownerId, requiredOwner.fence]
-      );
-      if (apiReady.rowCount !== 1)
-        throw new Error('Published composition has no ready API admission owner');
-      const row = (
-        await client.query<HeadRow>(
-          `INSERT INTO plugin_composition_heads (scope, generation, publication_id)
-         SELECT $1, 1, publication_id FROM plugin_composition_publications
-          WHERE publication_id = $3
-            AND ($2 = 0 OR EXISTS (SELECT 1 FROM plugin_composition_heads WHERE scope = $1))
-         ON CONFLICT (scope) DO UPDATE
-           SET generation = plugin_composition_heads.generation + 1,
-               publication_id = EXCLUDED.publication_id,
-               updated_at = now()
-         WHERE plugin_composition_heads.generation = $2
-         RETURNING scope, generation, publication_id`,
-          [scope, expectedGeneration, publicationId]
+    return this.engine.coordinate(compositionScopeKey(scope), () =>
+      this.engine.transact(async (tx) => {
+        // Run admission takes this lock in its insert transaction; it also
+        // fences the absent head row on first publication.
+        await tx.lock(scope);
+        const now = await tx.now();
+        if (
+          !(await holdOwner(
+            tx,
+            `scope = ? AND publication_id = ? AND role = 'worker' AND state = 'active'
+              AND lease_expires_at > ?`,
+            [scope, publicationId, now]
+          ))
         )
-      ).rows[0];
-      await client.query('COMMIT');
-      return row
-        ? {
-            scope: row.scope,
-            generation: Number(row.generation),
-            publicationId: row.publication_id
-          }
-        : null;
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw error;
-    } finally {
-      client.release();
-    }
+          throw new Error('Published composition has no ready execution owner');
+        if (
+          !(await holdOwner(
+            tx,
+            `scope = ? AND publication_id = ? AND owner_id = ? AND fence = ? AND role = 'api'
+              AND state = 'active' AND lease_expires_at > ?`,
+            [scope, publicationId, requiredOwner.ownerId, requiredOwner.fence, now]
+          ))
+        )
+          throw new Error('Published composition has no ready API admission owner');
+        if (expectedGeneration === 0) {
+          const inserted = await tx.query(
+            `INSERT INTO plugin_composition_heads (scope, generation, publication_id, updated_at)
+             VALUES (?, 1, ?, ?)
+             ON CONFLICT (scope) DO NOTHING`,
+            [scope, publicationId, now]
+          );
+          return inserted.changes === 1 ? { scope, generation: 1, publicationId } : null;
+        }
+        const updated = await tx.query(
+          `UPDATE plugin_composition_heads
+              SET generation = generation + 1, publication_id = ?, updated_at = ?
+            WHERE scope = ? AND generation = ?`,
+          [publicationId, now, scope, expectedGeneration]
+        );
+        return updated.changes === 1
+          ? { scope, generation: expectedGeneration + 1, publicationId }
+          : null;
+      })
+    );
   }
 }

@@ -10,7 +10,10 @@ import { AgentRunBridge, AgentRunOrchestrator, HarnessBootstrap } from '@keeco/e
 import type { RunSettlementCallback } from '@keeco/execution-plane';
 import { createUserMessage, ToolCallId } from '@keeco/harness/runtime/types';
 import { foldInputProcessing } from '@keeco/harness';
-import { createSqliteSessionPersistencePlugin } from '@keeco/plugin-platform';
+import {
+  createSessionPersistencePlugin,
+  exclusiveFileSessionPersistence
+} from '@keeco/plugin-platform';
 import {
   FixtureSessionTable,
   MemoryRunLedger,
@@ -276,7 +279,7 @@ it('cancellation routed through another owner must eventually abort the held nat
   const bootstrap = new HarnessBootstrap({
     role: 'worker',
     ownerId: 'holder',
-    sessionPersistence: createSqliteSessionPersistencePlugin(db)
+    sessionPersistence: createSessionPersistencePlugin(exclusiveFileSessionPersistence(db))
   });
   const ledger = new SqliteRunLedgerPort(db);
   const owner = new AgentRunOrchestrator({ bootstrap, ledger });

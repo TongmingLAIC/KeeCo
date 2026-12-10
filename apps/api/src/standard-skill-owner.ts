@@ -2,8 +2,9 @@ import { assetLocalization } from '@keeco/contracts';
 import { documentAssetLocalization } from '@keeco/contracts';
 import { createHash } from 'node:crypto';
 import type { Pool } from 'pg';
+import { postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import {
-  PgStandardSkillOwnerStore,
+  SqlStandardSkillOwnerStore,
   type StandardSkillOwnerStore
 } from './standard-skill-owner-store.js';
 import type { ArtifactService } from '@keeco/artifacts';
@@ -18,7 +19,7 @@ import {
   SKILL_ENTRY_PATH,
   SkillError,
   SkillPublicationService,
-  PgSkillPublicationStore,
+  SqlSkillPublicationStore,
   canonicalSkillManifest,
   type SkillManifest,
   type SkillAssetEntry,
@@ -91,11 +92,15 @@ export class StandardSkillOwner implements StandardResourceOwner {
     private readonly skills: SkillService,
     publications?: SkillPublicationService
   ) {
-    this.store = 'withKey' in source ? source : new PgStandardSkillOwnerStore(source);
+    this.store =
+      'withKey' in source ? source : new SqlStandardSkillOwnerStore(postgresIsolatedEngine(source));
     if (!publications && 'withKey' in source) throw new Error('Skill publications required');
     this.publications =
       publications ??
-      new SkillPublicationService(skills, new PgSkillPublicationStore(source as Pool));
+      new SkillPublicationService(
+        skills,
+        new SqlSkillPublicationStore(postgresEngine(source as Pool, { detached: true }))
+      );
   }
 
   publicationOf(tenantId: string, acquisitionKey: string): Promise<string | null> {

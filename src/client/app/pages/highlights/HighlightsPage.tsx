@@ -7,9 +7,8 @@ import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import type { HighlightView } from '@keeco/contracts';
 import { Button, UnifiedSearchInput } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { MaterialPreviewLayout } from '../../../components/advanced/resourceDocument/MaterialPreviewLayout';
 import { MaterialDetailHeader, MaterialsHeadingTools } from '../../workspace/MaterialsCatalog';
-import { FileSystemExplorer } from '../../workspace/FileSystemExplorer';
+import { DocumentBrowser } from '@keeco/components/advanced/fileExplorer/DocumentBrowser';
 import { formatMaterialTime } from '../../workspace/PersonalFilesBrowser';
 import { dismissHighlight, listPersonalHighlights } from '../../../shared/api/highlights';
 import { highlightSourcePath } from '../../session/HighlightsList';
@@ -100,10 +99,12 @@ export default function HighlightsPage() {
           />
         </MaterialsHeadingTools>
       )}
-      <MaterialPreviewLayout
-        onReturn={() => setSelectedId(undefined)}
-        preview={
-          active && (
+      <DocumentBrowser
+        replaceList={false}
+        preview={{
+          key: active?.id,
+          onReturn: () => setSelectedId(undefined),
+          content: active && (
             <>
               <MaterialDetailHeader
                 title={active.title}
@@ -158,39 +159,33 @@ export default function HighlightsPage() {
               )}
             </>
           )
+        }}
+        chrome={false}
+        label={interfaceCopy('收藏夹')}
+        items={items}
+        columns={['source', 'modified', 'flag']}
+        columnLabels={{
+          modified: interfaceCopy('最近更新'),
+          flag: interfaceCopy('标记')
+        }}
+        onOpen={(item) => setSelectedId(item.id)}
+        loading={list.isLoading}
+        error={list.error instanceof Error ? list.error.message : undefined}
+        centerEmpty
+        emptyText={interfaceCopy(term ? '没有匹配的收藏' : '在会话中收藏的内容会显示在这里。')}
+        emptyActions={
+          term && <Button onClick={() => setSearch('')}>{interfaceCopy('清除搜索')}</Button>
         }
-      >
-        <div className="materials-listing">
-          <FileSystemExplorer
-            browse
-            chrome={false}
-            label={interfaceCopy('收藏夹')}
-            items={items}
-            columns={['source', 'modified', 'flag']}
-            columnLabels={{
-              modified: interfaceCopy('最近更新'),
-              flag: interfaceCopy('标记')
-            }}
-            onOpen={(item) => setSelectedId(item.id)}
-            loading={list.isLoading}
-            error={list.error instanceof Error ? list.error.message : undefined}
-            centerEmpty
-            emptyText={interfaceCopy(term ? '没有匹配的收藏' : '在会话中收藏的内容会显示在这里。')}
-            emptyActions={
-              term && <Button onClick={() => setSearch('')}>{interfaceCopy('清除搜索')}</Button>
-            }
-            footer={
-              list.error ? (
-                <Button onClick={() => void list.refetch()}>{interfaceCopy('重试')}</Button>
-              ) : list.hasNextPage ? (
-                <Button loading={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
-                  {interfaceCopy('加载更多')}
-                </Button>
-              ) : undefined
-            }
-          />
-        </div>
-      </MaterialPreviewLayout>
+        footer={
+          list.error ? (
+            <Button onClick={() => void list.refetch()}>{interfaceCopy('重试')}</Button>
+          ) : list.hasNextPage ? (
+            <Button loading={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
+              {interfaceCopy('加载更多')}
+            </Button>
+          ) : undefined
+        }
+      />
     </div>
   );
 }

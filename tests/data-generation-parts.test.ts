@@ -7,6 +7,7 @@ import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
 import {
+  dataGenerationColumnsMigration,
   dataGenerationPartsMigration,
   dataGenerationInsert,
   readDataGeneration
@@ -99,6 +100,7 @@ it('preserves exact legacy text, row values, locators and graph evidence across 
         preserveChildren: ['data_generation_content', 'data_generation_rows']
       }
     ]);
+    await db.migrate('generation-columns-check', 1, dataGenerationColumnsMigration);
     for (const expected of f.records) {
       expect(await readDataGeneration(db, owner.ownerId, expected.id)).toEqual(expected);
       const header = (await db.query('SELECT * FROM data_generations WHERE id=?', [expected.id]))

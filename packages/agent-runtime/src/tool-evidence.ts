@@ -10,6 +10,24 @@ export interface RunToolEvidence {
   readonly result: { readonly content: string; readonly encoding: 'text' | 'stored-json' };
 }
 
+export function nativeToolReceiptLocator(callId: string): string {
+  return 'Receipt callId: ' + JSON.stringify(callId);
+}
+
+/** The transcript content of `toolCallId` without the readback locator the native bridge appends to the ledger value. */
+export function withoutNativeToolReceipt(
+  evidence: RunToolEvidence,
+  toolCallId: string,
+  content: string
+): string {
+  const locator = nativeToolReceiptLocator(toolCallId);
+  return evidence.result.encoding === 'stored-json' &&
+    evidence.callId === 'tool:' + toolCallId &&
+    content.endsWith(locator)
+    ? content.slice(0, -locator.length)
+    : content;
+}
+
 export function nativeFailureInfo(info: unknown): Pick<RunToolEvidence, 'failureInfo'> {
   if (
     !info ||

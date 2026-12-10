@@ -211,7 +211,7 @@
   justify-items: center;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .app-site-shell-with-sidebar {
     --app-mobile-sidebar-width: min(22rem, 82vw);
   }
@@ -233,7 +233,7 @@
     width: var(--app-app-sidebar-width);
     min-width: var(--app-app-sidebar-width);
     height: 100dvh;
-    padding: max(10px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+    padding: max(10px, var(--keeco-safe-top)) 12px max(12px, var(--keeco-safe-bottom));
     overflow: hidden;
     visibility: hidden;
     pointer-events: none;
@@ -319,7 +319,7 @@
   }
 }
 
-@media (max-width: 720px) and (prefers-reduced-motion: reduce) {
+@media (prefers-reduced-motion: reduce) {
   .app-app-sidebar,
   .app-app-sidebar.is-collapsed,
   .app-site-header.app-header-topbar,

@@ -1,6 +1,5 @@
 import { migratePluginResources } from './plugin-resource-migrations.js';
-import type { Pool } from 'pg';
-import type { SqliteDatabase } from '@keeco/storage';
+import { defineTable, sqliteEngine, type SqliteDatabase, type StorageEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import type { AppStoreOwner } from '@keeco/contracts';
 import { AppStoreError } from './catalog.js';
@@ -11,10 +10,6 @@ import {
   type AppStoreCredentialReferenceStore
 } from './credential-references.js';
 
-type Query = (
-  sql: string,
-  params: (string | null)[]
-) => Promise<{ rows: Record<string, unknown>[] }>;
 function record(row: Record<string, unknown>): AppStoreCredentialReference {
   const externalIdentity =
     row['external_identity_json'] == null
@@ -46,11 +41,31 @@ function record(row: Record<string, unknown>): AppStoreCredentialReference {
     revokedAt: value.revokedAt
   };
 }
-class ReferenceStore implements AppStoreCredentialReferenceStore {
-  constructor(private readonly query: Query) {}
+export const credentialReferencesTable = defineTable({
+  name: 'plugin_resource_credential_references',
+  columns: {
+    id: { type: 'text', primaryKey: true },
+    owner_kind: { type: 'text' },
+    owner_id: { type: 'text' },
+    tenant_id: { type: 'text' },
+    scope: { type: 'text' },
+    record_id: { type: 'text' },
+    authority_kind: { type: 'text' },
+    authority_id: { type: 'text' },
+    item_id: { type: 'text' },
+    configuration_key: { type: 'text' },
+    created_at: { type: 'text' },
+    revoked_at: { type: 'text', nullable: true },
+    external_identity_json: { type: 'text', nullable: true }
+  }
+});
+
+/** The credential reference store of every host; the host supplies the engine. */
+export class AppStoreCredentialReferences implements AppStoreCredentialReferenceStore {
+  constructor(private readonly engine: StorageEngine) {}
   async get(owner: AppStoreOwner, id: string) {
     const row = (
-      await this.query(
+      await this.engine.query(
         `SELECT * FROM plugin_resource_credential_references WHERE owner_kind=? AND owner_id=? AND id=?`,
         [owner.kind, owner.id, id]
       )
@@ -72,7 +87,7 @@ class ReferenceStore implements AppStoreCredentialReferenceStore {
     ];
     const identity = data.externalIdentity ? JSON.stringify(data.externalIdentity) : null;
     const inserted = (
-      await this.query(
+      await this.engine.query(
         `INSERT INTO plugin_resource_credential_references
       (id,owner_kind,owner_id,tenant_id,scope,record_id,authority_kind,authority_id,item_id,configuration_key,created_at,external_identity_json)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING *`,
@@ -82,7 +97,7 @@ class ReferenceStore implements AppStoreCredentialReferenceStore {
     const existing =
       inserted ??
       (
-        await this.query(
+        await this.engine.query(
           `SELECT * FROM plugin_resource_credential_references
       WHERE owner_kind=? AND owner_id=? AND tenant_id=? AND scope=? AND record_id=?
       AND authority_kind=? AND authority_id=? AND item_id=? AND configuration_key=? AND revoked_at IS NULL`,
@@ -94,7 +109,7 @@ class ReferenceStore implements AppStoreCredentialReferenceStore {
     return record(existing);
   }
   async revoke(owner: AppStoreOwner, id: string) {
-    await this.query(
+    await this.engine.query(
       `UPDATE plugin_resource_credential_references SET revoked_at=?
       WHERE owner_kind=? AND owner_id=? AND id=? AND revoked_at IS NULL`,
       [new Date().toISOString(), owner.kind, owner.id, id]
@@ -102,21 +117,10 @@ class ReferenceStore implements AppStoreCredentialReferenceStore {
     return this.get(owner, id);
   }
 }
-export class SqliteAppStoreCredentialReferences extends ReferenceStore {
-  static async open(db: SqliteDatabase) {
-    await migratePluginResources(db);
-    return new SqliteAppStoreCredentialReferences((sql, params) => db.query(sql, params));
-  }
-}
-/** Expects the root-owned migration; construction does not mutate schema. */
-export class PgAppStoreCredentialReferences extends ReferenceStore {
-  constructor(pool: Pick<Pool, 'query'>) {
-    super(async (sql, params) => {
-      let position = 0;
-      return pool.query(
-        sql.replace(/\?/g, () => `$${++position}`),
-        params
-      );
-    });
-  }
+/** A SQLite host migrates the resource tables when it opens; the Web host's come from `migrations/`. */
+export async function openSqliteAppStoreCredentialReferences(
+  db: SqliteDatabase
+): Promise<AppStoreCredentialReferences> {
+  await migratePluginResources(db);
+  return new AppStoreCredentialReferences(sqliteEngine(db));
 }

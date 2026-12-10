@@ -12,12 +12,12 @@ import {
   createConnectorPlugin,
   createInMemoryTestConnector
 } from '@keeco/connections';
-import { SqliteCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
+import { openSqliteCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
 import { CONNECTION_TRANSPORT_PROTOCOL_VERSION } from '@keeco/contracts';
 import { SqliteDatabase } from '@keeco/storage';
 import {
-  SqliteAccountIdentityStore,
-  SqliteDeviceTrustStore,
+  openSqliteAccountIdentityStore,
+  openSqliteDeviceTrustStore,
   type OutboundCredentialPort,
   type OutboundCredentialSealer
 } from '@keeco/identity';
@@ -188,12 +188,12 @@ let raw = '';
 for await (const chunk of process.stdin) raw += chunk;
 const config = JSON.parse(raw);
 const { SqliteDatabase } = await import('@keeco/storage');
-const { SqliteAccountIdentityStore, SqliteDeviceTrustStore } = await import('@keeco/identity');
+const { openSqliteAccountIdentityStore, openSqliteDeviceTrustStore } = await import('@keeco/identity');
 const { SecretsAccess } = await import('@keeco/secrets');
 const db = await SqliteDatabase.open(config.dbPath);
 try {
   const now = () => new Date('2026-10-18T10:00:00.000Z');
-  await SqliteAccountIdentityStore.open(db, {
+  await openSqliteAccountIdentityStore(db, {
     now,
     sessionTtlMs: 60 * 60_000,
     rememberMeTtlMs: 24 * 60 * 60_000
@@ -213,7 +213,7 @@ try {
     unseal: (ciphertext, aad) => access.unseal(ciphertext, aad),
     sealedByActiveKey: (ciphertext, aad) => access.sealedByActiveKey(ciphertext, aad)
   };
-  const trust = await SqliteDeviceTrustStore.open(db, { now, outboundSealer });
+  const trust = await openSqliteDeviceTrustStore(db, { now, outboundSealer });
   let result;
   if (config.command.action === 'read') {
     result = {
@@ -416,12 +416,12 @@ describe('admission: personal local outbound credential secrecy and restart', ()
       const next = uniqueKey('recovered-key');
       const db = await SqliteDatabase.open(root.dbPath);
       try {
-        await SqliteAccountIdentityStore.open(db, {
+        await openSqliteAccountIdentityStore(db, {
           now: fixedNow,
           sessionTtlMs: 60 * 60_000,
           rememberMeTtlMs: 24 * 60 * 60_000
         });
-        const trust = await SqliteDeviceTrustStore.open(db, {
+        const trust = await openSqliteDeviceTrustStore(db, {
           now: fixedNow,
           outboundSealer: sealerOf(keyringFixture(masterKey).access)
         });
@@ -508,12 +508,12 @@ describe('admission: personal local outbound credential secrecy and restart', ()
       const masterKey = generateMasterKey();
       const db = await SqliteDatabase.open(root.dbPath);
       try {
-        await SqliteAccountIdentityStore.open(db, {
+        await openSqliteAccountIdentityStore(db, {
           now: fixedNow,
           sessionTtlMs: 60 * 60_000,
           rememberMeTtlMs: 24 * 60 * 60_000
         });
-        const trust = await SqliteDeviceTrustStore.open(db, {
+        const trust = await openSqliteDeviceTrustStore(db, {
           now: fixedNow,
           outboundSealer: sealerOf(keyringFixture(masterKey).access)
         });
@@ -554,12 +554,12 @@ describe('admission: personal local outbound credential secrecy and restart', ()
       const keyring = keyringFixture(masterKey);
       const db = await SqliteDatabase.open(root.dbPath);
       try {
-        await SqliteAccountIdentityStore.open(db, {
+        await openSqliteAccountIdentityStore(db, {
           now: fixedNow,
           sessionTtlMs: 60 * 60_000,
           rememberMeTtlMs: 24 * 60 * 60_000
         });
-        const trust = await SqliteDeviceTrustStore.open(db, {
+        const trust = await openSqliteDeviceTrustStore(db, {
           now: fixedNow,
           outboundSealer: sealerOf(keyring.access)
         });
@@ -617,12 +617,12 @@ describe('admission: personal local outbound credential secrecy and restart', ()
       const legacy = uniqueKey('legacy-plaintext');
       const db = await SqliteDatabase.open(root.dbPath);
       try {
-        await SqliteAccountIdentityStore.open(db, {
+        await openSqliteAccountIdentityStore(db, {
           now: fixedNow,
           sessionTtlMs: 60 * 60_000,
           rememberMeTtlMs: 24 * 60 * 60_000
         });
-        const trust = await SqliteDeviceTrustStore.open(db, {
+        const trust = await openSqliteDeviceTrustStore(db, {
           now: fixedNow,
           outboundSealer: sealerOf(keyringFixture(masterKey).access)
         });
@@ -702,12 +702,12 @@ describe('admission: personal local outbound credential secrecy and restart', ()
       const secret = uniqueKey('outbound-key');
       const db = await SqliteDatabase.open(root.dbPath);
       try {
-        await SqliteAccountIdentityStore.open(db, {
+        await openSqliteAccountIdentityStore(db, {
           now: fixedNow,
           sessionTtlMs: 60 * 60_000,
           rememberMeTtlMs: 24 * 60 * 60_000
         });
-        const trust = await SqliteDeviceTrustStore.open(db, {
+        const trust = await openSqliteDeviceTrustStore(db, {
           now: fixedNow,
           outboundSealer: sealerOf(keyring.access)
         });
@@ -826,9 +826,10 @@ describe('admission: personal local outbound credential secrecy and restart', ()
       }
     }
     const modelDomain = projections[0]![1];
-    const columns = /const COLUMNS = `([^`]*)`;/u.exec(modelDomain)?.[1];
-    expect(columns, 'model-domain COLUMNS literal moved or widened').toBeTruthy();
-    expect(columns).not.toMatch(/credential|secret|token|api_?key/iu);
+    const catalog = /const CATALOG = `([^`]*)`;/u.exec(modelDomain)?.[1];
+    expect(catalog, 'model-domain CATALOG projection moved or widened').toBeTruthy();
+    expect(catalog).not.toMatch(/credential|secret|token|api_?key/iu);
+    expect(catalog, 'model-domain CATALOG selects whole catalog rows').not.toMatch(/\*/u);
   });
 
   it('refuses a cross-tenant target after its answer and before any durable write', async () => {
@@ -993,7 +994,7 @@ describe('admission: personal local outbound credential secrecy and restart', ()
     // FINAL-facing acceptance for 03b/E-OCRED/E-OCRED-STORE, over production
     // code on both ends: the TARGET runs A01's real connection routes
     // (pairing invitations/consume, credential rotate/status) over A02's real
-    // SqliteDeviceTrustStore; the SOURCE runs A01's real enrollment routes
+    // DeviceTrustStore; the SOURCE runs A01's real enrollment routes
     // (enroll/rotate/revoke) over its own real sealed store. The two hosts
     // are separate SQLite files, and each "restart" is a fresh database
     // handle + store, so only durable state can make the loop pass.
@@ -1013,12 +1014,12 @@ describe('admission: personal local outbound credential secrecy and restart', ()
       // ---- target host -------------------------------------------------
       const targetDb = await SqliteDatabase.open(targetRoot.dbPath);
       databases.push(targetDb);
-      const targetAccounts = await SqliteAccountIdentityStore.open(targetDb, {
+      const targetAccounts = await openSqliteAccountIdentityStore(targetDb, {
         sessionTtlMs: 60 * 60_000,
         rememberMeTtlMs: 24 * 60 * 60_000,
         now: fixedNow
       });
-      const targetTrust = await SqliteDeviceTrustStore.open(targetDb, { now: fixedNow });
+      const targetTrust = await openSqliteDeviceTrustStore(targetDb, { now: fixedNow });
       const bootstrap = await targetAccounts.localDefault({
         ip: '127.0.0.1',
         userAgent: 'a05-admission-target'
@@ -1027,7 +1028,7 @@ describe('admission: personal local outbound credential secrecy and restart', ()
       const accountId = bootstrap.login.principal.authentication.accountId;
       const cookieAuth = { cookie: `keeco_session=${bootstrap.login.token}` };
 
-      const credentialsStore = await SqliteCredentialStore.open(
+      const credentialsStore = await openSqliteCredentialStore(
         targetDb,
         new SecretsBox({ masterKey: generateMasterKey() })
       );
@@ -1097,12 +1098,12 @@ describe('admission: personal local outbound credential secrecy and restart', ()
         const db = await SqliteDatabase.open(sourceRoot.dbPath);
         databases.push(db);
         // Schema owner first (the child-process fixture does the same).
-        await SqliteAccountIdentityStore.open(db, {
+        await openSqliteAccountIdentityStore(db, {
           sessionTtlMs: 60 * 60_000,
           rememberMeTtlMs: 24 * 60 * 60_000,
           now: fixedNow
         });
-        const trust = await SqliteDeviceTrustStore.open(db, {
+        const trust = await openSqliteDeviceTrustStore(db, {
           now: fixedNow,
           outboundSealer: sealer
         });

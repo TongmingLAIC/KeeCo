@@ -171,6 +171,28 @@ describe('personal providers in the collaboration model picker', () => {
     );
   });
 
+  it('loads saved Ark models without attempting an upstream directory request', async () => {
+    const { listProviders, discovery, wrapper } = setup();
+    listProviders.mockResolvedValue({
+      data: [
+        { ...providers[0]!, baseUrl: 'https://ark.cn-beijing.volces.com/api/v3' },
+        providers[1]!
+      ]
+    });
+    const { result } = renderHook(
+      () => useSelfExecutionModels({ includePersonalProviders: true }),
+      { wrapper }
+    );
+    await waitFor(() => expect(result.current.providers).toHaveLength(2));
+    act(() => result.current.loadProviderModels('personal-a'));
+    await waitFor(() => expect(result.current.providers[0].modelsLoaded).toBe(true));
+    expect(result.current.providers[0].warning).toBeUndefined();
+    expect(result.current.data?.some((model) => model.modelCatalogId === 'personal-a-model')).toBe(
+      true
+    );
+    expect(discovery).not.toHaveBeenCalled();
+  });
+
   it('keeps overlapping provider responses separate when requests finish out of order', async () => {
     const { catalog, wrapper } = setup();
     let resolveFirst!: (value: { data: SelfMaasCatalogView[] }) => void;

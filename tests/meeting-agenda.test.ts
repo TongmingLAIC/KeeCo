@@ -10,7 +10,7 @@ import { SqliteDatabase } from '@keeco/storage/local';
 import {
   startAgendaReminderPump,
   type AgendaMeetingPort,
-  createSqliteAgendaStore,
+  openSqliteAgendaStore,
   extractMeetingLinks,
   meetingJoinUrl
 } from '@keeco/plugins/agenda';
@@ -36,7 +36,7 @@ async function world(meeting?: AgendaMeetingPort) {
   const ctx = new Context();
   const fiber = ctx.plugin(
     createMeetingAgendaPlugin({
-      store: await createSqliteAgendaStore(db),
+      store: await openSqliteAgendaStore(db),
       validateAccount: async (id) => {
         if (!accounts.includes(id)) throw Object.assign(new Error('denied'), { statusCode: 403 });
       },
@@ -312,7 +312,7 @@ it('allocates UUID v7 once for concurrent replay and keeps different occurrences
   );
   expect(next.id).not.toBe(events[0]!.id);
   expect((await w.service.due(w.owner)).map((event) => event.id)).toEqual([events[0]!.id]);
-  const reopened = await createSqliteAgendaStore(w.db);
+  const reopened = await openSqliteAgendaStore(w.db);
   expect((await reopened.events(w.owner)).length).toBe(2);
 });
 it('preserves newer cancellations against stale notifications and replays', async () => {
@@ -535,7 +535,7 @@ it('persists only matching native display receipts and rearms changed or snoozed
   expect(sync.mock.calls[0]![0].reminders[0]!.announce).toBe(true);
   const key = (await w.service.snapshot(w.owner)).events[0]!.nativeReminderKey;
   expect(key).toMatch(/^[a-f0-9]{64}$/);
-  expect((await (await createSqliteAgendaStore(w.db)).events(w.owner))[0]!.nativeReminderKey).toBe(
+  expect((await (await openSqliteAgendaStore(w.db)).events(w.owner))[0]!.nativeReminderKey).toBe(
     key
   );
   await w.service.syncReminders(w.owner, sync);

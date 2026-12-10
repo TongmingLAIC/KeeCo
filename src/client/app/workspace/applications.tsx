@@ -11,6 +11,7 @@ import { menuApplications } from '../../shared/menu/registry';
 import type { ApplicationScope, MenuIconDescriptor } from '../../shared/menu/types';
 import '../../components/advanced/ApplicationIcon.css';
 import { isSettingsManagedPath } from '../settings/settingsNavigation';
+import { materialArea } from './materialSections';
 
 export interface DesktopApplication {
   id: string;
@@ -23,11 +24,10 @@ export interface DesktopApplication {
   /** 统一权限菜单注册表图标（管理端大菜单）。 */
   glyph?: MenuIconDescriptor;
   scope?: ApplicationScope;
-  /** 全部小菜单都是“待接通”入口时标记。 */
-  pending?: boolean;
 }
 export const desktopApplications: DesktopApplication[] = (
   [
+    'kee',
     'whiteboard',
     'files',
     'knowledge',
@@ -67,8 +67,7 @@ export const managementDesktopApplications: DesktopApplication[] = menuApplicati
       description: application.description,
       href,
       glyph: application.icon,
-      scope: application.scope,
-      pending: application.pages.every((page) => page.pending === true)
+      scope: application.scope
     };
   }
 );
@@ -116,14 +115,15 @@ export function applicationForLocation(
     const application = managementDesktopApplications.find((item) => item.id === fallbackScopeId);
     if (application) return application;
   }
+  const materials = materialArea(pathname, location.search);
+  if (materials) return desktopApplications.find((item) => item.id === materials)!;
   let id = 'session';
-  if (pathname === '/projects') id = 'projects';
+  if (pathname === applicationCatalog.kee.href) id = 'kee';
+  else if (pathname === '/projects') id = 'projects';
   else if (pathname === '/settings') id = 'settings';
   else if (pathname === '/authorizations') id = 'settings';
   else if (pathname === '/whiteboards') id = 'whiteboard';
   else if (pathname === '/notifications') id = 'notifications';
-  else if (pathname.startsWith('/files')) id = 'files';
-  else if (/^\/(knowledge|highlights|memory)(\/|$)/.test(pathname)) id = 'files';
   else if (pathname.startsWith('/matter')) id = 'matters';
   else if (pathname.startsWith('/automations')) id = 'automation';
   // Legacy purpose and asset-conversion links redirect into the session surface.

@@ -2,12 +2,12 @@ import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, pgTransaction } from '@keeco/storage';
+import { createPool, migrate, pgTransaction, postgresEngine } from '@keeco/storage';
 import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
-import { PgSessionStore } from '@keeco/session';
+import { pgSessionStore } from '@keeco/session';
 import { emptyMeetingDraft, type SessionMeeting } from '@keeco/contracts';
-import { createPgMeetingStore } from '@keeco/plugins/meeting';
+import { createMeetingStore } from '@keeco/plugins/meeting';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -49,7 +49,7 @@ async function world(maxConnections: number) {
     )
   ).rows[0]!.owner_user_id;
   const actor = { tenantId: registered.tenantId, userId: owner, accountId };
-  const session = await new PgSessionStore(pool).createSession({
+  const session = await pgSessionStore(pool).createSession({
     sessionId: newEntityId(),
     tenantId: actor.tenantId,
     workspaceId: config.runtime.workspaceId,
@@ -58,7 +58,7 @@ async function world(maxConnections: number) {
     title: 'Retained meeting',
     now: new Date()
   });
-  const store = createPgMeetingStore(pool);
+  const store = createMeetingStore(postgresEngine(pool), { failAbandonedAnalysis: true });
   // Supplied transcript only exercises persistence; no model/ASR is invoked.
   const record: SessionMeeting = {
     ...emptyMeetingDraft(),
@@ -97,7 +97,7 @@ it('keeps meeting reads and delivery writes on the original single PostgreSQL co
   });
   const reopened = createPool(w.database, () => {});
   try {
-    const store = createPgMeetingStore(reopened);
+    const store = createMeetingStore(postgresEngine(reopened), { failAbandonedAnalysis: true });
     expect((await store.read(w.record.sessionId))?.meeting.durationMs).toBe(2);
     expect((await store.delivery(w.record.sessionId))?.attempts).toBe(1);
   } finally {

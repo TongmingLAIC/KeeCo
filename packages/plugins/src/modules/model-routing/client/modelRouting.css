@@ -87,7 +87,10 @@
   flex-wrap: nowrap;
   gap: 0;
 }
-@media (max-width: 680px) {
+.model-routing-block {
+  container: model-routing / inline-size;
+}
+@container model-routing (max-width: 640px) {
   .model-routing .model-routing-modes,
   .model-routing .model-routing-strategies {
     grid-template-columns: minmax(0, 1fr);

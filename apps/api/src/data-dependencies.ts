@@ -6,10 +6,11 @@ import {
   type ApplicationDependencyResolver,
   type CapabilityPermissions
 } from '@keeco/execution-plane';
-import type { SqliteLocalOwnerStore } from '@keeco/identity';
+import type { LocalOwnerStore } from '@keeco/identity';
 import {
   DataPublications,
-  SqliteDataRepository,
+  openSqliteDataRepository,
+  selectDataGraphSources,
   dataChatSchemas,
   isDataSelection,
   resolveDataCollection,
@@ -91,7 +92,7 @@ function invisibleProjectSource(error: unknown): boolean {
 export interface DataSourceDependencyOptions {
   db: SqliteDatabase;
   runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>;
-  owners: Pick<SqliteLocalOwnerStore, 'current'>;
+  owners: Pick<LocalOwnerStore, 'current'>;
   application: DataPluginPort;
   directoryAccess?: {
     permissions: Pick<CapabilityPermissions, 'offer' | 'allows' | 'withApplicationPolicy'> &
@@ -237,7 +238,7 @@ export function dataSourceDependencies(
         ...(completion ? { completion } : {})
       });
     }
-    const repository = await SqliteDataRepository.open(options.db);
+    const repository = await openSqliteDataRepository(options.db);
     let publication: Pick<
       Awaited<ReturnType<typeof DataPublications.selectReadSources>>,
       'catalog' | 'withRead'
@@ -319,11 +320,7 @@ export function dataSourceDependencies(
       retainedIdentity = { archive: original.source, collectionId: collectionId ?? null };
     } else if (mode === 'graph') {
       const { generationId } = dataChatSchemas['data.graph.forget'].parse(raw);
-      publication = await SqliteDataRepository.selectGraphSources(
-        options.db,
-        publicationInvocation,
-        generationId
-      );
+      publication = await selectDataGraphSources(options.db, publicationInvocation, generationId);
       retainedIdentity = { graphGenerationId: generationId };
     } else if (readId) {
       const read = await DataPublications.selectReadSources(

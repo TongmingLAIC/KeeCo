@@ -24,7 +24,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
-import type { PgControlGate } from '@keeco/plugin-platform';
+import type { SqlControlGate } from '@keeco/plugin-platform';
 
 const databaseConfig = resolve('.local/test-database.yaml');
 const runPg = existsSync(databaseConfig);
@@ -68,9 +68,15 @@ describePg('V61–V80: persistence over real migrations in an exclusive schema',
     );
   }
 
-  async function gateFor(owner: string, fence: string): Promise<PgControlGate> {
-    const { PgControlGate: Gate } = await import('@keeco/plugin-platform');
-    return new Gate({ pool, ownerId: owner, fence, actor: owner });
+  async function gateFor(owner: string, fence: string): Promise<SqlControlGate> {
+    const { SqlControlGate: Gate } = await import('@keeco/plugin-platform');
+    const { postgresEngine } = await import('@keeco/storage');
+    return new Gate({
+      engine: postgresEngine(pool, { detached: true }),
+      ownerId: owner,
+      fence,
+      actor: owner
+    });
   }
 
   it('V61 — control-version CAS refuses a stale reservation against a real installation', async () => {
@@ -266,7 +272,8 @@ describePg('V61–V80: persistence over real migrations in an exclusive schema',
   it('V79 — a real upgrade from an old applied version preserves old rows, enforces the new constraints, and runs old+new together', async () => {
     const { createPool, migrate } = await import('@keeco/storage');
     const { loadConfig } = await import('@keeco/config');
-    const { PgControlGate } = await import('@keeco/plugin-platform');
+    const { SqlControlGate } = await import('@keeco/plugin-platform');
+    const { postgresEngine } = await import('@keeco/storage');
     const config = await loadConfig(databaseConfig);
     const oldSchema = `v79old_${randomUUID().replaceAll('-', '').slice(0, 10)}`;
     const oldPool = createPool(
@@ -354,8 +361,8 @@ describePg('V61–V80: persistence over real migrations in an exclusive schema',
       // real gate reservation and settlement against the pre-upgrade
       // installation — while a NEW-shape package row (content_digest sealed)
       // coexists with the preserved old one.
-      const gate = new PgControlGate({
-        pool: oldPool,
+      const gate = new SqlControlGate({
+        engine: postgresEngine(oldPool, { detached: true }),
         ownerId: 'v79',
         fence: 'v79-fence',
         actor: 'v79'

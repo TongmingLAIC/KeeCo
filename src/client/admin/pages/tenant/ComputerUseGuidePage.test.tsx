@@ -77,10 +77,12 @@ describe('Computer Use authorization', () => {
       });
     });
     mount();
-    const toggle = await screen.findByRole('switch', { name: '启用电脑操作' });
+    expect(await screen.findByText(/不是企业策略/)).toBeDefined();
+    const toggle = await screen.findByRole('switch', { name: '允许当前账号使用电脑操作' });
     fireEvent.click(toggle);
     await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
     expect(statusApi.setEnabled).toHaveBeenCalledWith(true, 2);
+    expect(await screen.findByText('已允许当前账号使用电脑操作。')).toBeDefined();
   });
 
   it('shows reported permissions, probe time and pinned driver details', async () => {
@@ -221,7 +223,7 @@ describe('Computer Use authorization', () => {
     expect(screen.queryByText('已授予')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
     await screen.findByText('已通过');
-    fireEvent.click(screen.getByRole('button', { name: '刷新复检' }));
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }));
     await screen.findByText(/下方显示上次读取的状态/);
     expect(screen.getAllByText('已授予')).toHaveLength(3);
     fireEvent.click(screen.getByRole('button', { name: '重试' }));

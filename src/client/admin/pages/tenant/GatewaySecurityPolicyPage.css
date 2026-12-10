@@ -1,0 +1,19 @@
+.gateway-security-page,
+.gateway-security-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-5);
+  min-width: 0;
+}
+.gateway-security-page > .keeco-page-header {
+  margin-bottom: 0;
+}
+.gateway-security-form .keeco-panel + .keeco-panel {
+  margin-top: 0;
+}
+.gateway-security-form .keeco-panel-body {
+  max-width: var(--keeco-width-form);
+}
+.gateway-security-mtls-notice {
+  margin-block-end: var(--keeco-space-4);
+}

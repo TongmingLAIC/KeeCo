@@ -3,11 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import type { AgendaReminderBatch } from '@keeco/contracts';
 import {
   createAgendaService,
-  createSqliteAgendaStore,
+  openSqliteAgendaStore,
   startAgendaReminderPump,
   type AgendaInvocation
 } from '@keeco/plugins/agenda';
@@ -29,7 +29,7 @@ async function world() {
   const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
   cleanup.push(() => db.close());
   const owner = await ensureTestLocalOwner(db);
-  const store = await createSqliteAgendaStore(db);
+  const store = await openSqliteAgendaStore(db);
   const service = createAgendaService({
     store,
     now: () => new Date('2026-11-02T02:00:00.000Z'),
@@ -43,7 +43,7 @@ async function world() {
     startsAt: '2026-11-02T02:03:00.000Z',
     endsAt: '2026-11-02T03:00:00.000Z'
   });
-  const ceilings = await SqliteAuthorityCeilingSource.open(db);
+  const ceilings = await openSqliteAuthorityCeilingSource(db);
   const proof = await ceilings.ceiling({
     subject: { kind: 'local-owner', ownerId: owner.ownerId },
     workspaceId: 'personal'

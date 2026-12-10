@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { SqliteAccountConnections, SqliteDeviceTrustStore } from '@keeco/identity';
+import { openSqliteAccountConnections, openSqliteDeviceTrustStore } from '@keeco/identity';
 import type { KeeCoCreationCandidate, KeeCoCreationRelease } from '@keeco/contracts';
 import { nativeCreationFiles } from '../apps/api/src/keeco-creation-candidate.js';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
@@ -179,7 +179,7 @@ it(
       const owner = login.owner;
       const db = host.runtime.context.sqliteDatabase;
       const sealer = new SecretsAccessOutboundSealer(host.secrets!);
-      const links = new SqliteAccountConnections(db, sealer);
+      const links = openSqliteAccountConnections(db, sealer);
       const connection = await links.begin({
         ownerId: owner.ownerId,
         accountId: remoteAccount,
@@ -189,7 +189,7 @@ it(
       });
       await links.suspend(connection, 'isolated-device-key');
       await links.activate(connection);
-      const trust = await SqliteDeviceTrustStore.open(db, { outboundSealer: sealer });
+      const trust = await openSqliteDeviceTrustStore(db, { outboundSealer: sealer });
       await trust.recordOutboundCredential({
         targetScope: connection.targetScope,
         deviceKey: 'isolated-device-key',
@@ -274,10 +274,10 @@ it(
       if (!real) expect(candidateCalls).toBe(3);
       const currentDb = host.runtime.context.sqliteDatabase;
       const currentSealer = new SecretsAccessOutboundSealer(host.secrets!);
-      const currentLinks = new SqliteAccountConnections(currentDb, currentSealer);
+      const currentLinks = openSqliteAccountConnections(currentDb, currentSealer);
       const connected = new LocalConnectedModels({
         links: currentLinks,
-        credentials: await SqliteDeviceTrustStore.open(currentDb, {
+        credentials: await openSqliteDeviceTrustStore(currentDb, {
           outboundSealer: currentSealer
         }),
         actor: async () => ({

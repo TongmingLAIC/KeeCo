@@ -5,18 +5,26 @@ import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { SqliteDatabase, createPool, migrate } from '@keeco/storage';
+import {
+  SqliteDatabase,
+  createPool,
+  migrate,
+  postgresEngine,
+  schemaMismatches,
+  sqliteEngine
+} from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { PgModelCatalogStore } from '@keeco/model-gateway';
 import { PgRunStore } from '@keeco/agent-runtime';
 import {
   PgWorkflowRuntime,
-  PgWorkflowExecutionStore,
-  SqliteWorkflowExecutionStore,
+  SqlWorkflowExecutionStore,
+  openSqliteWorkflowExecutionStore,
+  workflowExecutionsTable,
   type WorkflowExecutionStore,
   type CreateWorkflowExecution
 } from '@keeco/execution-plane';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import { SqlModelCatalogStore } from '@keeco/model-gateway';
 
 // Queue persistence and CAS fixtures only. No model substitute and no claimed workflow execution success.
 for (const driver of ['sqlite', 'postgres'] as const) {
@@ -31,10 +39,9 @@ for (const driver of ['sqlite', 'postgres'] as const) {
       if (driver === 'sqlite') {
         db = await SqliteDatabase.open(join(root, 'queue.sqlite'));
         cleanup.push(() => db!.close());
-        const sqlite = new SqliteWorkflowExecutionStore(db);
-        await sqlite.initialize();
+        const sqlite = await openSqliteWorkflowExecutionStore(db);
         store = sqlite;
-        second = new SqliteWorkflowExecutionStore(db);
+        second = await openSqliteWorkflowExecutionStore(db);
       } else {
         const config = await loadConfig('.local/test-database.yaml');
         if (!config.database) throw new Error('Isolated TEST database required');
@@ -45,8 +52,8 @@ for (const driver of ['sqlite', 'postgres'] as const) {
           await pool!.end();
         });
         await migrate(pool, resolve('migrations'), schema);
-        store = new PgWorkflowExecutionStore(pool);
-        second = new PgWorkflowExecutionStore(pool);
+        store = new SqlWorkflowExecutionStore(postgresEngine(pool, { detached: true }));
+        second = new SqlWorkflowExecutionStore(postgresEngine(pool, { detached: true }));
       }
       const tenantId = newEntityId(),
         parentRunId = newEntityId();
@@ -170,8 +177,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
       if (db) {
         await db.close();
         db = await SqliteDatabase.open(join(root, 'queue.sqlite'));
-        const reopened = new SqliteWorkflowExecutionStore(db);
-        await reopened.initialize();
+        const reopened = await openSqliteWorkflowExecutionStore(db);
         expect((await reopened.get(tenantId, recovered.id))?.status).toBe('cancelled');
         expect((await reopened.create(input)).execution.id).toBe(original.id);
       }
@@ -180,7 +186,9 @@ for (const driver of ['sqlite', 'postgres'] as const) {
         await store.requestCancel(tenantId, cancelled.execution.id);
         const runtime = new PgWorkflowRuntime({
           pool,
-          models: new PgModelCatalogStore(pool),
+          models: new SqlModelCatalogStore(postgresEngine(pool, { detached: true }), {
+            preferences: { owner: 'account' }
+          }),
           runs: new PgRunStore(pool),
           workerId: 'cancel-owner',
           workspaceId: newEntityId()
@@ -225,8 +233,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
       if (driver === 'sqlite') {
         db = await SqliteDatabase.open(join(root, 'usage.sqlite'));
         cleanup.push(() => db!.close());
-        const sqlite = new SqliteWorkflowExecutionStore(db);
-        await sqlite.initialize();
+        const sqlite = await openSqliteWorkflowExecutionStore(db);
         store = sqlite;
       } else {
         const config = await loadConfig('.local/test-database.yaml');
@@ -238,7 +245,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
           await pool!.end();
         });
         await migrate(pool, resolve('migrations'), schema);
-        store = new PgWorkflowExecutionStore(pool);
+        store = new SqlWorkflowExecutionStore(postgresEngine(pool, { detached: true }));
       }
       const tenantId = newEntityId();
       const workflowA = newEntityId();
@@ -292,3 +299,69 @@ for (const driver of ['sqlite', 'postgres'] as const) {
     }
   }, 180000);
 }
+
+it('sqlite: keeps executions recorded before the shared schema and reopens', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-workflow-legacy-'));
+  let db = await SqliteDatabase.open(join(root, 'legacy.sqlite'));
+  try {
+    await db.migrate('workflow-executions', 1, [
+      {
+        sql: `CREATE TABLE workflow_executions (id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,workflow_id TEXT NOT NULL,
+          runtime_authority TEXT NOT NULL,runtime_revision_id TEXT NOT NULL,runtime_revision_digest TEXT NOT NULL,
+          workflow_plan_digest TEXT NOT NULL,trigger_id TEXT NOT NULL,trigger_kind TEXT NOT NULL,created_by TEXT NOT NULL,
+          input TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending',agent_run_id TEXT NOT NULL DEFAULT '',claimed_at TEXT,
+          claimed_by TEXT NOT NULL DEFAULT '',cancel_requested_at TEXT,failure_code TEXT NOT NULL DEFAULT '',output TEXT,
+          output_digest TEXT NOT NULL DEFAULT '',delivery_key TEXT NOT NULL DEFAULT '',parent_run_id TEXT NOT NULL DEFAULT '',
+          version INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)`
+      }
+    ]);
+    await db.migrate('workflow-executions', 2, [
+      {
+        sql: 'CREATE INDEX IF NOT EXISTS workflow_executions_owner_page ON workflow_executions(tenant_id,created_by,created_at DESC,id DESC)'
+      }
+    ]);
+    const tenantId = newEntityId(),
+      id = newEntityId();
+    await db.query(
+      `INSERT INTO workflow_executions (id,tenant_id,workflow_id,runtime_authority,runtime_revision_id,runtime_revision_digest,
+        workflow_plan_digest,trigger_id,trigger_kind,created_by,input,output,created_at,updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [
+        id,
+        tenantId,
+        'workflow',
+        'production',
+        'revision',
+        'digest',
+        'plan',
+        'manual',
+        'manual',
+        'owner',
+        '"text input"',
+        null,
+        '2026-01-01T00:00:00.000Z',
+        '2026-01-01T00:00:00.000Z'
+      ]
+    );
+    for (const _open of ['upgraded', 'reopened']) {
+      const store = await openSqliteWorkflowExecutionStore(db);
+      expect(await schemaMismatches(sqliteEngine(db), workflowExecutionsTable)).toEqual([]);
+      expect(await store.get(tenantId, id)).toMatchObject({
+        id,
+        input: 'text input',
+        output: null,
+        deadline: null,
+        status: 'pending'
+      });
+      await db.close();
+      db = await SqliteDatabase.open(join(root, 'legacy.sqlite'));
+    }
+    const store = await openSqliteWorkflowExecutionStore(db);
+    const [claim] = await store.claimPending({ workerId: 'worker', staleClaimMs: 1000, limit: 1 });
+    expect(claim?.id).toBe(id);
+    expect(await store.attachRun(claim!, newEntityId())).toBe(true);
+  } finally {
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

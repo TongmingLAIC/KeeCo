@@ -6,14 +6,14 @@ import { tmpdir } from 'node:os';
 import Fastify from 'fastify';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { SqliteDatabase, createPool, migrate } from '@keeco/storage';
+import { SqliteDatabase, createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
-  SqliteAgentPlatformStore,
-  PgAgentPlatformStore,
   WorkflowAuthoringService,
   WorkflowLifecycleService,
-  type AgentPlatformStore
+  type AgentPlatformStore,
+  SqlAgentPlatformStore,
+  openSqliteAgentPlatformStore
 } from '@keeco/agent-platform';
 import { registerWorkflowCatalogRoutes } from '../apps/api/src/workflow-catalog.js';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
@@ -30,7 +30,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
       if (driver === 'sqlite') {
         const db = await SqliteDatabase.open(join(root, 'catalog.sqlite'));
         cleanup.push(() => db.close());
-        store = await SqliteAgentPlatformStore.open(db);
+        store = await openSqliteAgentPlatformStore(db);
       } else {
         const config = await loadConfig(databaseConfig);
         if (!config.database) throw new Error('Isolated test database required');
@@ -41,7 +41,9 @@ for (const driver of ['sqlite', 'postgres'] as const) {
           await pool.end();
         });
         await migrate(pool, resolve('migrations'), schema);
-        store = new PgAgentPlatformStore(pool);
+        store = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+          personalDataOwner: 'accountId'
+        });
       }
       const service = new WorkflowAuthoringService(store);
       const lifecycle = new WorkflowLifecycleService(store);

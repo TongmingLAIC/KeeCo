@@ -1,3 +1,4 @@
+import { postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,8 +8,8 @@ import { isEntityId, newEntityId } from '@keeco/ids';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   credentialKey,
-  SqliteCredentialStore,
-  PgCredentialStore,
+  SqlCredentialStore,
+  openSqliteCredentialStore,
   type CredentialStore
 } from '@keeco/credentials';
 import {
@@ -18,8 +19,8 @@ import {
   type AppStoreCredentialReferenceStore
 } from '../packages/plugin-platform/src/resources/credential-references.js';
 import {
-  SqliteAppStoreCredentialReferences,
-  PgAppStoreCredentialReferences
+  openSqliteAppStoreCredentialReferences,
+  AppStoreCredentialReferences
 } from '../packages/plugin-platform/src/resources/credential-reference-store.js';
 import { isolatedAppStorePg } from './helpers/app-store-pg.js';
 
@@ -40,8 +41,8 @@ for (const engine of ['sqlite', 'postgres'] as const)
       if (engine === 'sqlite') {
         directory = await mkdtemp(join(tmpdir(), 'keeco-reference-'));
         db = await SqliteDatabase.open(join(directory, 'test.sqlite'));
-        store = await SqliteAppStoreCredentialReferences.open(db);
-        credentials = await SqliteCredentialStore.open(db, box);
+        store = await openSqliteAppStoreCredentialReferences(db);
+        credentials = await openSqliteCredentialStore(db, box);
         query = (sql, params = []) => db!.query(sql, params);
       } else {
         pg = await isolatedAppStorePg();
@@ -49,8 +50,8 @@ for (const engine of ['sqlite', 'postgres'] as const)
           .query(`CREATE TABLE credential_records (tenant_id TEXT NOT NULL, scope TEXT NOT NULL,
         record_id TEXT NOT NULL, sealed_payload TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL,
         PRIMARY KEY(tenant_id,scope,record_id))`);
-        store = new PgAppStoreCredentialReferences(pg.pool);
-        credentials = new PgCredentialStore(pg.pool, box);
+        store = new AppStoreCredentialReferences(postgresEngine(pg.pool));
+        credentials = new SqlCredentialStore(postgresIsolatedEngine(pg.pool), box);
         query = (sql, params = []) => {
           let position = 0;
           return pg!.pool.query(
@@ -112,8 +113,8 @@ for (const engine of ['sqlite', 'postgres'] as const)
       expect(decrypt).not.toHaveBeenCalled();
       expect(read).not.toHaveBeenCalled();
       const reopened = db
-        ? await SqliteAppStoreCredentialReferences.open(db)
-        : new PgAppStoreCredentialReferences(pg!.peer);
+        ? await openSqliteAppStoreCredentialReferences(db)
+        : new AppStoreCredentialReferences(postgresEngine(pg!.peer));
       expect(await reopened.get(input.owner, first.id)).toEqual(first);
     });
     it('persists the original external identity and refuses retargeting an active reference', async () => {
@@ -127,8 +128,8 @@ for (const engine of ['sqlite', 'postgres'] as const)
       const first = await service.issue(bound);
       expect(first).toMatchObject({ externalIdentity });
       const reopened = db
-        ? await SqliteAppStoreCredentialReferences.open(db)
-        : new PgAppStoreCredentialReferences(pg!.peer);
+        ? await openSqliteAppStoreCredentialReferences(db)
+        : new AppStoreCredentialReferences(postgresEngine(pg!.peer));
       expect(await reopened.get(input.owner, first.id)).toEqual(first);
       expect(await service.issue(bound)).toEqual(first);
       for (const replacement of [

@@ -10,15 +10,16 @@ import { configSchema } from '@keeco/config';
 import { AsrEventQueue, type AsrStreamClient } from '@keeco/asr';
 import { SecretsBox } from '@keeco/secrets';
 import {
-  PgModelCatalogStore,
   ProviderCredentialResolver,
   ModelCatalogService,
   ProviderProbe,
-  TenantScopeModelAccessPolicy
+  TenantScopeModelAccessPolicy,
+  SqlModelCatalogStore
 } from '@keeco/model-gateway';
 import { accountWorld, accountCookie } from './helpers/account-world.js';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { ASR_STREAM_PROTOCOL } from '../apps/api/src/asr.js';
+import { postgresEngine } from '@keeco/storage';
 const cleanup: (() => Promise<unknown>)[] = [];
 let completedReport: Record<string, unknown> | undefined;
 afterEach(async () => {
@@ -89,7 +90,9 @@ it('uses an enterprise ASR model from a personal host through device authorizati
     "INSERT INTO identity_user_roles(user_id,role_id) SELECT $1,id FROM identity_roles WHERE code='member'",
     [userId]
   );
-  const store = new PgModelCatalogStore(cloud.pool);
+  const store = new SqlModelCatalogStore(postgresEngine(cloud.pool, { detached: true }), {
+    preferences: { owner: 'account' }
+  });
   const credentials = new ProviderCredentialResolver(new SecretsBox({ masterKey }));
   const catalog = new ModelCatalogService(
     store,

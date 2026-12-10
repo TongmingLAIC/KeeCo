@@ -110,7 +110,6 @@ const quota = async <Tx>(
   if (!row) throw new MonthlyBudgetError('billing_policy_unavailable', 503);
   return row;
 };
-export { updateTenantMonthlyQuota } from './storage/tenant-quota-store-pg.js';
 
 /** Monthly administration shares the dispatch lock and ledger. Request-rate
  * policies are a separate concern and are never written by these endpoints. */

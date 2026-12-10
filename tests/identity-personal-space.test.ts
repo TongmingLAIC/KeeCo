@@ -1,6 +1,10 @@
-import { PgAdminDirectory } from '../apps/api/src/storage/admin-directory-store-pg.js';
-import { PgOrganizationTeams } from '../apps/api/src/storage/organization-team-store-pg.js';
-import { PgMonthlyQuotaAdmin } from '../apps/api/src/storage/monthly-quota-admin-store-pg.js';
+import { SqlAdminDirectory } from '../apps/api/src/storage/admin-directory-store.js';
+import { SqlOrganizationTeams } from '../apps/api/src/storage/organization-team-store.js';
+import { SqlMonthlyQuotaAdmin } from '../apps/api/src/storage/monthly-quota-admin-store.js';
+import {
+  SqlCostGovernanceStore,
+  webCostGovernanceHost
+} from '../apps/api/src/storage/cost-governance-store.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -8,22 +12,43 @@ import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { MonthlyBudgetService } from '@keeco/usage';
 import { newEntityId } from '@keeco/ids';
 import {
   AccountIdentityService,
   AccountParticipationService,
   LoginThrottle,
   IdentityAuthorizationService,
-  InMemoryIdentityAuditLog,
-  InMemoryIdentityStore,
-  InMemoryRoleDirectoryStore,
-  MemoryIdentityTransactor,
   RoleAdministrationError,
   type AuthorizationActor
 } from '@keeco/identity';
 import { registerAdminRoutes } from '../apps/api/src/admin-surfaces.js';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import { openIdentityDirectory } from './helpers/identity-directory.js';
+
+function pgMonthlyQuotaAdmin(pool: Pool) {
+  const budget = new MonthlyBudgetService(pool);
+  return new SqlMonthlyQuotaAdmin(
+    budget.ledger,
+    budget,
+    new SqlCostGovernanceStore(
+      postgresEngine(pool, { detached: true }),
+      webCostGovernanceHost(pool, async () => new Map())
+    )
+  );
+}
+
+function pgAdminDirectory(pool: Pool) {
+  const budget = new MonthlyBudgetService(pool);
+  return new SqlAdminDirectory(budget.ledger, budget);
+}
+
+function pgOrganizationTeams(pool: Pool) {
+  return new SqlOrganizationTeams(postgresEngine(pool), new MonthlyBudgetService(pool), {
+    directorySync: true
+  });
+}
 
 /**
  * D7 presentation cut (slice C): member/team/role administration concepts do
@@ -37,38 +62,35 @@ import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-data
 const FIXED_NOW = new Date('2026-09-22T00:00:00Z');
 const ORG = 'tenant-org';
 
-function makeStack(customRolesEnabled = true) {
-  const users = new InMemoryIdentityStore();
-  const directory = new InMemoryRoleDirectoryStore(users, () => FIXED_NOW);
+async function makeStack(customRolesEnabled = true) {
+  const identity = await openIdentityDirectory({ now: () => FIXED_NOW });
+  cleanup.push(() => identity.close());
   const service = new IdentityAuthorizationService({
-    users,
-    directory,
-    transactor: new MemoryIdentityTransactor(),
-    audit: new InMemoryIdentityAuditLog(),
+    users: identity.users,
+    directory: identity.directory,
+    transactor: identity.transactor,
+    audit: identity.audit,
     customRolesEnabled,
     now: () => FIXED_NOW
   });
-  return { users, directory, service };
+  return { identity, users: identity.users, service };
 }
 
-async function makePersonalWorld(stack: ReturnType<typeof makeStack>) {
-  const account = await stack.users.createPersonalAccount({
+/** A personal tenant with its tenant_admin owner and an out-of-band second member row. */
+async function makePersonalWorld(stack: Awaited<ReturnType<typeof makeStack>>) {
+  const account = await stack.identity.seedUser({
+    id: 'usr-owner',
     tenantId: 'tnt-personal-1',
-    tenantName: 'Personal',
-    userId: 'usr-owner',
     email: 'owner@personal.example',
-    displayName: 'Owner',
-    passwordHash: 'test-hash'
+    roles: ['tenant_admin']
   });
-  // A second member row can only arrive out-of-band (store level) — the
-  // governance surfaces must refuse to administer it.
-  await stack.users.createUser({
+  await stack.identity.defineTenant('tnt-personal-1', { kind: 'personal' });
+  // The governance surfaces must refuse to administer a second member row.
+  await stack.identity.seedUser({
     id: 'usr-second',
     tenantId: 'tnt-personal-1',
     email: 'second@personal.example',
-    displayName: 'Second',
-    roles: ['member'],
-    passwordHash: 'test-hash'
+    roles: ['member']
   });
   return account;
 }
@@ -80,9 +102,9 @@ const expectPersonalSpace = (error: unknown) => {
   expect(adminError.code).toBe('personal_space');
 };
 
-describe('personal-space governance cut (in-memory service layer)', () => {
+describe('personal-space governance cut (service layer)', () => {
   it('refuses custom-role definition and assignment in a personal space', async () => {
-    const stack = makeStack(true);
+    const stack = await makeStack(true);
     const account = await makePersonalWorld(stack);
     const actor: AuthorizationActor = { userId: account.id, tenantId: account.tenantId };
 
@@ -101,7 +123,7 @@ describe('personal-space governance cut (in-memory service layer)', () => {
   });
 
   it('refuses role replacement in a personal space but keeps organization semantics', async () => {
-    const stack = makeStack(true);
+    const stack = await makeStack(true);
     const account = await makePersonalWorld(stack);
     const actor: AuthorizationActor = { userId: account.id, tenantId: account.tenantId };
 
@@ -118,7 +140,7 @@ describe('personal-space governance cut (in-memory service layer)', () => {
       .catch(expectPersonalSpace);
 
     // Organization tenants are untouched: the same call succeeds there.
-    stack.directory.defineTenantStatus(ORG, 'active');
+    await stack.identity.defineTenant(ORG, { status: 'active' });
     await stack.users.createUser({
       id: 'usr-org-admin',
       tenantId: ORG,
@@ -141,7 +163,7 @@ describe('personal-space governance cut (in-memory service layer)', () => {
       userId: 'usr-org-member',
       roles: ['member']
     });
-    expect(stack.users.getUserRoleCodes('usr-org-member')).toEqual(['member']);
+    expect(await stack.identity.roleCodes('usr-org-member')).toEqual(['member']);
   });
 });
 
@@ -158,9 +180,9 @@ const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 async function makeApp(pool: Pool, actor: { tenantId: string; userId: string }) {
   const app = Fastify({ logger: false });
   registerAdminRoutes(app, {
-    directory: new PgAdminDirectory(pool),
-    teams: new PgOrganizationTeams(pool),
-    monthly: new PgMonthlyQuotaAdmin(pool),
+    directory: pgAdminDirectory(pool),
+    teams: pgOrganizationTeams(pool),
+    monthly: pgMonthlyQuotaAdmin(pool),
     authorize: async () => true,
     resolveActor: () => actor
   });

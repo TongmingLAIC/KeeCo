@@ -1269,7 +1269,7 @@ async function readDiagnosticRuntimeEvents(db: SqliteDatabase): Promise<{ event:
       try {
         page = (
           await db.query(
-            'SELECT seq,event FROM runtime_session_events WHERE session_id=? AND seq>? ORDER BY seq LIMIT ?',
+            'SELECT seq,event FROM agent_session_events WHERE runtime_session_id=? AND seq>? ORDER BY seq LIMIT ?',
             [runtimeSessionId, cursor, pageSize]
           )
         ).rows;

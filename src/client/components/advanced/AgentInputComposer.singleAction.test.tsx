@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest';
 import { i18n } from '@keeco/shared/i18n';
 import { AgentInputComposer, type AgentInputComposerProps } from './AgentInputComposer';
+import { MOBILE_FORM_QUERY } from '@keeco/shared/hooks/useMobileForm';
 
 setPermissionSlotViews(registerPermissionViews);
 
@@ -370,7 +371,7 @@ it('keeps selectors on the shared toolbar and omits the plugin control', () => {
 it('shows the narrow session controls while editing and restores the compact row on blur', () => {
   const listeners: Array<() => void> = [];
   const matchMedia = vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => {
-    const matches = query === '(max-width: 767px)';
+    const matches = query === MOBILE_FORM_QUERY;
     return {
       matches,
       media: query,

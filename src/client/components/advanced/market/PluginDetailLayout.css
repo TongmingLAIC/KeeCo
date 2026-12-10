@@ -134,7 +134,7 @@
 .plugin-detail-management {
   padding-top: var(--keeco-space-2);
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .plugin-detail-document {
     padding-block: var(--keeco-space-2) var(--keeco-space-8);
   }
@@ -156,7 +156,7 @@
   height: 30px;
 }
 
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .plugin-detail-header:not([data-compact]) {
     grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-areas: 'icon title title' 'summary summary summary' 'actions actions actions';
@@ -263,7 +263,7 @@
   grid-template-columns: 72px minmax(0, 1fr);
   gap: var(--keeco-space-4);
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .plugin-detail-metadata .plugin-detail-facts {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -333,7 +333,7 @@
 .plugin-detail-supplementary > .plugin-detail-section:first-child {
   margin-block-start: 0;
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .plugin-detail-action-group .keeco-button:not(.keeco-icon-button) {
     min-block-size: calc(var(--keeco-space-8) + var(--keeco-space-2));
   }

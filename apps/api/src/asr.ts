@@ -6,11 +6,16 @@ import type { WebSocket } from 'ws';
 import {
   AsrError,
   AsrTransportError,
+  asrPreferenceRoutes,
+  asrRefusal,
+  updateAsrPreferenceRoute,
   type AsrEvent,
+  type AsrPreferenceRouteContext,
   type AsrService,
-  type AsrSettingsView,
-  type AsrPreferenceView
+  type AsrSettingsView
 } from '@keeco/asr';
+import { RouteError } from '@keeco/contracts/host-route';
+import { mountHostRoutes } from './host-routes.js';
 
 /**
  * ASR HTTP + WebSocket surfaces, ported from the legacy Go
@@ -90,33 +95,6 @@ function settingsWire(view: AsrSettingsView) {
     providerConfig: view.providerConfig,
     configured: view.configured
   };
-}
-
-function preferenceWire(view: AsrPreferenceView) {
-  return {
-    mode: view.mode,
-    provider: view.provider,
-    providerConfig: view.providerConfig,
-    configured: view.configured
-  };
-}
-
-function validPreferenceBody(value: unknown): boolean {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const body = value as Record<string, unknown>;
-  if (
-    typeof body['mode'] !== 'string' ||
-    (body['provider'] !== undefined && typeof body['provider'] !== 'string')
-  )
-    return false;
-  const config = body['providerConfig'];
-  return (
-    config === undefined ||
-    (config !== null &&
-      typeof config === 'object' &&
-      !Array.isArray(config) &&
-      Object.values(config).every((v) => typeof v === 'string'))
-  );
 }
 
 export function registerAsrRoutes(app: FastifyInstance, options: AsrRouteOptions): void {
@@ -210,44 +188,17 @@ export function registerAsrRoutes(app: FastifyInstance, options: AsrRouteOptions
         }
       );
     }
-    scope.get('/api/self/v1/asr-preference', async (request, reply) => {
-      const actor = await resolveActor(request);
-      try {
-        return reply.send(
-          preferenceWire(await service().getPreferenceView(actor.tenantId, actor.userId))
-        );
-      } catch (error) {
-        return sendError(error, request, reply);
-      }
+    scope.addHook('onRoute', (route) => {
+      if (route.url === updateAsrPreferenceRoute.path) route.bodyLimit = MAX_ASR_BODY_BYTES + 1;
     });
-
-    scope.post(
-      '/api/self/v1/asr-preference/update',
-      { bodyLimit: MAX_ASR_BODY_BYTES + 1 },
-      async (request, reply) => {
-        const actor = await resolveActor(request);
-        if (!validPreferenceBody(request.body)) {
-          return fail(reply, request, 400, 'asr_request_invalid', '语音配置格式无效。');
-        }
-        const body = (request.body ?? {}) as {
-          mode?: string;
-          provider?: string;
-          providerConfig?: Record<string, string>;
-        };
-        try {
-          await service().updatePreference(actor.tenantId, actor.userId, {
-            mode: typeof body.mode === 'string' ? body.mode : '',
-            // Pointer semantics: absent keeps the stored configuration.
-            ...(body.provider !== undefined ? { provider: body.provider } : {}),
-            ...(body.providerConfig !== undefined ? { providerConfig: body.providerConfig } : {})
-          });
-          const view = await service().getPreferenceView(actor.tenantId, actor.userId);
-          return reply.send(preferenceWire(view));
-        } catch (error) {
-          return sendError(error, request, reply);
-        }
-      }
-    );
+    mountHostRoutes(scope, asrPreferenceRoutes, {
+      async context(request): Promise<AsrPreferenceRouteContext> {
+        const { tenantId, userId } = await resolveActor(request);
+        return { tenantId, userId, service: service() };
+      },
+      invalid: () => new RouteError(400, 'asr_request_invalid', '语音配置格式无效。'),
+      failure: asrRefusal
+    });
     done();
   });
 }

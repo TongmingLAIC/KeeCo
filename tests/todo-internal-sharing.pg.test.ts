@@ -3,10 +3,10 @@ import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { createPool, migrate, pgTransaction } from '@keeco/storage';
+import { createPool, migrate, pgTransaction, postgresEngine } from '@keeco/storage';
 import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
 import { InternalTodos } from '@keeco/plugins/todos';
-import { NotificationService, PgNotificationStore } from '@keeco/plugins/notifications';
+import { NotificationService, SqlNotificationStore } from '@keeco/plugins/notifications';
 import { emptyTodoDetails } from '@keeco/contracts';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 it('shares original todo authority with role limits, exact retries, notification receipts and revocation', async () => {
@@ -34,7 +34,7 @@ it('shares original todo authority with role limits, exact retries, notification
     const [owner, assignee, participant] = users.map(
       (u) => u.login.principal.authentication.accountId
     ) as [string, string, string];
-    const notifications = new NotificationService(new PgNotificationStore(pool));
+    const notifications = new NotificationService(new SqlNotificationStore(postgresEngine(pool)));
     const service = new InternalTodos(pool, notifications);
     const command = {
       title: '内部协作',

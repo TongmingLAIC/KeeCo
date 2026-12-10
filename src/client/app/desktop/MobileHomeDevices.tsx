@@ -2,7 +2,7 @@ import { LoadFailure, LoadFailureScope } from '@keeco/components/basic/LoadFailu
 import { StateIcon, StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useId, useRef, useState } from 'react';
 import { PickerPopover, PickerPopoverDialog } from '@keeco/components/basic/PickerPopover';
-import { useCompactViewport } from '@keeco/shared/hooks/useCompactViewport';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { Button, Drawer, ListItemButton } from '@keeco/components/basic';
 import { Check, ChevronDown, Monitor, MonitorSmartphone, Plus, Smartphone } from 'lucide-react';
 import {
@@ -24,7 +24,7 @@ export function MobileHomeDevices({
 }) {
   useInterfaceLanguage();
   const query = useRemoteSessionGroups();
-  const compact = useCompactViewport();
+  const compact = useMobileForm();
   const dialogId = useId();
   const triggerRef = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
   const activeOption = useRef<HTMLButtonElement>(null);

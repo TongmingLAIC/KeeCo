@@ -12,11 +12,12 @@ import {
   createProcessPublisher,
   createMemorySessionCore,
   InMemorySessionStore,
-  PgSessionStore,
   SessionEventReader,
   SessionItemProjection,
-  SqliteSessionStore,
-  type ProcessCheckpointInput
+  type ProcessCheckpointInput,
+  openSqliteSessionStore,
+  pgSessionStore,
+  type SqlSessionStore
 } from '@keeco/session';
 import { ConversationAssembler } from '@keeco/session/conversation';
 import { withSessionProcess } from '@keeco/session/process-projection';
@@ -29,7 +30,7 @@ for (const engine of ['memory', 'sqlite', 'postgresql'] as const) {
   const suite =
     engine === 'postgresql' && !existsSync('.local/test-database.yaml') ? describe.skip : describe;
   suite(`standard process events (${engine})`, () => {
-    let store: InMemorySessionStore | SqliteSessionStore | PgSessionStore;
+    let store: InMemorySessionStore | SqlSessionStore;
     let sessionId: string;
     let itemId: string;
     let projection: SessionItemProjection;
@@ -41,15 +42,12 @@ for (const engine of ['memory', 'sqlite', 'postgresql'] as const) {
         cleanup.push(() => rm(root, { recursive: true, force: true }));
         const database = await SqliteDatabase.open(join(root, 'test.db'));
         cleanup.push(() => database.close());
-        store = new SqliteSessionStore(database, {
-          bindSessionRun: async () => ({ outcome: 'run_not_found' })
-        });
-        await store.initialize();
+        store = await openSqliteSessionStore(database);
       }
       if (engine === 'postgresql') {
         const config = await loadConfig('.local/test-database.yaml');
         if (!config.database) throw new Error('isolated test database required');
-        store = new PgSessionStore(await openMigratedTestPool(config.database, cleanup));
+        store = pgSessionStore(await openMigratedTestPool(config.database, cleanup));
       }
     }, 60_000);
     afterAll(async () => {

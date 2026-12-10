@@ -5,14 +5,14 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { createPool, migrate } from '@keeco/storage';
-import { PgIdentityExitFacts } from '@keeco/identity';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { IdentityExitFacts } from '@keeco/identity';
 
 type Pool = ReturnType<typeof createPool>;
 
 /**
  * Cloud twin of the SQLite exit-policy facts (EC-05c/EC-08): A01's cloud
- * CloudExitFacts composition consumes `PgIdentityExitFacts.tenantExitPolicy`
+ * CloudExitFacts composition consumes `IdentityExitFacts.tenantExitPolicy`
  * for the governance half. PG-backed, sources only — never executed during
  * development; runs in A05's isolated verification against a throwaway schema
  * (the shared `keeco` schema is never touched). Skips silently without
@@ -110,7 +110,7 @@ describePg('data: identity exit facts cloud twin (PG)', () => {
     await seedMembership(pool, 'u_one', acctOne, tenantId);
     await seedMembership(pool, 'u_two', acctTwo, tenantId);
 
-    const facts = await new PgIdentityExitFacts(pool).tenantExitPolicy(tenantId);
+    const facts = await new IdentityExitFacts(postgresEngine(pool)).tenantExitPolicy(tenantId);
     expect(facts).toMatchObject({
       tenantId,
       tenantKind: 'personal',
@@ -127,14 +127,14 @@ describePg('data: identity exit facts cloud twin (PG)', () => {
     await seedTenant(pool, 't_exit_org', 'organization');
     await seedTenant(pool, 't_exit_team', 'team');
 
-    const org = await new PgIdentityExitFacts(pool).tenantExitPolicy('t_exit_org');
+    const org = await new IdentityExitFacts(postgresEngine(pool)).tenantExitPolicy('t_exit_org');
     expect(org?.tenantKind).toBe('organization');
     expect(org?.governance).toBe('restricted');
 
     // team is not an exit-policy kind: the twin must fail closed exactly like
     // the SQLite decision table (non-personal → organization/restricted),
     // never widen governance for a kind it cannot classify.
-    const team = await new PgIdentityExitFacts(pool).tenantExitPolicy('t_exit_team');
+    const team = await new IdentityExitFacts(postgresEngine(pool)).tenantExitPolicy('t_exit_team');
     expect(team?.tenantKind).toBe('organization');
     expect(team?.governance).toBe('restricted');
 
@@ -146,7 +146,9 @@ describePg('data: identity exit facts cloud twin (PG)', () => {
 
   it('returns null for an unknown tenant so the exit plan blocks instead of guessing', async () => {
     const { pool } = await world();
-    const facts = await new PgIdentityExitFacts(pool).tenantExitPolicy('t_never_seeded');
+    const facts = await new IdentityExitFacts(postgresEngine(pool)).tenantExitPolicy(
+      't_never_seeded'
+    );
     expect(facts).toBeNull();
   });
 
@@ -167,7 +169,7 @@ describePg('data: identity exit facts cloud twin (PG)', () => {
     await seedMembership(pool, 'u_drop', acctDisabled, tenantId);
     await seedMembership(pool, 'u_left', acctLeft, tenantId, 'left');
 
-    const facts = await new PgIdentityExitFacts(pool).tenantExitPolicy(tenantId);
+    const facts = await new IdentityExitFacts(postgresEngine(pool)).tenantExitPolicy(tenantId);
     expect([...(facts?.accountIds ?? [])].sort()).toEqual([acctDisabled, acctKeep].sort());
     expect(facts?.accountsActive).toBe(false);
     expect(facts?.governance).toBe('restricted');
@@ -178,7 +180,7 @@ describePg('data: identity exit facts cloud twin (PG)', () => {
     const tenantId = 't_exit_suspended';
     await seedTenant(pool, tenantId, 'personal', 'suspended');
 
-    const facts = await new PgIdentityExitFacts(pool).tenantExitPolicy(tenantId);
+    const facts = await new IdentityExitFacts(postgresEngine(pool)).tenantExitPolicy(tenantId);
     // Status is reported verbatim; governance never depends on it — the
     // caller decides what a suspended tenant may do, identity only classifies.
     expect(facts?.governance).toBe('none');

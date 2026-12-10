@@ -1,7 +1,4 @@
 import { legacyTenantSettingsTarget } from '../shared/menu/resolve';
-import EnterpriseCapabilityPendingPage from './pages/EnterpriseCapabilityPendingPage';
-import RestoredManagementCapabilityPage from './pages/RestoredManagementCapabilityPage';
-import CenterLandingPage from './pages/center/CenterLandingPage';
 import { lazy } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import type { RouteObject } from 'react-router-dom';
@@ -13,6 +10,7 @@ import { useAdminRouteQuery, withRouteQuery } from './routing';
 // Shells
 const CenterLayout = lazy(() => import('./shells/CenterLayout'));
 const TenantLayout = lazy(() => import('./shells/TenantLayout'));
+const CenterLandingPage = lazy(() => import('./pages/center/CenterLandingPage'));
 
 // Utilities
 const ForbiddenPage = lazy(() => import('./pages/forbidden/ForbiddenPage'));
@@ -44,30 +42,27 @@ const AgentObservabilityPage = lazy(() => import('./pages/tenant/agents/AgentObs
 const PluginsPage = lazy(() => import('./pages/tenant/PluginsPage'));
 const SkillsPage = lazy(() => import('./pages/tenant/SkillsPage'));
 const CapabilityPolicyPage = lazy(() => import('./pages/tenant/CapabilityPolicyPage'));
-const WebSearchPolicyPage = lazy(
-  () => import('@keeco/plugins/websearch/client/WebSearchPolicyPage')
-);
 
 const IdentityAuditPage = lazy(() => import('./pages/shared/IdentityAuditPage'));
 const EnterpriseAuditPage = lazy(() => import('./pages/tenant/EnterpriseAuditPage'));
 const ExchangeRatesPage = lazy(() => import('./pages/tenant/ExchangeRatesPage'));
 const UsagePage = lazy(() => import('./pages/tenant/UsagePage'));
 const QuotasPage = lazy(() => import('./pages/tenant/QuotasPage'));
-const RiskTodoEntryPage = lazy(() => import('./pages/tenant/RiskTodoEntryPage'));
 
 const GatewayRequestTracesPage = lazy(() => import('./pages/tenant/GatewayRequestTracesPage'));
 const TraceDetailPage = lazy(() => import('./pages/tenant/TraceDetailPage'));
 const SpanDetailPage = lazy(() => import('./pages/tenant/SpanDetailPage'));
 const GatewayRequestsRedirect = lazy(() => import('./pages/tenant/GatewayRequestsRedirect'));
 const GatewaySecurityPolicyPage = lazy(() => import('./pages/tenant/GatewaySecurityPolicyPage'));
+const ModelServicesPage = lazy(() => import('./pages/tenant/ModelServicesPage'));
 
 const EnterpriseIntegrationPage = lazy(() => import('./pages/tenant/EnterpriseIntegrationPage'));
 
 // WP12 步骤 5 运维页：交互资源（sandbox.read，与租户运维族同门）
 const InteractionOpsPage = lazy(() => import('./pages/tenant/InteractionOpsPage'));
 
-// 运维域暂不可用页（Sandbox 治理 / 容量与调度 / 可观测与告警 / 运行事件追踪）
-const OpsCapabilityUnavailablePage = lazy(() => import('./pages/ops/OpsCapabilityUnavailablePage'));
+// 运维域暂不可用页（容量与调度 / 可观测与告警 / 运行事件追踪）
+const PlatformSandboxesPage = lazy(() => import('./pages/ops/sandboxes/PlatformSandboxesPage'));
 
 // Computer Use 权限引导页（slice ①：驱动 pin + TCC 活探测 + 授权指引）
 const ComputerUseGuidePage = lazy(() => import('./pages/tenant/ComputerUseGuidePage'));
@@ -85,10 +80,6 @@ export const centerPageRoutes: RouteObject[] = [
   {
     index: true,
     element: <CenterLandingPage />
-  },
-  {
-    path: 'risks',
-    element: <RestoredManagementCapabilityPage scope="platform" path="risks" />
   },
   {
     path: 'workspaces',
@@ -115,14 +106,14 @@ export const centerPageRoutes: RouteObject[] = [
       </RequirePermission>
     )
   },
-  ...['sandboxes', 'capacity', 'observability', 'runtime-events'].map((path) => ({
-    path,
+  {
+    path: 'sandboxes',
     element: (
       <RequirePermission perm="tenant.manage">
-        <OpsCapabilityUnavailablePage path={path} />
+        <PlatformSandboxesPage />
       </RequirePermission>
     )
-  })),
+  },
   {
     path: 'usage',
     element: (
@@ -171,7 +162,6 @@ export const tenantPageRoutes: RouteObject[] = [
     )
   },
   { index: true, element: <OverviewPage /> },
-  { path: 'risks', element: <RiskTodoEntryPage /> },
   { path: 'users', element: <UserManagementPage /> },
   { path: 'login-events', element: <LoginEventsPage /> },
   { path: 'teams', element: <TenantTeamsPage /> },
@@ -180,14 +170,6 @@ export const tenantPageRoutes: RouteObject[] = [
   // Legacy /sso deep links land on 企业集成 (channel binding + org sync).
   { path: 'sso', element: <QueryPreservingNavigate to="../enterprise-integration" /> },
   { path: 'enterprise-integration', element: <EnterpriseIntegrationPage /> },
-  {
-    path: 'default-password',
-    element: (
-      <RequirePermission perm="user.create">
-        <EnterpriseCapabilityPendingPage capability="default-password" />
-      </RequirePermission>
-    )
-  },
   {
     path: 'speech-recognition',
     element: (
@@ -247,29 +229,43 @@ export const tenantPageRoutes: RouteObject[] = [
     },
     element: <SessionMonitorPage />
   },
-  { path: 'agent/observability', element: <AgentObservabilityPage /> },
+  {
+    path: 'agent/observability',
+    handle: {
+      adminPageTitle: (params: URLSearchParams) =>
+        params.get('receipt')
+          ? '核验记录'
+          : params.get('execution') || params.get('run')
+            ? '运行详情'
+            : undefined
+    },
+    element: <AgentObservabilityPage />
+  },
   { path: 'agent', element: <AgentCenterPage /> },
-  { path: 'plugins', element: <PluginsPage /> },
-  { path: 'skills', element: <SkillsPage /> },
-  { path: 'websearch', element: <WebSearchPolicyPage /> },
   {
-    path: 'runtime-policy',
-    element: <QueryPreservingNavigate to="../sandboxes" />
+    path: 'plugins',
+    handle: {
+      adminPageTitle: (params: URLSearchParams) => (params.get('plugin') ? '插件详情' : undefined)
+    },
+    element: <PluginsPage />
   },
   {
-    path: 'instances',
-    element: <RestoredManagementCapabilityPage scope="tenant" path="instances" />
-  },
-  {
-    path: 'sandboxes',
-    element: <RestoredManagementCapabilityPage scope="tenant" path="sandboxes" />
-  },
-  {
-    path: 'capacity',
-    element: <RestoredManagementCapabilityPage scope="tenant" path="capacity" />
+    path: 'skills',
+    handle: {
+      adminPageTitle: (params: URLSearchParams) => (params.get('skill') ? '技能详情' : undefined)
+    },
+    element: <SkillsPage />
   },
   {
     path: 'usage',
+    handle: {
+      adminPageTitle: (params: URLSearchParams) =>
+        params.get('detail') === 'tokens'
+          ? 'Token 用量'
+          : params.get('detail') === 'missing'
+            ? '统计缺口'
+            : undefined
+    },
     element: (
       <RequirePermission perm="usage.viewAll">
         <UsagePage />
@@ -289,6 +285,14 @@ export const tenantPageRoutes: RouteObject[] = [
   { path: 'traces/detail', handle: { adminPageTitle: '请求详情' }, element: <TraceDetailPage /> },
   { path: 'gateway-requests', element: <GatewayRequestsRedirect /> },
   {
+    path: 'model-services',
+    element: (
+      <RequirePermission perm="api.manage" fallback={<QueryPreservingNavigate to=".." />}>
+        <ModelServicesPage />
+      </RequirePermission>
+    )
+  },
+  {
     path: 'gateway-security',
     element: (
       <RequirePermission perm="api.manage" fallback={<QueryPreservingNavigate to=".." />}>
@@ -303,14 +307,6 @@ export const tenantPageRoutes: RouteObject[] = [
         <QuotasPage />
       </RequirePermission>
     )
-  },
-  {
-    path: 'observability',
-    element: <RestoredManagementCapabilityPage scope="tenant" path="observability" />
-  },
-  {
-    path: 'runtime-events',
-    element: <RestoredManagementCapabilityPage scope="tenant" path="runtime-events" />
   },
   {
     path: 'interaction-ops',

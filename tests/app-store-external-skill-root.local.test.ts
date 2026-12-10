@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect } from 'vitest';
 import { configSchema } from '@keeco/config';
-import { SkillService, SqliteSkillStore } from '@keeco/skills';
+import { SkillService, openSqliteSkillStore } from '@keeco/skills';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { externalPackage, externalStatus } from './helpers/app-store-external.js';
 
@@ -67,7 +67,7 @@ it('scans, installs, selects and restores an external skill through the actual i
     expect(detail.json().installationHosts).toEqual(['desktop']);
     const owner = (await host.owners.current())!;
     const skills = new SkillService(
-      await SqliteSkillStore.open(host.runtime.context.sqliteDatabase)
+      await openSqliteSkillStore(host.runtime.context.sqliteDatabase)
     );
     expect(
       (await skills.listSkills(owner.tenantId)).filter((s) => s.key === `external.${itemId}`)

@@ -10,6 +10,7 @@ import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { expectedToolApprovals } from './fixtures/expected-tool-approvals.js';
+import { withoutToolReceipt } from './helpers/native-peer-tool.js';
 
 const execute = promisify(execFile);
 const capabilities = [
@@ -61,7 +62,7 @@ it('routes native Git tools through session ownership, task modes and revision c
   const approvals = expectedToolApprovals([
     ...capabilities.filter((id) => id !== 'project.git.review'),
     'project.files.edit',
-    'project.shell.run'
+    'shell.run'
   ]);
   let failure: unknown;
   let committed = '';
@@ -93,7 +94,7 @@ it('routes native Git tools through session ownership, task modes and revision c
       const result = last
         ? (() => {
             try {
-              return JSON.parse(last.content);
+              return JSON.parse(withoutToolReceipt(last.content));
             } catch {
               return String(last.content);
             }
@@ -537,18 +538,16 @@ it('routes native Git tools through session ownership, task modes and revision c
       );
     }
     if (process.platform === 'darwin') {
-      flowTools = ['project.shell.run', 'project.shell.wait', 'project.files.read'];
+      flowTools = ['shell.run', 'shell.wait', 'project.files.read'];
       await runFlow('在当前目录执行脚本写入 shell-result.txt，等待完成，再读取文件。', [
         () =>
-          toolCall('project_shell_run', {
-            projectId: project.id,
-            folderRevision: project.folderRevision,
+          toolCall('shell_run', {
             script: 'sleep 0.8; printf shell-verified > shell-result.txt',
             waitMs: 0
           }),
         (result) => {
           expect(result.executionId, JSON.stringify(result)).toBeTruthy();
-          return toolCall('project_shell_wait', { executionId: result.executionId, waitMs: 5000 });
+          return toolCall('shell_wait', { executionId: result.executionId, waitMs: 5000 });
         },
         (result) => {
           expect(result, JSON.stringify(result)).toMatchObject({

@@ -93,25 +93,25 @@ export function WorkflowLibraryPage() {
       <CapabilityCatalogHeader
         title={copy('工作流目录')}
         actions={
-          <>
-            <div className="application-search">
-              <UnifiedSearchInput
-                aria-label={copy('搜索工作流')}
-                placeholder={copy('搜索工作流')}
-                value={search}
-                onChange={(value) => change('q', value)}
-              />
-            </div>
-            {canEdit && (
-              <Button
-                type="primary"
-                icon={<Plus size={16} />}
-                onClick={() => change('create', 'workflow')}
-              >
-                {copy('创建工作流')}
-              </Button>
-            )}
-          </>
+          <div className="application-search">
+            <UnifiedSearchInput
+              aria-label={copy('搜索工作流')}
+              placeholder={copy('搜索工作流')}
+              value={search}
+              onChange={(value) => change('q', value)}
+            />
+          </div>
+        }
+        primaryAction={
+          canEdit && (
+            <Button
+              type="primary"
+              icon={<Plus size={16} />}
+              onClick={() => change('create', 'workflow')}
+            >
+              {copy('创建工作流')}
+            </Button>
+          )
         }
       />
       <ListToolbar divided className="plugin-catalog-tag-bar">

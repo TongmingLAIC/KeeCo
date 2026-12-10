@@ -3,8 +3,8 @@ import { existsSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { CoreMemory, type MemoryScopeAccess } from '@keeco/memory';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { CallGate, CoreMemory, type MemoryScopeAccess } from '@keeco/memory';
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
   'keeps one Markdown per scope, whole-document versions and atomic command history',
@@ -15,11 +15,15 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const scopes: MemoryScopeAccess[] = (
       ['global', 'personal', 'team', 'agent', 'project'] as const
     ).map((kind) => ({ kind, id: newEntityId(), label: kind, writable: true }));
-    const core = new CoreMemory(pool, {
-      async scopes(_db, permitted: boolean) {
-        return permitted ? scopes : [];
-      }
-    });
+    const core = new CoreMemory(
+      postgresEngine(pool),
+      {
+        async scopes(permitted: boolean) {
+          return permitted ? scopes : [];
+        }
+      },
+      new CallGate()
+    );
     try {
       await migrate(pool, 'migrations', schema);
       for (const scope of scopes) {

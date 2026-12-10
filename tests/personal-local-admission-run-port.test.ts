@@ -5,17 +5,13 @@ import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 // Pending A01 export requests (same note as the other personal-local
 // suites): deep-src imports until the sessions service index exports land.
-import { SqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
+import { openSqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
 import { SqliteSessionDelegationStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-sqlite.js';
 import { SqliteAdmissionRunPort } from '../packages/plugins/src/modules/sessions/service/src/delegation-admission-run-port-sqlite.js';
 import type { CreateDelegationInput } from '../packages/plugins/src/modules/sessions/service/src/delegation.js';
-import type { SessionRunBindingPort } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
 
 const T0 = new Date();
-const BINDING: SessionRunBindingPort = {
-  bindSessionRun: async () => ({ outcome: 'run_not_found' })
-};
 const SCOPE = { tenantId: 'tenant-a' };
 
 /**
@@ -23,8 +19,8 @@ const SCOPE = { tenantId: 'tenant-a' };
  * every query back-checked against the PG twin it mirrors
  * (admission-pg.ts LIVE_ROOT_SQL / recursive tree CTE / stop-epoch fence,
  * pg.ts 'session-input:' key and open-delegation scan). Seeded rows are
- * written directly: this suite tests the port's READS (plus the one
- * session_questions write), not submit, which has its own suites.
+ * written directly: this suite tests the port's READS, not submit, which
+ * has its own suites.
  */
 describe('sqlite admission run port (A2 real ledger)', () => {
   let directory: string;
@@ -78,41 +74,6 @@ describe('sqlite admission run port (A2 real ledger)', () => {
     );
   };
 
-  const seedQuestion = async (input: {
-    questionId: string;
-    askedByRun: string | null;
-    followUpInputId?: string | null;
-  }): Promise<void> => {
-    await database.query(
-      `INSERT INTO session_questions (tenant_id, session_id, question_id, question, options,
-         blocking, asked_by_run, waiting_delegation_ids, status, answer, answered_by_type,
-         answered_by_id, answered_at, follow_up_input_id, follow_up_requested,
-         answer_effects_pending, answer_recovery_after, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      [
-        'tenant-a',
-        'sess_p',
-        input.questionId,
-        'proceed?',
-        null,
-        'none',
-        input.askedByRun,
-        '[]',
-        // The CHECK requires status='answered' whenever effects are pending.
-        'answered',
-        '{"choice":"yes"}',
-        'human',
-        'user-owner',
-        ++clock,
-        input.followUpInputId ?? null,
-        1,
-        1,
-        clock + 60_000,
-        ++clock
-      ]
-    );
-  };
-
   const delegationInput = (
     overrides: Partial<CreateDelegationInput> = {}
   ): CreateDelegationInput => ({
@@ -133,30 +94,10 @@ describe('sqlite admission run port (A2 real ledger)', () => {
     ...overrides
   });
 
-  const questionFlags = async (questionId: string) => {
-    const row = (
-      await database.query(
-        `SELECT answer_effects_pending, follow_up_requested, answer_recovery_after,
-           follow_up_input_id FROM session_questions
-         WHERE tenant_id='tenant-a' AND session_id='sess_p' AND question_id=?`,
-        [questionId]
-      )
-    ).rows[0] as
-      | {
-          answer_effects_pending: number;
-          follow_up_requested: number;
-          answer_recovery_after: number | null;
-          follow_up_input_id: string | null;
-        }
-      | undefined;
-    return row ?? null;
-  };
-
   beforeEach(async () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-admission-port-'));
     database = await SqliteDatabase.open(join(directory, 'ledger.db'));
-    const sessions = new SqliteSessionStore(database, BINDING);
-    await sessions.initialize();
+    const sessions = await openSqliteSessionStore(database);
     await sessions.createSession({
       sessionId: 'sess_p',
       tenantId: 'tenant-a',
@@ -267,37 +208,5 @@ describe('sqlite admission run port (A2 real ledger)', () => {
       delegationInput({ delegationId: 'del_ap2', executionScope: 'cloud:tenant-a' })
     );
     expect(await port.hasOpenDelegations('tenant-a', 'sess_p')).toBe(false);
-  });
-
-  it('clears answer effects for the stopped runs and run-less questions only', async () => {
-    await seedQuestion({ questionId: 'q1', askedByRun: 'run_a' });
-    await seedQuestion({ questionId: 'q2', askedByRun: 'run_b' });
-    await seedQuestion({ questionId: 'q3', askedByRun: null });
-    await seedQuestion({ questionId: 'q4', askedByRun: 'run_a', followUpInputId: 'in_bound' });
-
-    await port.clearAnswerEffects('tenant-a', 'sess_p', ['run_a']);
-
-    const cleared = {
-      answer_effects_pending: 0,
-      follow_up_requested: 0,
-      answer_recovery_after: null as number | null
-    };
-    // Stopped run's question and the run-less question drop their effects.
-    const q1 = await questionFlags('q1');
-    expect(q1).toMatchObject(cleared);
-    expect(await questionFlags('q3')).toMatchObject(cleared);
-    // A run outside the stopped set keeps its pending follow-up (the PG
-    // 'session'-scope twin additionally clears these — documented delta; the
-    // recovery pass owns the straggler through answer_recovery_after).
-    expect(await questionFlags('q2')).toMatchObject({
-      answer_effects_pending: 1,
-      follow_up_requested: 1
-    });
-    // An already-bound follow-up input keeps its effects.
-    expect(await questionFlags('q4')).toMatchObject({
-      answer_effects_pending: 1,
-      follow_up_requested: 1,
-      follow_up_input_id: 'in_bound'
-    });
   });
 });

@@ -155,6 +155,10 @@ it('reloads sqlite template rows and pinned bytes', async () => {
   await first.close();
   const second = await SqliteDatabase.open(join(root, 'templates.sqlite'));
   const reopened = await sqliteOfficeTemplateCatalog(second, sqliteTemplateBlobs(second));
+  expect(saved.updatedAt).toEqual(expect.any(String));
+  expect(await reopened.list(person, { format: 'xlsx', source: 'personal' })).toMatchObject([
+    { templateId: saved.templateId, sizeBytes: 3, updatedAt: saved.updatedAt }
+  ]);
   const resolved = await reopened.resolve(person, { templateId: saved.templateId });
   expect(resolved.bytes).toEqual(new Uint8Array([9, 8, 7]));
   await second.close();

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteCredentialStore, credentialKey, type CredentialStore } from '@keeco/credentials';
+import { openSqliteCredentialStore, credentialKey, type CredentialStore } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   ExternalAppChannelCredentials,
@@ -49,11 +49,11 @@ async function fixture() {
   const open = async () => {
     const db = await SqliteDatabase.open(path);
     cleanup.push(() => db.close());
-    const credentials = await SqliteCredentialStore.open(db, box);
+    const credentials = await openSqliteCredentialStore(db, box);
     return { db, credentials };
   };
   let a = await open();
-  let b = { db: a.db, credentials: await SqliteCredentialStore.open(a.db, box) };
+  let b = { db: a.db, credentials: await openSqliteCredentialStore(a.db, box) };
   await a.db.query(
     'CREATE TABLE channel_test_authority (id TEXT PRIMARY KEY, binding TEXT NOT NULL, generation INTEGER NOT NULL, active INTEGER NOT NULL, app_partition TEXT NOT NULL)'
   );
@@ -92,8 +92,8 @@ async function fixture() {
       throw new Error('secret-authority-detail');
     return { generation: String(row.generation), appCredentialTenantId: String(row.app_partition) };
   };
-  const guard: ExternalAppChannelProvisionGuard = async (binding, _reader, task) => {
-    const snapshot = await authorize(binding, 'provision');
+  const guard: ExternalAppChannelProvisionGuard = async (binding, reader, task) => {
+    const snapshot = await authorize(binding, 'provision', reader);
     return a.db.withCommitGuard(
       [
         {
@@ -127,7 +127,7 @@ async function fixture() {
     async restart() {
       await a.db.close();
       a = await open();
-      b = { db: a.db, credentials: await SqliteCredentialStore.open(a.db, box) };
+      b = { db: a.db, credentials: await openSqliteCredentialStore(a.db, box) };
     },
     async revoke() {
       await b.db.query('UPDATE channel_test_authority SET active=0 WHERE id=?', [
@@ -331,15 +331,12 @@ it('keeps the SQLite authority predicate active through the actual provision com
   });
   // Revocation runs outside the provision's AsyncLocal commit-guard context.
   const revoked = signal.then(() => f.revoke());
-  const original = f.a.credentials.modifyRecord.bind(f.a.credentials);
-  vi.spyOn(f.a.credentials, 'modifyRecord').mockImplementation((tenant, key, mutate) =>
-    original(tenant, key, async (current, reader) => {
-      const next = await mutate(current, reader);
-      revoke();
-      await revoked;
-      return next;
-    })
-  );
+  const original = f.a.credentials.transactRecord.bind(f.a.credentials);
+  vi.spyOn(f.a.credentials, 'transactRecord').mockImplementation(async (tenant, key, work) => {
+    revoke();
+    await revoked;
+    return original(tenant, key, work);
+  });
   await expect(f.reader().provision(config(f.one.appId), null)).rejects.toMatchObject({
     code: 'channel_event_credentials'
   });

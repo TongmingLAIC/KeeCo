@@ -14,7 +14,7 @@ import {
   type WorkspaceSyncReport
 } from '@keeco/execution-plane';
 import {
-  PgProjectFiles,
+  pgProjectFiles,
   type ProjectActor,
   type ProjectGitIndexPort
 } from '@keeco/plugins/sessions';
@@ -310,7 +310,7 @@ testPg.each(
         expect(calls.at(-1)?.error?.code).toBe('connector_effect_unknown');
       }
       expect(JSON.stringify(calls)).not.toContain(token);
-      const files = new PgProjectFiles(world.pool);
+      const files = pgProjectFiles(world.pool);
       const file = await files.read(actor, projectId, 'main.txt');
       expect('text' in file && file.text).toBe('remote content\n');
       await worker.close();

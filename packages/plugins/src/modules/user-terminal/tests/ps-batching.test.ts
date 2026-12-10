@@ -71,7 +71,7 @@ vi.mock('node-pty', () => ({
 
 import { SqliteDatabase } from '@keeco/storage/local';
 import type { TerminalTarget } from '@keeco/contracts';
-import { SqliteLocalOwnerStore } from '@keeco/identity';
+import { openSqliteLocalOwnerStore } from '@keeco/identity';
 import { UserTerminalService } from '@keeco/plugins/user-terminal';
 
 describe('UserTerminalService process snapshot batching', () => {
@@ -97,7 +97,7 @@ describe('UserTerminalService process snapshot batching', () => {
     cleanups.push(() => db.close());
 
     const owner = await (
-      await SqliteLocalOwnerStore.open(db, {
+      await openSqliteLocalOwnerStore(db, {
         deviceName: 'Test',
         sessionTtlMs: 60_000,
         sealer: {

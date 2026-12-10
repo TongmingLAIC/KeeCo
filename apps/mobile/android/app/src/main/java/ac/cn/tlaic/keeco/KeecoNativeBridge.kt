@@ -77,7 +77,7 @@ import ac.cn.tlaic.keeco.trusted.TrustedWire
  *  - v1.6 (phase 5d enterprise) adds the account-connection operations the
  *    SHARED profile/device-authorization UI drives, all forwarded to the
  *    live trusted engine's account.connection.* entries (the SAME
- *    SqliteAccountConnections/SqliteDeviceTrustStore owners and the SAME
+ *    AccountConnections/SqliteDeviceTrustStore owners and the SAME
  *    shared device-authorization flow core the desktop registrar composes,
  *    serialized through the driver's account-connection coordination key):
  *    `account.connection.list`, `account.connection.authorization.start`
@@ -560,7 +560,7 @@ object KeecoNativeBridge {
  TrustedWire.write(payload)
  }
             "peer.command" -> {
-                val actions = setOf("interfaces", "sync-resources", "status", "prepare", "check-connection", "discovery-scan", "nearby-verify", "renew-certificate", "configure", "invite", "cancel-invite", "preview", "join", "sync", "decide", "revoke", "grant", "revoke-grant", "inspect", "sessions-list", "sessions-request")
+                val actions = setOf("interfaces", "sync-resources", "status", "prepare", "check-connection", "discovery-scan", "nearby-verify", "renew-certificate", "configure", "invite", "cancel-invite", "preview", "join", "sync", "decide", "revoke", "grant", "revoke-grant", "inspect", "sessions-list", "sessions-request", "resource-grants")
                 if (payload == null || payload.keys != setOf("action", "input") || payload["action"] !in actions || payload["input"] !is Map<*, *>) {
                     reply(failureResponse(key, "mobile_bridge_malformed_envelope")); return
                 }

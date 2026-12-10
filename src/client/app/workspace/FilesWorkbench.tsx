@@ -1,4 +1,5 @@
 import { FileCatalogClipboardProvider } from './FileCatalogClipboard';
+import { FileCatalogDragProvider } from './FileCatalogDrag';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { personalFileHref, useMaterialHistory } from './MaterialsNavigation';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -9,6 +10,7 @@ import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -20,9 +22,10 @@ import {
   FileOpenProvider,
   fileEntryKey
 } from '../../shared/pluginUI/fileNavigation';
-import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { apiQuery } from '@keeco/shared/api';
-import { FileNavigationRail } from '@keeco/components/advanced/fileExplorer/FileNavigationRail';
+import { FileSystemToolbarContext } from '@keeco/components/advanced/fileExplorer/FileSystemToolbarContext';
+import type { FileSection } from './materialSections';
 import type { FileEntry } from './FileEntries';
 import { WorkspaceTabs } from './WorkspaceTabs';
 import { FilePreviewFailure, FilePreviewTab } from './FilePreviewTab';
@@ -39,10 +42,10 @@ import '@keeco/plugins/projects/client/workspace/WorkspaceFiles.css';
 /** The Files application and conversation share the same tab host and file surfaces. */
 export function FilesWorkbench({
   children,
-  navigation
+  directoryTab
 }: {
   children: ReactNode;
-  navigation?: ReactNode;
+  directoryTab?: { id: FileSection; title: string } | undefined;
 }) {
   useInterfaceLanguage();
   const { user } = useAuth();
@@ -52,10 +55,34 @@ export function FilesWorkbench({
     undefined,
     false
   );
-  const { open, closeMany } = tabs;
+  const { open, closeMany, hide } = tabs;
   const guards = useWorkspaceGuards();
   const desktop = useDesktopWindow();
-  const compact = useCompactViewport();
+  const compact = useMobileForm();
+  const tabId = useId();
+  const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
+  const browseTab =
+    directoryTab && !compact
+      ? {
+          ...directoryTab,
+          tabId,
+          panelId: `${tabId}-panel`,
+          toolbar: (
+            <div
+              className="files-directory-toolbar"
+              data-pending={toolbar === null || undefined}
+              ref={setToolbar}
+            />
+          )
+        }
+      : undefined;
+  const directory = directoryTab?.id;
+  const previousDirectory = useRef(directory);
+  useLayoutEffect(() => {
+    if (directory === previousDirectory.current) return;
+    previousDirectory.current = directory;
+    hide();
+  }, [directory, hide]);
   const history = useMaterialHistory();
   const remember = history?.remember;
   const forget = history?.forget;
@@ -73,7 +100,8 @@ export function FilesWorkbench({
     }
     const { trigger, area, top } = origin.current;
     if (area?.isConnected) area.scrollTop = top;
-    if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+    if (trigger?.isConnected && !document.activeElement?.closest('[role="tablist"]'))
+      trigger.focus({ preventScroll: true });
     origin.current = null;
   }, [tabs.active, compact]);
   const openFile = useCallback(
@@ -233,78 +261,79 @@ export function FilesWorkbench({
               }
             }}
           >
-            <DocumentNavigationGuard active={tabs.tabs.length > 0} canLeave={guards.canLeave} />
-            <div
-              className={`files-workbench${navigation ? ' files-workbench-with-navigation' : ''}`}
-              onKeyDown={(event) => {
-                if (
-                  !compact &&
-                  (event.ctrlKey || event.metaKey) &&
-                  event.shiftKey &&
-                  event.key.toLowerCase() === 't' &&
-                  tabs.lastClosed
-                ) {
-                  event.preventDefault();
-                  reopen();
-                }
-              }}
-            >
-              {navigation && (
-                <FileNavigationRail
-                  key={`navigation:${user?.tenantId}:${user?.id}`}
-                  defaultCollapsed
-                >
-                  {navigation}
-                </FileNavigationRail>
-              )}
+            <FileCatalogDragProvider>
+              <DocumentNavigationGuard active={tabs.tabs.length > 0} canLeave={guards.canLeave} />
               <div
-                className="files-workbench-content"
-                key={`content:${user?.tenantId}:${user?.id}`}
+                className="files-workbench"
+                data-directory-tab={Boolean(browseTab)}
+                onKeyDown={(event) => {
+                  if (
+                    !compact &&
+                    (event.ctrlKey || event.metaKey) &&
+                    event.shiftKey &&
+                    event.key.toLowerCase() === 't' &&
+                    tabs.lastClosed
+                  ) {
+                    event.preventDefault();
+                    reopen();
+                  }
+                }}
               >
-                <EditorTabMenu
-                  disabled={compact || !tabs.lastClosed}
-                  trigger={['contextMenu']}
-                  menu={{
-                    items: tabs.lastClosed
-                      ? [
-                          {
-                            key: 'reopen',
-                            label: interfaceCopy('重新打开已关闭的标签页'),
-                            onClick: reopen
-                          }
-                        ]
-                      : []
-                  }}
+                <div
+                  className="files-workbench-content"
+                  key={`content:${user?.tenantId}:${user?.id}`}
                 >
-                  <div
-                    ref={browser}
-                    className="files-workbench-browser"
-                    hidden={!compact && Boolean(tabs.active)}
+                  <WorkspaceTabs
+                    {...tabs}
+                    directoryTab={browseTab}
+                    onSelect={tabs.select}
+                    onReorder={tabs.reorder}
+                    onReopen={tabs.lastClosed ? reopen : undefined}
+                    onClose={closeFile}
+                    onCloseMany={closeFiles}
+                    onOpen={tabs.hide}
+                    onHide={tabs.hide}
+                    hideLabel={interfaceCopy('返回文件列表')}
+                    documentPane={null}
+                    renderTab={renderFile}
+                  />
+                  <EditorTabMenu
+                    disabled={compact || !tabs.lastClosed}
+                    trigger={['contextMenu']}
+                    menu={{
+                      items: tabs.lastClosed
+                        ? [
+                            {
+                              key: 'reopen',
+                              label: interfaceCopy('重新打开已关闭的标签页'),
+                              onClick: reopen
+                            }
+                          ]
+                        : []
+                    }}
                   >
-                    <DesktopWindowContext.Provider
-                      value={
-                        desktop && tabs.active ? { ...desktop, titlebarElement: null } : desktop
-                      }
+                    <div
+                      ref={browser}
+                      className="files-workbench-browser"
+                      id={browseTab?.panelId}
+                      role={browseTab ? 'tabpanel' : undefined}
+                      aria-labelledby={browseTab?.tabId}
+                      hidden={!compact && Boolean(tabs.active)}
                     >
-                      {children}
-                    </DesktopWindowContext.Provider>
-                  </div>
-                </EditorTabMenu>
-                <WorkspaceTabs
-                  {...tabs}
-                  onSelect={tabs.select}
-                  onReorder={tabs.reorder}
-                  onReopen={tabs.lastClosed ? reopen : undefined}
-                  onClose={closeFile}
-                  onCloseMany={closeFiles}
-                  onOpen={tabs.hide}
-                  onHide={tabs.hide}
-                  hideLabel={interfaceCopy('返回文件列表')}
-                  documentPane={null}
-                  renderTab={renderFile}
-                />
+                      <DesktopWindowContext.Provider
+                        value={
+                          desktop && tabs.active ? { ...desktop, titlebarElement: null } : desktop
+                        }
+                      >
+                        <FileSystemToolbarContext.Provider value={browseTab ? toolbar : undefined}>
+                          {children}
+                        </FileSystemToolbarContext.Provider>
+                      </DesktopWindowContext.Provider>
+                    </div>
+                  </EditorTabMenu>
+                </div>
               </div>
-            </div>
+            </FileCatalogDragProvider>
           </FileBrowserNavigation.Provider>
         </FileOpenProvider>
       </FileCatalogClipboardProvider>

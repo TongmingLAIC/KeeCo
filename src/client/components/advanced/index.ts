@@ -245,8 +245,8 @@ export * from './SettingsTabs';
 export * from './KeyValueEditor';
 export * from './BrandingAssetCropUpload';
 
-export * from './AdminMetricCard';
-export * from './AdminPageHeader';
+export * from './MetricCard';
+export * from './DetailLayout';
 export * from './ModalFormLayout';
 export * from './ModelNativeCapabilitiesFields';
 
@@ -287,7 +287,14 @@ export {
 
 export { SocialAuthButton, VerificationCodeButton } from './AuthControls';
 
-export { PageHeader, ListToolbar, ListRow, SettingsSection, SettingsRow } from './PageSkeletons';
+export {
+  PageHeader,
+  PagePanel,
+  ListToolbar,
+  ListRow,
+  SettingsSection,
+  SettingsRow
+} from './PageSkeletons';
 
 export * from './ShellSettings';
 export * from './HostFeatureBoundary';

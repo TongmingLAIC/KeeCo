@@ -1,11 +1,12 @@
 import { effectiveApprovalMode } from '@keeco/agent-runtime';
+import { authorizeOfficeUse } from '@keeco/plugins/documents';
 import { meetingServiceFirstInputTools, meetingServiceToolScope } from '@keeco/plugins/meeting';
 import { readResourceIdentity } from '@keeco/identity';
-import { createMeetingContextReader, createPgMeetingStore } from '@keeco/plugins/meeting';
+import { createMeetingContextReader, createMeetingStore } from '@keeco/plugins/meeting';
 import { executionCapacity, ExecutionCapacityExceededError } from '@keeco/agent-runtime';
 import {
   createGenuiPlugin,
-  PgGenuiStore,
+  SqlGenuiStore,
   type GenuiSurfacePort
 } from '@keeco/plugins/interactions';
 import { createGenuiActionHandlers } from '@keeco/plugins/interactions';
@@ -16,23 +17,34 @@ import cordisManifest from '@keeco/cordis/package.json' with { type: 'json' };
 import loaderManifest from '@keeco/cordis-plugin-loader/package.json' with { type: 'json' };
 import type { ExecutionWorkerOptions } from '@keeco/execution-plane';
 import type { AppConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
-import { PgAutomationStore } from '@keeco/automation';
+import {
+  PgFairScheduler,
+  createPool,
+  postgresEngine,
+  postgresIsolatedEngine
+} from '@keeco/storage';
+import { automationRunNotifier, SqlAutomationStore } from '@keeco/automation';
+import { NotificationService, SqlNotificationStore } from '@keeco/plugins/notifications';
 import { composeExecutionWorker, runExecutionWorker } from '@keeco/execution-plane';
 import {
   AgentRunOrchestrator,
-  createPgRunToolApprovalPolicy,
+  CapabilityPermissions,
+  createRunToolApprovalPolicy,
+  sessionOwnershipPolicy,
   DocumentHostAttachments,
   HarnessBootstrap,
   QueuedRunClaimError,
   SessionAdvance,
   SessionTitleGeneration,
-  PgSessionModelMessages,
-  PgSessionArtifacts,
+  SessionModelMessages,
+  SessionArtifacts,
+  SqlSessionMessageEvidenceSource,
+  SqlOfficeCallEvidenceSource,
   recordSessionSkillAdoption,
   recordSessionDecisions,
   createSessionModelReceiptProjector,
   describeSessionSkills,
+  createSkillMetadataSource,
   SessionScheduler,
   archivedWorkerCapabilitySources,
   buildWorkerCapabilityRegistrations,
@@ -57,7 +69,8 @@ import {
 } from '@keeco/agent-runtime';
 import {
   PgSessionAdmission,
-  PgSessionStore,
+  pgSessionStore,
+  PgSessionDelegationStore,
   SessionDelegation,
   SessionDelegationPump,
   SessionFork,
@@ -65,7 +78,7 @@ import {
   SessionDelivery,
   createArtifactExportChannel,
   SessionResources,
-  PgSessionResourceStore,
+  SqlSessionResourceStore,
   createSessionCallProvenance,
   reconcileSessionDocumentVersions,
   SessionService,
@@ -75,20 +88,20 @@ import {
 import { boundCatalogRouteRegistration } from '@keeco/execution-plane';
 import {
   PgRunLedgerPort,
-  PgRunToolApprovalPort,
-  PgHumanDecisions,
-  createPgSessionPersistencePlugin
+  SqlRunToolApprovalPort,
+  HumanDecisions,
+  createSessionPersistencePlugin
 } from '@keeco/plugin-platform';
 import { boundRunModelOptions, catalogInvocationResolver } from '@keeco/execution-plane';
-import { PgSessionResourceAuthority } from '@keeco/execution-plane';
-import { createPgRateWindows } from '@keeco/quota';
+import { SessionResourceAuthority, SqlDocumentRevisionSource } from '@keeco/execution-plane';
+import { SqlBudgetReservations, createSqlRateWindows } from '@keeco/quota';
 import { RedisNamespace, connectRedis, createRateLimiter } from '@keeco/redis';
 import { join } from 'node:path';
 import type { ServiceObservation } from '@keeco/agent-runtime';
 import {
   ArtifactService,
   FsBlobStore,
-  PgArtifactMetaStore,
+  SqlArtifactMetaStore,
   S3ArtifactBlobStore
 } from '@keeco/artifacts';
 import {
@@ -97,7 +110,7 @@ import {
   officeRegistration,
   officeScopeBundle,
   openComposition,
-  PgCompositionPublicationStore,
+  SqlCompositionPublicationStore,
   assertUnpublishedComposition,
   compositionArtifactVerifier,
   executionCompositionScope,
@@ -264,7 +277,7 @@ export async function workerCommand(
   const officeProfile = resolveProfile([officeScopeBundle], host, config.composition.office);
   const beforePass: NonNullable<ExecutionWorkerOptions['beforePass']> = (pool) =>
     assertUnpublishedComposition(
-      new PgCompositionPublicationStore(pool),
+      new SqlCompositionPublicationStore(postgresEngine(pool, { detached: true })),
       executionCompositionScope(config.runtime.tenantId, config.runtime.workspaceId)
     );
   const composition = openComposition(context, profile.entries);
@@ -285,13 +298,25 @@ export async function workerCommand(
   const officeCompositions = new Set<Composition>();
   const mountAutomation: NonNullable<ExecutionWorkerOptions['mountAutomation']> = async (
     execution,
-    pool
+    pool,
+    review
   ) => {
+    const notify = automationRunNotifier(
+      new NotificationService(new SqlNotificationStore(postgresEngine(pool)))
+    );
     automationFibers.push(
       await composition.mount(
-        automationRegistration({ store: new PgAutomationStore(pool), execution, autoPoll: false })
+        automationRegistration({
+          store: new SqlAutomationStore(postgresEngine(pool)),
+          execution,
+          autoPoll: false,
+          async onRunSettled(settled) {
+            if (await review.allowNotification(settled)) await notify(settled);
+          }
+        })
       )
     );
+    automationFibers.push(await context.plugin(review.signals));
     return context.automation;
   };
   const mountOffice: NonNullable<ExecutionWorkerOptions['mountOffice']> = async (options) => {
@@ -348,7 +373,12 @@ export async function workerCommand(
   // Without a database there is nothing to attach: bridged runs then refuse
   // (F01.3) instead of silently losing session history.
   if (bootstrapPool)
-    harness.useSessionPersistence(createPgSessionPersistencePlugin({ pool: bootstrapPool }));
+    harness.useSessionPersistence(
+      createSessionPersistencePlugin({
+        engine: postgresEngine(bootstrapPool, { detached: true }),
+        ownership: 'mapping-lease'
+      })
+    );
   // Redis connection backing the published worker's rate windows;
   // owned here, closed after the harness and before the pool.
   let rateRedis: Awaited<ReturnType<typeof connectRedis>> | null = null;
@@ -419,10 +449,12 @@ export async function workerCommand(
   // P11/V94 (审批继续): durable bridged tool approvals — same pool gate as
   // the ledger. The bridge mounts the approval service on the generation, so
   // this worker's ask decisions persist and survive its restarts.
-  const workerToolApprovals = bootstrapPool ? new PgRunToolApprovalPort(bootstrapPool) : null;
+  const workerToolApprovals = bootstrapPool
+    ? new SqlRunToolApprovalPort(postgresEngine(bootstrapPool))
+    : null;
   const workerDecisionRuns = bootstrapPool ? new PgRunStore(bootstrapPool) : null;
   const workerDecisions = bootstrapPool
-    ? new PgHumanDecisions(bootstrapPool, workerDecisionRuns!)
+    ? new HumanDecisions(postgresEngine(bootstrapPool), workerDecisionRuns!, undefined, 'account')
     : null;
   if (workerDecisions) harness.registerDecisionProvider(workerDecisions.provider);
   const workerRunOrchestrator =
@@ -435,7 +467,7 @@ export async function workerCommand(
           bootstrap: harness,
           ledger: workerRunLedger,
           committedModel: createSessionModelReceiptProjector(
-            new PgSessionStore(bootstrapPool!),
+            pgSessionStore(bootstrapPool!),
             workerDecisionRuns!,
             workerRunLedger
           ),
@@ -443,16 +475,23 @@ export async function workerCommand(
           decisionIdle: async (agent, runId) => {
             await workerDecisions!.sync(agent);
             const run = await workerDecisionRuns!.getRun(runId);
-            if (run) await recordSessionDecisions(new PgSessionStore(bootstrapPool!), run, agent);
+            if (run) await recordSessionDecisions(pgSessionStore(bootstrapPool!), run, agent);
           },
           ...(workerToolApprovals
             ? {
                 approvals: {
                   port: workerToolApprovals,
-                  policy: createPgRunToolApprovalPolicy(
-                    bootstrapPool!,
-                    undefined,
-                    harness.capabilityCatalog.list
+                  policy: createRunToolApprovalPolicy(
+                    new PgRunStore(bootstrapPool!),
+                    sessionOwnershipPolicy({
+                      runs: new PgRunStore(bootstrapPool!),
+                      officeUse: (invocation) =>
+                        authorizeOfficeUse(
+                          postgresEngine(bootstrapPool!, { detached: true }),
+                          invocation
+                        )
+                    }),
+                    new CapabilityPermissions(bootstrapPool!, harness.capabilityCatalog.list)
                   )
                 }
               }
@@ -486,14 +525,18 @@ export async function workerCommand(
     // Session admission to a fully assembled peer instead of consuming input.
     if (!lane.resolveAgent) return;
     if (!workerSessionLanes) {
-      const store = new PgSessionStore(bootstrapPool);
+      const store = pgSessionStore(bootstrapPool);
+      const delegationStore = new PgSessionDelegationStore(bootstrapPool);
       const meetingContext = createMeetingContextReader({
         sessions: store,
-        store: createPgMeetingStore(bootstrapPool)
+        store: createMeetingStore(postgresEngine(bootstrapPool), { failAbandonedAnalysis: true })
       });
       const admission = new PgSessionAdmission(bootstrapPool);
       const runStore = new PgRunStore(bootstrapPool);
-      const attachmentMeta = new PgArtifactMetaStore(bootstrapPool);
+      const attachmentMeta = new SqlArtifactMetaStore(
+        postgresEngine(bootstrapPool),
+        postgresIsolatedEngine(bootstrapPool)
+      );
       const attachmentBlobs = config.artifacts?.s3
         ? new S3ArtifactBlobStore(config.artifacts.s3)
         : config.artifacts?.directory
@@ -509,8 +552,13 @@ export async function workerCommand(
         : null;
       const resources = new SessionResources({
         store,
-        resources: new PgSessionResourceStore(bootstrapPool),
-        authority: new PgSessionResourceAuthority(bootstrapPool, sessionArtifacts)
+        resources: new SqlSessionResourceStore(postgresEngine(bootstrapPool, { detached: true })),
+        authority: new SessionResourceAuthority({
+          documents: new SqlDocumentRevisionSource(
+            postgresEngine(bootstrapPool, { detached: true })
+          ),
+          artifacts: sessionArtifacts
+        })
       });
       const steerPort = createSessionSteerDelivery({
         getRun: (id) => runStore.getRun(id),
@@ -541,7 +589,11 @@ export async function workerCommand(
             : [];
         },
         steer: steerPort,
-        messages: new PgSessionModelMessages(bootstrapPool, workerRunLedger!, store),
+        messages: new SessionModelMessages(
+          new SqlSessionMessageEvidenceSource(postgresEngine(bootstrapPool, { detached: true })),
+          workerRunLedger!,
+          store
+        ),
         // T8 调试配额: same ledger-backed per-user bound as the API lane.
         ...(config.runtime.maxConcurrentDebugRuns !== null
           ? {
@@ -556,7 +608,10 @@ export async function workerCommand(
         ...(config.knowledge
           ? {
               knowledge: createSessionKnowledgePort(
-                createKnowledgeService(bootstrapPool, config.knowledge)
+                createKnowledgeService(
+                  postgresEngine(bootstrapPool, { detached: true }),
+                  config.knowledge
+                )
               )
             }
           : {}),
@@ -618,7 +673,7 @@ export async function workerCommand(
             tools: run.binding?.tools ?? [],
             pluginComposition: run.binding?.pluginComposition ?? [],
             skills: await describeSessionSkills(
-              bootstrapPool!,
+              createSkillMetadataSource(postgresEngine(bootstrapPool!, { detached: true })),
               tenantId,
               run.binding?.skills ?? []
             ),
@@ -771,7 +826,7 @@ export async function workerCommand(
         : null;
       const delegations = new SessionDelegation({
         store,
-        delegations: store,
+        delegations: delegationStore,
         sessions,
         execution: sessionExecutionPort,
         // G1 fan-out reads input records (recorded ceilings carry selections).
@@ -787,13 +842,25 @@ export async function workerCommand(
       const delivery = sessionArtifacts
         ? new SessionDelivery({
             store,
-            deliveries: new PgSessionResourceStore(bootstrapPool),
-            authority: new PgSessionResourceAuthority(bootstrapPool, sessionArtifacts),
+            deliveries: new SqlSessionResourceStore(
+              postgresEngine(bootstrapPool, { detached: true })
+            ),
+            authority: new SessionResourceAuthority({
+              documents: new SqlDocumentRevisionSource(
+                postgresEngine(bootstrapPool, { detached: true })
+              ),
+              artifacts: sessionArtifacts
+            }),
             channels: new Map([
               [
                 'export',
                 createArtifactExportChannel({
-                  authority: new PgSessionResourceAuthority(bootstrapPool, sessionArtifacts),
+                  authority: new SessionResourceAuthority({
+                    documents: new SqlDocumentRevisionSource(
+                      postgresEngine(bootstrapPool, { detached: true })
+                    ),
+                    artifacts: sessionArtifacts
+                  }),
                   artifacts: {
                     put: async (input) => {
                       const { record } = await sessionArtifacts.put(input);
@@ -816,7 +883,7 @@ export async function workerCommand(
           reconcileSessionDocumentVersions({ pool: bootstrapPool!, resources }),
         surfaces: context.genui.bindSession({
           store,
-          surfaces: new PgGenuiStore(bootstrapPool),
+          surfaces: new SqlGenuiStore(postgresEngine(bootstrapPool, { detached: true })),
           provenance: createSessionCallProvenance(bootstrapPool),
           handlers: createGenuiActionHandlers({
             sessions,
@@ -836,12 +903,17 @@ export async function workerCommand(
             store,
             goals: store,
             runs: runFactsPort,
-            artifacts: new PgSessionArtifacts(
-              bootstrapPool!,
+            artifacts: new SessionArtifacts(
               resources,
-              new PgSessionResourceAuthority(bootstrapPool!, sessionArtifacts)
+              new SessionResourceAuthority({
+                documents: new SqlDocumentRevisionSource(
+                  postgresEngine(bootstrapPool!, { detached: true })
+                ),
+                artifacts: sessionArtifacts
+              }),
+              new SqlOfficeCallEvidenceSource(postgresEngine(bootstrapPool!, { detached: true }))
             ),
-            delegations: store,
+            delegations: delegationStore,
             ...(steerPort ? { steer: steerPort } : {}),
             // WP09 §10.3 step 4: owner-scoped attachment reads for steer
             // 附图 — same ports as the run-request path above. Absent (no
@@ -882,7 +954,7 @@ export async function workerCommand(
         }),
         delegationPump: new SessionDelegationPump({
           delegations,
-          store,
+          store: delegationStore,
           workspaceId: config.runtime.workspaceId,
           onError: (sessionId, error) =>
             observeFailure('session_delegation_pump.converge_failed', sessionId, error)
@@ -1097,11 +1169,13 @@ export async function workerCommand(
                   })),
                   load: async () => skillDocuments!,
                   onApplied: async () =>
-                    recordSessionSkillAdoption(new PgSessionStore(bootstrapPool!), {
+                    recordSessionSkillAdoption(pgSessionStore(bootstrapPool!), {
                       tenantId: facts.tenant_id,
                       runId: run.id,
                       skills: await describeSessionSkills(
-                        bootstrapPool!,
+                        createSkillMetadataSource(
+                          postgresEngine(bootstrapPool!, { detached: true })
+                        ),
                         facts.tenant_id,
                         pinnedSkills
                       ),
@@ -1267,8 +1341,16 @@ export async function workerCommand(
       const blobStore = config.artifacts.s3
         ? new S3ArtifactBlobStore(config.artifacts.s3)
         : new FsBlobStore(config.artifacts.directory!);
-      const artifacts = new ArtifactService(new PgArtifactMetaStore(bootstrapPool), blobStore);
-      const publications = new PgCompositionPublicationStore(bootstrapPool);
+      const artifacts = new ArtifactService(
+        new SqlArtifactMetaStore(
+          postgresEngine(bootstrapPool),
+          postgresIsolatedEngine(bootstrapPool)
+        ),
+        blobStore
+      );
+      const publications = new SqlCompositionPublicationStore(
+        postgresEngine(bootstrapPool, { detached: true })
+      );
       const publishedProfile = await publications.get(publicationId);
       if (!publishedProfile) throw new Error('Unknown composition publication');
       // R07.4: recover the publication's MOUNTED code from its pinned
@@ -1313,15 +1395,19 @@ export async function workerCommand(
             connectTimeoutMs: config.redis.connectTimeoutMs
           })),
           Object.assign(createRateLimiter(rateRedis, new RedisNamespace(config.redis.keyPrefix)), {
-            scheduler: createPgRateWindows(bootstrapPool).scheduler!,
-            reservations: createPgRateWindows(bootstrapPool).reservations!
+            scheduler: new PgFairScheduler(bootstrapPool),
+            reservations: new SqlBudgetReservations(
+              postgresEngine(bootstrapPool, { detached: true })
+            )
           }))
-        : createPgRateWindows(bootstrapPool);
+        : createSqlRateWindows(
+            postgresEngine(bootstrapPool, { detached: true }),
+            new PgFairScheduler(bootstrapPool)
+          );
       const capabilityRegistrations = buildWorkerCapabilityRegistrations(
         {
           pool: bootstrapPool,
           config,
-          databaseConfig: config.database!,
           log: (message) => console.error(message),
           windows
         },

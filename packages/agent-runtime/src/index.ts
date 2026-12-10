@@ -14,8 +14,8 @@ export * from './store/port.js';
 export type { ModelInputTransition } from './model-input-recovery.js';
 export * from './store/memory.js';
 export * from './store/pg.js';
-export * from './store/session-authorization.js';
-export * from './store/pg-publications.js';
+export * from './store/session-ledger.js';
+export * from './store/sql-publications.js';
 export * from './execution/model.js';
 export * from './execution/model-origin.js';
 export * from './execution/tool-schema.js';
@@ -50,7 +50,7 @@ export * from './task-working-state.js';
 export * from './tool-evidence.js';
 export * from './task-continuation.js';
 export * from './working-checkpoint.js';
-export * from './store/working-checkpoint-pg.js';
+export * from './store/working-checkpoint-sql.js';
 export * from './context-evidence.js';
 export * from './context-history.js';
 export * from './model-input-size.js';
@@ -70,11 +70,6 @@ export { SqliteRunStore } from './store/sqlite.js';
 // implementation satisfies them; the nominal Node SqliteDatabase also does).
 export type { SqliteStoreDatabase, SqliteStoreSchemaDatabase } from './store/sqlite.js';
 export { RUN_STORE_SCHEMA_VERSION } from './store/sqlite-schema.js';
-export {
-  PgMirroringSessionLedgerQueries,
-  type SessionRunRevalidation,
-  type SqliteSessionLedgerQueries
-} from './store/sqlite-session-ledger.js';
 export { directExternalCapability } from './execution/direct-external.js';
 export { requiresLedgerDriver, routeBeforeHarness } from './execution/driver-routing.js';
 
@@ -82,6 +77,7 @@ export * from './remote-continuation.js';
 
 export { authorizeMeetingResearch } from './store/meeting-research-authorization.js';
 export { releasedRunSql, sentNowInputSql } from './store/queue-position.js';
+export { blockingQuestionSql } from './store/blocking-question.js';
 
 export type { BindRunConnectionInput, RunConnectionSelection } from './run-connection-binding.js';
 

@@ -1,8 +1,9 @@
 import { permissionControl } from '@keeco/plugins/permission-control';
 import { effectiveApprovalMode } from '@keeco/agent-runtime/portable';
 import { createHash } from 'node:crypto';
-import { SqliteRunToolApprovalPort } from '@keeco/plugin-platform';
-import type { RunRecord, RunStore, SqliteStoreDatabase } from '@keeco/agent-runtime';
+import { SqlRunToolApprovalPort } from '@keeco/plugin-platform';
+import type { RunRecord, RunStore } from '@keeco/agent-runtime';
+import { sqliteEngine, type SqliteDriverPort } from '@keeco/storage/driver';
 import type { ExternalFileApproval } from '@keeco/plugins/external-agents';
 
 /** Same durable approvals and decision API as native tools; no second UI/authority.
@@ -10,11 +11,11 @@ import type { ExternalFileApproval } from '@keeco/plugins/external-agents';
  * runtime session or a permission token. File asks are never remembered as rules.
  */
 export function createExternalResourceApproval(
-  database: SqliteStoreDatabase,
+  database: Pick<SqliteDriverPort, 'query' | 'transaction' | 'transact' | 'coordinate'>,
   runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>,
   policy: typeof permissionControl = permissionControl
 ) {
-  const port = new SqliteRunToolApprovalPort(database);
+  const port = new SqlRunToolApprovalPort(sqliteEngine(database));
   return async (
     run: RunRecord,
     request: {
@@ -100,7 +101,7 @@ export function createExternalResourceApproval(
 }
 
 export function createExternalFileApproval(
-  database: SqliteStoreDatabase,
+  database: Pick<SqliteDriverPort, 'query' | 'transaction' | 'transact' | 'coordinate'>,
   runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>,
   policy: typeof permissionControl = permissionControl
 ) {

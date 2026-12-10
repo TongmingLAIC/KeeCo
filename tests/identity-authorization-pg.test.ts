@@ -6,14 +6,14 @@ import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig, type DatabaseConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { migrateBaselineBefore, migrationFile } from './helpers/migration-baseline.js';
 import {
   IdentityAuthorizationService,
   InvalidRolesError,
-  PgIdentityAuditWriter,
-  PgIdentityTransactor,
-  PgRoleDirectoryStore,
+  SqlIdentityAuditWriter,
+  SqlIdentityTransactor,
+  SqlRoleDirectoryStore,
   RoleAdministrationError,
   type DirectoryTx,
   type IdentityAuditEntry,
@@ -30,8 +30,8 @@ import {
  * world (projection-only users, a tenants.memory row, a live session), then
  * applies the candidate docs/verification/P01b-schema.sql on top — proving
  * the migration story (preservation, backfill, isolation) — and finally
- * drives the real service stack (PgIdentityStore + PgRoleDirectoryStore +
- * PgIdentityTransactor + PgIdentityAuditWriter) through the review-round
+ * drives the real service stack (SqlIdentityStore + SqlRoleDirectoryStore +
+ * SqlIdentityTransactor + SqlIdentityAuditWriter) through the review-round
  * boundaries.
  *
  * Everything lives in a throwaway p01b_<hex> schema created for this run and
@@ -48,9 +48,9 @@ const FIXED_NOW = new Date('2026-09-19T00:00:00Z');
 interface World {
   pool: Pool;
   users: HistoricalIdentityStore;
-  directory: PgRoleDirectoryStore;
-  transactor: PgIdentityTransactor;
-  audit: PgIdentityAuditWriter;
+  directory: SqlRoleDirectoryStore;
+  transactor: SqlIdentityTransactor;
+  audit: SqlIdentityAuditWriter;
   service: IdentityAuthorizationService;
 }
 
@@ -173,9 +173,9 @@ describePg('P01b PostgreSQL authority rehearsal', () => {
       await pool.query(`UPDATE identity_tenants SET name = 'Suspended' WHERE id = 't-susp'`);
       await pool.query(`DELETE FROM identity_tenants WHERE id = 't-ghost'`);
 
-      const directory = new PgRoleDirectoryStore(pool);
-      const transactor = new PgIdentityTransactor(pool);
-      const audit = new PgIdentityAuditWriter();
+      const directory = new SqlRoleDirectoryStore(postgresEngine(pool, { detached: true }));
+      const transactor = new SqlIdentityTransactor(postgresEngine(pool, { detached: true }));
+      const audit = new SqlIdentityAuditWriter();
       const service = new IdentityAuthorizationService({
         users,
         directory,
@@ -435,14 +435,14 @@ describePg('P01b PostgreSQL authority rehearsal', () => {
       const badHandles = [
         ['undefined', undefined as unknown as DirectoryTx],
         ['null', null as unknown as DirectoryTx],
-        ['foreign', { directoryTx: 'identity-directory-tx' } as const]
+        ['foreign', { directoryTx: 'identity-directory-tx' } as unknown as DirectoryTx]
       ] as const;
       for (const [label, tx] of badHandles) {
         // Every mutating directory port rejects BEFORE any SQL runs — a
         // native TypeError here would disguise a mis-wired caller as a crash.
         await expect(
           world.directory.replaceUserRoles({ tenantId: TENANT, userId: 'target', roleIds: [], tx })
-        ).rejects.toThrow('transaction handle required by PgRoleDirectoryStore');
+        ).rejects.toThrow('transaction handle required by SqlRoleDirectoryStore');
         await expect(
           world.directory.defineTenantRole(
             {
@@ -454,7 +454,7 @@ describePg('P01b PostgreSQL authority rehearsal', () => {
             },
             tx
           )
-        ).rejects.toThrow('transaction handle required by PgRoleDirectoryStore');
+        ).rejects.toThrow('transaction handle required by SqlRoleDirectoryStore');
         await expect(
           world.directory.assignTenantRole(
             {
@@ -466,7 +466,7 @@ describePg('P01b PostgreSQL authority rehearsal', () => {
             },
             tx
           )
-        ).rejects.toThrow('transaction handle required by PgRoleDirectoryStore');
+        ).rejects.toThrow('transaction handle required by SqlRoleDirectoryStore');
       }
       // The audit writer constructs with NO pool and only rides transactions.
       const entry: IdentityAuditEntry = {
@@ -479,8 +479,8 @@ describePg('P01b PostgreSQL authority rehearsal', () => {
         at: FIXED_NOW.toISOString()
       };
       for (const [, tx] of badHandles) {
-        await expect(new PgIdentityAuditWriter().record(entry, tx)).rejects.toThrow(
-          'transaction handle required by PgIdentityAuditWriter'
+        await expect(new SqlIdentityAuditWriter().record(entry, tx)).rejects.toThrow(
+          'transaction handle required by SqlIdentityAuditWriter'
         );
       }
       expect(await boundCodes('target')).toEqual(['api_admin', 'member']);

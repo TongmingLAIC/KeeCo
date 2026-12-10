@@ -2,8 +2,9 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import Fastify from 'fastify';
 import { newEntityId } from '@keeco/ids';
+import { postgresEngine } from '@keeco/storage';
 import { ClientPortService, ControlChannel, ViewGateway } from '@keeco/interaction-view';
-import { LeaseManager, PgInteractionStore, ResourceManager } from '@keeco/interaction-runtime';
+import { LeaseManager, SqlInteractionStore, ResourceManager } from '@keeco/interaction-runtime';
 import type { SessionPrincipal } from '../../apps/api/src/session-auth.js';
 import { registerInteractionRoutes } from '../../apps/api/src/interaction-routes.js';
 import {
@@ -16,7 +17,7 @@ import { makeSpec, testScope } from './helpers/fixtures.js';
 
 /**
  * WP06 slice 2 — the PG leg of the route composition. app.ts selects
- * PgInteractionStore whenever a database is configured; this suite proves the
+ * SqlInteractionStore whenever a database is configured; this suite proves the
  * same selection against the real migration DDL in a throwaway schema: the
  * HTTP surface (takeover → controller token → action → resume) drives the
  * durable ledger, and a second independent pool sees the same rows — the
@@ -36,7 +37,7 @@ describeInteractionPg('WP06 api routes over the PG store', () => {
 
   beforeAll(async () => {
     db = await openInteractionPgDatabase();
-    const store = new PgInteractionStore(db.pool);
+    const store = new SqlInteractionStore(postgresEngine(db.pool, { detached: true }));
     const resources = new ResourceManager({ store, provider: new DeterministicProvider() });
     const provisioned = await resources.provision({
       scope: testScope(),
@@ -126,7 +127,9 @@ describeInteractionPg('WP06 api routes over the PG store', () => {
 
     // A second pool — the "second control process" — must observe the fence
     // the HTTP takeover raised: proof the route drove the durable ledger.
-    const observer = new PgInteractionStore(await db.secondPool());
+    const observer = new SqlInteractionStore(
+      postgresEngine(await db.secondPool(), { detached: true })
+    );
     const before = await observer.getResource(resourceId);
 
     const taken = await server.inject({

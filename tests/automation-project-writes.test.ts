@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { SqliteProjects } from '@keeco/plugins/sessions';
+import { SqlProjects } from '@keeco/plugins/sessions';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { accountWorld, accountCookie } from './helpers/account-world.js';
 import { isolatedHostKey } from './helpers/isolated-host-key.js';
@@ -157,10 +157,10 @@ it('reports a concurrent SQLite project update without committing the task or re
         schedule: { kind: 'daily', time: '09:00', timezone: 'UTC' },
         idempotencyKey: newEntityId()
       };
-      const original = SqliteProjects.prototype.accessGuard;
+      const original = SqlProjects.prototype.accessGuards;
       const fence = vi
-        .spyOn(SqliteProjects.prototype, 'accessGuard')
-        .mockImplementationOnce(async function (this: SqliteProjects, ...args) {
+        .spyOn(SqlProjects.prototype, 'accessGuards')
+        .mockImplementationOnce(async function (this: SqlProjects, ...args) {
           const guard = await original.apply(this, args);
           // A second request commits after the automation has captured the original revision.
           const edit = await post('/api/v1/projects/' + project.id + '/update', {

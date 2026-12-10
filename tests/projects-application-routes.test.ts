@@ -5,8 +5,11 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase, SqliteOwnerError } from '@keeco/storage';
-import { SqliteProjects, SqliteSessionStore, SqliteProjectFiles } from '@keeco/plugins/sessions';
-import { unavailableSessionRunPorts } from '@keeco/plugins/composition';
+import {
+  openSqliteProjects,
+  openSqliteProjectFiles,
+  openSqliteSessionStore
+} from '@keeco/plugins/sessions';
 import { registerProjectRoutes } from '../apps/api/src/projects.js';
 import {
   projectApplicationFailureOf,
@@ -18,10 +21,9 @@ async function world(afterSource?: (denied: Set<string>) => void) {
   const root = await mkdtemp(join(tmpdir(), 'keeco-project-policy-'));
   const db = await SqliteDatabase.open(join(root, 'test.db'));
   const owner = await ensureTestLocalOwner(db);
-  const sessions = new SqliteSessionStore(db, unavailableSessionRunPorts().binding);
-  await sessions.initialize();
-  const projects = await SqliteProjects.open(db);
-  const files = await SqliteProjectFiles.open(db);
+  const sessions = await openSqliteSessionStore(db);
+  const projects = await openSqliteProjects(db);
+  const files = await openSqliteProjectFiles(db);
   const actor = { tenantId: owner.tenantId, userId: owner.userId };
   const denied = new Set<string>();
   const app = Fastify();

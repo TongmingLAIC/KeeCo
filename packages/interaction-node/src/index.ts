@@ -8,7 +8,7 @@
 
 export * from './journal.js';
 export * from './handshake.js';
-export * from './store-pg.js';
+export * from './pairing-store.js';
 export * from './enterprise-devices.js';
 export * from './remote.js';
 export * from './reconcile.js';

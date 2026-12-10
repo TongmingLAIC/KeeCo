@@ -1,61 +1,48 @@
 import { ProviderHttpError } from './errors.js';
 import { asRecord } from './parse.js';
+import {
+  matchModelServiceRoute,
+  type ModelRouteWire
+} from '@keeco/contracts/omniroute/model-service-setup';
 
-const SOPHNET_CLAUDE_CHAT = new Set([
-  'claude-fable-5',
-  'claude-opus-4-6',
-  'claude-opus-4-7',
-  'claude-opus-4-8',
-  'claude-sonnet-4-6'
-]);
-
-const DEEPSEEK_THINKING_MODELS = new Set([
-  'deepseek-reasoner',
-  'deepseek-flash',
-  'deepseek-flash-1017',
-  'deepseek-v4-flash',
-  'deepseek-v4-flash-0731',
-  'deepseek-v4-pro',
-  'deepseek-v4-pro-0813'
-]);
-
-/** Compatible servers may use the same field for replay-only data. Trust the actual endpoint. */
-export function publishesChatReasoning(url: URL, model: string): boolean {
-  if (url.username || url.password) return false;
-  const id = model.toLowerCase();
-  const endpoint = url.origin + url.pathname;
-  if (endpoint === 'https://api.deepseek.com/v1/chat/completions')
-    return DEEPSEEK_THINKING_MODELS.has(id);
-  return (
-    (endpoint === 'https://api.sophnet.com/v1/chat/completions' ||
-      endpoint === 'https://www.sophnet.com/api/open-apis/v1/chat/completions') &&
-    DEEPSEEK_THINKING_MODELS.has(id.replace(/^sophnet\//, ''))
-  );
+/** Wire behaviour follows the server at the address the connection calls, as its registration declares it. */
+export function routeWire(
+  binding: { baseUrl?: string; tenantId?: string | undefined },
+  protocol: string
+): ModelRouteWire | undefined {
+  return binding.baseUrl
+    ? matchModelServiceRoute(binding.baseUrl, protocol, binding.tenantId)?.wire
+    : undefined;
 }
 
-/** Supplier-specific wire encoding, after protocol validation and model resolution.
- * Sophnet's Claude Chat shim accepts tools but drops OpenAI tool history. Its
- * content-block form preserves tool identity and results (live verified 2026-10-13).
- * Responses, parameters, model identity and usage remain supplier-owned.
+function declares(models: readonly string[] | undefined, model: string, wire: ModelRouteWire) {
+  const id =
+    wire.modelPrefix && model.startsWith(wire.modelPrefix)
+      ? model.slice(wire.modelPrefix.length)
+      : model;
+  return models?.some((declared) => declared.toLowerCase() === id.toLowerCase()) ?? false;
+}
+
+/** Compatible servers may use the same field for replay-only data; only a declared model publishes reasoning. */
+export function publishesChatReasoning(wire: ModelRouteWire | undefined, model: string): boolean {
+  return wire ? declares(wire.chatReasoningModels, model, wire) : false;
+}
+
+/** Whether the route retries this model once after a structured pre-stream parameter refusal. */
+export function retriesParameterRefusal(wire: ModelRouteWire | undefined, model: string) {
+  return wire ? declares(wire.retryParameterRefusalModels, model, wire) : false;
+}
+
+/** Declared supplier wire encoding, after protocol validation and model resolution.
+ * A chat shim that drops OpenAI tool history keeps tool identity and results in content blocks.
  */
 export function applyProviderRequestCompatibility(
-  binding: { baseUrl: string; model: string; protocol: string },
+  binding: { baseUrl: string; model: string; protocol: string; tenantId?: string | undefined },
   body: Record<string, unknown>
 ): Record<string, unknown> {
-  if (binding.protocol !== 'openai.chat' || !SOPHNET_CLAUDE_CHAT.has(binding.model)) return body;
-  const url = new URL(binding.baseUrl);
-  if (
-    url.protocol !== 'https:' ||
-    url.port ||
-    url.username ||
-    url.password ||
-    !(
-      (url.hostname === 'www.sophnet.com' &&
-        url.pathname.replace(/\/$/, '') === '/api/open-apis/v1') ||
-      (url.hostname === 'api.sophnet.com' && url.pathname.replace(/\/$/, '') === '/v1')
-    )
-  )
-    return body;
+  if (binding.protocol !== 'openai.chat') return body;
+  const wire = routeWire(binding, binding.protocol);
+  if (!wire || !declares(wire.contentBlockToolHistoryModels, binding.model, wire)) return body;
   if (!Array.isArray(body.messages)) return body;
   const messages = body.messages.map((value: unknown) => {
     const message = asRecord(value);

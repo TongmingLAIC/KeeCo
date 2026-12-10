@@ -3,32 +3,46 @@ import {
   ChartCanvas as SharedChartCanvas,
   type EChartsCoreOption
 } from '@keeco/components/advanced/ChartCanvas';
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { TreeRow } from '@keeco/components/basic/TreeRow';
-import { ProCard, StatisticCard } from '@keeco/components/advanced/ProControls';
 import {
   Alert,
   Button,
-  Col,
   Collapse,
-  Empty,
+  ContentState,
+  CopyableText,
+  DatePicker,
   Flex,
-  Grid,
-  Row,
+  IconButton,
+  Input,
+  Select,
   Space,
-  Spin,
-  Statistic,
-  Steps,
   Tag,
   Tabs,
   Timeline,
   Tooltip,
-  Typography
+  Typography,
+  UnifiedSearchInput
 } from '@keeco/components/basic';
-import type { ProColumns, ProFormInstance } from '@keeco/components/advanced/ProControls';
+import { DetailSection, DetailSummary, FieldGrid } from '@keeco/components/advanced/DetailLayout';
+import type { ProColumns } from '@keeco/components/advanced/ProControls';
+import { ListToolbar, PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
+import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
+import type { MobileBack } from '@keeco/components/mobile/MobileTopBar';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import type { Dayjs } from 'dayjs';
 import dayjs from 'dayjs';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Activity,
+  ChevronRight,
+  CircleCheck,
+  CircleDashed,
+  CircleX,
+  Coins,
+  Hash,
+  RefreshCw,
+  SlidersHorizontal,
+  Timer
+} from 'lucide-react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { rebaseAdminHref, useAdminRouteQuery } from '../../routing';
 import {
@@ -50,7 +64,6 @@ import {
   formatCacheTokenCaption,
   formatCostByCurrency,
   formatMillisecondsAsSeconds,
-  formatTokens,
   normalizeProtocolRouteProtocol,
   protocolRouteStrategyLabel,
   protocolRouteSummary,
@@ -68,11 +81,6 @@ import {
   type ProtocolRouteEdgeVerifyView
 } from '@keeco/components/advanced';
 import { ProPageContainer } from '@keeco/components/advanced';
-import {
-  DataProDescriptions,
-  DataProDetailHeader,
-  DataProSection
-} from '@keeco/components/advanced/DataProDetail';
 import { DataProTable } from '@keeco/components/advanced';
 import { useRemoteTableState, type RemoteTableState } from '@keeco/components';
 import { modelDetailPath } from './modelDetailNavigation';
@@ -106,13 +114,58 @@ interface SpanGanttRow {
   endMs: number;
   spanId: string;
   spanKey: string;
-  spanLabel: string;
-  statusTone: string;
 }
 
-interface GatewayTraceQueryFormValues extends GatewayTraceQueryForm {
-  range?: [Dayjs, Dayjs];
+type TraceTextFilters = Required<
+  Pick<GatewayTraceQueryForm, 'keyword' | 'agentId' | 'model' | 'gatewayRevision'>
+>;
+
+const EMPTY_TRACE_TEXT: TraceTextFilters = {
+  keyword: '',
+  agentId: '',
+  model: '',
+  gatewayRevision: ''
+};
+
+function traceTextKey(filters: Partial<TraceTextFilters>) {
+  return JSON.stringify([
+    filters.keyword?.trim() ?? '',
+    filters.agentId?.trim() ?? '',
+    filters.model?.trim() ?? '',
+    filters.gatewayRevision?.trim() ?? ''
+  ]);
 }
+
+function traceTextFilters(filters: Partial<TraceTextFilters>): TraceTextFilters {
+  return {
+    keyword: filters.keyword ?? '',
+    agentId: filters.agentId ?? '',
+    model: filters.model ?? '',
+    gatewayRevision: filters.gatewayRevision ?? ''
+  };
+}
+
+const traceStatusOptions = [
+  { label: '全部状态', value: 'all' },
+  { label: '成功', value: 'succeeded' },
+  { label: '失败', value: 'failed' }
+];
+
+const gatewayInstanceOptions = [
+  { label: '全部实例', value: 'all' },
+  { label: '网关 A', value: 'gateway-a' },
+  { label: '网关 B', value: 'gateway-b' },
+  { label: '控制面 API', value: 'api' }
+];
+
+const traceRangePresets: Array<{ label: string; value: () => [Dayjs, Dayjs] }> = [
+  { label: '近 1 小时', value: () => [dayjs().subtract(1, 'hour'), dayjs()] },
+  { label: '近 24 小时', value: () => [dayjs().subtract(24, 'hour'), dayjs()] },
+  { label: '近 7 天', value: () => [dayjs().subtract(7, 'day'), dayjs()] },
+  { label: '近 30 天', value: () => [dayjs().subtract(30, 'day'), dayjs()] }
+];
+
+const TRACE_PAGE_DESCRIPTION = '查看经模型网关发出的每次请求，按筛选条件统计成功率、耗时与用量。';
 
 export function buildGatewayTraceQueryParams(
   filters: GatewayTraceQueryForm,
@@ -144,13 +197,13 @@ export function buildGatewayTraceQueryParams(
 }
 
 export default function GatewayRequestTracesPage() {
-  const screens = Grid.useBreakpoint();
+  const mobile = useMobileForm();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const { tid: tenantId } = useAdminRouteQuery();
   const [searchParams, setSearchParams] = useSearchParams();
-  const queryFormRef = useRef<ProFormInstance<GatewayTraceQueryFormValues> | undefined>(undefined);
   const [tableState, setTableState] = useRemoteTableState({ defaultPageSize: 10 });
+  const moreFiltersId = useId();
   const urlState = useMemo(() => gatewayTraceStateFromSearch(searchParams), [searchParams]);
   const traceFilters = useMemo(
     () => withDefaultGatewayTraceRange(urlState.filters),
@@ -187,196 +240,110 @@ export default function GatewayRequestTracesPage() {
     setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams, traceFilters.from, traceFilters.to]);
 
+  // Text filters apply after a pause in typing; a URL change from elsewhere (back, clear) replaces the draft.
+  const urlTextKey = traceTextKey(traceFilters);
+  const [textDraft, setTextDraft] = useState(() => traceTextFilters(traceFilters));
+  const [seenTextKey, setSeenTextKey] = useState(urlTextKey);
+  const [appliedTextKey, setAppliedTextKey] = useState(urlTextKey);
+  if (seenTextKey !== urlTextKey) {
+    setSeenTextKey(urlTextKey);
+    if (urlTextKey !== appliedTextKey) {
+      setAppliedTextKey(urlTextKey);
+      setTextDraft(traceTextFilters(traceFilters));
+    }
+  }
+
+  const applyFilters = useCallback(
+    (patch: Partial<GatewayTraceQueryForm>) => {
+      const filters = withDefaultGatewayTraceRange({ ...traceFilters, ...patch });
+      setAppliedTextKey(traceTextKey(filters));
+      const next = gatewayTraceSearchParams({ filters });
+      if (tenantId) next.set('tid', tenantId);
+      if (gatewayTraceSearchEquals(next, searchParams)) return;
+      setSearchParams(next, { replace: true });
+    },
+    [searchParams, setSearchParams, tenantId, traceFilters]
+  );
+
+  const draftTextKey = traceTextKey(textDraft);
   useEffect(() => {
-    queryFormRef.current?.setFieldsValue({
+    if (draftTextKey === urlTextKey) return;
+    const timer = window.setTimeout(() => applyFilters(textDraft), 300);
+    return () => window.clearTimeout(timer);
+  }, [applyFilters, draftTextKey, textDraft, urlTextKey]);
+
+  const hiddenFilterCount =
+    [traceFilters.agentId, traceFilters.model, traceFilters.gatewayRevision].filter((value) =>
+      value?.trim()
+    ).length + (traceFilters.gatewayInstance !== 'all' ? 1 : 0);
+  const filtersActive =
+    hiddenFilterCount > 0 ||
+    Boolean(traceFilters.keyword?.trim()) ||
+    traceFilters.status !== 'all' ||
+    traceFilters.callerType !== 'all';
+  const [moreOpen, setMoreOpen] = useState(hiddenFilterCount > 0);
+
+  const clearFilters = () => {
+    setTextDraft(EMPTY_TRACE_TEXT);
+    applyFilters({
       ...DEFAULT_GATEWAY_TRACE_FILTERS,
-      ...traceFilters,
-      range:
-        traceFilters.from && traceFilters.to
-          ? ([dayjs(traceFilters.from), dayjs(traceFilters.to)] as [Dayjs, Dayjs])
-          : undefined
+      model: undefined,
+      from: traceFilters.from,
+      to: traceFilters.to
     });
-  }, [traceFilters]);
-
-  const syncUrl = (filters: GatewayTraceQueryForm) => {
-    const next = gatewayTraceSearchParams({ filters });
-    if (tenantId) next.set('tid', tenantId);
-    if (gatewayTraceSearchEquals(next, searchParams)) return;
-    setSearchParams(next, { replace: true });
   };
 
+  const applyRange = (range: [Dayjs, Dayjs]) =>
+    applyFilters({ from: range[0].toISOString(), to: range[1].toISOString() });
+
+  const refresh = () => {
+    void requestTracesQuery.refetch();
+    void statisticsQuery.refetch();
+  };
+
+  const detailHref = (requestId: string) =>
+    rebaseAdminHref(traceDetailPath(tenantId, requestId), pathname);
+  const detailState = { traceListSearch: searchParams.toString() };
   const openTraceDetail = (requestId: string) => {
-    navigate(rebaseAdminHref(traceDetailPath(tenantId, requestId), pathname), {
-      state: { traceListSearch: searchParams.toString() }
-    });
-  };
-
-  const handleTraceQuery = (values: GatewayTraceQueryFormValues) => {
-    const nextFilters = withDefaultGatewayTraceRange({
-      keyword: values.keyword?.trim() ?? '',
-      agentId: values.agentId?.trim() ?? '',
-      model: values.model?.trim(),
-      gatewayRevision: values.gatewayRevision?.trim() ?? '',
-      gatewayInstance: values.gatewayInstance ?? 'all',
-      status: values.status ?? 'all',
-      callerType: values.callerType ?? 'all',
-      from: values.range?.[0] ? dayjs(values.range[0]).toISOString() : undefined,
-      to: values.range?.[1] ? dayjs(values.range[1]).toISOString() : undefined
-    });
-    setTableState({ page: 1 });
-    syncUrl(nextFilters);
-  };
-
-  const resetTraceQuery = () => {
-    const nextFilters = withDefaultGatewayTraceRange(DEFAULT_GATEWAY_TRACE_FILTERS);
-    queryFormRef.current?.setFieldsValue({
-      ...nextFilters,
-      range: [dayjs(nextFilters.from), dayjs(nextFilters.to)] as [Dayjs, Dayjs]
-    });
-    setTableState({ page: 1 });
-    syncUrl(nextFilters);
+    navigate(detailHref(requestId), { state: detailState });
   };
 
   const traceColumns: ProColumns<GatewayRequestTrace>[] = [
     {
-      title: '关键词',
-      dataIndex: 'keyword',
-      key: 'keyword',
-      hideInTable: true,
-      order: 7,
-      fieldProps: {
-        allowClear: true,
-        placeholder: '请求 ID / 智能体 / 模型'
-      }
-    },
-    {
-      title: '时间范围',
-      dataIndex: 'range',
-      key: 'range',
-      valueType: 'dateTimeRange',
-      hideInTable: true,
-      order: 0,
-      fieldProps: {
-        showTime: true
-      }
+      title: '时间',
+      key: 'time',
+      width: 156,
+      render: (_value, record) => (
+        <TimeCell trace={record} to={detailHref(record.requestId)} state={detailState} />
+      )
     },
     {
       title: '调用方',
-      dataIndex: 'callerType',
-      key: 'callerType',
-      valueType: 'select',
-      order: 5,
-      width: 180,
-      fieldProps: {
-        options: callerTypeOptions,
-        allowClear: false
-      },
+      key: 'caller',
       render: (_value, record) => <CallerCell trace={record} />
-    },
-    {
-      title: 'Agent ID',
-      dataIndex: 'agentId',
-      key: 'agentId',
-      hideInTable: true,
-      order: 4,
-      fieldProps: {
-        allowClear: true,
-        placeholder: 'agent id，例如 coding-api'
-      }
-    },
-    {
-      title: '模型标识',
-      dataIndex: 'model',
-      key: 'model',
-      hideInTable: true,
-      fieldProps: { allowClear: true }
-    },
-    {
-      title: '网关版本',
-      dataIndex: 'gatewayRevision',
-      key: 'gatewayRevisionSearch',
-      hideInTable: true,
-      order: 3,
-      fieldProps: {
-        allowClear: true,
-        placeholder: '例如 89c09c12d3f8'
-      }
-    },
-    {
-      title: '服务实例',
-      dataIndex: 'gatewayInstance',
-      key: 'gatewayInstance',
-      valueType: 'select',
-      hideInTable: true,
-      order: 2,
-      fieldProps: {
-        options: [
-          { label: '全部实例', value: 'all' },
-          { label: '网关 A', value: 'gateway-a' },
-          { label: '网关 B', value: 'gateway-b' },
-          { label: '控制面 API', value: 'api' }
-        ],
-        allowClear: false
-      }
-    },
-    {
-      title: '状态',
-      dataIndex: 'status',
-      key: 'statusFilter',
-      valueType: 'select',
-      hideInTable: true,
-      order: 1,
-      fieldProps: {
-        options: [
-          { label: '全部状态', value: 'all' },
-          { label: '成功', value: 'succeeded' },
-          { label: '失败', value: 'failed' }
-        ],
-        allowClear: false
-      }
-    },
-    {
-      title: '请求',
-      key: 'request',
-      search: false,
-      width: 220,
-      render: (_value, record) => <RequestCell trace={record} />
     },
     {
       title: '用户',
       key: 'user',
-      search: false,
-      width: 160,
+      width: 128,
       responsive: ['md'],
       render: (_value, record) => <UserCell trace={record} />
     },
     {
       title: '模型',
-      key: 'modelCell',
-      search: false,
-      width: 200,
-      responsive: ['md'],
+      key: 'model',
       render: (_value, record) => <ModelCell trace={record} />
-    },
-    {
-      title: '网关',
-      key: 'gatewayRuntime',
-      search: false,
-      width: 140,
-      render: (_value, record) => <GatewayRuntimeCell trace={record} />
     },
     {
       title: '状态',
       key: 'result',
-      search: false,
-      width: 120,
+      width: 136,
       render: (_value, record) => <StatusCell trace={record} />
     },
     {
       title: 'Token',
       key: 'tokens',
-      search: false,
-      width: 140,
+      width: 92,
       align: 'right',
       responsive: ['md'],
       render: (_value, record) => <TokenUsageCell trace={record} />
@@ -384,140 +351,251 @@ export default function GatewayRequestTracesPage() {
     {
       title: '费用',
       key: 'cost',
-      search: false,
-      width: 100,
+      width: 92,
       align: 'right',
       responsive: ['md'],
       render: (_value, record) => (
-        <Text>{formatTraceCost(record.costCents, record.costCurrency)}</Text>
-      )
-    },
-    {
-      title: '操作',
-      key: 'actions',
-      valueType: 'option',
-      search: false,
-      fixed: screens.lg ? 'right' : undefined,
-      width: 72,
-      render: (_value, record) => (
-        <Button
-          type="link"
-          size="small"
-          aria-label="查看请求"
-          onClick={(event) => {
-            event.stopPropagation();
-            openTraceDetail(record.requestId);
-          }}
-        >
-          详情
-        </Button>
+        <CostValue costCents={record.costCents} currency={record.costCurrency} />
       )
     }
   ];
 
+  const header = (
+    <PageHeader
+      title="模型请求"
+      description={TRACE_PAGE_DESCRIPTION}
+      actions={
+        <Button
+          icon={<RefreshCw size={16} aria-hidden />}
+          loading={requestTracesQuery.isFetching || statisticsQuery.isFetching}
+          onClick={refresh}
+        >
+          刷新
+        </Button>
+      }
+    />
+  );
+
   if ([requestTracesQuery.error, statisticsQuery.error].some((error) => error?.status === 403)) {
     return (
       <ProPageContainer surface="admin" className="gateway-request-page">
-        <Alert
-          type="error"
-          showIcon
-          title="没有查看企业模型请求的权限"
-          action={
-            <Button
-              size="small"
-              onClick={() => {
-                void requestTracesQuery.refetch();
-                void statisticsQuery.refetch();
-              }}
-            >
-              重试
-            </Button>
-          }
-        />
+        <div className="gateway-request-stack">
+          {header}
+          <PagePanel>
+            <ContentState
+              tone="warning"
+              title="没有查看企业模型请求的权限"
+              description="需要企业用量查看权限，请联系企业管理员开通后重试。"
+              actions={<Button onClick={refresh}>重试</Button>}
+            />
+          </PagePanel>
+        </div>
       </ProPageContainer>
     );
   }
 
+  const moreFilters = (
+    <>
+      <Input
+        allowClear
+        className="gateway-request-filter-text"
+        aria-label="Agent ID"
+        placeholder="Agent ID，例如 coding-api"
+        value={textDraft.agentId}
+        onChange={(event) =>
+          setTextDraft((current) => ({ ...current, agentId: event.target.value }))
+        }
+      />
+      <Input
+        allowClear
+        className="gateway-request-filter-text"
+        aria-label="模型标识"
+        placeholder="模型标识"
+        value={textDraft.model}
+        onChange={(event) => setTextDraft((current) => ({ ...current, model: event.target.value }))}
+      />
+      <Input
+        allowClear
+        className="gateway-request-filter-text"
+        aria-label="网关版本"
+        placeholder="网关版本，例如 89c09c12d3f8"
+        value={textDraft.gatewayRevision}
+        onChange={(event) =>
+          setTextDraft((current) => ({ ...current, gatewayRevision: event.target.value }))
+        }
+      />
+      <Select
+        className="gateway-request-filter-select"
+        aria-label="服务实例"
+        value={traceFilters.gatewayInstance}
+        options={gatewayInstanceOptions}
+        onChange={(gatewayInstance: GatewayTraceQueryForm['gatewayInstance']) =>
+          applyFilters({ gatewayInstance })
+        }
+      />
+    </>
+  );
+
   return (
     <ProPageContainer surface="admin" className="gateway-request-page">
-      {statisticsQuery.error ? (
-        <Alert
-          className="gateway-trace-stats-error"
-          type="error"
-          showIcon
-          title="统计数据加载失败"
-          action={
-            <Button size="small" onClick={() => void statisticsQuery.refetch()}>
-              重试
-            </Button>
-          }
+      <div className="gateway-request-stack">
+        {header}
+        <TraceStatisticsSummary
+          statistics={statistics}
+          loading={statisticsQuery.isLoading}
+          failed={Boolean(statisticsQuery.error)}
+          onRetry={() => void statisticsQuery.refetch()}
         />
-      ) : null}
-      <TraceStatisticsSummary statistics={statistics} loading={statisticsQuery.isLoading} />
-      <DataProTable<GatewayRequestTrace, GatewayTraceQueryFormValues>
-        rowKey="requestId"
-        className="gateway-request-table"
-        columns={traceColumns}
-        dataSource={traces}
-        loading={requestTracesQuery.isLoading}
-        listTitle="请求列表"
-        total={totalTraces}
-        totalUnit="条"
-        columnsStateKey="tenant-gateway-request-traces-protable-v2"
-        loadError={
-          requestTracesQuery.error
-            ? {
-                message: '请求列表加载失败',
-                onRetry: () => {
-                  void requestTracesQuery.refetch();
-                }
+        <PagePanel
+          title="请求列表"
+          flush
+          className="gateway-request-list"
+          extra={
+            requestTracesQuery.data ? (
+              <Text type="secondary">共 {totalTraces.toLocaleString(interfaceLocale())} 条</Text>
+            ) : undefined
+          }
+        >
+          <ListToolbar className="gateway-request-filters">
+            <UnifiedSearchInput
+              className="gateway-request-search"
+              aria-label="搜索请求"
+              placeholder="请求 ID、Trace ID、智能体或模型"
+              value={textDraft.keyword}
+              onChange={(keyword) => setTextDraft((current) => ({ ...current, keyword }))}
+            />
+            <Select
+              className="gateway-request-filter-select"
+              aria-label="状态"
+              value={traceFilters.status}
+              options={traceStatusOptions}
+              onChange={(status: GatewayTraceQueryForm['status']) => applyFilters({ status })}
+            />
+            <Select
+              className="gateway-request-filter-select"
+              aria-label="调用方"
+              value={traceFilters.callerType}
+              options={callerTypeOptions}
+              onChange={(callerType: GatewayTraceQueryForm['callerType']) =>
+                applyFilters({ callerType })
               }
-            : null
-        }
-        formRef={queryFormRef}
-        form={{
-          initialValues: {
-            ...DEFAULT_GATEWAY_TRACE_FILTERS,
-            ...traceFilters,
-            range:
-              traceFilters.from && traceFilters.to
-                ? ([dayjs(traceFilters.from), dayjs(traceFilters.to)] as [Dayjs, Dayjs])
-                : undefined
-          }
-        }}
-        onSubmit={handleTraceQuery}
-        onReset={resetTraceQuery}
-        options={{
-          reload: () => {
-            void requestTracesQuery.refetch();
-            void statisticsQuery.refetch();
-          }
-        }}
-        pagination={{
-          current: requestTracesQuery.data?.pagination?.current ?? tableState.page,
-          pageSize: requestTracesQuery.data?.pagination?.pageSize ?? tableState.pageSize,
-          total: totalTraces,
-          showSizeChanger: false
-        }}
-        onChange={(pagination) => {
-          setTableState({
-            page: pagination.current ?? tableState.page,
-            pageSize: pagination.pageSize ?? tableState.pageSize
-          });
-        }}
-        onRow={(record) => ({
-          onClick: () => openTraceDetail(record.requestId),
-          style: { cursor: 'pointer' }
-        })}
-        locale={{
-          emptyText: '暂无网关请求记录，请调整筛选条件或稍后刷新'
-        }}
-      />
-      <TraceStatisticsCharts
-        statistics={statistics}
-        loading={statisticsQuery.isLoading}
-        error={Boolean(statisticsQuery.error)}
-      />
+            />
+            <DatePicker.RangePicker
+              className="gateway-request-range"
+              aria-label="时间范围"
+              showTime={{ format: 'HH:mm' }}
+              format="YYYY-MM-DD HH:mm"
+              allowClear={false}
+              presets={traceRangePresets}
+              value={
+                traceFilters.from && traceFilters.to
+                  ? [dayjs(traceFilters.from), dayjs(traceFilters.to)]
+                  : null
+              }
+              onChange={(range) => {
+                if (range?.[0] && range[1]) applyRange([range[0], range[1]]);
+              }}
+            />
+            {mobile ? (
+              moreFilters
+            ) : (
+              <Button
+                icon={<SlidersHorizontal size={16} aria-hidden />}
+                aria-expanded={moreOpen}
+                aria-controls={moreFiltersId}
+                onClick={() => setMoreOpen((open) => !open)}
+              >
+                {hiddenFilterCount > 0 ? `更多筛选 · ${hiddenFilterCount}` : '更多筛选'}
+              </Button>
+            )}
+            {filtersActive && (
+              <Button type="text" onClick={clearFilters}>
+                清除筛选
+              </Button>
+            )}
+          </ListToolbar>
+          {!mobile && moreOpen && (
+            <div
+              id={moreFiltersId}
+              role="group"
+              aria-label="更多筛选"
+              className="gateway-request-more-filters"
+            >
+              {moreFilters}
+            </div>
+          )}
+          <DataProTable<GatewayRequestTrace>
+            rowKey="requestId"
+            className="gateway-request-table"
+            columns={traceColumns}
+            dataSource={traces}
+            tableLayout="fixed"
+            scroll={{ x: undefined }}
+            loading={requestTracesQuery.isLoading}
+            cardBordered={false}
+            search={false}
+            options={false}
+            toolBarRender={false}
+            loadError={
+              requestTracesQuery.error
+                ? {
+                    message: '请求列表加载失败',
+                    onRetry: () => {
+                      void requestTracesQuery.refetch();
+                    }
+                  }
+                : null
+            }
+            pagination={{
+              current: requestTracesQuery.data?.pagination?.current ?? tableState.page,
+              pageSize: requestTracesQuery.data?.pagination?.pageSize ?? tableState.pageSize,
+              total: totalTraces,
+              showSizeChanger: false
+            }}
+            onChange={(pagination) => {
+              setTableState({
+                page: pagination.current ?? tableState.page,
+                pageSize: pagination.pageSize ?? tableState.pageSize
+              });
+            }}
+            onRow={(record) => ({
+              onClick: (event) => {
+                if ((event.target as Element).closest('a, button, input, [role="button"]')) return;
+                openTraceDetail(record.requestId);
+              },
+              className: 'gateway-request-row'
+            })}
+            locale={{
+              emptyText:
+                requestTracesQuery.error || requestTracesQuery.isLoading ? (
+                  ''
+                ) : filtersActive ? (
+                  <ContentState
+                    title="没有符合条件的请求"
+                    description="调整搜索词或筛选条件后再试。"
+                    actions={<Button onClick={clearFilters}>清除筛选</Button>}
+                  />
+                ) : (
+                  <ContentState
+                    title="所选时间范围内没有请求"
+                    description="模型网关收到请求后会记录在这里。"
+                    actions={
+                      <Button onClick={() => applyRange(traceRangePresets[3].value())}>
+                        查看近 30 天
+                      </Button>
+                    }
+                  />
+                )
+            }}
+          />
+        </PagePanel>
+        <TraceStatisticsCharts
+          statistics={statistics}
+          loading={statisticsQuery.isLoading}
+          error={Boolean(statisticsQuery.error)}
+          onRetry={() => void statisticsQuery.refetch()}
+        />
+      </div>
     </ProPageContainer>
   );
 }
@@ -526,6 +604,8 @@ export function TraceDetail({
   fromMonitor = false,
   tenantId,
   trace,
+  back,
+  actions,
   selectedSpanId,
   onSelectSpan,
   onOpenSpan
@@ -533,77 +613,59 @@ export function TraceDetail({
   fromMonitor?: boolean;
   tenantId: string;
   trace: GatewayRequestTrace;
+  back?: MobileBack;
+  actions?: ReactNode;
   selectedSpanId?: string;
   onSelectSpan?: (spanId: string) => void;
   onOpenSpan?: (spanId: string) => void;
 }) {
+  const location = useLocation();
   const request = recordFromSnapshot(trace.requestSnapshot);
   const response = recordFromSnapshot(trace.responseSnapshot);
-  const cache = resolveCacheTokenBuckets(trace);
   const user = userIdentity(trace);
-  const spanCount = trace.spans?.length || trace.stageEvents?.length || 0;
-  const requestItems = hasMeaningfulSnapshot(trace.requestSnapshot)
-    ? protocolRequestItems(request, trace)
-    : [];
-  const responseItems = hasMeaningfulSnapshot(trace.responseSnapshot)
-    ? protocolResponseItems(response, trace)
-    : [];
   const agentContextItems = agentContextSummaryItems(trace, request);
   const firstChunkLatency = millisecondsSummary(
     snapshotField(response, 'firstChunkLatencyMs', 'first_chunk_latency_ms')
   );
   const error = traceErrorPresentation(trace.errorReason, trace.errorMessage);
   const modelConfigPath = failedTraceModelConfigPath(tenantId, trace);
+  const spanCount = trace.spans?.length ?? 0;
 
   const chain = (
-    <DataProSection
-      title="Trace"
-      className="gateway-trace-section"
-      extra={spanCount ? <Text type="secondary">{spanCount} Span</Text> : undefined}
-    >
-      {trace.spans?.length ? (
-        <>
-          {trace.stageEvents?.length ? (
-            <ProCard className="gateway-trace-stage-chain" variant="borderless" size="small">
-              <TraceStageChain stages={trace.stageEvents} />
-            </ProCard>
-          ) : null}
-          <SpanGantt
-            spans={trace.spans}
-            selectedSpanId={selectedSpanId}
-            onSelectSpan={onSelectSpan}
-            onOpenSpan={onOpenSpan}
-          />
-        </>
-      ) : trace.stageEvents?.length ? (
-        <StageTimeline stages={trace.stageEvents} />
-      ) : (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="历史记录未采集阶段与 Span 数据" />
-      )}
-    </DataProSection>
+    <TraceChain
+      trace={trace}
+      selectedSpanId={selectedSpanId}
+      onSelectSpan={onSelectSpan}
+      onOpenSpan={onOpenSpan}
+    />
   );
+
   return (
-    <>
-      <DataProDetailHeader
-        className="gateway-trace-detail-header"
-        title={
-          <Text strong copyable={{ text: trace.requestId }}>
-            {shortId(trace.requestId)}
-          </Text>
-        }
+    <div className="gateway-trace-detail">
+      <PageHeader
+        back={back}
+        mobileTitle="content"
+        title={traceTitle(trace)}
         meta={
           <>
-            <Tag color={traceStatusColor(trace)} variant="filled">
-              {traceStatusLabel(trace)} {trace.statusCode || ''}
-            </Tag>
-            <Tag variant="filled">{trace.streaming ? '流式' : '普通'}</Tag>
-            <Text type="secondary">{trace.platformModel || '—'}</Text>
-            {modelConfigPath ? (
-              <Link to={modelConfigPath} className="gateway-trace-model-config-link">
-                打开模型配置
-              </Link>
-            ) : null}
+            <TraceStatusTags trace={trace} />
+            <span className="gateway-trace-identity">
+              请求 ID
+              <CopyableText className="gateway-trace-id" value={trace.requestId}>
+                {shortId(trace.requestId)}
+              </CopyableText>
+            </span>
           </>
+        }
+        actions={
+          modelConfigPath || actions ? (
+            <>
+              {actions}
+              {modelConfigPath ? (
+                <Link to={rebaseAdminHref(modelConfigPath, location.pathname)}>打开模型配置</Link>
+              ) : null}
+            </>
+          ) : undefined
         }
       />
 
@@ -619,294 +681,253 @@ export function TraceDetail({
         />
       ) : null}
 
-      {!fromMonitor && chain}
+      {!fromMonitor && (
+        <PagePanel
+          title="执行链路"
+          className="gateway-trace-chain"
+          extra={
+            spanCount ? (
+              <Text type="secondary">
+                {spanCount} 个步骤 · 总耗时 {formatTraceLatency(trace)}
+              </Text>
+            ) : undefined
+          }
+        >
+          {chain}
+        </PagePanel>
+      )}
 
-      <DataProSection
-        title={fromMonitor ? undefined : '更多信息'}
-        className="gateway-trace-more"
-        headerBordered
-      >
+      <PagePanel title="更多信息" className="gateway-trace-more">
         <Tabs
-          defaultActiveKey={fromMonitor ? 'record' : 'io'}
-          size="small"
+          defaultActiveKey={fromMonitor ? 'caller' : 'io'}
           items={[
             ...(fromMonitor ? [{ key: 'chain', label: '执行链路', children: chain }] : []),
             {
               key: 'io',
               label: '输入输出',
-              children: (
-                <div className="gateway-request-io">
-                  <Tabs
-                    size="small"
-                    items={[
-                      {
-                        key: 'request',
-                        label: '输入',
-                        children: <SnapshotPanel items={requestItems} raw={trace.requestSnapshot} />
-                      },
-                      {
-                        key: 'response',
-                        label: '输出',
-                        children: (
-                          <SnapshotPanel items={responseItems} raw={trace.responseSnapshot} />
-                        )
-                      }
-                    ]}
-                  />
-                </div>
-              )
+              children: <TraceIORecord trace={trace} request={request} response={response} />
+            },
+            {
+              key: 'caller',
+              label: '调用方',
+              children: <TraceCallerRecord trace={trace} user={user} />
+            },
+            {
+              key: 'route',
+              label: '模型与路由',
+              children: <TraceModelRouteRecord trace={trace} />
+            },
+            {
+              key: 'usage',
+              label: '用量与时间',
+              children: <TraceUsageTimeRecord trace={trace} />
+            },
+            {
+              key: 'identity',
+              label: '标识与状态',
+              children: <TraceIdentityRecord trace={trace} />
             },
             {
               key: 'llm',
               label: '原始上下文',
-              children: <LLMContextTimeline requestId={trace.requestId} embedded />
+              children: <LLMContextTimeline requestId={trace.requestId} />
             },
             ...(agentContextItems.length > 0
               ? [
                   {
                     key: 'agent',
-                    label: 'Agent',
+                    label: '智能体上下文',
                     children: (
-                      <DataProDescriptions column={1}>
-                        {agentContextItems.map(([label, value]) => (
-                          <DataProDescriptions.Item key={label} label={label}>
-                            {value}
-                          </DataProDescriptions.Item>
-                        ))}
-                      </DataProDescriptions>
+                      <FieldGrid
+                        items={agentContextItems.map(([label, value]) => ({
+                          label,
+                          value,
+                          wide: true
+                        }))}
+                      />
                     )
                   }
                 ]
               : []),
-            {
-              key: 'record',
-              label: '记录信息',
-              children: fromMonitor ? (
-                <Tabs
-                  size="small"
-                  items={[
-                    {
-                      key: 'source',
-                      label: '调用来源与模型',
-                      children: (
-                        <div className="gateway-monitor-record">
-                          <TraceCallerRecord trace={trace} user={user} singleColumn />
-                          <TraceModelRouteRecord trace={trace} singleColumn />
-                        </div>
-                      )
-                    },
-                    {
-                      key: 'identity',
-                      label: '关联与计量',
-                      children: (
-                        <div className="gateway-monitor-record">
-                          <TraceIdentityRecord trace={trace} />
-                          <TraceUsageTimeRecord trace={trace} cache={cache} />
-                        </div>
-                      )
-                    },
-                    { key: 'raw', label: '完整记录', children: <JsonPreview value={trace} /> }
-                  ]}
-                />
-              ) : (
-                <TraceRecordSectionBody trace={trace} cache={cache} user={user} />
-              )
-            }
+            { key: 'raw', label: '完整记录', children: <JsonPreview value={trace} /> }
           ]}
         />
-      </DataProSection>
+      </PagePanel>
+    </div>
+  );
+}
+
+function TraceChain({
+  trace,
+  selectedSpanId,
+  onSelectSpan,
+  onOpenSpan
+}: {
+  trace: GatewayRequestTrace;
+  selectedSpanId?: string;
+  onSelectSpan?: (spanId: string) => void;
+  onOpenSpan?: (spanId: string) => void;
+}) {
+  if (trace.spans?.length) {
+    return (
+      <SpanWaterfall
+        spans={trace.spans}
+        selectedSpanId={selectedSpanId}
+        onSelectSpan={onSelectSpan}
+        onOpenSpan={onOpenSpan}
+      />
+    );
+  }
+  if (trace.stageEvents?.length) return <StageTimeline stages={trace.stageEvents} />;
+  return (
+    <ContentState
+      title="未记录执行链路"
+      description="这条请求写入时没有采集阶段和步骤数据；已记录的字段可在下方“更多信息”中查看。"
+    />
+  );
+}
+
+function TraceStatusTags({ trace }: { trace: GatewayRequestTrace }) {
+  const failed = trace.status === 'failed' || trace.statusCode >= 400;
+  return (
+    <>
+      <Tag color={traceStatusColor(trace)} variant="filled">
+        {traceStatusLabel(trace)}
+        {failed && trace.statusCode ? ` ${trace.statusCode}` : ''}
+      </Tag>
+      <Tag variant="filled">{trace.streaming ? '流式' : '非流式'}</Tag>
     </>
   );
 }
 
-/** Full-page Span workspace: metrics, relations, attribute tabs, related list. */
+/** Full-page step view; shares facts and presentation with the request inspector. */
 export function TraceSpanDetail({
-  tenantId,
-  requestId,
   trace,
   span,
+  back,
+  requestPath,
   spanPath
 }: {
-  tenantId: string;
-  requestId: string;
   trace: GatewayRequestTrace;
   span: GatewayRequestTraceSpan;
+  back: MobileBack;
+  requestPath: string;
   spanPath: (spanId: string) => string;
 }) {
   const location = useLocation();
-  const requestPath = rebaseAdminHref(
-    traceDetailPath(tenantId, requestId, { spanId: span.spanId }),
-    location.pathname
-  );
-  const tone = stageTone(span.status);
   const parent = trace.spans?.find((item) => item.spanId === span.parentSpanId);
-  const children = (trace.spans ?? []).filter((item) => item.parentSpanId === span.spanId);
-  const related = [
-    ...(parent ? [parent] : []),
-    ...children.filter((item) => item.spanId !== span.spanId)
-  ];
+  const children = (trace.spans ?? []).filter(
+    (item) => item.parentSpanId === span.spanId && item.spanId !== span.spanId
+  );
+  const timing = useMemo(
+    () => buildSpanGantt(trace.spans ?? []).rows.find((row) => row.spanId === span.spanId),
+    [span.spanId, trace.spans]
+  );
   const firstChunkLatency = millisecondsSummary(
     snapshotField(span.attributes ?? {}, 'firstChunkLatencyMs', 'first_chunk_latency_ms')
   );
+  const spanLink = (item: GatewayRequestTraceSpan) => (
+    <Link
+      key={item.spanId}
+      className="gateway-link"
+      state={location.state}
+      to={spanPath(item.spanId)}
+    >
+      {spanDisplayName(item)}
+    </Link>
+  );
 
   return (
-    <>
-      <DataProDetailHeader
-        className="gateway-trace-detail-header"
-        title={<Text strong>{spanDisplayName(span)}</Text>}
-        meta={
-          <>
-            <Tag color={spanKindTagColor(span.kind)} variant="filled">
-              {spanKindLabel(span.kind)}
-            </Tag>
-            <Tag color={spanStatusTagColor(tone)} variant="filled">
-              {stageStatusLabel(span.status)}
-            </Tag>
-            <Text type="secondary" copyable={{ text: span.spanId }}>
-              {shortId(span.spanId)}
-            </Text>
-            <Link to={requestPath} state={location.state}>
-              返回请求
-            </Link>
-          </>
-        }
+    <div className="gateway-trace-detail">
+      <PageHeader
+        back={back}
+        mobileTitle="content"
+        title={spanDisplayName(span)}
+        meta={<SpanTags span={span} />}
       />
 
-      <StatisticCard.Group direction="row" className="gateway-span-detail-stats">
-        <StatisticCard
-          statistic={{
-            title: '耗时',
-            value: formatMillisecondsAsSeconds(span.durationMs)
-          }}
+      <MetricGrid label="步骤指标">
+        <MetricCard
+          label="耗时"
+          icon={Timer}
+          value={formatSpanDuration(timing?.durationMs ?? span.durationMs)}
+          meta={
+            firstChunkLatency
+              ? `首包 ${firstChunkLatency}`
+              : timing
+                ? `请求开始后 ${formatSpanDuration(timing.offsetMs)} 开始`
+                : '未记录开始时间'
+          }
         />
-        <StatisticCard
-          statistic={{
-            title: '首包',
-            value: firstChunkLatency || '—'
-          }}
+        <MetricCard
+          label="Token"
+          icon={Hash}
+          unavailable={!span.totalTokens}
+          value={span.totalTokens ? formatTokenCount(span.totalTokens) : null}
+          meta={
+            span.totalTokens
+              ? `输入 ${formatTokenCount(span.promptTokens)} · 输出 ${formatTokenCount(span.completionTokens)}`
+              : '此步骤没有单独记录 Token 用量'
+          }
         />
-        <StatisticCard
-          statistic={{
-            title: '输入 Token',
-            value: span.promptTokens != null ? formatTokens(span.promptTokens) : '—'
-          }}
+        <MetricCard
+          label="费用"
+          icon={Coins}
+          unavailable={!span.costCents}
+          value={span.costCents ? formatTraceCost(span.costCents, span.costCurrency) : null}
+          meta={span.costCents ? '此步骤的计费金额' : '此步骤没有计费金额记录'}
         />
-        <StatisticCard
-          statistic={{
-            title: '输出 Token',
-            value: span.completionTokens != null ? formatTokens(span.completionTokens) : '—'
-          }}
-        />
-        <StatisticCard
-          statistic={{
-            title: '总 Token',
-            value: span.totalTokens != null ? formatTokens(span.totalTokens) : '—'
-          }}
-        />
-        <StatisticCard
-          statistic={{
-            title: '费用',
-            value:
-              span.costCents != null
-                ? formatTraceCost(span.costCents, span.costCurrency || 'UNKNOWN')
-                : '—'
-          }}
-        />
-      </StatisticCard.Group>
+      </MetricGrid>
 
-      <DataProSection title="调用关系">
-        <DataProDescriptions column={{ xs: 1, sm: 2 }}>
-          <DataProDescriptions.Item label="父 Span">
-            {parent ? (
-              <Link state={location.state} to={spanPath(parent.spanId)}>
-                {spanDisplayName(parent)}
-              </Link>
-            ) : (
-              '—'
-            )}
-          </DataProDescriptions.Item>
-          <DataProDescriptions.Item label="子 Span">
-            {children.length
-              ? children.map((child, index) => (
-                  <span key={child.spanId}>
-                    {index > 0 ? ' · ' : null}
-                    <Link state={location.state} to={spanPath(child.spanId)}>
-                      {spanDisplayName(child)}
-                    </Link>
-                  </span>
-                ))
-              : '—'}
-          </DataProDescriptions.Item>
-          <DataProDescriptions.Item label="所属请求">
-            <Link to={requestPath} state={location.state}>
-              {shortId(requestId)}
-            </Link>
-          </DataProDescriptions.Item>
-          <DataProDescriptions.Item label="模型">
-            {trace.platformModel || '—'}
-          </DataProDescriptions.Item>
-        </DataProDescriptions>
-      </DataProSection>
+      {span.errorReason || span.errorMessage ? (
+        <Alert
+          type="error"
+          showIcon
+          title={span.errorReason || '步骤执行失败'}
+          description={span.errorMessage}
+        />
+      ) : null}
 
-      <DataProSection title="步骤详情">
-        <Tabs
-          size="small"
+      <PagePanel title="调用关系">
+        <FieldGrid
           items={[
             {
-              key: 'attributes',
-              label: '属性',
-              children: <SpanAttributesPanel span={span} />
+              label: '所属请求',
+              value: (
+                <Link className="gateway-link" to={requestPath} state={location.state}>
+                  {traceTitle(trace)}
+                </Link>
+              )
             },
+            { label: '上级步骤', value: parent ? spanLink(parent) : null },
             {
-              key: 'io',
-              label: '出入',
-              children: <SpanIOPanel span={span} />
-            },
-            {
-              key: 'raw',
-              label: '原始',
-              children: <JsonPreview value={span} />
+              label: '下级步骤',
+              wide: true,
+              value: children.length ? (
+                <span className="gateway-span-links">{children.map(spanLink)}</span>
+              ) : null
             }
           ]}
         />
-      </DataProSection>
+      </PagePanel>
 
-      {related.length > 0 ? (
-        <DataProSection title="相关 Span" extra={<Text type="secondary">{related.length} 条</Text>}>
-          <div className="gateway-span-related-list">
-            {related.map((item) => (
-              <Flex
-                key={item.spanId}
-                justify="space-between"
-                align="center"
-                gap={12}
-                wrap
-                className="gateway-span-related-row"
-              >
-                <Space wrap size={8}>
-                  <Link state={location.state} to={spanPath(item.spanId)}>
-                    <Text strong>{spanDisplayName(item)}</Text>
-                  </Link>
-                  <Tag color={spanKindTagColor(item.kind)} variant="filled">
-                    {spanKindLabel(item.kind)}
-                  </Tag>
-                  <Tag color={spanStatusTagColor(stageTone(item.status))} variant="filled">
-                    {stageStatusLabel(item.status)}
-                  </Tag>
-                </Space>
-                <Text type="secondary">{formatMillisecondsAsSeconds(item.durationMs)}</Text>
-              </Flex>
-            ))}
-          </div>
-        </DataProSection>
-      ) : null}
-    </>
+      <PagePanel title="步骤记录" className="gateway-span-record">
+        <SpanFacts span={span} offsetMs={timing?.offsetMs} />
+      </PagePanel>
+    </div>
   );
+}
+
+function traceTitle(trace: GatewayRequestTrace) {
+  const caller = resolveCallerPresentation(trace);
+  const model = trace.platformModel?.trim() || trace.modelName?.trim();
+  const who = caller.label === '归因数据异常' ? '模型请求' : caller.name;
+  return model ? `${who} · ${model}` : who;
 }
 
 function traceTokenValue(trace: GatewayRequestTrace, count: number) {
   return count > 0 || recordFromSnapshot(trace.responseSnapshot).usageReported === true
-    ? formatTokens(count)
+    ? formatTokenCount(count)
     : '未返回';
 }
 
@@ -917,36 +938,53 @@ function TraceMetricStrip({
   trace: GatewayRequestTrace;
   firstChunkLatency?: string;
 }) {
-  const items = [
-    { key: 'latency', title: '耗时', value: formatTraceLatency(trace) },
-    { key: 'tokens', title: 'Token', value: traceTokenValue(trace, trace.totalTokens) },
-    {
-      key: 'cost',
-      title: '费用',
-      value: formatTraceCost(trace.costCents, trace.costCurrency)
-    },
-    ...(firstChunkLatency ? [{ key: 'first-chunk', title: '首包', value: firstChunkLatency }] : [])
-  ];
+  const latency = formatTraceLatency(trace);
+  const tokens = traceTokenValue(trace, trace.totalTokens);
   return (
-    <Row gutter={[12, 12]} className="gateway-trace-metrics">
-      {items.map((item) => (
-        <Col key={item.key} xs={12} sm={items.length > 3 ? 6 : 8}>
-          <div className="gateway-trace-metric">
-            <Statistic title={item.title} value={item.value} />
-          </div>
-        </Col>
-      ))}
-    </Row>
+    <MetricGrid label="请求指标">
+      <MetricCard
+        label="耗时"
+        icon={Timer}
+        unavailable={latency === '耗时未记录'}
+        value={latency === '耗时未记录' ? null : latency}
+        meta={latency === '耗时未记录' ? '耗时未记录' : `开始于 ${formatDateTime(trace.createdAt)}`}
+      />
+      <MetricCard
+        label="首包"
+        icon={Activity}
+        unavailable={!firstChunkLatency}
+        value={firstChunkLatency}
+        meta={
+          trace.streaming
+            ? firstChunkLatency
+              ? '流式响应的首个数据块'
+              : '未记录首包耗时'
+            : '非流式请求没有首包'
+        }
+      />
+      <MetricCard
+        label="Token"
+        icon={Hash}
+        unavailable={tokens === '未返回'}
+        value={tokens === '未返回' ? null : tokens}
+        meta={
+          tokens === '未返回'
+            ? '上游未返回用量'
+            : `输入 ${formatTokenCount(trace.promptTokens)} · 输出 ${formatTokenCount(trace.completionTokens)}`
+        }
+      />
+      <MetricCard
+        label="费用"
+        icon={Coins}
+        unavailable={!trace.costCents}
+        value={trace.costCents ? formatTraceCost(trace.costCents, trace.costCurrency) : null}
+        meta={trace.costCents ? '按请求计费记录' : NO_COST_RECORD}
+      />
+    </MetricGrid>
   );
 }
 
-function LLMContextTimeline({
-  requestId,
-  embedded = false
-}: {
-  requestId: string;
-  embedded?: boolean;
-}) {
+function LLMContextTimeline({ requestId }: { requestId: string }) {
   const [cursor, setCursor] = useState({ requestId, afterId: 0 });
   const [loadedPage, setLoadedPage] = useState<GatewayLLMContextPage>();
   const afterId = cursor.requestId === requestId ? cursor.afterId : 0;
@@ -976,45 +1014,41 @@ function LLMContextTimeline({
   const capture = currentPage?.capture ?? previousPage?.capture;
   const pagination = currentPage?.pagination ?? previousPage?.pagination;
   const isInitialLoading = contextQuery.isLoading && payloads.length === 0;
+  const captured = Boolean(capture && capture.status !== 'unavailable');
 
-  const body = (
-    <Space orientation="vertical" size={12} className="gateway-llm-context-stack">
-      {embedded && capture ? <LLMCaptureSummary summary={capture} /> : null}
+  return (
+    <div className="gateway-llm-context">
+      {captured && capture ? <LLMCaptureSummary summary={capture} /> : null}
       <LLMCaptureNotice summary={capture} />
 
       {contextQuery.error ? (
-        <Alert
-          type="error"
-          showIcon
-          title="模型上下文加载失败"
+        <ContentState
+          tone="error"
+          title="原始上下文加载失败"
           description={contextQuery.error.message}
-          action={
-            <Button size="small" onClick={() => void contextQuery.refetch()}>
-              重试
-            </Button>
-          }
+          actions={<Button onClick={() => void contextQuery.refetch()}>重试</Button>}
         />
-      ) : null}
-
-      {isInitialLoading ? (
-        <div className="gateway-llm-context-loading">
-          <Spin size="small" />
-          <Text type="secondary">加载中</Text>
-        </div>
-      ) : null}
-
-      {!isInitialLoading && !contextQuery.error && payloads.length === 0 ? (
-        <Empty
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description={
-            capture?.status === 'pending'
-              ? '原始上下文尚未写入，请稍后刷新'
-              : '历史记录未采集完整模型上下文'
-          }
-        />
-      ) : null}
-
-      {payloads.length > 0 ? (
+      ) : isInitialLoading ? (
+        <ContentState busy title="正在读取原始上下文" />
+      ) : payloads.length === 0 ? (
+        capture?.status === 'pending' ? (
+          <ContentState
+            title="原始上下文尚未写入"
+            description="网关仍在写入这条请求的载荷。"
+            actions={<Button onClick={() => void contextQuery.refetch()}>刷新</Button>}
+          />
+        ) : captured ? (
+          <ContentState
+            title="归档中没有可查看的正文"
+            description="这条请求来自旧版网关的归档，只保留了上方的采集摘要，请求与响应正文没有随归档保存。"
+          />
+        ) : (
+          <ContentState
+            title="没有原始模型上下文"
+            description="KeeCo 模型网关不保存发往模型的请求正文和模型返回的响应正文。只有从旧版网关归档的请求保留了采集摘要，这条请求没有。"
+          />
+        )
+      ) : (
         <Timeline
           className="gateway-llm-timeline"
           aria-label="模型原始上下文时间线"
@@ -1024,10 +1058,11 @@ function LLMContextTimeline({
             content: <LLMPayloadTimelineItem requestId={requestId} payload={payload} />
           }))}
         />
-      ) : null}
+      )}
 
       {pagination?.hasMore ? (
         <Button
+          className="gateway-llm-more"
           loading={contextQuery.isFetching}
           aria-label="加载更多上下文"
           onClick={() => setCursor({ requestId, afterId: Math.max(0, pagination.nextAfterId) })}
@@ -1035,35 +1070,30 @@ function LLMContextTimeline({
           加载更多
         </Button>
       ) : null}
-    </Space>
-  );
-
-  if (embedded) {
-    return <div className="gateway-llm-context gateway-llm-context-embedded">{body}</div>;
-  }
-
-  return (
-    <DataProSection
-      title="原始上下文"
-      className="gateway-llm-context"
-      extra={capture ? <LLMCaptureSummary summary={capture} /> : undefined}
-    >
-      {body}
-    </DataProSection>
+    </div>
   );
 }
 
 function LLMCaptureSummary({ summary }: { summary: GatewayLLMCaptureSummary }) {
   return (
-    <Space size={6} wrap>
-      <Tag color={llmCaptureStatusColor(summary.status)} variant="filled">
-        {llmCaptureStatusLabel(summary.status)}
-      </Tag>
-      <Text type="secondary">
-        请求 {formatByteCount(summary.requestBytes)} · 响应 {formatByteCount(summary.responseBytes)}
-        {summary.responseChunks ? ` · ${summary.responseChunks} 个响应分片` : ''}
-      </Text>
-    </Space>
+    <FieldGrid
+      items={[
+        {
+          label: '采集状态',
+          value: (
+            <Tag color={llmCaptureStatusColor(summary.status)} variant="filled">
+              {llmCaptureStatusLabel(summary.status)}
+            </Tag>
+          )
+        },
+        {
+          label: '采集字节',
+          value: `请求 ${formatByteCount(summary.requestBytes)} · 响应 ${formatByteCount(summary.responseBytes)}${
+            summary.responseChunks ? ` · ${summary.responseChunks} 个响应分片` : ''
+          }`
+        }
+      ]}
+    />
   );
 }
 
@@ -1247,180 +1277,108 @@ function LLMPayloadViewer({
   );
 }
 
-function TraceRecordSectionBody({
-  trace,
-  cache,
-  user
-}: {
-  trace: GatewayRequestTrace;
-  cache: ReturnType<typeof resolveCacheTokenBuckets>;
-  user: ReturnType<typeof userIdentity>;
-}) {
-  return (
-    <div className="gateway-trace-record">
-      <Tabs
-        size="small"
-        items={[
-          {
-            key: 'identity',
-            label: '标识与状态',
-            forceRender: true,
-            children: <TraceIdentityRecord trace={trace} />
-          },
-          {
-            key: 'caller',
-            label: '调用方',
-            forceRender: true,
-            children: <TraceCallerRecord trace={trace} user={user} />
-          },
-          {
-            key: 'route',
-            label: '模型与路由',
-            forceRender: true,
-            children: <TraceModelRouteRecord trace={trace} />
-          },
-          {
-            key: 'usage',
-            label: '用量与时间',
-            forceRender: true,
-            children: <TraceUsageTimeRecord trace={trace} cache={cache} />
-          },
-          {
-            key: 'raw',
-            label: '完整记录',
-            forceRender: true,
-            children: <JsonPreview value={trace} />
-          }
-        ]}
-      />
-    </div>
-  );
-}
-
 function TraceIdentityRecord({ trace }: { trace: GatewayRequestTrace }) {
   const error = traceErrorPresentation(trace.errorReason, trace.errorMessage);
+  const failed = Boolean(trace.errorReason || trace.errorMessage);
   return (
-    <DataProDescriptions>
-      <DataProDescriptions.Item label="请求 ID">
-        {copyableRecordValue(trace.requestId)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="Trace ID">
-        {copyableRecordValue(trace.traceId)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="租户 ID">
-        {copyableRecordValue(trace.tenantId)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="团队 ID">
-        {copyableRecordValue(trace.teamId)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="实例 ID">
-        {copyableRecordValue(trace.instanceId)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="操作">
-        {recordValue(trace.operation)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="状态">
-        <Space size={4} wrap>
-          <Tag color={traceStatusColor(trace)} variant="filled">
-            {traceStatusLabel(trace)}
-          </Tag>
-          <Text type="secondary">{recordValue(trace.status)}</Text>
-        </Space>
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="阶段">{recordValue(trace.stage)}</DataProDescriptions.Item>
-      <DataProDescriptions.Item label="状态码">{trace.statusCode}</DataProDescriptions.Item>
-      <DataProDescriptions.Item label="请求模式">
-        <Tag variant="filled">{trace.streaming ? '流式' : '普通'}</Tag>
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="错误原因">
-        {recordValue(trace.errorReason)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="错误消息">
-        {trace.errorReason || trace.errorMessage ? error.description : '—'}
-      </DataProDescriptions.Item>
-    </DataProDescriptions>
+    <div className="gateway-trace-record">
+      <DetailSection title="标识">
+        <FieldGrid
+          items={[
+            { label: '请求 ID', value: trace.requestId, copy: true },
+            { label: 'Trace ID', value: trace.traceId, copy: true },
+            { label: '企业 ID', value: trace.tenantId, copy: true },
+            { label: '团队 ID', value: trace.teamId, copy: true },
+            { label: '实例 ID', value: trace.instanceId, copy: true },
+            { label: '操作', value: trace.operation?.trim() }
+          ]}
+        />
+      </DetailSection>
+      <DetailSection title="状态">
+        <FieldGrid
+          items={[
+            {
+              label: '结果',
+              value: (
+                <span className="gateway-inline-facts">
+                  <Tag color={traceStatusColor(trace)} variant="filled">
+                    {traceStatusLabel(trace)}
+                  </Tag>
+                  <Text type="secondary">{recordValue(trace.status)}</Text>
+                </span>
+              )
+            },
+            { label: 'HTTP 状态码', value: trace.statusCode || null },
+            { label: '结束阶段', value: trace.stage?.trim() },
+            { label: '请求模式', value: trace.streaming ? '流式' : '非流式' },
+            failed && { label: '错误原因', value: trace.errorReason?.trim() },
+            failed && { label: '错误说明', value: error.description, wide: true }
+          ]}
+        />
+      </DetailSection>
+    </div>
   );
 }
 
 function TraceCallerRecord({
   trace,
-  singleColumn,
   user
 }: {
-  singleColumn?: boolean;
   trace: GatewayRequestTrace;
   user: ReturnType<typeof userIdentity>;
 }) {
   const caller = resolveCallerPresentation(trace);
   return (
-    <DataProDescriptions
-      column={singleColumn ? 1 : undefined}
-      title={singleColumn ? '调用来源' : undefined}
-    >
-      <DataProDescriptions.Item label="调用方">
-        <Space size={4} wrap>
-          <Text>{caller.name}</Text>
-          {caller.name !== caller.label ? <Tag variant="filled">{caller.label}</Tag> : null}
-        </Space>
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="接入信息">{caller.client}</DataProDescriptions.Item>
-      <DataProDescriptions.Item label="用户">{user.name}</DataProDescriptions.Item>
-      <DataProDescriptions.Item label="用户邮箱">
-        {copyableRecordValue(trace.userEmail)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="用户 ID">
-        {copyableRecordValue(trace.userId)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="调用方类型">
-        {recordCodeValue(caller.label, trace.callerType)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="调用方名称">
-        {recordValue(trace.callerName)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="调用运行时">
-        {recordValue(trace.callerRuntime)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="Agent 名称">
-        {recordValue(trace.agentName)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="Agent ID">
-        {copyableRecordValue(trace.agentId)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="应用 ID">
-        {copyableRecordValue(trace.applicationId)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="应用类型">
-        {recordValue(trace.appKind)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="客户端名称">
-        {recordValue(trace.clientLabel)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="客户端 ID">
-        {copyableRecordValue(trace.clientId)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="客户端类型">
-        {recordValue(trace.clientKind)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="客户端应用">
-        {recordValue(trace.clientApp)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="客户端版本">
-        {recordValue(trace.clientVersion)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="识别方式">
-        {recordValue(trace.clientDetection)}
-      </DataProDescriptions.Item>
-    </DataProDescriptions>
+    <div className="gateway-trace-record">
+      <DetailSection title="调用方">
+        <FieldGrid
+          items={[
+            {
+              label: '调用方',
+              value: (
+                <span className="gateway-inline-facts">
+                  {caller.name}
+                  {caller.name !== caller.label ? <Tag variant="filled">{caller.label}</Tag> : null}
+                </span>
+              )
+            },
+            { label: '接入信息', value: caller.client },
+            { label: '调用方类型', value: recordCodeValue(caller.label, trace.callerType) },
+            { label: '调用方名称', value: trace.callerName?.trim() },
+            { label: '调用运行时', value: trace.callerRuntime?.trim() },
+            { label: '智能体名称', value: trace.agentName?.trim() },
+            { label: '智能体 ID', value: trace.agentId?.trim(), copy: true },
+            { label: '应用 ID', value: trace.applicationId?.trim(), copy: true },
+            { label: '应用类型', value: trace.appKind?.trim() }
+          ]}
+        />
+      </DetailSection>
+      <DetailSection title="用户">
+        <FieldGrid
+          items={[
+            { label: '用户', value: user.name },
+            { label: '邮箱', value: trace.userEmail?.trim(), copy: true },
+            { label: '用户 ID', value: trace.userId?.trim(), copy: true }
+          ]}
+        />
+      </DetailSection>
+      <DetailSection title="客户端">
+        <FieldGrid
+          items={[
+            { label: '客户端名称', value: trace.clientLabel?.trim() },
+            { label: '客户端 ID', value: trace.clientId?.trim(), copy: true },
+            { label: '客户端类型', value: trace.clientKind?.trim() },
+            { label: '客户端应用', value: trace.clientApp?.trim() },
+            { label: '客户端版本', value: trace.clientVersion?.trim() },
+            { label: '识别方式', value: trace.clientDetection?.trim() }
+          ]}
+        />
+      </DetailSection>
+    </div>
   );
 }
 
-function TraceModelRouteRecord({
-  trace,
-  singleColumn
-}: {
-  trace: GatewayRequestTrace;
-  singleColumn?: boolean;
-}) {
+function TraceModelRouteRecord({ trace }: { trace: GatewayRequestTrace }) {
   const route = trace.routeDecision ?? {};
   const attempts = resolveRoutingAttempts(route);
   const resolvedRoute = resolveTraceRouteEdge(route, attempts);
@@ -1443,317 +1401,430 @@ function TraceModelRouteRecord({
     resolvedRoute.ingressProtocol && resolvedRoute.upstreamProtocol
   );
 
-  return (
-    <Space orientation="vertical" size={12} style={{ width: '100%' }}>
-      <DataProDescriptions
-        column={singleColumn ? 1 : undefined}
-        title={singleColumn ? '模型与路由' : undefined}
-      >
-        <DataProDescriptions.Item label="供应商">
-          {recordValue(trace.provider)}
-        </DataProDescriptions.Item>
-        <DataProDescriptions.Item label="供应商 ID">
-          {copyableRecordValue(trace.providerId)}
-        </DataProDescriptions.Item>
-        <DataProDescriptions.Item label="平台模型">
-          {recordValue(trace.platformModel)}
-        </DataProDescriptions.Item>
-        <DataProDescriptions.Item label="上游模型">
-          {recordValue(trace.upstreamModel)}
-        </DataProDescriptions.Item>
-        <DataProDescriptions.Item label="模型名称">
-          {recordValue(trace.modelName)}
-        </DataProDescriptions.Item>
-        <DataProDescriptions.Item label="模型 ID">
-          {copyableRecordValue(trace.modelId)}
-        </DataProDescriptions.Item>
-        <DataProDescriptions.Item label="模型目录 ID">
-          {copyableRecordValue(trace.modelCatalogId)}
-        </DataProDescriptions.Item>
-      </DataProDescriptions>
-      <div className="gateway-trace-route-decision">
-        <Text strong>路由决策</Text>
-        {hasMeaningfulSnapshot(trace.routeDecision) ? (
-          <Space orientation="vertical" size={12} style={{ width: '100%' }}>
-            {summary ? <Text>{summary}</Text> : null}
-            {resolvedRoute.requestedProtocol ? (
-              <Text type="secondary">
-                请求协议：
-                {normalizeProtocolRouteProtocol(resolvedRoute.requestedProtocol) ??
-                  resolvedRoute.requestedProtocol}
-                {resolvedRoute.protocolMode ? ` · 模式 ${resolvedRoute.protocolMode}` : ''}
-              </Text>
-            ) : null}
-            {showHighlightGraph ? (
-              <ProtocolRouteGraphView
-                mode="highlight"
-                graph={highlightGraph}
-                providerName={trace.provider}
-                highlight={{
-                  ingressProtocol: resolvedRoute.ingressProtocol ?? '',
-                  upstreamProtocol: resolvedRoute.upstreamProtocol ?? '',
-                  strategy: resolvedRoute.strategy
-                }}
-                verification={callVerification ? [callVerification] : null}
-                // Color the selected edge by call outcome; keep Trace timeline as the detail list.
-                verificationFocus={[]}
-              />
-            ) : null}
-            {attempts.length > 0 ? (
-              <Timeline
-                items={attempts.map((attempt, index) => ({
-                  color: attemptOutcomeColor(attempt.outcome),
-                  content: (
-                    <Space orientation="vertical" size={0}>
-                      <Text>
-                        #{attempt.order ?? attempt.attempt ?? index + 1}{' '}
-                        {attempt.phase ? `${attempt.phase} · ` : ''}
-                        {attemptOutcomeLabel(attempt.outcome, attempt.phase)}
-                      </Text>
-                      <Text type="secondary">
-                        {[
-                          attempt.ingressProtocol
-                            ? `入 ${normalizeProtocolRouteProtocol(attempt.ingressProtocol) ?? attempt.ingressProtocol}`
-                            : null,
-                          attempt.upstreamProtocol
-                            ? `出 ${normalizeProtocolRouteProtocol(attempt.upstreamProtocol) ?? attempt.upstreamProtocol}`
-                            : null,
-                          attempt.strategy ? protocolRouteStrategyLabel(attempt.strategy) : null,
-                          attempt.channel ? `通道 ${attempt.channel}` : null,
-                          attempt.reason
-                        ]
-                          .filter(Boolean)
-                          .join(' · ') || '—'}
-                      </Text>
-                    </Space>
-                  )
-                }))}
-              />
-            ) : null}
-            <Collapse
-              ghost
-              items={[
-                {
-                  key: 'raw-route-decision',
-                  label: '原始路由决策',
-                  children: <JsonPreview value={trace.routeDecision} />
-                }
-              ]}
-            />
-          </Space>
-        ) : (
-          <Text type="secondary">历史记录未采集路由决策</Text>
-        )}
-      </div>
-    </Space>
-  );
-}
+  const runtime = recordFromSnapshot(trace.routeDecision);
+  const gatewayRevision = stringSummary(runtime.gatewayRevision);
+  const gatewayInstance = stringSummary(runtime.gatewayInstance);
 
-function TraceUsageTimeRecord({
-  trace,
-  cache
-}: {
-  trace: GatewayRequestTrace;
-  cache: ReturnType<typeof resolveCacheTokenBuckets>;
-}) {
   return (
-    <DataProDescriptions>
-      <DataProDescriptions.Item label="输入 Token">
-        {traceTokenValue(trace, trace.promptTokens)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="输出 Token">
-        {traceTokenValue(trace, trace.completionTokens)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="总量 Token">
-        {traceTokenValue(trace, trace.totalTokens)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="缓存 Token">
-        {traceTokenValue(trace, trace.cachedTokens)}
-      </DataProDescriptions.Item>
-      {CACHE_TOKEN_SERIES.map((series) => (
-        <DataProDescriptions.Item key={series.key} label={series.label}>
-          {traceTokenValue(trace, cache[series.key])}
-        </DataProDescriptions.Item>
-      ))}
-      <DataProDescriptions.Item label="显式缓存创建（5 分钟）">
-        {traceTokenValue(trace, trace.explicitCacheCreate5mTokens)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="显式缓存创建（1 小时）">
-        {traceTokenValue(trace, trace.explicitCacheCreate1hTokens)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="费用">
-        {formatTraceCost(trace.costCents, trace.costCurrency)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="计费币种">
-        {recordValue(trace.costCurrency)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="总耗时">
-        {formatTraceLatency(trace)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="创建时间">
-        {formatDateTime(trace.createdAt)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="更新时间">
-        {formatDateTime(trace.updatedAt)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="完成时间">
-        {trace.completedAt ? formatDateTime(trace.completedAt) : '—'}
-      </DataProDescriptions.Item>
-    </DataProDescriptions>
-  );
-}
-
-function SnapshotPanel({ items, raw }: { items: Array<[string, string]>; raw: unknown }) {
-  const hasRaw =
-    raw != null &&
-    !(typeof raw === 'object' && !Array.isArray(raw) && Object.keys(raw as object).length === 0);
-  if (items.length === 0 && !hasRaw) {
-    return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="历史记录未采集该摘要" />;
-  }
-  return (
-    <Space orientation="vertical" size={12} className="gateway-snapshot-panel">
-      {items.length > 0 ? (
-        <Flex gap={8} wrap className="gateway-snapshot-chips">
-          {items.map(([label, value]) => (
-            <Tag key={label} variant="filled" className="gateway-snapshot-chip">
-              <Text type="secondary">{label}</Text>
-              <Text strong>{value}</Text>
-            </Tag>
-          ))}
-        </Flex>
-      ) : null}
-      {hasRaw ? (
-        <Collapse
-          ghost
-          bordered={false}
-          size="small"
-          className="gateway-snapshot-raw"
+    <div className="gateway-trace-record">
+      <DetailSection title="模型">
+        <FieldGrid
           items={[
+            { label: '平台模型', value: trace.platformModel?.trim() },
+            { label: '上游模型', value: trace.upstreamModel?.trim() },
+            { label: '供应商', value: trace.provider?.trim() },
+            { label: '模型名称', value: trace.modelName?.trim() },
+            { label: '供应商 ID', value: trace.providerId?.trim(), copy: true },
+            { label: '模型目录 ID', value: trace.modelCatalogId?.trim(), copy: true },
+            { label: '模型 ID', value: trace.modelId?.trim(), copy: true },
             {
-              key: 'raw',
-              label: '原始 JSON',
-              children: <JsonPreview value={raw} />
+              label: '网关',
+              value:
+                gatewayRevision || gatewayInstance
+                  ? [
+                      gatewayRevision ? `版本 ${gatewayRevision}` : null,
+                      gatewayInstance ? gatewayInstanceLabel(gatewayInstance) : null
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
+                  : '网关版本与实例未记录'
             }
           ]}
         />
-      ) : null}
-    </Space>
+      </DetailSection>
+      <DetailSection title="路由决策">
+        <div className="gateway-trace-route-decision">
+          {hasMeaningfulSnapshot(trace.routeDecision) ? (
+            <Space orientation="vertical" size={12} style={{ width: '100%' }}>
+              {summary ? <Text>{summary}</Text> : null}
+              {resolvedRoute.requestedProtocol ? (
+                <Text type="secondary">
+                  请求协议：
+                  {normalizeProtocolRouteProtocol(resolvedRoute.requestedProtocol) ??
+                    resolvedRoute.requestedProtocol}
+                  {resolvedRoute.protocolMode ? ` · 模式 ${resolvedRoute.protocolMode}` : ''}
+                </Text>
+              ) : null}
+              {showHighlightGraph ? (
+                <ProtocolRouteGraphView
+                  mode="highlight"
+                  graph={highlightGraph}
+                  providerName={trace.provider}
+                  highlight={{
+                    ingressProtocol: resolvedRoute.ingressProtocol ?? '',
+                    upstreamProtocol: resolvedRoute.upstreamProtocol ?? '',
+                    strategy: resolvedRoute.strategy
+                  }}
+                  verification={callVerification ? [callVerification] : null}
+                  // Color the selected edge by call outcome; keep Trace timeline as the detail list.
+                  verificationFocus={[]}
+                />
+              ) : null}
+              {attempts.length > 0 ? (
+                <Timeline
+                  items={attempts.map((attempt, index) => ({
+                    color: attemptOutcomeColor(attempt.outcome),
+                    content: (
+                      <Space orientation="vertical" size={0}>
+                        <Text>
+                          #{attempt.order ?? attempt.attempt ?? index + 1}{' '}
+                          {attempt.phase ? `${attempt.phase} · ` : ''}
+                          {attemptOutcomeLabel(attempt.outcome, attempt.phase)}
+                        </Text>
+                        <Text type="secondary">
+                          {[
+                            attempt.ingressProtocol
+                              ? `入 ${normalizeProtocolRouteProtocol(attempt.ingressProtocol) ?? attempt.ingressProtocol}`
+                              : null,
+                            attempt.upstreamProtocol
+                              ? `出 ${normalizeProtocolRouteProtocol(attempt.upstreamProtocol) ?? attempt.upstreamProtocol}`
+                              : null,
+                            attempt.strategy ? protocolRouteStrategyLabel(attempt.strategy) : null,
+                            attempt.channel ? `通道 ${attempt.channel}` : null,
+                            attempt.reason
+                          ]
+                            .filter(Boolean)
+                            .join(' · ') || '—'}
+                        </Text>
+                      </Space>
+                    )
+                  }))}
+                />
+              ) : null}
+              <Collapse
+                ghost
+                items={[
+                  {
+                    key: 'raw-route-decision',
+                    label: '原始路由决策',
+                    children: <JsonPreview value={trace.routeDecision} />
+                  }
+                ]}
+              />
+            </Space>
+          ) : (
+            <Text type="secondary">这条请求没有记录路由决策。</Text>
+          )}
+        </div>
+      </DetailSection>
+    </div>
   );
 }
 
-function RequestCell({ trace }: { trace: GatewayRequestTrace }) {
+function TraceUsageTimeRecord({ trace }: { trace: GatewayRequestTrace }) {
+  const cache = resolveCacheTokenBuckets(trace);
+  const cacheRecorded =
+    trace.cachedTokens > 0 ||
+    trace.explicitCacheCreate5mTokens > 0 ||
+    trace.explicitCacheCreate1hTokens > 0 ||
+    CACHE_TOKEN_SERIES.some((series) => cache[series.key] > 0);
   return (
-    <Space orientation="vertical" size={0} className="gateway-table-cell">
-      <Text ellipsis={{ tooltip: formatDateTime(trace.createdAt) }}>
-        {formatDateTime(trace.createdAt)}
-      </Text>
-      <Text
-        type="secondary"
-        copyable={{ text: trace.requestId }}
-        ellipsis={{ tooltip: trace.requestId }}
+    <div className="gateway-trace-record">
+      <DetailSection
+        title="Token"
+        description={cacheRecorded ? undefined : '这条请求没有记录缓存命中和缓存写入的 Token。'}
       >
+        <FieldGrid
+          items={[
+            { label: '输入 Token', value: traceTokenValue(trace, trace.promptTokens) },
+            { label: '输出 Token', value: traceTokenValue(trace, trace.completionTokens) },
+            { label: '合计 Token', value: traceTokenValue(trace, trace.totalTokens) },
+            ...(cacheRecorded
+              ? [
+                  { label: '缓存 Token', value: formatTokenCount(trace.cachedTokens) },
+                  ...CACHE_TOKEN_SERIES.map((series) => ({
+                    key: series.key,
+                    label: series.label,
+                    value: formatTokenCount(cache[series.key])
+                  })),
+                  {
+                    label: '显式缓存创建（5 分钟）',
+                    value: formatTokenCount(trace.explicitCacheCreate5mTokens)
+                  },
+                  {
+                    label: '显式缓存创建（1 小时）',
+                    value: formatTokenCount(trace.explicitCacheCreate1hTokens)
+                  }
+                ]
+              : [{ label: '缓存 Token', value: '未记录' }])
+          ]}
+        />
+      </DetailSection>
+      <DetailSection title="费用" description={trace.costCents ? undefined : `${NO_COST_RECORD}。`}>
+        <FieldGrid
+          items={[
+            {
+              label: '费用',
+              value: trace.costCents
+                ? formatTraceCost(trace.costCents, trace.costCurrency)
+                : '未记录'
+            },
+            trace.costCents ? { label: '计费币种', value: trace.costCurrency } : null
+          ]}
+        />
+      </DetailSection>
+      <DetailSection title="时间">
+        <FieldGrid
+          items={[
+            { label: '总耗时', value: formatTraceLatency(trace) },
+            { label: '开始时间', value: formatDateTime(trace.createdAt) },
+            {
+              label: '完成时间',
+              value: trace.completedAt ? formatDateTime(trace.completedAt) : '未完成或未记录'
+            },
+            { label: '最后更新', value: formatDateTime(trace.updatedAt) }
+          ]}
+        />
+      </DetailSection>
+    </div>
+  );
+}
+
+function TraceIORecord({
+  trace,
+  request,
+  response
+}: {
+  trace: GatewayRequestTrace;
+  request: Record<string, unknown>;
+  response: Record<string, unknown>;
+}) {
+  const requestItems = hasMeaningfulSnapshot(trace.requestSnapshot)
+    ? protocolRequestItems(request, trace)
+    : [];
+  const responseItems = hasMeaningfulSnapshot(trace.responseSnapshot)
+    ? protocolResponseItems(response, trace)
+    : [];
+  return (
+    <div className="gateway-trace-record">
+      <p className="gateway-trace-note">网关只记录请求和响应的结构摘要，不保存正文。</p>
+      <SnapshotSection
+        title="输入摘要"
+        empty="这条请求没有记录输入摘要。"
+        items={requestItems}
+        raw={trace.requestSnapshot}
+      />
+      <SnapshotSection
+        title="输出摘要"
+        empty="这条请求没有记录输出摘要。"
+        items={responseItems}
+        raw={trace.responseSnapshot}
+      />
+    </div>
+  );
+}
+
+function SnapshotSection({
+  title,
+  empty,
+  items,
+  raw
+}: {
+  title: string;
+  empty: string;
+  items: Array<[string, string]>;
+  raw: unknown;
+}) {
+  return (
+    <DetailSection title={title}>
+      {items.length > 0 ? (
+        <FieldGrid items={items.map(([label, value]) => ({ label, value }))} />
+      ) : (
+        <Text type="secondary">{empty}</Text>
+      )}
+      {hasMeaningfulSnapshot(raw) ? <RawJson value={raw} /> : null}
+    </DetailSection>
+  );
+}
+
+function RawJson({ value, label = '原始 JSON' }: { value: unknown; label?: string }) {
+  return (
+    <Collapse
+      ghost
+      size="small"
+      className="gateway-raw-json"
+      items={[{ key: 'raw', label, children: <JsonPreview value={value} /> }]}
+    />
+  );
+}
+
+function TimeCell({
+  trace,
+  to,
+  state
+}: {
+  trace: GatewayRequestTrace;
+  to: string;
+  state: unknown;
+}) {
+  return (
+    <div className="gateway-request-cell">
+      <Link
+        to={to}
+        state={state}
+        className="gateway-request-open"
+        title={`查看请求 · ${formatDateTime(trace.createdAt)}`}
+      >
+        {formatListTime(trace.createdAt)}
+      </Link>
+      <span className="gateway-request-secondary gateway-request-id" title={trace.requestId}>
         {shortId(trace.requestId)}
-      </Text>
-    </Space>
+      </span>
+    </div>
   );
 }
 
 function CallerCell({ trace }: { trace: GatewayRequestTrace }) {
   const caller = resolveCallerPresentation(trace);
+  const secondary =
+    caller.name !== caller.label
+      ? caller.label
+      : nonUnknown(trace.agentId) || (caller.client !== CLIENT_UNKNOWN ? caller.client : undefined);
   return (
-    <Space orientation="vertical" size={0} className="gateway-table-cell">
-      <Text ellipsis={{ tooltip: caller.name }}>{caller.name}</Text>
-      <Space size={4} wrap={false}>
-        {caller.id ? (
-          <Text type="secondary" copyable={{ text: caller.id }} ellipsis={{ tooltip: caller.id }}>
-            {caller.id}
-          </Text>
-        ) : null}
-        <Text type="secondary" ellipsis={{ tooltip: caller.client }}>
-          {caller.client}
-        </Text>
-      </Space>
-    </Space>
+    <div className="gateway-request-cell" title={caller.client}>
+      <span className="gateway-request-primary">{caller.name}</span>
+      {secondary ? <span className="gateway-request-secondary">{secondary}</span> : null}
+    </div>
   );
 }
 
 function UserCell({ trace }: { trace: GatewayRequestTrace }) {
   const identity = userIdentity(trace);
   return (
-    <Space orientation="vertical" size={0} className="gateway-table-cell">
-      <Text ellipsis={{ tooltip: identity.name }}>{identity.name}</Text>
-      <Text
-        type="secondary"
-        {...(identity.copyValue ? { copyable: { text: identity.copyValue } } : {})}
-        ellipsis={{ tooltip: identity.secondary }}
-      >
-        {identity.secondary}
-      </Text>
-    </Space>
-  );
-}
-
-function TokenUsageCell({ trace }: { trace: GatewayRequestTrace }) {
-  const cache = resolveCacheTokenBuckets(trace);
-  const cacheCaption = formatCacheTokenCaption(cache, formatTokens);
-  const breakdown = `入 ${formatTokens(trace.promptTokens)} · 出 ${formatTokens(trace.completionTokens)}`;
-  return (
-    <Tooltip title={cacheCaption || undefined}>
-      <Space orientation="vertical" size={0} className="gateway-table-cell gateway-table-cell-end">
-        <Text>{formatTokens(trace.totalTokens)}</Text>
-        <Text type="secondary">{breakdown}</Text>
-      </Space>
-    </Tooltip>
+    <div className="gateway-request-cell" title={identity.copyValue}>
+      <span className={identity.synced ? 'gateway-request-primary' : 'gateway-request-secondary'}>
+        {identity.name}
+      </span>
+    </div>
   );
 }
 
 function ModelCell({ trace }: { trace: GatewayRequestTrace }) {
-  const model = trace.platformModel || '—';
-  const provider = trace.provider || '—';
   return (
-    <Space orientation="vertical" size={0} className="gateway-table-cell">
-      <Text ellipsis={{ tooltip: model }}>{model}</Text>
-      <Text type="secondary" ellipsis={{ tooltip: provider }}>
-        {provider}
-      </Text>
-    </Space>
-  );
-}
-
-function GatewayRuntimeCell({ trace }: { trace: GatewayRequestTrace }) {
-  const route = recordFromSnapshot(trace.routeDecision);
-  const revision = stringSummary(route.gatewayRevision);
-  const instance = stringSummary(route.gatewayInstance);
-  if (!revision && !instance) {
-    return <Text type="secondary">网关信息未记录</Text>;
-  }
-  return (
-    <Space orientation="vertical" size={0} className="gateway-table-cell">
-      <Text
-        copyable={revision ? { text: revision } : undefined}
-        ellipsis={{ tooltip: revision || undefined }}
-      >
-        {revision || '版本未知'}
-      </Text>
-      <Text type="secondary">{gatewayInstanceLabel(instance)}</Text>
-    </Space>
+    <div className="gateway-request-cell">
+      <span className="gateway-request-primary" title={trace.platformModel}>
+        {trace.platformModel || '—'}
+      </span>
+      {trace.provider ? <span className="gateway-request-secondary">{trace.provider}</span> : null}
+    </div>
   );
 }
 
 function StatusCell({ trace }: { trace: GatewayRequestTrace }) {
+  const failed = trace.status === 'failed' || trace.statusCode >= 400;
+  const latency = formatTraceLatency(trace);
   return (
-    <Space orientation="vertical" size={2} className="gateway-table-cell">
+    <span className="gateway-request-status">
       <Tag color={traceStatusColor(trace)} variant="filled">
-        {traceStatusLabel(trace)} {trace.statusCode || ''}
+        {traceStatusLabel(trace)}
+        {failed && trace.statusCode ? ` ${trace.statusCode}` : ''}
       </Tag>
-      <Text type="secondary">
-        {trace.streaming ? '流式' : '普通'} · {formatMillisecondsAsSeconds(trace.latencyMs)}
-      </Text>
-    </Space>
+      <span className="gateway-request-secondary">{latency === '耗时未记录' ? '—' : latency}</span>
+    </span>
   );
 }
 
-function SpanGantt({
+function TokenUsageCell({ trace }: { trace: GatewayRequestTrace }) {
+  const total = traceTokenValue(trace, trace.totalTokens);
+  if (total === '未返回') {
+    return (
+      <span className="gateway-request-secondary" title="上游未返回用量">
+        —
+      </span>
+    );
+  }
+  const cacheCaption = formatCacheTokenCaption(resolveCacheTokenBuckets(trace), formatTokenCount);
+  return (
+    <span
+      className="gateway-request-number"
+      title={[
+        `输入 ${formatTokenCount(trace.promptTokens)} · 输出 ${formatTokenCount(trace.completionTokens)}`,
+        cacheCaption
+      ]
+        .filter(Boolean)
+        .join('\n')}
+    >
+      {total}
+    </span>
+  );
+}
+
+function CostValue({
+  costCents,
+  currency
+}: {
+  costCents?: number;
+  currency?: GatewayRequestTrace['costCurrency'];
+}) {
+  if (!costCents) {
+    return (
+      <span className="gateway-request-secondary" title={NO_COST_RECORD}>
+        —
+      </span>
+    );
+  }
+  return <span className="gateway-request-number">{formatTraceCost(costCents, currency)}</span>;
+}
+
+type SpanCategory = 'request' | 'control' | 'model' | 'tool';
+
+const SPAN_CATEGORY_LABEL: Record<SpanCategory, string> = {
+  request: '请求',
+  control: '网关处理',
+  model: '模型调用',
+  tool: '工具与技能'
+};
+
+function spanCategory(span: GatewayRequestTraceSpan): SpanCategory {
+  switch (span.kind) {
+    case 'llm':
+      return 'model';
+    case 'tool':
+    case 'skill':
+      return 'tool';
+    case 'server':
+    case 'agent_request':
+      return 'request';
+    default:
+      return span.name === 'provider' ? 'model' : 'control';
+  }
+}
+
+function SpanKind({ span }: { span: GatewayRequestTraceSpan }) {
+  return (
+    <span className="gateway-span-kind">
+      <i className="gateway-span-swatch" data-category={spanCategory(span)} aria-hidden />
+      {spanKindLabel(span)}
+    </span>
+  );
+}
+
+function SpanTags({ span }: { span: GatewayRequestTraceSpan }) {
+  return (
+    <>
+      <Tag variant="filled">
+        <SpanKind span={span} />
+      </Tag>
+      <Tag color={spanStatusTagColor(stageTone(span.status))} variant="filled">
+        {stageStatusLabel(span.status)}
+      </Tag>
+    </>
+  );
+}
+
+function SpanStatusIcon({ status }: { status: string }) {
+  const tone = stageTone(status);
+  const Icon = tone === 'ok' ? CircleCheck : tone === 'failed' ? CircleX : CircleDashed;
+  return (
+    <span className="gateway-waterfall-status" data-tone={tone} title={stageStatusLabel(status)}>
+      <Icon size={14} aria-hidden />
+      <span className="keeco-visually-hidden">{stageStatusLabel(status)}</span>
+    </span>
+  );
+}
+
+/** One aligned row per step: name and type on the left, its bar on the shared time axis. */
+function SpanWaterfall({
   spans,
   selectedSpanId,
   onSelectSpan,
@@ -1766,447 +1837,329 @@ function SpanGantt({
 }) {
   const { rows, totalMs } = useMemo(() => buildSpanGantt(spans), [spans]);
   const [internalSelectedId, setInternalSelectedId] = useState<string>();
-  const [view, setView] = useState('timeline');
-  const expandableIds = useMemo(
-    () => rows.filter((row) => row.childCount > 0).map((row) => row.spanId),
-    [rows]
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  const tree = useRef<HTMLDivElement>(null);
+  const visibleRows = useMemo(() => filterCollapsedRows(rows, collapsed), [rows, collapsed]);
+  const ticks = useMemo(() => waterfallTicks(totalMs), [totalMs]);
+  const expandable = rows.filter((row) => row.childCount > 0).map((row) => row.spanId);
+  const categories = (['request', 'control', 'model', 'tool'] as const).filter((category) =>
+    rows.some((row) => spanCategory(row.span) === category)
   );
-  const spanSignature = useMemo(() => rows.map((row) => row.spanId).join('|'), [rows]);
-  const [expandedIds, setExpandedIds] = useState<string[]>(() =>
-    rows.filter((row) => row.childCount > 0).map((row) => row.spanId)
-  );
+  const anyFailed = rows.some((row) => stageTone(row.span.status) === 'failed');
+  const known = (id?: string) => Boolean(id && rows.some((row) => row.spanId === id));
+  const activeId = known(selectedSpanId)
+    ? selectedSpanId
+    : known(internalSelectedId)
+      ? internalSelectedId
+      : rows[0]?.spanId;
+  const selected = rows.find((row) => row.spanId === activeId);
 
-  useEffect(() => {
-    setExpandedIds(rows.filter((row) => row.childCount > 0).map((row) => row.spanId));
-  }, [spanSignature, rows]);
-
-  const expandedSet = useMemo(() => new Set(expandedIds), [expandedIds]);
-  const visibleRows = useMemo(() => filterExpandedTreeRows(rows, expandedSet), [rows, expandedSet]);
-  const activeId =
-    selectedSpanId && rows.some((row) => row.span.spanId === selectedSpanId)
-      ? selectedSpanId
-      : internalSelectedId && rows.some((row) => row.span.spanId === internalSelectedId)
-        ? internalSelectedId
-        : rows[0]?.span.spanId;
-  const selected = rows.find((row) => row.span.spanId === activeId)?.span;
   if (rows.length === 0) {
-    return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无可用 Span 时间线" />;
+    return <ContentState title="没有可显示的步骤" />;
   }
 
-  const selectSpan = (spanId: string) => {
-    onSelectSpan?.(spanId);
-    if (!onSelectSpan) setInternalSelectedId(spanId);
+  const select = (spanId: string) => {
+    if (onSelectSpan) onSelectSpan(spanId);
+    else setInternalSelectedId(spanId);
   };
-
-  const toggleExpand = (spanId: string, event?: { stopPropagation(): void }) => {
-    event?.stopPropagation();
-    setExpandedIds((current) =>
-      current.includes(spanId) ? current.filter((id) => id !== spanId) : [...current, spanId]
-    );
+  const setOpen = (spanId: string, open: boolean) =>
+    setCollapsed((current) => {
+      const next = new Set(current);
+      if (open) next.delete(spanId);
+      else next.add(spanId);
+      return next;
+    });
+  const moveTo = (index: number) => {
+    const row = visibleRows[index];
+    if (!row) return;
+    select(row.spanId);
+    tree.current?.querySelectorAll<HTMLElement>('[role="treeitem"]')[index]?.focus();
   };
-
-  const treeControls =
-    expandableIds.length > 0 ? (
-      <Space size={4} wrap>
-        <Button type="link" size="small" onClick={() => setExpandedIds(expandableIds)}>
-          全部展开
-        </Button>
-        <Button type="link" size="small" onClick={() => setExpandedIds([])}>
-          全部折叠
-        </Button>
-        <Text type="secondary">时间窗 {formatMillisecondsAsSeconds(totalMs)}</Text>
-      </Space>
-    ) : (
-      <Text type="secondary">时间窗 {formatMillisecondsAsSeconds(totalMs)}</Text>
-    );
 
   return (
-    <ProCard className="gateway-trace-workspace gateway-trace-gantt" variant="outlined">
-      <Flex
-        justify="space-between"
-        align="center"
-        wrap
-        gap={8}
-        className="gateway-trace-workspace-toolbar"
-      >
-        {treeControls}
-      </Flex>
-      <Row gutter={[12, 12]} className="gateway-trace-workspace-grid">
-        <Col xs={24} lg={7}>
-          <div className="gateway-span-tree-column" role="tree" aria-label="Trace Span 调用树">
-            {visibleRows.map((row) => {
-              const tone = stageTone(row.span.status);
-              const active = row.spanId === activeId;
-              const depth = Math.min(row.depth, 6);
-              const expanded = expandedSet.has(row.spanId);
-              return (
-                <TreeRow
-                  key={`tree-${row.spanKey}`}
-                  selected={active}
-                  expanded={row.childCount > 0 ? expanded : undefined}
-                  onToggle={row.childCount > 0 ? () => toggleExpand(row.spanId) : undefined}
-                  toggleLabel={expanded ? '折叠子 Span' : '展开子 Span'}
-                  data-timeline-span={row.spanId}
-                  data-span-depth={depth}
-                  data-child-count={row.childCount}
-                  onSelect={() => selectSpan(row.spanId)}
+    <div className="gateway-waterfall">
+      <div className="gateway-waterfall-toolbar">
+        <ul className="gateway-waterfall-legend" aria-label="步骤类型">
+          {categories.map((category) => (
+            <li key={category}>
+              <i className="gateway-span-swatch" data-category={category} aria-hidden />
+              {SPAN_CATEGORY_LABEL[category]}
+            </li>
+          ))}
+          {anyFailed ? (
+            <li>
+              <i className="gateway-span-swatch" data-failed aria-hidden />
+              失败
+            </li>
+          ) : null}
+        </ul>
+        {expandable.length > 0 ? (
+          <span className="gateway-waterfall-actions">
+            <Button type="text" size="small" onClick={() => setCollapsed(new Set())}>
+              全部展开
+            </Button>
+            <Button type="text" size="small" onClick={() => setCollapsed(new Set(expandable))}>
+              全部折叠
+            </Button>
+          </span>
+        ) : null}
+      </div>
+      <div className="gateway-waterfall-layout">
+        <div className="gateway-waterfall-chart">
+          <div className="gateway-waterfall-head" aria-hidden>
+            <span>步骤</span>
+            <span className="gateway-waterfall-axis">
+              {ticks.map((tick) => (
+                <span
+                  key={tick.ms}
+                  data-align={tick.align}
+                  style={{ insetInlineStart: `${tick.position * 100}%` }}
                 >
-                  <div
-                    className="gateway-span-tree-meta"
-                    style={{ paddingInlineStart: `${depth * 16}px` }}
-                  >
-                    <Text strong ellipsis className="gateway-span-tree-name">
-                      {spanDisplayName(row.span)}
-                    </Text>
-                    <Tag color={spanKindTagColor(row.span.kind)} variant="filled">
-                      {spanKindLabel(row.span.kind)}
-                    </Tag>
-                    <Tag color={spanStatusTagColor(tone)} variant="filled">
-                      {stageStatusLabel(row.span.status)}
-                    </Tag>
-                    <Text type="secondary" className="gateway-span-tree-duration">
-                      {formatMillisecondsAsSeconds(row.durationMs)}
-                    </Text>
-                    {row.span.totalTokens ? (
-                      <Text type="secondary">{formatTokens(row.span.totalTokens)} tok</Text>
-                    ) : null}
-                    {row.childCount > 0 ? <Text type="secondary">{row.childCount} 子</Text> : null}
-                  </div>
-                </TreeRow>
-              );
-            })}
+                  {formatSpanDuration(tick.ms)}
+                </span>
+              ))}
+            </span>
+            <span>耗时</span>
           </div>
-        </Col>
-        <Col xs={24} lg={10}>
-          <Tabs
-            size="small"
-            className="gateway-trace-view-tabs"
-            activeKey={view}
-            onChange={setView}
-            items={[
-              {
-                key: 'timeline',
-                label: '时间轴',
-                forceRender: true,
-                children: (
-                  <div className="gateway-span-lane-column">
-                    <div className="gateway-span-tree-axis gateway-span-lane-axis" aria-hidden>
-                      <div className="gateway-span-tree-axis-ticks">
-                        {[0, 0.25, 0.5, 0.75, 1].map((tick) => (
-                          <span key={tick}>{formatWaterfallTick(totalMs * tick)}</span>
-                        ))}
-                      </div>
-                    </div>
-                    {visibleRows.map((row) => {
-                      const tone = stageTone(row.span.status);
-                      const active = row.spanId === activeId;
-                      const left = Math.min(100, Math.max(0, (row.startMs / totalMs) * 100));
-                      const width = Math.max(0.8, ((row.endMs - row.startMs) / totalMs) * 100);
-                      const barClass =
-                        tone === 'failed'
-                          ? 'gateway-span-tree-bar-failed'
-                          : `gateway-span-tree-bar-kind-${spanKindBarClass(row.span.kind)}`;
-                      return (
-                        <ControlButton
-                          key={`lane-${row.spanKey}`}
-                          htmlType="button"
-                          className={[
-                            'gateway-span-lane-row',
-                            active ? 'gateway-span-lane-row-active' : ''
-                          ]
-                            .filter(Boolean)
-                            .join(' ')}
-                          data-timeline-span={row.spanId}
-                          onClick={() => selectSpan(row.spanId)}
-                        >
-                          <div className="gateway-span-tree-lane" aria-hidden>
-                            <i
-                              className={`gateway-span-tree-bar ${barClass}`}
-                              style={{
-                                insetInlineStart: `${left}%`,
-                                width: `${Math.min(100 - left, width)}%`
-                              }}
-                            />
-                          </div>
-                        </ControlButton>
-                      );
-                    })}
+          <div className="gateway-waterfall-body">
+            <div className="gateway-waterfall-gridlines" aria-hidden>
+              <span />
+              <span>
+                {ticks.map((tick) => (
+                  <i key={tick.ms} style={{ insetInlineStart: `${tick.position * 100}%` }} />
+                ))}
+              </span>
+              <span />
+            </div>
+            <div
+              ref={tree}
+              role="tree"
+              aria-label="执行链路步骤"
+              className="gateway-waterfall-rows"
+            >
+              {visibleRows.map((row, index) => {
+                const active = row.spanId === activeId;
+                const open = row.childCount > 0 ? !collapsed.has(row.spanId) : undefined;
+                const tone = stageTone(row.span.status);
+                const left = Math.min(100, Math.max(0, (row.startMs / totalMs) * 100));
+                const width = Math.min(100 - left, ((row.endMs - row.startMs) / totalMs) * 100);
+                return (
+                  <div
+                    key={row.spanKey}
+                    role="treeitem"
+                    aria-level={row.depth + 1}
+                    aria-selected={active}
+                    aria-expanded={open}
+                    tabIndex={active ? 0 : -1}
+                    className="gateway-waterfall-row"
+                    onClick={() => select(row.spanId)}
+                    onKeyDown={(event) => {
+                      if (event.target !== event.currentTarget) return;
+                      const key = event.key;
+                      if (key === 'ArrowDown') moveTo(index + 1);
+                      else if (key === 'ArrowUp') moveTo(index - 1);
+                      else if (key === 'Home') moveTo(0);
+                      else if (key === 'End') moveTo(visibleRows.length - 1);
+                      else if (key === 'Enter' || key === ' ') select(row.spanId);
+                      else if (key === 'ArrowRight' && open === false) setOpen(row.spanId, true);
+                      else if (key === 'ArrowLeft' && open) setOpen(row.spanId, false);
+                      else if (key === 'ArrowLeft' && row.span.parentSpanId) {
+                        moveTo(
+                          visibleRows.findIndex((item) => item.spanId === row.span.parentSpanId)
+                        );
+                      } else return;
+                      event.preventDefault();
+                    }}
+                  >
+                    <span
+                      className="gateway-waterfall-name"
+                      style={{ paddingInlineStart: `calc(var(--keeco-space-4) * ${row.depth})` }}
+                    >
+                      {open === undefined ? (
+                        <span className="gateway-waterfall-toggle-spacer" aria-hidden />
+                      ) : (
+                        <IconButton
+                          size="small"
+                          tabIndex={-1}
+                          className="gateway-waterfall-toggle"
+                          data-open={open || undefined}
+                          label={open ? '折叠下级步骤' : '展开下级步骤'}
+                          icon={<ChevronRight size={14} aria-hidden />}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setOpen(row.spanId, !open);
+                          }}
+                        />
+                      )}
+                      <i
+                        className="gateway-span-swatch"
+                        data-category={spanCategory(row.span)}
+                        aria-hidden
+                      />
+                      <span className="gateway-waterfall-label" title={spanDisplayName(row.span)}>
+                        {spanDisplayName(row.span)}
+                      </span>
+                      <span className="gateway-waterfall-kind">{spanKindLabel(row.span)}</span>
+                      <SpanStatusIcon status={row.span.status} />
+                    </span>
+                    <span className="gateway-waterfall-lane" aria-hidden>
+                      <i
+                        className="gateway-waterfall-bar"
+                        data-category={spanCategory(row.span)}
+                        data-failed={tone === 'failed' || undefined}
+                        style={{ insetInlineStart: `${left}%`, width: `${width}%` }}
+                      />
+                    </span>
+                    <span className="gateway-waterfall-duration">
+                      {formatSpanDuration(row.durationMs)}
+                    </span>
                   </div>
-                )
-              },
-              {
-                key: 'gantt',
-                label: '甘特',
-                forceRender: true,
-                children: (
-                  <div className="gateway-trace-gantt-chart">
-                    <SpanWaterfallChart
-                      activeId={activeId}
-                      onSelect={selectSpan}
-                      rows={rows}
-                      totalMs={totalMs}
-                    />
-                  </div>
-                )
-              }
-            ]}
-          />
-        </Col>
-        <Col xs={24} lg={7}>
-          {selected ? (
-            <SpanDetailCard span={selected} onOpenSpan={onOpenSpan} />
-          ) : (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="选择 Span 查看详情" />
-          )}
-        </Col>
-      </Row>
-    </ProCard>
-  );
-}
-
-function SpanDetailCard({
-  span,
-  onOpenSpan
-}: {
-  span: GatewayRequestTraceSpan;
-  onOpenSpan?: (spanId: string) => void;
-}) {
-  const tone = stageTone(span.status);
-  const hasCost = Boolean(span.costCents);
-  const hasTokens = Boolean(span.totalTokens);
-  return (
-    <div className="gateway-trace-span-detail">
-      <Flex align="center" gap={8} wrap className="gateway-trace-span-detail-head">
-        <Text strong>{spanDisplayName(span)}</Text>
-        <Tag color={spanKindTagColor(span.kind)} variant="filled">
-          {spanKindLabel(span.kind)}
-        </Tag>
-        <Tag color={spanStatusTagColor(tone)} variant="filled">
-          {stageStatusLabel(span.status)}
-        </Tag>
-        {onOpenSpan ? (
-          <Button type="link" size="small" onClick={() => onOpenSpan(span.spanId)}>
-            独立页打开
-          </Button>
-        ) : null}
-      </Flex>
-      <Row gutter={[12, 12]} className="gateway-trace-span-detail-metrics">
-        <Col xs={24} sm={8}>
-          <Statistic
-            className="gateway-trace-span-stat"
-            title="耗时"
-            value={formatMillisecondsAsSeconds(span.durationMs)}
-          />
-        </Col>
-        {hasTokens ? (
-          <Col xs={24} sm={8}>
-            <Statistic
-              className="gateway-trace-span-stat"
-              title="Token"
-              value={formatTokens(span.totalTokens ?? 0)}
-            />
-          </Col>
-        ) : null}
-        {hasCost ? (
-          <Col xs={24} sm={8}>
-            <Statistic
-              className="gateway-trace-span-stat"
-              title="费用"
-              value={formatTraceCost(span.costCents ?? 0, span.costCurrency || 'UNKNOWN')}
-            />
-          </Col>
-        ) : null}
-      </Row>
-      <Tabs
-        size="small"
-        className="gateway-trace-span-detail-tabs"
-        items={[
-          {
-            key: 'attributes',
-            label: '属性',
-            children: <SpanAttributesPanel span={span} />
-          },
-          {
-            key: 'io',
-            label: '出入',
-            children: <SpanIOPanel span={span} />
-          },
-          {
-            key: 'raw',
-            label: '原始',
-            children: <JsonPreview value={span} />
-          }
-        ]}
-      />
+                );
+              })}
+            </div>
+          </div>
+        </div>
+        {selected ? <SpanInspector row={selected} onOpenSpan={onOpenSpan} /> : null}
+      </div>
     </div>
   );
 }
 
-function SpanAttributesPanel({ span }: { span: GatewayRequestTraceSpan }) {
+function SpanInspector({
+  row,
+  onOpenSpan
+}: {
+  row: SpanGanttRow;
+  onOpenSpan?: (spanId: string) => void;
+}) {
+  const span = row.span;
   return (
-    <DataProDescriptions>
-      <DataProDescriptions.Item label="类型">
-        <Tag color={spanKindTagColor(span.kind)} variant="filled">
-          {spanKindLabel(span.kind)}
-        </Tag>
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="状态">
-        <Tag color={spanStatusTagColor(stageTone(span.status))} variant="filled">
-          {stageStatusLabel(span.status)}
-        </Tag>
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="耗时">
-        {formatMillisecondsAsSeconds(span.durationMs)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="时间">
-        {formatSpanTime(span.startedAt)} – {formatSpanTime(span.endedAt)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="Span ID">
-        {copyableRecordValue(span.spanId)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="Trace ID">
-        {copyableRecordValue(span.traceId)}
-      </DataProDescriptions.Item>
-      <DataProDescriptions.Item label="父 Span ID">
-        {copyableRecordValue(span.parentSpanId)}
-      </DataProDescriptions.Item>
-      {span.promptTokens ? (
-        <DataProDescriptions.Item label="Prompt Token">
-          {formatTokens(span.promptTokens)}
-        </DataProDescriptions.Item>
+    <aside className="gateway-waterfall-inspector" aria-label="所选步骤">
+      <DetailSummary
+        title={spanDisplayName(span)}
+        meta={<SpanTags span={span} />}
+        subtitle={`请求开始后 ${formatSpanDuration(row.offsetMs)} 开始 · 耗时 ${formatSpanDuration(row.durationMs)}`}
+        actions={
+          onOpenSpan ? (
+            <Button size="small" onClick={() => onOpenSpan(span.spanId)}>
+              独立页打开
+            </Button>
+          ) : undefined
+        }
+      />
+      <SpanFacts span={span} />
+    </aside>
+  );
+}
+
+const SPAN_IO_KEY = /request|response|input|output|argument|result/i;
+
+function SpanFacts({ span, offsetMs }: { span: GatewayRequestTraceSpan; offsetMs?: number }) {
+  const start = Date.parse(span.startedAt);
+  const endedAt = span.endedAt ? Date.parse(span.endedAt) : Number.NaN;
+  const end = Number.isFinite(endedAt)
+    ? endedAt
+    : Number.isFinite(start)
+      ? start + Math.max(0, span.durationMs || 0)
+      : Number.NaN;
+  const attributes = Object.entries(span.attributes ?? {}).filter(
+    ([key, value]) => hasMeaningfulSnapshot(value) && !SPAN_IO_KEY.test(key)
+  );
+  const io = <SpanIOPanel span={span} />;
+  const hasIO =
+    span.kind === 'llm'
+      ? modelSpanHasDetails(span)
+      : Object.entries(span.attributes ?? {}).some(
+          ([key, value]) => SPAN_IO_KEY.test(key) && hasMeaningfulSnapshot(value)
+        );
+  return (
+    <div className="gateway-span-facts">
+      <DetailSection title="概览">
+        <FieldGrid
+          items={[
+            { label: '耗时', value: formatSpanDuration(span.durationMs) },
+            offsetMs !== undefined && {
+              label: '开始于',
+              value: `请求开始后 ${formatSpanDuration(offsetMs)}`
+            },
+            {
+              label: '时间',
+              wide: true,
+              value: Number.isFinite(start)
+                ? `${formatClock(start)} → ${Number.isFinite(end) ? formatClock(end) : '未结束'}`
+                : null
+            },
+            span.totalTokens
+              ? {
+                  label: 'Token',
+                  value: `${formatTokenCount(span.totalTokens)}（输入 ${formatTokenCount(span.promptTokens)} · 输出 ${formatTokenCount(span.completionTokens)}）`,
+                  wide: true
+                }
+              : null,
+            span.costCents
+              ? { label: '费用', value: formatTraceCost(span.costCents, span.costCurrency) }
+              : null,
+            span.message ? { label: '消息', value: span.message, wide: true } : null,
+            span.errorReason ? { label: '错误原因', value: span.errorReason } : null,
+            span.errorMessage ? { label: '错误信息', value: span.errorMessage, wide: true } : null
+          ]}
+        />
+      </DetailSection>
+      <DetailSection title="标识">
+        <FieldGrid
+          columns={1}
+          items={[
+            { label: 'Span ID', value: span.spanId, copy: true },
+            { label: '上级 Span ID', value: span.parentSpanId, copy: true },
+            { label: 'Trace ID', value: span.traceId, copy: true }
+          ]}
+        />
+      </DetailSection>
+      {hasIO ? <DetailSection title="输入输出">{io}</DetailSection> : null}
+      {attributes.length > 0 ? (
+        <DetailSection title="属性">
+          <FieldGrid
+            items={attributes.map(([key, value]) => {
+              const primitive =
+                typeof value === 'string' ||
+                typeof value === 'number' ||
+                typeof value === 'boolean';
+              return {
+                key,
+                label: key,
+                value: primitive ? String(value) : <JsonPreview value={value} />,
+                wide: !primitive
+              };
+            })}
+          />
+        </DetailSection>
       ) : null}
-      {span.completionTokens ? (
-        <DataProDescriptions.Item label="Completion Token">
-          {formatTokens(span.completionTokens)}
-        </DataProDescriptions.Item>
-      ) : null}
-      {span.totalTokens ? (
-        <DataProDescriptions.Item label="Token">
-          {formatTokens(span.totalTokens)}
-        </DataProDescriptions.Item>
-      ) : null}
-      {span.costCents ? (
-        <DataProDescriptions.Item label="费用">
-          {formatTraceCost(span.costCents, span.costCurrency || 'UNKNOWN')}
-        </DataProDescriptions.Item>
-      ) : null}
-      {span.errorReason ? (
-        <DataProDescriptions.Item label="错误原因">{span.errorReason}</DataProDescriptions.Item>
-      ) : null}
-      {span.errorMessage ? (
-        <DataProDescriptions.Item label="错误信息" span={1}>
-          {span.errorMessage}
-        </DataProDescriptions.Item>
-      ) : null}
-      {span.message ? (
-        <DataProDescriptions.Item label="消息" span={1}>
-          {span.message}
-        </DataProDescriptions.Item>
-      ) : null}
-    </DataProDescriptions>
+      <DetailSection title="原始记录">
+        <RawJson value={span} label="查看 JSON" />
+      </DetailSection>
+    </div>
   );
 }
 
 function SpanIOPanel({ span }: { span: GatewayRequestTraceSpan }) {
-  const modelDetails = span.kind === 'llm' ? <ModelSpanDetails span={span} /> : null;
-  if (modelDetails) return modelDetails;
-  const attributes = span.attributes ?? {};
-  const interesting = Object.entries(attributes).filter(([key, value]) => {
-    if (!hasMeaningfulSnapshot(value)) return false;
-    const normalized = key.toLowerCase();
-    return (
-      normalized.includes('request') ||
-      normalized.includes('response') ||
-      normalized.includes('input') ||
-      normalized.includes('output') ||
-      normalized.includes('argument') ||
-      normalized.includes('result')
-    );
-  });
-  if (interesting.length === 0) {
-    return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="该 Span 无出入快照" />;
-  }
+  if (span.kind === 'llm' && modelSpanHasDetails(span)) return <ModelSpanDetails span={span} />;
+  const interesting = Object.entries(span.attributes ?? {}).filter(
+    ([key, value]) => SPAN_IO_KEY.test(key) && hasMeaningfulSnapshot(value)
+  );
   return (
-    <DataProDescriptions column={1} size="small">
-      {interesting.map(([key, value]) => (
-        <DataProDescriptions.Item key={key} label={key}>
-          {typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? (
+    <FieldGrid
+      columns={1}
+      items={interesting.map(([key, value]) => ({
+        key,
+        label: key,
+        value:
+          typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? (
             String(value)
           ) : (
             <JsonPreview value={value} />
-          )}
-        </DataProDescriptions.Item>
-      ))}
-    </DataProDescriptions>
-  );
-}
-
-function SpanWaterfallChart({
-  activeId,
-  onSelect,
-  rows,
-  totalMs
-}: {
-  activeId?: string;
-  onSelect: (spanId: string) => void;
-  rows: SpanGanttRow[];
-  totalMs: number;
-}) {
-  const ticks = [0, 0.25, 0.5, 0.75, 1];
-  return (
-    <div
-      aria-label="Trace Span 甘特图"
-      className="gateway-span-waterfall"
-      data-color-field="statusTone"
-      data-testid="span-gantt-chart"
-      data-x-field="spanKey"
-      data-y-field='["startMs","endMs"]'
-      role="img"
-    >
-      <div className="gateway-span-waterfall-axis" aria-hidden>
-        <span />
-        <div>
-          {ticks.map((tick) => (
-            <span key={tick} style={{ insetInlineStart: `${tick * 100}%` }}>
-              {formatWaterfallTick(totalMs * tick)}
-            </span>
-          ))}
-        </div>
-      </div>
-      {rows.map((row) => {
-        const left = Math.min(100, Math.max(0, (row.startMs / totalMs) * 100));
-        const width = Math.max(0.8, ((row.endMs - row.startMs) / totalMs) * 100);
-        return (
-          <ControlButton
-            key={row.spanKey}
-            className={[
-              'gateway-span-waterfall-row',
-              row.spanId === activeId ? 'gateway-span-waterfall-row-active' : ''
-            ]
-              .filter(Boolean)
-              .join(' ')}
-            data-gantt-span={row.spanId}
-            data-range={`${row.startMs}:${row.endMs}`}
-            onClick={() => onSelect(row.spanId)}
-            title={`${row.spanLabel.trim()} · ${formatMillisecondsAsSeconds(row.durationMs)} · +${Math.round(row.offsetMs)}ms`}
-            htmlType="button"
-          >
-            <span
-              className="gateway-span-waterfall-label"
-              style={{ paddingInlineStart: `${row.depth * 12}px` }}
-            >
-              {row.spanLabel.trim()}
-            </span>
-            <span className="gateway-span-waterfall-lane">
-              <i
-                className={`gateway-span-waterfall-bar gateway-span-waterfall-bar-${row.statusTone}`}
-                style={{ insetInlineStart: `${left}%`, width: `${Math.min(100 - left, width)}%` }}
-              />
-            </span>
-          </ControlButton>
-        );
-      })}
-    </div>
+          )
+      }))}
+    />
   );
 }
 
@@ -2255,34 +2208,26 @@ function StageTimeline({ stages }: { stages: NonNullable<GatewayRequestTrace['st
   );
 }
 
+function modelSpanHasDetails(span: GatewayRequestTraceSpan) {
+  const attributes = span.attributes ?? {};
+  return (
+    modelRequestItems(recordFromSnapshot(attributes.modelRequest)).length > 0 ||
+    modelResponseItems(recordFromSnapshot(attributes.modelResponse)).length > 0
+  );
+}
+
 function ModelSpanDetails({ span }: { span: GatewayRequestTraceSpan }) {
   const attributes = span.attributes ?? {};
-  const request = recordFromSnapshot(attributes.modelRequest);
-  const response = recordFromSnapshot(attributes.modelResponse);
-  const requestItems = modelRequestItems(request);
-  const responseItems = modelResponseItems(response);
-  if (requestItems.length === 0 && responseItems.length === 0) return null;
+  const requestItems = modelRequestItems(recordFromSnapshot(attributes.modelRequest));
+  const responseItems = modelResponseItems(recordFromSnapshot(attributes.modelResponse));
+  const field = ([label, value]: [string, string]) => ({ key: label, label, value });
   return (
-    <div className="gateway-model-span-detail">
-      {requestItems.length > 0 ? (
-        <DataProDescriptions column={1} size="small" title="模型请求">
-          {requestItems.map(([label, value]) => (
-            <DataProDescriptions.Item key={label} label={label}>
-              {value}
-            </DataProDescriptions.Item>
-          ))}
-        </DataProDescriptions>
-      ) : null}
-      {responseItems.length > 0 ? (
-        <DataProDescriptions column={1} size="small" title="模型响应">
-          {responseItems.map(([label, value]) => (
-            <DataProDescriptions.Item key={label} label={label}>
-              {value}
-            </DataProDescriptions.Item>
-          ))}
-        </DataProDescriptions>
-      ) : null}
-    </div>
+    <FieldGrid
+      items={[
+        ...requestItems.map(([label, value]) => field([`请求 · ${label}`, value])),
+        ...responseItems.map(([label, value]) => field([`响应 · ${label}`, value]))
+      ]}
+    />
   );
 }
 
@@ -2495,34 +2440,78 @@ function buildSpanGantt(spans: GatewayRequestTraceSpan[]) {
       startMs: offsetMs,
       endMs: Math.max(offsetMs + 1, endMs),
       spanId: item.span.spanId,
-      spanKey: `${index}-${item.span.spanId}`,
-      spanLabel: `${'　'.repeat(item.depth)}${spanDisplayName(item.span)}`,
-      statusTone: stageTone(item.span.status)
+      spanKey: `${index}-${item.span.spanId}`
     };
   });
 
   return { rows, totalMs };
 }
 
-function filterExpandedTreeRows(rows: SpanGanttRow[], expanded: Set<string>): SpanGanttRow[] {
+function filterCollapsedRows(rows: SpanGanttRow[], collapsed: ReadonlySet<string>) {
   const byId = new Map(rows.map((row) => [row.spanId, row]));
   return rows.filter((row) => {
     let parentId = row.span.parentSpanId;
-    while (parentId) {
+    const seen = new Set<string>();
+    while (parentId && !seen.has(parentId)) {
+      seen.add(parentId);
       const parent = byId.get(parentId);
       if (!parent) break;
-      if (!expanded.has(parentId)) return false;
+      if (collapsed.has(parentId)) return false;
       parentId = parent.span.parentSpanId;
     }
     return true;
   });
 }
 
-function formatWaterfallTick(ms: number) {
-  if (ms < 1000) return `${Math.round(ms)}ms`;
-  if (ms < 10_000) return `${(ms / 1000).toFixed(1)}s`;
-  return `${Math.round(ms / 1000)}s`;
+/** Round tick steps (1, 2, 2.5 or 5 × 10ⁿ) keep axis labels apart. */
+function waterfallTicks(totalMs: number) {
+  const target = Math.max(totalMs / 4, 1);
+  const magnitude = 10 ** Math.floor(Math.log10(target));
+  const step =
+    [1, 2, 2.5, 5, 10].map((factor) => factor * magnitude).find((value) => value >= target) ??
+    10 * magnitude;
+  const ticks: Array<{ ms: number; position: number; align: 'start' | 'center' | 'end' }> = [];
+  for (let ms = 0; ms <= totalMs + 1e-6; ms += step) {
+    const position = ms / totalMs;
+    ticks.push({ ms, position, align: ms === 0 ? 'start' : position > 0.88 ? 'end' : 'center' });
+  }
+  return ticks;
 }
+
+function formatSpanDuration(ms: number) {
+  const value = Number.isFinite(ms) ? Math.max(0, ms) : 0;
+  if (value < 1000) return `${Math.round(value)} ms`;
+  return `${(value / 1000).toLocaleString(interfaceLocale(), {
+    maximumFractionDigits: value < 10_000 ? 2 : 1
+  })} s`;
+}
+
+function formatClock(epochMs: number) {
+  return dayjs(epochMs).format('HH:mm:ss.SSS');
+}
+
+function formatListTime(value: string) {
+  const time = dayjs(value);
+  if (!time.isValid()) return value;
+  return time.format(time.year() === dayjs().year() ? 'MM-DD HH:mm:ss' : 'YYYY-MM-DD HH:mm');
+}
+
+function formatTokenCount(value?: number | null) {
+  const count = Number.isFinite(value) ? Math.max(0, Math.round(Number(value))) : 0;
+  return count.toLocaleString(interfaceLocale());
+}
+
+function formatCompactTokenCount(value: number) {
+  const count = Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
+  if (count < 100_000) return formatTokenCount(count);
+  return new Intl.NumberFormat(interfaceLocale(), {
+    notation: 'compact',
+    maximumFractionDigits: 1
+  }).format(count);
+}
+
+// The gateway writes a zero amount when no price applied, so zero means "not recorded".
+const NO_COST_RECORD = '网关没有记录这条请求的计费金额';
 
 function stageTimelineColor(tone: string) {
   if (tone === 'ok') return 'green';
@@ -2556,16 +2545,6 @@ function spanStatusTagColor(tone: string) {
 
 function formatDateTime(value: string) {
   return new Date(value).toLocaleString(interfaceLocale(), { hour12: false });
-}
-
-function formatSpanTime(value?: string) {
-  if (!value) return '-';
-  return new Date(value).toLocaleTimeString(interfaceLocale(), {
-    hour12: false,
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit'
-  });
 }
 
 function recordFromSnapshot(value: unknown): Record<string, unknown> {
@@ -2764,11 +2743,6 @@ function attemptOutcomeColor(outcome?: string): 'green' | 'red' | 'gray' {
 
 function recordValue(value?: string | null) {
   return value?.trim() || '—';
-}
-
-function copyableRecordValue(value?: string | null) {
-  const normalized = value?.trim();
-  return normalized ? <Text copyable={{ text: normalized }}>{normalized}</Text> : '—';
 }
 
 function recordCodeValue(label: string, code?: string | null) {
@@ -2986,7 +2960,7 @@ function traceErrorPresentation(reason?: string, message?: string) {
       return { title: '请求已取消', description: '调用方在请求完成前中止了连接。' };
     default:
       return {
-        title: reason || '请求处理失败',
+        title: reason ? `请求处理失败（${reason}）` : '请求处理失败',
         description: message || '请结合失败阶段和 Trace Span 继续排查。'
       };
   }
@@ -3007,12 +2981,11 @@ function formatTraceLatency(trace: GatewayRequestTrace) {
   return elapsedMs > 0 ? formatMillisecondsAsSeconds(elapsedMs) : '耗时未记录';
 }
 
-function formatTraceCost(costCents: number, currency: GatewayRequestTrace['costCurrency']) {
+function formatTraceCost(costCents: number, currency?: GatewayRequestTrace['costCurrency']) {
   if (currency === 'CNY' || currency === 'USD') {
     return formatCostByCurrency([{ currency, costCents }], costCents);
   }
-  if (!costCents) return '币种未记录';
-  return `币种未记录 · ${costCents.toLocaleString(interfaceLocale())} 个最小单位`;
+  return `${costCents.toLocaleString(interfaceLocale())} 个最小货币单位（币种未记录）`;
 }
 
 function spanDisplayName(span: GatewayRequestTraceSpan) {
@@ -3021,6 +2994,11 @@ function spanDisplayName(span: GatewayRequestTraceSpan) {
   if (span.kind === 'tool' && toolName) return toolName;
   if (span.name === 'gateway.request' && span.kind === 'server') return '网关请求';
   if (span.name === 'model.inference') return '模型推理';
+  if (span.kind === 'internal') {
+    if (span.name === 'request_received') return '接收请求';
+    if (span.name === 'provider') return '调用模型供应商';
+    if (span.name === 'completed') return '完成';
+  }
   return span.name;
 }
 
@@ -3083,6 +3061,7 @@ function userIdentity(trace: GatewayRequestTrace) {
   const userId = trace.userId?.trim();
   const fallback = '账号信息未同步';
   return {
+    synced: Boolean(displayName || email),
     name: displayName || email || fallback,
     secondary:
       email && email !== displayName ? email : userId ? `用户 ID ${shortId(userId)}` : fallback,
@@ -3092,158 +3071,158 @@ function userIdentity(trace: GatewayRequestTrace) {
 
 function TraceStatisticsSummary({
   statistics,
-  loading
+  loading,
+  failed,
+  onRetry
 }: {
   statistics?: GatewayRequestTraceStatistics;
   loading: boolean;
+  failed: boolean;
+  onRetry: () => void;
 }) {
   const totals = statistics?.totals;
-  const cards = [
-    {
-      key: 'requests',
-      title: '请求数',
-      value: totals ? totals.requestCount : '—',
-      formatter: totals
-        ? (value: number) => Number(value).toLocaleString(interfaceLocale())
-        : undefined
-    },
-    {
-      key: 'success-rate',
-      title: '成功率',
-      tip: '按已结束请求（成功+失败）计算，不含进行中',
-      value: totals ? `${(totals.successRate * 100).toFixed(1)}%` : '—'
-    },
-    {
-      key: 'latency',
-      title: '平均耗时',
-      value:
-        totals && totals.avgLatencyMs > 0 ? formatMillisecondsAsSeconds(totals.avgLatencyMs) : '—'
-    },
-    {
-      key: 'first-chunk',
-      title: '平均首包',
-      tip: '仅统计流式请求中 >0 的首包耗时',
-      value:
-        totals && totals.avgFirstChunkLatencyMs > 0
-          ? formatMillisecondsAsSeconds(totals.avgFirstChunkLatencyMs)
-          : '—'
-    },
-    {
-      key: 'tokens',
-      title: 'Token',
-      value: totals ? formatTokens(totals.totalTokens) : '—'
-    },
-    {
-      key: 'cost',
-      title: '费用',
-      value: totals
-        ? formatTraceCost(
-            totals.costCents,
-            totals.costCurrency as GatewayRequestTrace['costCurrency']
-          )
-        : '—'
-    },
-    {
-      key: 'abnormal',
-      title: '异常数',
-      tip: '失败、HTTP≥400 或 LLM 捕获失败',
-      value: totals ? totals.abnormalCount : '—',
-      formatter: totals
-        ? (value: number) => Number(value).toLocaleString(interfaceLocale())
-        : undefined
-    }
-  ];
+  const count = (value: number) => value.toLocaleString(interfaceLocale());
+  const missing = failed ? (
+    <span className="gateway-request-metric-failure">
+      统计加载失败
+      <Button type="link" size="small" onClick={onRetry}>
+        重试
+      </Button>
+    </span>
+  ) : (
+    '暂无统计'
+  );
+  const ended = totals ? totals.succeededCount + totals.failedCount : 0;
+  const successTone =
+    !totals || ended === 0
+      ? 'neutral'
+      : totals.successRate >= 0.99
+        ? 'success'
+        : totals.successRate >= 0.9
+          ? 'warning'
+          : 'error';
 
   return (
-    <StatisticCard.Group direction="row" className="gateway-trace-stats">
-      {cards.map((card) => (
-        <StatisticCard
-          key={card.key}
-          loading={loading && !statistics}
-          statistic={{
-            title: card.title,
-            tip: card.tip,
-            value: card.value,
-            formatter: card.formatter ? (value) => card.formatter!(Number(value)) : undefined
-          }}
-        />
-      ))}
-    </StatisticCard.Group>
+    <MetricGrid label="请求统计">
+      <MetricCard
+        label="请求数"
+        icon={Activity}
+        loading={loading}
+        unavailable={!totals}
+        value={totals ? count(totals.requestCount) : null}
+        unit="次"
+        meta={
+          totals
+            ? `成功 ${count(totals.succeededCount)} · 失败 ${count(totals.failedCount)}`
+            : missing
+        }
+      />
+      <MetricCard
+        label="成功率"
+        icon={CircleCheck}
+        tone={successTone}
+        loading={loading}
+        unavailable={!totals || ended === 0}
+        value={totals ? (totals.successRate * 100).toFixed(1) : null}
+        unit="%"
+        meta={
+          totals ? (
+            <span title="按已结束请求计算；异常包括失败、HTTP≥400 或 LLM 捕获失败">
+              异常 {count(totals.abnormalCount)} 次 · 不含进行中
+            </span>
+          ) : (
+            missing
+          )
+        }
+      />
+      <MetricCard
+        label="平均耗时"
+        icon={Timer}
+        loading={loading}
+        unavailable={!totals || totals.avgLatencyMs <= 0}
+        value={totals ? formatMillisecondsAsSeconds(totals.avgLatencyMs) : null}
+        meta={
+          !totals
+            ? missing
+            : totals.avgFirstChunkLatencyMs > 0
+              ? `流式平均首包 ${formatMillisecondsAsSeconds(totals.avgFirstChunkLatencyMs)}`
+              : '暂无流式首包记录'
+        }
+      />
+      <MetricCard
+        label="Token"
+        icon={Hash}
+        loading={loading}
+        unavailable={!totals}
+        value={totals ? formatCompactTokenCount(totals.totalTokens) : null}
+        meta={totals ? '输入与输出合计' : missing}
+      />
+      <MetricCard
+        label="费用"
+        icon={Coins}
+        loading={loading}
+        unavailable={!totals?.costCents}
+        value={
+          totals?.costCents
+            ? formatTraceCost(
+                totals.costCents,
+                totals.costCurrency as GatewayRequestTrace['costCurrency']
+              )
+            : null
+        }
+        meta={
+          !totals ? missing : totals.costCents ? '按请求计费记录汇总' : '所选范围内没有计费金额记录'
+        }
+      />
+    </MetricGrid>
   );
 }
 
 function TraceStatisticsCharts({
   statistics,
   loading,
-  error
+  error,
+  onRetry
 }: {
   statistics?: GatewayRequestTraceStatistics;
   loading: boolean;
-  error?: boolean;
+  error: boolean;
+  onRetry: () => void;
 }) {
-  if (error) {
-    return (
-      <ProCard className="gateway-trace-charts" variant="borderless">
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="请求趋势暂时无法加载" />
-      </ProCard>
-    );
-  }
-
-  if (loading && !statistics) {
-    return (
-      <ProCard split="vertical" className="gateway-trace-charts" variant="borderless">
-        <ProCard colSpan={16}>
-          <div className="gateway-trace-charts-loading">
-            <Spin size="small" />
-            <Text type="secondary">加载趋势数据</Text>
-          </div>
-        </ProCard>
-        <ProCard colSpan={8}>
-          <div className="gateway-trace-charts-loading">
-            <Spin size="small" />
-          </div>
-        </ProCard>
-      </ProCard>
-    );
-  }
-
   const trend = statistics?.trend ?? [];
   const byStatus = statistics?.byStatus ?? [];
-  const hasTrend = trend.some((point) => point.requestCount > 0);
-  const hasStatus = byStatus.some((item) => item.count > 0);
+  const chart = (hasData: boolean, content: ReactNode, emptyTitle: string) =>
+    error ? (
+      <ContentState
+        tone="error"
+        title="统计数据加载失败"
+        actions={<Button onClick={onRetry}>重试</Button>}
+      />
+    ) : loading && !statistics ? (
+      <ContentState busy title="正在加载统计" />
+    ) : hasData ? (
+      content
+    ) : (
+      <ContentState title={emptyTitle} description="调整时间范围或筛选条件后再看。" />
+    );
 
   return (
-    <ProCard
-      split="vertical"
-      gutter={[12, 12]}
-      className="gateway-trace-charts"
-      variant="borderless"
-    >
-      <ProCard
-        colSpan={{ xs: 24, lg: 16 }}
-        title="请求趋势"
-        variant="borderless"
-        className="gateway-trace-chart-card"
-      >
-        {hasTrend ? (
-          <TraceRequestTrendChart items={trend} />
-        ) : (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前筛选下暂无请求趋势" />
+    <div className="gateway-request-charts">
+      <PagePanel title="请求趋势" description="与上方指标使用相同的时间范围和筛选条件">
+        {chart(
+          trend.some((point) => point.requestCount > 0),
+          <TraceRequestTrendChart items={trend} />,
+          '当前筛选下暂无请求趋势'
         )}
-      </ProCard>
-      <ProCard
-        colSpan={{ xs: 24, lg: 8 }}
-        title="状态分布"
-        variant="borderless"
-        className="gateway-trace-chart-card"
-      >
-        {hasStatus ? (
-          <TraceStatusDonutChart items={byStatus} />
-        ) : (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前筛选下暂无状态分布" />
+      </PagePanel>
+      <PagePanel title="状态分布">
+        {chart(
+          byStatus.some((item) => item.count > 0),
+          <TraceStatusDonutChart items={byStatus} />,
+          '当前筛选下暂无状态分布'
         )}
-      </ProCard>
-    </ProCard>
+      </PagePanel>
+    </div>
   );
 }
 
@@ -3260,7 +3239,7 @@ function TraceRequestTrendChart({ items }: { items: GatewayRequestTraceTrendPoin
         enabled: true,
         label: { description: '请求数趋势图，按时间展示成功与失败请求。' }
       },
-      color: [palette.blue, palette.green, palette.amber],
+      color: [palette.blue, palette.green, palette.red],
       grid: { left: 48, right: 18, top: 40, bottom: 34 },
       legend: {
         top: 0,
@@ -3338,7 +3317,7 @@ function TraceStatusDonutChart({ items }: { items: GatewayRequestTraceStatusCoun
     const statusColor = (status: string) => {
       const tone = stageTone(status);
       if (tone === 'ok') return palette.green;
-      if (tone === 'failed') return '#ff4d4f';
+      if (tone === 'failed') return palette.red;
       if (tone === 'warning') return palette.amber;
       return palette.blue;
     };
@@ -3368,7 +3347,7 @@ function TraceStatusDonutChart({ items }: { items: GatewayRequestTraceStatusCoun
           radius: ['48%', '72%'],
           center: ['38%', '50%'],
           avoidLabelOverlap: true,
-          itemStyle: { borderRadius: 4, borderColor: '#fff', borderWidth: 2 },
+          itemStyle: { borderRadius: 4, borderColor: palette.surface, borderWidth: 2 },
           label: { show: false },
           data: chartItems.map((item) => ({
             name: stageStatusLabel(item.status),
@@ -3393,6 +3372,8 @@ function traceChartPalette() {
     blue: token('--keeco-color-primary', '#3264d6'),
     green: token('--keeco-color-success', '#52c41a'),
     amber: token('--keeco-color-warning', '#faad14'),
+    red: token('--keeco-color-error', '#ff4d4f'),
+    surface: token('--keeco-color-bg-container', 'white'),
     muted: token('--keeco-color-text-secondary', 'rgba(0, 0, 0, 0.45)'),
     split: token('--keeco-color-border', '#f0f0f0')
   };
@@ -3407,31 +3388,6 @@ function formatTraceChartDate(value: string) {
     hour: '2-digit',
     minute: '2-digit'
   });
-}
-
-function TraceStageChain({ stages }: { stages: NonNullable<GatewayRequestTrace['stageEvents']> }) {
-  return (
-    <Steps
-      size="small"
-      current={Math.max(0, stages.length - 1)}
-      items={stages.map((stage, index) => {
-        const tone = stageTone(stage.status);
-        return {
-          key: `${stage.stage}-${stage.at}-${index}`,
-          title: stage.stage,
-          content: `${stageStatusLabel(stage.status)} · ${formatMillisecondsAsSeconds(stage.latencyMs)}`,
-          status:
-            tone === 'failed'
-              ? 'error'
-              : tone === 'warning'
-                ? 'wait'
-                : index === stages.length - 1
-                  ? 'process'
-                  : 'finish'
-        };
-      })}
-    />
-  );
 }
 
 const callerTypeOptions = [
@@ -3485,6 +3441,8 @@ function normalizeCallerType(value?: string) {
   }
 }
 
+const CLIENT_UNKNOWN = '接入信息未记录';
+
 function resolveCallerPresentation(trace: GatewayRequestTrace) {
   const callerType = inferCallerType(trace);
   const label = callerTypeLabel(callerType);
@@ -3504,7 +3462,7 @@ function resolveCallerPresentation(trace: GatewayRequestTrace) {
       (value) => ![name, label].some((identity) => value.toLowerCase() === identity.toLowerCase())
     )
     .join(' · ');
-  return { id, label, name, client: client || '接入信息未记录' };
+  return { id, label, name, client: client || CLIENT_UNKNOWN };
 }
 
 function clientApplicationLabel(value?: string) {
@@ -3614,10 +3572,10 @@ function gatewayInstanceLabel(value?: string) {
   }
 }
 
-function spanKindLabel(value?: string) {
-  switch (value) {
+function spanKindLabel(span: GatewayRequestTraceSpan) {
+  switch (span.kind) {
     case 'agent_request':
-      return '请求';
+      return '智能体请求';
     case 'llm':
       return '模型';
     case 'tool':
@@ -3631,49 +3589,11 @@ function spanKindLabel(value?: string) {
     case 'model_resolution':
       return '模型解析';
     case 'server':
-      return '网关';
+      return '请求';
+    case 'internal':
+      return span.name === 'provider' ? '模型调用' : '网关阶段';
     default:
-      return value || '网关';
-  }
-}
-
-/** AgentPrism-style category colors mapped onto Ant Design Tag presets. */
-function spanKindTagColor(value?: string) {
-  switch (value) {
-    case 'llm':
-      return 'purple';
-    case 'tool':
-      return 'cyan';
-    case 'skill':
-      return 'geekblue';
-    case 'quota':
-      return 'gold';
-    case 'governance':
-      return 'orange';
-    case 'model_resolution':
-      return 'blue';
-    case 'agent_request':
-      return 'processing';
-    case 'server':
-      return 'default';
-    default:
-      return 'default';
-  }
-}
-
-function spanKindBarClass(value?: string) {
-  switch (value) {
-    case 'llm':
-    case 'tool':
-    case 'skill':
-    case 'quota':
-    case 'governance':
-    case 'model_resolution':
-    case 'agent_request':
-    case 'server':
-      return value;
-    default:
-      return 'default';
+      return span.kind || '网关';
   }
 }
 

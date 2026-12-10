@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig, type DatabaseConfig } from '@keeco/config';
-import { createPool, InMemoryObjectStore, migrate } from '@keeco/storage';
+import { createPool, InMemoryObjectStore, migrate, postgresEngine } from '@keeco/storage';
 import {
   ProviderHttpError,
   type ModelClient,
@@ -12,7 +12,7 @@ import {
 } from '@keeco/agent-runtime';
 import { createTracedModelClient, type GatewayTraceRecord } from '@keeco/model-gateway';
 import {
-  PgTraceStore,
+  TraceStore,
   archiveDueTraces,
   createGatewayTraceSink,
   gatewayTraceToRow
@@ -107,7 +107,7 @@ describePg('gateway trace writer (PostgreSQL)', () => {
   });
 
   it('started → succeeded writes converge into one hot row', async () => {
-    const sink = createGatewayTraceSink(pool);
+    const sink = createGatewayTraceSink(postgresEngine(pool, { detached: true }));
     const client = createTracedModelClient(
       successClient({ promptTokens: 10, completionTokens: 5, totalTokens: 15 }),
       CONTEXT,
@@ -168,7 +168,7 @@ describePg('gateway trace writer (PostgreSQL)', () => {
 
   it('a capturing sink observes exactly two writes sharing requestId and traceId', async () => {
     const records: GatewayTraceRecord[] = [];
-    const inner = createGatewayTraceSink(pool);
+    const inner = createGatewayTraceSink(postgresEngine(pool, { detached: true }));
     const sink = {
       write: async (record: GatewayTraceRecord) => {
         records.push(record);
@@ -206,7 +206,7 @@ describePg('gateway trace writer (PostgreSQL)', () => {
         };
       }
     };
-    const sink = createGatewayTraceSink(pool);
+    const sink = createGatewayTraceSink(postgresEngine(pool, { detached: true }));
     const client = createTracedModelClient(
       streamClient,
       { ...CONTEXT, requestId: 'api:req-writer-3' },
@@ -231,7 +231,7 @@ describePg('gateway trace writer (PostgreSQL)', () => {
   });
 
   it('provider failure records status, upstream status code and error spans', async () => {
-    const sink = createGatewayTraceSink(pool);
+    const sink = createGatewayTraceSink(postgresEngine(pool, { detached: true }));
     const client = createTracedModelClient(
       failingClient(new ProviderHttpError('provider_timeout', 504, 'upstream timeout')),
       { ...CONTEXT, requestId: 'api:req-writer-4' },
@@ -259,7 +259,7 @@ describePg('gateway trace writer (PostgreSQL)', () => {
   });
 
   it('cancellation settles as cancelled, not failed', async () => {
-    const sink = createGatewayTraceSink(pool);
+    const sink = createGatewayTraceSink(postgresEngine(pool, { detached: true }));
     const client = createTracedModelClient(
       failingClient(new ProviderHttpError('provider_cancelled', 0, 'run cancelled')),
       { ...CONTEXT, requestId: 'api:req-writer-5' },
@@ -299,7 +299,7 @@ describePg('gateway trace writer (PostgreSQL)', () => {
   });
 
   it('keeps the bound agent, run and session distinct in the settled trace', async () => {
-    const sink = createGatewayTraceSink(pool);
+    const sink = createGatewayTraceSink(postgresEngine(pool, { detached: true }));
     const client = createTracedModelClient(
       successClient(),
       { ...CONTEXT, requestId: 'api:req-writer-7' },
@@ -333,7 +333,7 @@ describePg('gateway trace writer (PostgreSQL)', () => {
   });
 
   it('writer-produced row rolls into cold storage and detail falls back to it', async () => {
-    const sink = createGatewayTraceSink(pool);
+    const sink = createGatewayTraceSink(postgresEngine(pool, { detached: true }));
     const requestId = 'api:req-writer-8';
     const client = createTracedModelClient(
       successClient({ promptTokens: 7, completionTokens: 3, totalTokens: 10 }),
@@ -355,7 +355,11 @@ describePg('gateway trace writer (PostgreSQL)', () => {
     );
     expect(hot.rows[0]!.count).toBe(0);
 
-    const detail = await new PgTraceStore(pool).getTrace(store, TENANT, requestId);
+    const detail = await new TraceStore(postgresEngine(pool, { detached: true })).getTrace(
+      store,
+      TENANT,
+      requestId
+    );
     expect(detail).not.toBeNull();
     expect(detail).toMatchObject({
       requestId,

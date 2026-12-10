@@ -1,6 +1,6 @@
 # Web search: configuration
 
-Configure providers, defaults, enabled state, endpoints and credentials in Web Search administration. Keywords, URLs and result scope are task inputs. No service keys in conversations.
+The platform startup setting websearch.defaultProvider chooses the search provider, duckduckgo or bing; neither needs a key. Each user may make 30 requests a minute and each enterprise 300. Keywords, URLs and result scope are task inputs. No service keys in conversations.
 
 ## Scope and effective configuration
 

@@ -174,11 +174,11 @@ it('appends sources without rewriting earlier evidence and restores them after r
     ]);
     const query = async (sql: string, params: (string | number)[]) =>
       (await db.query(sql, params)).rows;
-    expect(await authorizeMeetingResearch(query, record.sessionId, 1, 'ask')).toBe(true);
+    expect(await authorizeMeetingResearch(query, 'owner', record.sessionId, 1, 'ask')).toBe(true);
     const { ownerId: currentOwner, ...fields } = basis;
     const historical = JSON.stringify({ meetingResearch: { ...fields, accountId } });
     await db.query('UPDATE session_inputs SET authority_ceiling=?', [historical]);
-    expect(await authorizeMeetingResearch(query, record.sessionId, 1, 'ask')).toBe(true);
+    expect(await authorizeMeetingResearch(query, 'owner', record.sessionId, 1, 'ask')).toBe(true);
     expect((await db.query('SELECT authority_ceiling FROM session_inputs')).rows).toEqual([
       { authority_ceiling: historical }
     ]);
@@ -186,13 +186,13 @@ it('appends sources without rewriting earlier evidence and restores them after r
       currentOwner,
       accountId
     ]);
-    expect(await authorizeMeetingResearch(query, record.sessionId, 1, 'ask')).toBe(false);
+    expect(await authorizeMeetingResearch(query, 'owner', record.sessionId, 1, 'ask')).toBe(false);
     await db.query('UPDATE session_inputs SET authority_ceiling=?', [
       JSON.stringify({ meetingResearch: basis })
     ]);
     record.research.epoch = 2;
     await store.save(ownerId, record);
-    expect(await authorizeMeetingResearch(query, record.sessionId, 1, 'ask')).toBe(false);
+    expect(await authorizeMeetingResearch(query, 'owner', record.sessionId, 1, 'ask')).toBe(false);
     // Older versions incremented revision without archiving every snapshot.
     await store.save(ownerId, { ...record, revision: 5, revisions: [] });
     await expect(store.save(ownerId, record)).rejects.toThrow('meeting_snapshot_stale');

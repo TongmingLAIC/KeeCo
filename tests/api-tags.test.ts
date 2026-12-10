@@ -17,7 +17,8 @@ import {
   type TagsServiceDeps
 } from '@keeco/tags';
 import { registerTagsRoutes } from '../apps/api/src/tags.js';
-import { SqliteTags } from '../apps/api/src/storage/tag-store-sqlite.js';
+import { openSqliteTags } from '../apps/api/src/storage/tag-store.js';
+import { migrateSqliteModelCatalog } from '@keeco/model-gateway';
 
 /**
  * P21a HTTP adapters: the four legacy POST tag endpoints on a standalone
@@ -380,13 +381,9 @@ describe('tags on the SQLite store', () => {
     const directory = await mkdtemp(join(tmpdir(), 'keeco-tags-sqlite-'));
     const db = await SqliteDatabase.open(join(directory, 'tags.sqlite'));
     // The usage count reads the model catalog, which another component migrates.
-    await db.transaction([
-      {
-        sql: 'CREATE TABLE model_catalog_entries(id TEXT PRIMARY KEY, entity TEXT, deleted INTEGER NOT NULL DEFAULT 0, record TEXT NOT NULL)'
-      }
-    ]);
-    const tags = await SqliteTags.open(db);
-    const { app } = makeHarness({ store: tags, audit: tags, transactor: tags, usage: tags });
+    await migrateSqliteModelCatalog(db);
+    const tags = await openSqliteTags(db);
+    const { app } = makeHarness({ store: tags, audit: tags, transactor: tags, usage: tags.usage });
     const headers = { 'x-test-principal': PRINCIPAL };
     const search = async (term: string) => {
       const response = await app.inject({
@@ -421,6 +418,141 @@ describe('tags on the SQLite store', () => {
       // Every stored record also carries status "active" and colorTheme "system".
       expect(await search('system')).toEqual([]);
       expect(await search('active')).toEqual([]);
+    } finally {
+      await db.close();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('moves released tag records into columns, keeps their audit and reopens', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'keeco-tags-legacy-'));
+    const path = join(directory, 'tags.sqlite');
+    let db = await SqliteDatabase.open(path);
+    try {
+      await db.migrate('global-tags', 1, [
+        {
+          sql: `CREATE TABLE global_tags (
+      id TEXT PRIMARY KEY, revision INTEGER NOT NULL, record TEXT NOT NULL CHECK(json_valid(record)))`
+        },
+        {
+          sql: `CREATE TABLE tags_audit_log(seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        tenant_id TEXT NOT NULL,actor_user_id TEXT NOT NULL,action TEXT NOT NULL,resource_id TEXT NOT NULL,
+        payload TEXT NOT NULL,created_at TEXT NOT NULL)`
+        }
+      ]);
+      await db.transaction([
+        {
+          sql: `INSERT INTO tags_audit_log(tenant_id,actor_user_id,action,resource_id,payload,created_at)
+            VALUES('t1','u1','tag.create','legacy','{}','2026-01-02T03:04:05.000Z')`
+        }
+      ]);
+      await db.migrate('global-tags', 2, [
+        { sql: 'ALTER TABLE tags_audit_log ADD COLUMN id TEXT' },
+        {
+          sql: 'CREATE UNIQUE INDEX tags_audit_log_identity ON tags_audit_log(id) WHERE id IS NOT NULL'
+        }
+      ]);
+      const legacy = (id: string, label: string, sortOrder: number, extra = {}) => ({
+        sql: 'INSERT INTO global_tags(id,revision,record) VALUES(?,3,?)',
+        params: [
+          id,
+          JSON.stringify({
+            id,
+            label,
+            iconKey: 'i',
+            avatarUrl: '',
+            badge: '',
+            colorTheme: 'system',
+            colorHex: '',
+            type: 'feature',
+            description: '她说"你好"',
+            status: 'active',
+            sortOrder,
+            usageCount: 0,
+            createdAt: '2026-01-02T03:04:05.000Z',
+            updatedAt: '2026-01-02T03:04:05.000Z',
+            ...extra
+          })
+        ]
+      });
+      await migrateSqliteModelCatalog(db);
+      await db.transaction([
+        legacy('legacy', '视觉', 2, {
+          i18n: { defaultLocale: 'zh-CN', translations: { en: { label: 'Vision' } } }
+        }),
+        legacy('legacy-2', '音频', 1),
+        {
+          sql: `INSERT INTO tags_audit_log(id,tenant_id,actor_user_id,action,resource_id,payload,created_at)
+            VALUES('kept','t1','u1','tag.update','legacy','{}','2026-01-02T03:04:05.000Z')`
+        },
+        {
+          sql: `INSERT INTO models (id,tenant_id,provider_id,model_id,upstream_model_id,status,created_at,updated_at)
+            VALUES('m1','t1','p1','m1','m1','enabled','2026-01-02T03:04:05.000Z','2026-01-02T03:04:05.000Z')`
+        },
+        {
+          sql: `INSERT INTO model_list_values (model_id,field,position,value)
+            VALUES('m1','model_type',0,'legacy'),('m1','model_feature',0,'legacy')`
+        }
+      ]);
+
+      const tags = await openSqliteTags(db);
+      const { service } = makeHarness({
+        store: tags,
+        audit: tags,
+        transactor: tags,
+        usage: tags.usage
+      });
+      const query = {
+        page: 1,
+        pageSize: 10,
+        offset: 0,
+        search: '',
+        type: '',
+        status: '',
+        sort: 'sort_order' as const,
+        order: 'asc' as const
+      };
+      const listed = await service.list({ tenantId: 't1', userId: 'u1' }, query);
+      expect(listed.items.map((item) => [item.id, item.label, item.usageCount])).toEqual([
+        ['legacy-2', '音频', 0],
+        ['legacy', '视觉', 1]
+      ]);
+      expect(listed.items[1]).toMatchObject({
+        description: '她说"你好"',
+        iconKey: 'i',
+        i18n: { defaultLocale: 'zh-CN', translations: { en: { label: 'Vision' } } },
+        createdAt: new Date('2026-01-02T03:04:05.000Z')
+      });
+      expect(
+        (
+          await service.list(
+            { tenantId: 't1', userId: 'u1' },
+            { ...query, sort: 'usage_count', order: 'desc' }
+          )
+        ).items.map((item) => item.id)
+      ).toEqual(['legacy', 'legacy-2']);
+      const audit = (await db.query('SELECT id FROM tags_audit_log ORDER BY created_at, id')).rows;
+      expect(audit).toHaveLength(2);
+      expect(audit.map((row) => row.id)).toContain('kept');
+      expect(audit.every((row) => isEntityId(String(row.id)) || row.id === 'kept')).toBe(true);
+
+      const updated = await service.update({ tenantId: 't1', userId: 'u1' }, 'legacy', {
+        badge: 'B',
+        i18n: { defaultLocale: 'zh-CN', translations: { 'zh-CN': { description: '细节' } } }
+      });
+      expect(updated).toMatchObject({ label: '视觉', badge: 'B' });
+      expect(updated.i18n?.translations).toEqual({
+        en: { label: 'Vision' },
+        'zh-CN': { description: '细节' }
+      });
+
+      await db.close();
+      db = await SqliteDatabase.open(path);
+      const reopened = await openSqliteTags(db);
+      expect((await reopened.listByIds(['legacy', 'missing'])).map((item) => item.badge)).toEqual([
+        'B'
+      ]);
+      expect((await db.query('SELECT count(*) AS n FROM tags_audit_log')).rows).toEqual([{ n: 3 }]);
     } finally {
       await db.close();
       await rm(directory, { recursive: true, force: true });

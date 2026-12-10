@@ -1,4 +1,5 @@
 import { historyContentDigest, type RunToolEvidence } from '@keeco/agent-runtime';
+import { currentCapabilityId } from '@keeco/contracts';
 import type {
   SessionGoalCompletionReport,
   SessionGoalCompletionEvidence,
@@ -43,8 +44,7 @@ export async function goalCompletionEvidence(
     } catch {
       /* Plain text is retained as evidence. */
     }
-    const shellCommand =
-      receipt.tool === 'project.shell.run' || receipt.tool === 'project.shell.wait';
+    const shellCommand = ['shell.run', 'shell.wait'].includes(currentCapabilityId(receipt.tool));
     if (
       (receipt.tool === 'project.process.run' || shellCommand) &&
       (!value || typeof value !== 'object')

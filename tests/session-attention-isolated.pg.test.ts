@@ -7,7 +7,7 @@ import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { dispatched, principal } from './helpers/run-connection-binding.js';
-import { PgSessionStore, SessionItemProjection } from '@keeco/session';
+import { SessionItemProjection, pgSessionStore } from '@keeco/session';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
 const test = existsSync('.local/test-database.yaml') ? it : it.skip;
@@ -18,7 +18,7 @@ test('PostgreSQL attention filtering and cursor use isolated persisted records',
   const pool = createPool(boundedTestDatabase(config.database, schema), () => {});
   try {
     await migrate(pool, resolve('migrations'), schema);
-    const store = new PgSessionStore(pool);
+    const store = pgSessionStore(pool);
     const tenantId = principal.tenantId,
       ownerId = principal.subject.id;
     const scope = { tenantId, workspaceId: 'default' };

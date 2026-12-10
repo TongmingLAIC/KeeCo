@@ -1,8 +1,9 @@
 import { hostPluginBinding } from './host-plugin.js';
+import { sqliteEngine } from '@keeco/storage';
 import { expect, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { SqliteConnectionCoreStore } from '@keeco/connections';
-import { SqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { SqlConnectionCoreStore } from '@keeco/connections';
+import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
 import type { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 
 /** Protocol fixture over the actual local root. No provider or model acceptance claim. */
@@ -37,7 +38,7 @@ export async function installFeishuTestSource(
     id: owner.ownerId
   });
   const detail = await request(`${base}/items/${item.id}`);
-  const core = new SqliteConnectionCoreStore(host.runtime.context.sqliteDatabase);
+  const core = new SqlConnectionCoreStore(sqliteEngine(host.runtime.context.sqliteDatabase));
   const app = await core.saveApp({
     providerId: 'feishu',
     appType: 'personal',
@@ -71,7 +72,7 @@ export async function installFeishuTestSource(
     credentialRevision: 1,
     expiresAt: new Date(Date.now() + 300_000).toISOString()
   });
-  const credentials = await SqliteCredentialStore.open(host.runtime.context.sqliteDatabase, () =>
+  const credentials = await openSqliteCredentialStore(host.runtime.context.sqliteDatabase, () =>
     host.secrets!.box()
   );
   await credentials.modifyRecord(

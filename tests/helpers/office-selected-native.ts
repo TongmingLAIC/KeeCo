@@ -1,3 +1,4 @@
+import { resolvePersonalDataRoot, sqliteEngine } from '@keeco/storage';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,8 +8,8 @@ import { PDFDocument } from 'pdf-lib';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import type { SessionDocumentReference } from '@keeco/contracts';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
-import { SqliteDocumentStore } from '@keeco/document';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
+import { SqliteDocumentStore, createDocumentContentStore } from '@keeco/document';
 import {
   SqliteRunStore,
   PgMirroringSessionLedgerQueries,
@@ -21,7 +22,7 @@ import {
   CapabilityPermissions,
   SessionEvidenceReader,
   SessionModelMessages,
-  SqliteSessionMessageEvidenceSource,
+  SqlSessionMessageEvidenceSource,
   nativeSessionHistoryContext
 } from '@keeco/execution-plane';
 import { createSqliteOfficeUseAuthorizer } from '@keeco/plugins/documents';
@@ -113,6 +114,15 @@ export function officeSelectedNativeTests(group: OfficePermissionGroup) {
     'consumes the original native $format $sourceOperation receipt with live document permissions (selected access=$selectedAccess, explicit target=$explicitTarget, workbook target=$wholeWorkbookTarget)',
     async ({ format, selectedAccess, explicitTarget, sourceOperation, wholeWorkbookTarget }) => {
       const root = await mkdtemp(join(tmpdir(), 'keeco-office-selected-native-'));
+      // The host keeps document revisions under its data layout, not beside the database.
+      const hostDocuments = (database: ConstructorParameters<typeof SqliteDocumentStore>[0]) =>
+        new SqliteDocumentStore(
+          database,
+          createDocumentContentStore({
+            directory: resolvePersonalDataRoot(join(root, 'data')).documentVersionsRoot,
+            s3: null
+          })
+        );
       const key = randomBytes(32);
       const natives = new Set<NativeAgentTools>();
       const authorities = new Set<CapabilityPermissions>();
@@ -201,7 +211,7 @@ export function officeSelectedNativeTests(group: OfficePermissionGroup) {
         });
         const ledger = new SqliteRunLedgerPort(db);
         const proof = await (
-          await SqliteAuthorityCeilingSource.open(db)
+          await openSqliteAuthorityCeilingSource(db)
         ).ceiling({
           subject: { kind: 'local-owner', ownerId: owner.ownerId },
           workspaceId: 'personal'
@@ -635,7 +645,7 @@ export function officeSelectedNativeTests(group: OfficePermissionGroup) {
             callId = 'tool:undo';
           }
           const messages = new SessionModelMessages(
-            new SqliteSessionMessageEvidenceSource(db, store),
+            new SqlSessionMessageEvidenceSource(sqliteEngine(db)),
             ledger,
             sessions.store
           );
@@ -797,7 +807,7 @@ export function officeSelectedNativeTests(group: OfficePermissionGroup) {
           return;
         }
         const references = await verifySessionDocumentReferences(
-          new SqliteDocumentStore(db),
+          hostDocuments(db),
           {
             tenantId: owner.tenantId,
             userId: owner.userId
@@ -921,7 +931,7 @@ export function officeSelectedNativeTests(group: OfficePermissionGroup) {
         checkScope(JSON.stringify(inspected));
         await execution.finish();
         const messages = new SessionModelMessages(
-          new SqliteSessionMessageEvidenceSource(db, store),
+          new SqlSessionMessageEvidenceSource(sqliteEngine(db)),
           ledger,
           sessions.store
         );
@@ -966,7 +976,7 @@ export function officeSelectedNativeTests(group: OfficePermissionGroup) {
               ? { sheetId: 's1', cell: 'C2' }
               : { startCharacter: startCharacter + 1, endCharacter: endCharacter - 1 };
           const smaller = await verifySessionDocumentReferences(
-            new SqliteDocumentStore(db),
+            hostDocuments(db),
             { tenantId: owner.tenantId, userId: owner.userId },
             [
               {
@@ -1025,7 +1035,7 @@ export function officeSelectedNativeTests(group: OfficePermissionGroup) {
             covering.selection.endCharacter = endCharacter + 1;
           }
           const widerReferences = await verifySessionDocumentReferences(
-            new SqliteDocumentStore(db),
+            hostDocuments(db),
             { tenantId: owner.tenantId, userId: owner.userId },
             [covering]
           );
@@ -1131,7 +1141,7 @@ export function officeSelectedNativeTests(group: OfficePermissionGroup) {
           await advanceHead();
           await expect(
             verifySessionDocumentReferences(
-              new SqliteDocumentStore(db),
+              hostDocuments(db),
               { tenantId: owner.tenantId, userId: owner.userId },
               references
             )

@@ -10,11 +10,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { Context } from '@keeco/cordis';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine, postgresTransactionEngine } from '@keeco/storage';
 import {
   AutomationDispatcher,
   AutomationAdmissionRefused,
-  PgAutomationStore,
+  SqlAutomationStore,
   createAutomationPlugin,
   type TaskCommand,
   type AutomationExecutionPort
@@ -29,7 +29,7 @@ const describePg = existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/
 describePg('automation durable owner-scoped work', () => {
   let pool: Pool;
   let schema: string;
-  let store: PgAutomationStore;
+  let store: SqlAutomationStore;
   let now: Date;
   const actor = { tenantId: newEntityId(), userId: newEntityId() };
   const command: TaskCommand = {
@@ -49,7 +49,7 @@ describePg('automation durable owner-scoped work', () => {
     pool = createPool({ ...config.database, schema }, () => {});
     await migrate(pool, resolve('migrations'), schema);
     now = new Date('2026-09-22T00:00:00Z');
-    store = new PgAutomationStore(pool, () => now);
+    store = new SqlAutomationStore(postgresEngine(pool), { now: () => now });
   });
   afterEach(async () => {
     try {
@@ -62,7 +62,10 @@ describePg('automation durable owner-scoped work', () => {
   it('persists CRUD and write receipts across instances; filters owners before limits', async () => {
     const [a, replay] = await Promise.all([
       store.write(actor, { ...command, idempotencyKey: 'create' }),
-      new PgAutomationStore(pool, () => now).write(actor, { ...command, idempotencyKey: 'create' })
+      new SqlAutomationStore(postgresEngine(pool), { now: () => now }).write(actor, {
+        ...command,
+        idempotencyKey: 'create'
+      })
     ]);
     expect(replay.id).toBe(a.id);
     expect(await store.findWrite(actor, 'create')).toEqual(a);
@@ -103,6 +106,31 @@ describePg('automation durable owner-scoped work', () => {
       code: 'automation_agent_required'
     });
   });
+  it('coalesces source changes before the scheduled delivery window', async () => {
+    const task = await store.write(actor, {
+      ...command,
+      targetSessionId: newEntityId(),
+      schedule: {
+        kind: 'change',
+        source: 'sample@1',
+        resource: 'owner',
+        initialCursor: 'one',
+        timezone: 'UTC',
+        coalesceMs: 60_000
+      }
+    });
+    expect(await store.observeChange(task, 'two')).toBe(true);
+    now = new Date(now.getTime() + 30_000);
+    expect(await store.observeChange(task, 'three')).toBe(false);
+    expect(await store.claim()).toBeNull();
+    now = new Date(now.getTime() + 30_000);
+    const occurrence = (await store.claim())!;
+    expect(occurrence.input.targetSessionId).toBe(task.targetSessionId);
+    expect(await store.finish(occurrence, 'skipped')).toBe(true);
+    expect(await store.observeChange(task, 'three')).toBe(false);
+    expect(await store.listRuns(actor, task.id)).toHaveLength(1);
+  });
+
   it('atomically retains change observations and keeps routing preferences owner scoped', async () => {
     const task = await store.write(actor, {
       ...command,
@@ -118,7 +146,7 @@ describePg('automation durable owner-scoped work', () => {
     expect(await store.observeChange(task, '1')).toBe(false);
     const outcomes = await Promise.all([
       store.observeChange(task, '2'),
-      new PgAutomationStore(pool, () => now).observeChange(task, '2')
+      new SqlAutomationStore(postgresEngine(pool), { now: () => now }).observeChange(task, '2')
     ]);
     expect(outcomes.filter(Boolean)).toHaveLength(1);
     const paused = await store.setEnabled(actor, task.id, false);
@@ -154,7 +182,7 @@ describePg('automation durable owner-scoped work', () => {
       (
         await Promise.all([
           store.materializeDue(),
-          new PgAutomationStore(pool, () => now).materializeDue()
+          new SqlAutomationStore(postgresEngine(pool), { now: () => now }).materializeDue()
         ])
       ).reduce((a, b) => a + b, 0)
     ).toBe(1);
@@ -173,7 +201,7 @@ describePg('automation durable owner-scoped work', () => {
     );
     const claims = await Promise.all([
       store.claim(),
-      new PgAutomationStore(pool, () => now).claim()
+      new SqlAutomationStore(postgresEngine(pool), { now: () => now }).claim()
     ]);
     const work = claims.find((item) => item !== null)!;
     expect(claims.filter(Boolean)).toHaveLength(1);
@@ -200,7 +228,9 @@ describePg('automation durable owner-scoped work', () => {
     const abandoned = (await store.claim(1000))!;
     await store.savePrepared(abandoned, { pin: 'immutable' });
     now = new Date(now.getTime() + 1001);
-    const recovered = (await new PgAutomationStore(pool, () => now).claim())!;
+    const recovered = (await new SqlAutomationStore(postgresEngine(pool), {
+      now: () => now
+    }).claim())!;
     expect(recovered.run.id).toBe(abandoned.run.id);
     expect(recovered.fence).not.toBe(abandoned.fence);
     expect(recovered.prepared).toEqual({ pin: 'immutable' });
@@ -341,7 +371,10 @@ describePg('automation durable owner-scoped work', () => {
     expect((await store.listRuns(actor))[0]?.status).toBe('pending');
     await store.write(actor, { prompt: 'new definition', patchFields: ['prompt'] }, task.id);
     now = new Date(now.getTime() + 10_001);
-    const recovered = new AutomationDispatcher(new PgAutomationStore(pool, () => now), port);
+    const recovered = new AutomationDispatcher(
+      new SqlAutomationStore(postgresEngine(pool), { now: () => now }),
+      port
+    );
     await recovered.runOnce();
     expect(starts).toBe(1);
     expect(prepares).toBe(1);
@@ -427,7 +460,9 @@ describePg('automation durable owner-scoped work', () => {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
-        const receipt = await purgePersonalBusinessData(client, actor.tenantId, null);
+        const receipt = await postgresTransactionEngine(client).transact((tx) =>
+          purgePersonalBusinessData(tx, actor.tenantId, null)
+        );
         await client.query('COMMIT');
         return receipt;
       } catch (error) {

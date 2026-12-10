@@ -18,6 +18,7 @@ import {
 import { Session, SessionId, type SessionEvent } from '@keeco/harness/runtime/session';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { codingSkillDefinitions } from '../packages/plugins/src/modules/coding/index.js';
+import { withoutToolReceipt } from './helpers/native-peer-tool.js';
 
 type WireRequest = {
   stream?: boolean;
@@ -175,7 +176,10 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
             .filter((message) => message.role === 'tool')
             .map((message) => {
               try {
-                return JSON.parse(String(message.content)) as Record<string, unknown>;
+                return JSON.parse(withoutToolReceipt(String(message.content))) as Record<
+                  string,
+                  unknown
+                >;
               } catch {
                 return {};
               }
@@ -206,7 +210,10 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
             const expanded = structuredClone(body);
             expanded.messages = expanded.messages.map((message) => {
               if (message.role !== 'tool') return message;
-              const receipt = JSON.parse(String(message.content)) as Record<string, unknown>;
+              const receipt = JSON.parse(withoutToolReceipt(String(message.content))) as Record<
+                string,
+                unknown
+              >;
               if (!receipt.historicalEvidence) return message;
               const { historicalEvidence: _reference, ...metadata } = receipt;
               return { ...message, content: JSON.stringify({ ...metadata, text: largeSource }) };
@@ -234,7 +241,7 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
             })
           };
         } else {
-          const readback = JSON.parse(String(last?.content));
+          const readback = JSON.parse(withoutToolReceipt(String(last?.content)));
           expect(JSON.parse(readback.content).text).toBe(largeSource);
         }
       } else if (step === 0 || (mode !== 'execute' && step === 1)) {
@@ -254,7 +261,9 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
         call = { name: 'project_files_read', arguments: JSON.stringify({ path: 'hello.ts' }) };
       } else if (step === readStep + 1) {
         const result = JSON.parse(
-          typeof last?.content === 'string' ? last.content : JSON.stringify(last?.content)
+          typeof last?.content === 'string'
+            ? withoutToolReceipt(last.content)
+            : JSON.stringify(last?.content)
         );
         expect(JSON.stringify(result)).toContain('export const answer = 41;');
         expect(JSON.stringify(result)).toContain('Keep exported names unchanged.');
@@ -708,7 +717,7 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
     try {
       const rows = (
         await reopened.query(
-          'SELECT session_id,event FROM runtime_session_events ORDER BY session_id,seq'
+          'SELECT runtime_session_id AS session_id,event FROM agent_session_events ORDER BY runtime_session_id,seq'
         )
       ).rows;
       const grouped = new Map<string, SessionEvent[]>();

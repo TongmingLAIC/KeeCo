@@ -23,9 +23,12 @@ import {
   type SessionStore,
   type SessionTitles
 } from '@keeco/plugins/sessions';
+import { SessionControlRefusal, sessionInputRoutes } from '@keeco/session';
 import type { SkillService } from '@keeco/plugins/skills';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { RouteError } from '@keeco/contracts/host-route';
+import { mountHostRoutes } from './host-routes.js';
 import { managementRequestContext } from './management-credentials.js';
 import {
   sessionApplicationFailureOf,
@@ -46,25 +49,6 @@ import {
  * These register under /api/v1/* with no self/center prefixes; data scoping
  * comes from the authenticated principal.
  */
-
-const sessionControlRequestSchema = z.strictObject({
-  controlToken: z.string().min(8).max(200),
-  action: z.enum([
-    'stop',
-    'continue',
-    'cancel_queued',
-    'edit_queued',
-    'steer_queued',
-    'send_queued',
-    'reorder_queued'
-  ]),
-  targetRunId: z.string().min(1).max(128).optional(),
-  expectedControlRevision: z.number().int().nonnegative().optional(),
-  inputId: z.string().min(1).max(128).optional(),
-  text: z.string().trim().min(1).max(100_000).optional(),
-  beforeInputId: z.string().min(1).max(128).nullable().optional(),
-  scope: z.enum(['session', 'run']).optional()
-});
 
 const sessionPatchRequestSchema = z.strictObject({
   expectedRevision: z.number().int().nonnegative(),
@@ -541,10 +525,46 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
     }
   });
 
-  app.post('/api/v1/session-drafts', async (request, reply) => {
-    const actor = requireActor(request, reply);
-    if ('status' in actor) return reply;
-    return reply.code(201).send(await service.createDraft(tenantOf(actor), actor));
+  mountHostRoutes(app, sessionInputRoutes, {
+    context(request) {
+      const actor = actorOf(request);
+      if (!actor) throw new RouteError(401, 'AUTHENTICATION_REQUIRED', '需要登录后使用会话。');
+      if ('status' in actor) throw new RouteError(actor.status, actor.code, actor.message);
+      return {
+        tenantId: tenantOf(actor),
+        actor: {
+          ...actor,
+          authorityCeiling: {
+            ...(actor.authorityCeiling as object),
+            ...options.requestEvidence?.(request)
+          }
+        },
+        service,
+        async sending(task) {
+          const denied = await applicationCheck(request, ['sessions.send']);
+          if (denied) throw new RouteError(denied.status, denied.code, denied.message);
+          return applicationWrap(request, ['sessions.send'], task);
+        }
+      };
+    },
+    invalid: () => new RouteError(400, 'invalid_request', '请求不合法。'),
+    failure(error) {
+      const application = sessionApplicationFailureOf(error);
+      if (!application) throw error;
+      return new RouteError(application.status, application.code, application.message);
+    },
+    refusal: (error, request) => ({
+      error: {
+        code: error.code,
+        message: error.message,
+        requestId: request.id,
+        ...(error instanceof SessionControlRefusal &&
+        error.code === 'control_revision_conflict' &&
+        error.controlRevision !== undefined
+          ? { controlRevision: error.controlRevision }
+          : {})
+      }
+    })
   });
 
   const authoring = options.agentDraftAuthoring;
@@ -778,21 +798,6 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
         return sendError(request, reply, { status: 403, code, message: '无权在该位置创建会话。' });
       throw error;
     }
-  });
-
-  app.get('/api/v1/session-submissions/:token', async (request, reply) => {
-    const actor = requireActor(request, reply);
-    if ('status' in actor) return reply;
-    const { token } = request.params as { token: string };
-    const result = await service.submissionStatus(tenantOf(actor), actor.id, token);
-    if (result.status === 'not_found') {
-      return sendError(request, reply, {
-        status: 404,
-        code: 'submission_not_found',
-        message: '该提交凭据不存在。'
-      });
-    }
-    return reply.send(result);
   });
 
   // ---- T1 submit: one send, idempotent by token ------------------------------------
@@ -1531,72 +1536,5 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       });
     }
     return reply.send({ lifecycle: result.session.lifecycle, revision: result.session.revision });
-  });
-
-  // ---- T3 control: stop / continue / cancel_queued --------------------------------------
-
-  app.post('/api/v1/sessions/:sessionId/controls', async (request, reply) => {
-    const actor = requireActor(request, reply);
-    if ('status' in actor) return reply;
-    const { sessionId } = request.params as { sessionId: string };
-    const parsed = sessionControlRequestSchema.safeParse(request.body);
-    if (!parsed.success) {
-      return sendError(request, reply, {
-        status: 400,
-        code: 'invalid_request',
-        message: '控制请求不合法。'
-      });
-    }
-    // D3: stop and cancel_queued keep their independent original authority —
-    // revoking the Sessions application permission must not trap a running
-    // conversation. Continue, edit_queued, steer_queued, send_queued and
-    // reorder_queued are new visible work, so only they fall under sessions.send.
-    const controlOf = () =>
-      service.control(
-        { tenantId: tenantOf(actor) },
-        {
-          ...actor,
-          authorityCeiling: {
-            ...(actor.authorityCeiling as object),
-            ...options.requestEvidence?.(request)
-          }
-        },
-        sessionId,
-        {
-          controlToken: parsed.data.controlToken,
-          action: parsed.data.action,
-          expectedControlRevision: parsed.data.expectedControlRevision,
-          inputId: parsed.data.inputId,
-          ...(parsed.data.targetRunId ? { targetRunId: parsed.data.targetRunId } : {}),
-          ...(parsed.data.action === 'edit_queued' ? { text: parsed.data.text } : {}),
-          ...(parsed.data.action === 'reorder_queued'
-            ? { beforeInputId: parsed.data.beforeInputId ?? null }
-            : {}),
-          scope: parsed.data.scope
-        }
-      );
-    const continuing = [
-      'continue',
-      'edit_queued',
-      'steer_queued',
-      'send_queued',
-      'reorder_queued'
-    ].includes(parsed.data.action);
-    if (continuing) {
-      const denied = await applicationCheck(request, ['sessions.send']);
-      if (denied) return sendError(request, reply, denied);
-    }
-    let result;
-    try {
-      result = await (continuing
-        ? applicationWrap(request, ['sessions.send'], () => controlOf())
-        : controlOf());
-    } catch (error) {
-      const application = sessionApplicationFailureOf(error);
-      if (application) return sendError(request, reply, application);
-      throw error;
-    }
-    if (!result.ok) return sendError(request, reply, result);
-    return reply.code(202).send(result);
   });
 }

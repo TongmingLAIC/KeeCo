@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { FileDirectoryNavigator } from './FileDirectoryNavigator';
-import type { ExplorerEntry } from './FileNavigator';
+import type { ExplorerEntry } from './directoryEntries';
 
 afterEach(cleanup);
 
@@ -42,7 +42,7 @@ it('keeps owner mutations and clipboard shortcuts while navigating directories',
       }
     />
   );
-  fireEvent.doubleClick(await screen.findByRole('button', { name: 'Notes' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Notes' }));
   const row = await screen.findByRole('button', { name: 'readme.md' });
   fireEvent.click(row);
   fireEvent.keyDown(row, { key: 'c', ctrlKey: true });
@@ -54,25 +54,32 @@ it('keeps owner mutations and clipboard shortcuts while navigating directories',
   fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '重命名' }));
   expect(rename).toHaveBeenCalledTimes(2);
-  fireEvent.click(screen.getByRole('button', { name: '返回项目文件根目录' }));
+  fireEvent.click(
+    within(screen.getByRole('navigation', { name: '文件夹路径' })).getByRole('button', {
+      name: '项目文件'
+    })
+  );
   await waitFor(() => expect(root).toHaveBeenCalledOnce());
   await screen.findByRole('button', { name: 'Notes' });
 });
 
-it('keeps folder-only navigation independent of the list and routes a file click to preview', async () => {
+it('uses a single address bar to reach a directory and preview its files', async () => {
   const dir = { key: 'notes', name: 'Notes', folder: true };
   const doc = { key: 'notes/spec', name: 'spec.md', folder: false };
   const load = async (parent: ExplorerEntry | null) => ({ entries: parent ? [doc] : [dir] });
   const open = vi.fn();
   render(<FileDirectoryNavigator label="项目文件" load={load} onOpen={open} />);
-  const tree = screen.getByRole('tree', { name: '文件目录' });
-  fireEvent.click(await within(tree).findByText('Notes'));
+  await screen.findByRole('button', { name: 'Notes' });
+  expect(screen.queryByRole('tree')).toBeNull();
+  fireEvent.click(
+    within(screen.getByRole('navigation', { name: '文件夹路径' })).getByRole('button', {
+      name: '项目文件'
+    })
+  );
+  const input = screen.getByRole('textbox', { name: '文件夹路径' });
+  fireEvent.change(input, { target: { value: 'cd /Notes' } });
+  fireEvent.submit(input.closest('form')!);
   const listing = within(screen.getByRole('list', { name: '文件列表' }));
-  await listing.findByRole('button', { name: 'spec.md' });
-  fireEvent.click(await within(tree).findByText('spec.md'));
+  fireEvent.keyDown(await listing.findByRole('button', { name: 'spec.md' }), { key: ' ' });
   expect(open).toHaveBeenCalledExactlyOnceWith(doc, true);
-  fireEvent.click(screen.getByRole('button', { name: '目录操作' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: '仅显示文件夹' }));
-  expect(within(tree).queryByText('spec.md')).toBeNull();
-  expect(listing.getByRole('button', { name: 'spec.md' })).toBeTruthy();
 });

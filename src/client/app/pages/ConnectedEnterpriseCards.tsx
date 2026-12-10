@@ -28,7 +28,7 @@ import {
   accountResourceDisplay,
   isResourceConnectionAvailable,
   type ResourceConnection
-} from './accountResourceCatalog';
+} from '@keeco/shared/api/accountResourceCatalog';
 import './ConnectedEnterpriseCards.css';
 
 /** Known grant lists. Models and agents are always offered; any other array on

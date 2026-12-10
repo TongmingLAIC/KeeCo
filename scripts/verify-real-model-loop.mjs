@@ -18,7 +18,7 @@
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { SecretsBox } from '@keeco/secrets';
 import {
   AgentRunService,
@@ -27,11 +27,11 @@ import {
   builtinTestCapabilities
 } from '@keeco/agent-runtime';
 import {
-  PgModelCatalogStore,
   ProviderCredentialResolver,
   TenantScopeModelAccessPolicy,
   createDispatchModelClient,
-  resolveAuthorizedModel
+  resolveAuthorizedModel,
+  SqlModelCatalogStore
 } from '@keeco/model-gateway';
 
 const CANDIDATES = [
@@ -59,7 +59,9 @@ try {
     'TRUNCATE agent_runs, agent_tasks, agent_calls, agent_attempts, agent_checkpoints, agent_run_events, agent_outbox, agent_import_records'
   );
 
-  const store = new PgModelCatalogStore(devPool);
+  const store = new SqlModelCatalogStore(postgresEngine(devPool, { detached: true }), {
+    preferences: { owner: 'account' }
+  });
   const policy = new TenantScopeModelAccessPolicy(store);
   const credentials = new ProviderCredentialResolver(
     new SecretsBox({

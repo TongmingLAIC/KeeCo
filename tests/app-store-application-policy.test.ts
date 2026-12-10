@@ -6,8 +6,8 @@ import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import {
-  SqliteAppStoreCatalog,
-  SqliteAppStoreInstallations
+  openSqliteAppStoreCatalog,
+  openSqliteAppStoreInstallations
 } from '@keeco/plugin-platform/resources';
 import { appStoreApplicationPolicy } from '../apps/api/src/plugin-resource-application-policy.js';
 import { testHost, testScope, testReceipt } from './helpers/app-store-preparation.js';
@@ -16,8 +16,8 @@ async function fixture(lifetime = true) {
   const root = await mkdtemp(join(tmpdir(), 'keeco-application-policy-'));
   const db = await SqliteDatabase.open(join(root, 'data.sqlite'));
   try {
-    const catalog = await SqliteAppStoreCatalog.open(db),
-      installations = await SqliteAppStoreInstallations.open(db);
+    const catalog = await openSqliteAppStoreCatalog(db),
+      installations = await openSqliteAppStoreInstallations(db);
     const owner = { kind: 'local-owner' as const, id: newEntityId() },
       source = newEntityId();
     const item = await catalog.createItem(owner, {

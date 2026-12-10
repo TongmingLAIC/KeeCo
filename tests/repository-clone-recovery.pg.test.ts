@@ -5,9 +5,13 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { ProjectRepositoryClones, PgRepositoryCloneStore } from '@keeco/execution-plane';
+import {
+  ProjectRepositoryClones,
+  SqlRepositoryCloneStore,
+  repositoryCloneAuthorityReader
+} from '@keeco/execution-plane';
 import { acquireProjectWorkspaceLock } from '../packages/execution-plane/src/project-workspace-lock.js';
-import { PgProjects, PgProjectFiles, projectOwnerAccount } from '@keeco/plugins/sessions';
+import { pgProjects, pgProjectFiles, projectOwnerAccount } from '@keeco/plugins/sessions';
 import { accountWorld } from './helpers/account-world.js';
 
 const testPg = existsSync('.local/test-database.yaml') ? it : it.skip;
@@ -33,7 +37,7 @@ testPg(
       };
       const actor = await register('recovery@example.test');
       const other = await register('other@example.test');
-      const accountId = (await projectOwnerAccount(world.pool, actor))!;
+      const accountId = (await projectOwnerAccount(pgProjects(world.pool), actor))!;
       let allowed = true,
         target = '',
         incomplete = false;
@@ -57,11 +61,8 @@ testPg(
       const options = {
         directory: join(root, 'workspaces'),
         runner,
-        authorityReader: (db: import('pg').PoolClient) => ({
-          resolveAccountId: (tenantId: string, userId: string) =>
-            projectOwnerAccount(db, { tenantId, userId }),
-          readRecord: async () => undefined
-        })
+        authorityReader: (tx: import('@keeco/storage').StorageTransaction) =>
+          repositoryCloneAuthorityReader(tx, { holdRecord: async () => undefined })
       };
       const owner = new ProjectRepositoryClones(world.pool, options);
       cleanup.push(() => owner.dispose());
@@ -138,7 +139,7 @@ testPg(
       await expect(restored.recover(job.id, reviewed.revision!, authority)).rejects.toMatchObject({
         code: 'project_conflict'
       });
-      expect((await new PgProjects(world.pool).list(actor)).projects).toHaveLength(0);
+      expect((await pgProjects(world.pool).list(actor)).projects).toHaveLength(0);
       const current = await restored.reviewRecovery(job.id, authority);
       allowed = false;
       await expect(restored.recover(job.id, current.revision!, authority)).rejects.toThrow(
@@ -148,14 +149,15 @@ testPg(
       const before = await restored.get(actor, job.id);
       const publish = vi.spyOn(restored.store, 'publishRecovery');
       // Inject a genuine transaction rollback after project insertion.
-      publish.mockImplementationOnce((actor, id, connection, work) =>
-        PgRepositoryCloneStore.prototype.publishRecovery.call(
+      publish.mockImplementationOnce((actor, id, connection, prepare, work) =>
+        SqlRepositoryCloneStore.prototype.publishRecovery.call(
           restored.store,
           actor,
           id,
           connection,
-          async (db, reservedId) => {
-            await work(db, reservedId);
+          prepare,
+          async (tx, holder, reservedId) => {
+            await work(tx, holder, reservedId);
             throw new Error('publication refused');
           }
         )
@@ -163,7 +165,7 @@ testPg(
       await expect(restored.recover(job.id, current.revision!, authority)).rejects.toThrow(
         'publication refused'
       );
-      expect((await new PgProjects(world.pool).list(actor)).projects).toHaveLength(0);
+      expect((await pgProjects(world.pool).list(actor)).projects).toHaveLength(0);
       expect(await restored.get(actor, job.id)).toEqual(before);
       publish.mockRestore();
       const commit = restored.store.publishRecovery.bind(restored.store);
@@ -180,9 +182,9 @@ testPg(
       expect((await restored.recover(job.id, current.revision!, authority)).projectId).toBe(
         candidate.projectId
       );
-      expect((await new PgProjects(world.pool).list(actor)).projects).toHaveLength(1);
+      expect((await pgProjects(world.pool).list(actor)).projects).toHaveLength(1);
       expect(
-        await new PgProjectFiles(world.pool).read(actor, candidate.projectId, 'main.ts')
+        await pgProjectFiles(world.pool).read(actor, candidate.projectId, 'main.ts')
       ).toMatchObject({ text: 'export const answer = 43;\n' });
       expect(runner.run).toHaveBeenCalledTimes(1);
       expect(

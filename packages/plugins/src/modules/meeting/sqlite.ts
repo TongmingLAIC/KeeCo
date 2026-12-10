@@ -1,13 +1,17 @@
 import { migrateLocalOwnerTables } from '@keeco/identity/portable';
+import { sqliteEngine } from '@keeco/storage/driver';
 import type { SqliteDatabase } from '@keeco/storage/local';
 import type { SessionMeeting } from '@keeco/contracts';
-import { publicMeeting, type MeetingStore, type MeetingResearchDelivery } from './store.js';
-import { meetingPartsSqliteMigration, splitMeetingParts } from './parts.js';
+import type { MeetingStore } from './store.js';
+import { meetingPartsSqliteMigration } from './parts.js';
+import { createMeetingStore } from './sql-store.js';
 
 export type MeetingSqliteDatabase = Pick<
   SqliteDatabase,
-  'query' | 'migrate' | 'coordinate' | 'transaction'
+  'query' | 'migrate' | 'coordinate' | 'transaction' | 'transact'
 >;
+
+/** A SQLite host creates its meeting schema when it opens; the Web host's comes from `migrations/`. */
 
 export async function createSqliteMeetingStore(db: MeetingSqliteDatabase): Promise<MeetingStore> {
   await db.coordinate('session-meetings:initialize', async () => {
@@ -57,15 +61,40 @@ export async function createSqliteMeetingStore(db: MeetingSqliteDatabase): Promi
   `
       }
     ]);
-    await db.migrate('session-meetings', 4, [
-      {
-        sql: `CREATE INDEX IF NOT EXISTS session_meetings_research_pending
+    if (version <= 4)
+      await db.migrate('session-meetings', 4, [
+        {
+          // The migration checksum includes the whitespace inside this SQL literal.
+          sql: `CREATE INDEX IF NOT EXISTS session_meetings_research_pending
         ON session_meetings(json_extract(body,'$._researchDelivery.nextAttemptAt'), session_id)
         WHERE json_extract(body,'$.research.enabled')=1
           AND json_extract(body,'$.finalized')=1
           AND json_extract(body,'$.status')='ended'
           AND json_array_length(body,'$.digest.questions')>0
           AND json_extract(body,'$._researchDelivery.nextAttemptAt') IS NOT NULL`
+        }
+      ]);
+    await db.migrate('session-meetings', 5, [
+      {
+        script: true,
+        sql: `
+    ALTER TABLE session_meetings ADD COLUMN research_enabled INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE session_meetings ADD COLUMN created_at TEXT;
+    ALTER TABLE session_meetings ADD COLUMN research_due_at TEXT;
+    UPDATE session_meetings SET
+      research_enabled=CASE WHEN json_extract(body,'$.research.enabled')=1 THEN 1 ELSE 0 END,
+      created_at=CASE WHEN json_type(body,'$.createdAt')='text' THEN json_extract(body,'$.createdAt') END,
+      research_due_at=CASE WHEN json_extract(body,'$.research.enabled')=1
+          AND json_extract(body,'$.finalized')=1 AND json_extract(body,'$.status')='ended'
+          AND json_type(body,'$.digest.questions')='array' AND json_array_length(body,'$.digest.questions')>0
+          AND (json_extract(body,'$.research.task.inputId') IS NULL
+            OR json_extract(body,'$.research.task.basis.revision') IS NOT json_extract(body,'$.revision')
+            OR json_extract(body,'$.research.task.basis.epoch') IS NOT json_extract(body,'$.research.epoch'))
+        THEN json_extract(body,'$._researchDelivery.nextAttemptAt') END;
+    DROP INDEX IF EXISTS session_meetings_research_pending;
+    CREATE INDEX session_meetings_research_due ON session_meetings(research_due_at,session_id);
+    CREATE INDEX session_meetings_owner ON session_meetings(owner_id,session_id);
+  `
       }
     ]);
   });
@@ -90,138 +119,5 @@ export async function createSqliteMeetingStore(db: MeetingSqliteDatabase): Promi
       String(row['session_id'])
     ]);
   }
-  const hydrate = async (body: SessionMeeting, history = true): Promise<SessionMeeting> => {
-    const sources = await db.query(
-      'SELECT body FROM session_meeting_sources WHERE session_id=? ORDER BY position',
-      [body.sessionId]
-    );
-    const revisions = history
-      ? await db.query(
-          'SELECT body FROM session_meeting_revisions WHERE session_id=? ORDER BY revision',
-          [body.sessionId]
-        )
-      : { rows: [] };
-    return publicMeeting({
-      ...body,
-      sources: sources.rows.map((row) => JSON.parse(String(row['body']))),
-      revisions: revisions.rows.map((row) => JSON.parse(String(row['body'])))
-    });
-  };
-  const store: MeetingStore = {
-    coordinate: (id, action, beforeCommit) =>
-      db.coordinate(`meeting:${id}`, async () => {
-        const result = await action(store);
-        await beforeCommit?.();
-        return result;
-      }),
-    async read(id, options) {
-      const row = (
-        await db.query('SELECT owner_id,body FROM session_meetings WHERE session_id=?', [id])
-      ).rows[0];
-      return row
-        ? {
-            subjectId: String(row['owner_id']),
-            meeting: await hydrate(JSON.parse(String(row['body'])), options?.history !== false)
-          }
-        : null;
-    },
-    async revisionForCall(id, runId, callId) {
-      const row = (
-        await db.query(
-          "SELECT body FROM session_meeting_revisions WHERE session_id=? AND json_extract(body,'$.runId')=? AND json_extract(body,'$.callId')=? LIMIT 1",
-          [id, runId, callId]
-        )
-      ).rows[0];
-      return row ? JSON.parse(String(row['body'])) : null;
-    },
-    async save(subjectId, record, delivery, beforeCommit) {
-      const counts = (
-        await db.query(
-          `SELECT
-        (SELECT COALESCE(MAX(position),0) FROM session_meeting_sources WHERE session_id=?) AS sources,
-        (SELECT COALESCE(MAX(revision),0) FROM session_meeting_revisions WHERE session_id=?) AS revision,
-        (SELECT json_extract(body,'$.revision') FROM session_meetings WHERE session_id=?) AS current_revision`,
-          [record.sessionId, record.sessionId, record.sessionId]
-        )
-      ).rows[0]!;
-      const parts = splitMeetingParts(
-        record,
-        Number(counts['sources']),
-        Number(counts['revision']),
-        Number(counts['current_revision'] ?? 0)
-      );
-      await beforeCommit?.();
-      await db.transaction([
-        {
-          sql: "INSERT INTO session_meetings(session_id,owner_id,body) VALUES(?,?,?) ON CONFLICT(session_id) DO UPDATE SET body=CASE WHEN json_type(excluded.body,'$._researchDelivery') IS NOT NULL THEN excluded.body ELSE json_set(excluded.body,'$._researchDelivery',json_extract(session_meetings.body,'$._researchDelivery')) END WHERE session_meetings.owner_id=excluded.owner_id RETURNING session_id",
-          params: [
-            record.sessionId,
-            subjectId,
-            JSON.stringify({
-              ...parts.body,
-              ...(delivery !== undefined ? { _researchDelivery: delivery } : {})
-            })
-          ],
-          expectRows: 1
-        },
-        ...parts.sources.map((source) => ({
-          sql: 'INSERT INTO session_meeting_sources(session_id,position,body) VALUES(?,?,?)',
-          params: [record.sessionId, source.position, JSON.stringify(source)]
-        })),
-        ...parts.revisions.map((revision) => ({
-          sql: 'INSERT INTO session_meeting_revisions(session_id,revision,body) VALUES(?,?,?)',
-          params: [record.sessionId, revision.revision, JSON.stringify(revision)]
-        }))
-      ]);
-    },
-    async list(subjectId, after, limit, all = false, time = {}) {
-      const rows = await db.query(
-        "SELECT body FROM session_meetings WHERE owner_id=? AND (? IS NULL OR session_id<?) AND (?=1 OR json_extract(body,'$.research.enabled')=1) AND (? IS NULL OR json_extract(body,'$.createdAt')>=?) AND (? IS NULL OR json_extract(body,'$.createdAt')<?) ORDER BY session_id DESC LIMIT ?",
-        [
-          subjectId,
-          after ?? null,
-          after ?? null,
-          all ? 1 : 0,
-          time.from ?? null,
-          time.from ?? null,
-          time.until ?? null,
-          time.until ?? null,
-          limit
-        ]
-      );
-      return Promise.all(rows.rows.map((row) => hydrate(JSON.parse(String(row['body'])), false)));
-    },
-    async pendingResearch(now, limit) {
-      const rows = await db.query(
-        `SELECT session_id FROM session_meetings
-        WHERE json_extract(body,'$.research.enabled')=1 AND json_extract(body,'$.finalized')=1
-          AND json_extract(body,'$.status')='ended' AND json_array_length(body,'$.digest.questions')>0
-          AND json_extract(body,'$._researchDelivery.nextAttemptAt')<=?
-          AND (json_extract(body,'$.research.task.inputId') IS NULL
-            OR json_extract(body,'$.research.task.basis.revision')!=json_extract(body,'$.revision')
-            OR json_extract(body,'$.research.task.basis.epoch')!=json_extract(body,'$.research.epoch'))
-        ORDER BY json_extract(body,'$._researchDelivery.nextAttemptAt'),session_id LIMIT ?`,
-        [now, limit]
-      );
-      return rows.rows.map((row) => String(row['session_id']));
-    },
-    async delivery(id) {
-      const row = (
-        await db.query(
-          "SELECT json_extract(body,'$._researchDelivery') AS delivery FROM session_meetings WHERE session_id=?",
-          [id]
-        )
-      ).rows[0];
-      return row?.['delivery']
-        ? (JSON.parse(String(row['delivery'])) as MeetingResearchDelivery)
-        : null;
-    },
-    async saveDelivery(id, delivery) {
-      await db.query(
-        "UPDATE session_meetings SET body=json_set(body,'$._researchDelivery',json(?)) WHERE session_id=?",
-        [JSON.stringify(delivery), id]
-      );
-    }
-  };
-  return store;
+  return createMeetingStore(sqliteEngine(db));
 }

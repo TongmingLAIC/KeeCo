@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { PgSessionStore, type CreateDelegationInput } from '@keeco/session';
+import { type CreateDelegationInput, pgSessionStore } from '@keeco/session';
 import { newEntityId } from '@keeco/ids';
 import {
   startPersonalLocal,
@@ -173,7 +173,7 @@ describe('trusted outbound delegation credentials (two real hosts)', () => {
       payload: { modelScope: 'personal', defaultModelId: 'delegation-admission' }
     });
     expect(preference.statusCode, preference.body).toBe(200);
-    const anchor = await new PgSessionStore(cloud.pool).createSession({
+    const anchor = await pgSessionStore(cloud.pool).createSession({
       sessionId: newEntityId(),
       tenantId: targetTenantId,
       workspaceId: 'default',

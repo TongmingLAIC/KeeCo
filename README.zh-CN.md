@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center">Lin<strong>KeeCo</strong>-<br />人与智能体的持续协作</p>
+<p align="center">Lin<strong>KeeCo</strong>-<br />灵玑原生的开源智能体基础框架</p>
 
 <p align="center">
   <a href="README.md">English</a> · <strong>简体中文</strong>
@@ -17,7 +17,7 @@
 
 ## KeeCo 是什么
 
-**KeeCo 是聚焦人与智能体持续协作的开源工作平台。** 它以会话为工作入口，通过插件按需组合模型、Skill、工具、记忆与外部系统，支持参与者在授权范围内跨会话接续和交接工作。
+**KeeCo 是灵玑原生的开源智能体基础框架。** 它以会话为工作入口，通过插件按需组合模型、Skill、工具、记忆与外部系统，支持人与智能体在授权范围内跨会话接续和交接工作。
 
 **Kee(p) Connect：保持连接，延续工作。** Lin**KeeCo**- 中的 **Co-** 表达连接、组合、协作、共创与共同演进。项目围绕个人上下文的连续性、面向任务的能力组合、多参与者协同，以及经过验证的经验复用展开研究与开发。
 
@@ -211,7 +211,7 @@ KeeCo 通过协议适配器连接外部智能体与工具，通过插件格式�
 | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | [**A2A**](packages/protocol-a2a/README.md) · **A**gent**2A**gent                                                          | A2A 1.0 双向适配：通过 Agent Card 发现外部智能体，以 HTTP JSON-RPC 与 SSE 收发任务和流式结果。                                                                        | [适配说明](packages/protocol-a2a/README.md)                                                                                    |
 | [**ACP**](packages/protocol-acp/README.md) · **A**gent **C**lient **P**rotocol                                            | ACP v1 客户端与 Agent 角色，支持 stdio 连接、会话交互、权限请求与会话恢复；可用能力通过握手协商。                                                                     | [适配说明](packages/protocol-acp/README.md)                                                                                    |
-| [**ATI**](src/documentation/content/app/agent-creation.md)                                                                | 已纳入智能体接入规划。当前文档标注为“等待接通”，尚无可用接入流程。 ![探索中](docs/assets/readme/exploring.zh-CN.svg)                                                  | [接入现状](src/documentation/content/app/agent-creation.md)                                                                    |
+| [**ATI**](https://keeco.ac.cn/docs/app/agent-creation/)                                                                   | 已纳入智能体接入规划。当前文档标注为“等待接通”，尚无可用接入流程。 ![探索中](docs/assets/readme/exploring.zh-CN.svg)                                                  | [接入现状](https://keeco.ac.cn/docs/app/agent-creation/)                                                                       |
 | [**MCP**](packages/protocol-mcp/README.md) · **M**odel **C**ontext **P**rotocol                                           | 通过官方 SDK 接入工具服务，支持 stdio 与 HTTP 连接、工具发现及调用；连接、凭据和调用授权由宿主管理。                                                                  | [适配说明](packages/protocol-mcp/README.md)                                                                                    |
 | [**Agent Plugins**](https://agent-plugins.org/)                                                                           | 解析 `plugin.json`、`skills/` 与 `mcp.json`，导入并装配已支持的 Skill 和 MCP 成员，保留来源与诊断信息。                                                               | [组件接入](docs/integration/component-admission.md) · [KeeCo 清单与格式转换](docs/standards/keeco-manifest/v1alpha1/README.md) |
 | [**DeepSeek Harness Plugins**](https://github.com/deepseek-ai/deepseek-harness) · **D**eep**S**eek **H**arness（**DSH**） | 支持识别 DSH 历史 Bundle 格式并适配 Cordis 装配；客户端兼容范围限于当前适配器已实现的服务契约与插槽。 ![部分兼容](docs/assets/readme/partial-compatibility.zh-CN.svg) | [组件接入](docs/integration/component-admission.md) · [客户端适配范围](src/client/app/plugins/dshClientAdapter.ts)             |

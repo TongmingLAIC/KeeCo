@@ -2,10 +2,6 @@ import { createHash } from 'node:crypto';
 import { afterEach, expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import {
-  PgBrandingAuditWriter,
-  PgBrandingHostResolver,
-  PgBrandingStore,
-  PgBrandingTransactor,
   BrandingService,
   createBrandingPlugin,
   type BrandingActor,
@@ -14,6 +10,8 @@ import {
   type BrandingServiceDeps,
   type UpdateProfileCommand
 } from '@keeco/branding';
+import { postgresEngine } from '@keeco/storage';
+import { SqlBranding } from '../apps/api/src/storage/branding-store.js';
 import { describeP21a, openP21aDatabase, type P21aDatabase } from './helpers/p21a-pg.js';
 
 /**
@@ -115,6 +113,9 @@ const profileCommand = (over: Partial<UpdateProfileCommand> = {}): UpdateProfile
   ...over
 });
 
+const brandingOn = (pool: P21aDatabase['pool']): SqlBranding =>
+  new SqlBranding(postgresEngine(pool, { detached: true }));
+
 const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
 /**
@@ -150,11 +151,12 @@ describeP21a('branding PostgreSQL persistence (exclusive schema)', () => {
     pool: P21aDatabase['pool'],
     over: Partial<BrandingServiceDeps> = {}
   ): BrandingService {
+    const branding = brandingOn(pool);
     return new BrandingService({
-      store: new PgBrandingStore(pool),
-      transactor: new PgBrandingTransactor(pool),
-      audit: new PgBrandingAuditWriter(pool),
-      hostResolver: new PgBrandingHostResolver(pool),
+      store: branding,
+      transactor: branding,
+      audit: branding,
+      hostResolver: branding,
       permission: allowPort,
       now: () => FIXED_NOW,
       ...over
@@ -191,7 +193,7 @@ describeP21a('branding PostgreSQL persistence (exclusive schema)', () => {
     expect(updated.revision).toBe(2);
 
     // Read-after-update through a fresh store: exactly what was written.
-    const reread = await new PgBrandingStore(harness.pool).getProfile('default');
+    const reread = await brandingOn(harness.pool).getProfile('default');
     expect(reread.loginStoryLines).toEqual(hostile);
     expect(reread.companyName).toBe('同明来智能');
     expect(reread.revision).toBe(2);
@@ -209,7 +211,7 @@ describeP21a('branding PostgreSQL persistence (exclusive schema)', () => {
 
     // The empty array (service requires 1..12 lines; the store contract does
     // not) survives the jsonb column and its CHECKs.
-    const store = new PgBrandingStore(harness.pool);
+    const store = brandingOn(harness.pool);
     const emptied = await store.updateProfile(
       'default',
       profileCommand({ loginStoryLines: [] }),
@@ -240,14 +242,15 @@ describeP21a('branding PostgreSQL persistence (exclusive schema)', () => {
     expect(second.revision).toBe(2);
     expect(second.byteSize).toBe(replacement.byteLength);
 
-    const stored = await new PgBrandingStore(harness.pool).getAsset('default', 'logo');
+    const stored = await brandingOn(harness.pool).getAsset('default', 'logo');
     expect(stored.revision).toBe(2);
     expect(stored.sha256).toBe(createHash('sha256').update(replacement).digest('hex'));
     expect([...stored.content]).toEqual([...replacement]);
     // The profile projection carries the current asset metadata.
-    expect(
-      (await new PgBrandingStore(harness.pool).getProfile('default')).assets.logo
-    ).toMatchObject({ revision: 2, contentType: 'image/png' });
+    expect((await brandingOn(harness.pool).getProfile('default')).assets.logo).toMatchObject({
+      revision: 2,
+      contentType: 'image/png'
+    });
   });
 
   it('rolls back a failed replace entirely: original bytes, revision and audit intact', async () => {
@@ -267,7 +270,7 @@ describeP21a('branding PostgreSQL persistence (exclusive schema)', () => {
       })
     ).rejects.toThrow('audit write failed');
 
-    const survivor = await new PgBrandingStore(harness.pool).getAsset('default', 'logo');
+    const survivor = await brandingOn(harness.pool).getAsset('default', 'logo');
     expect(survivor.revision).toBe(1);
     expect(survivor.sha256).toBe(REAL_PNG_SHA256);
     expect([...survivor.content]).toEqual([...REAL_PNG]);
@@ -280,7 +283,7 @@ describeP21a('branding PostgreSQL persistence (exclusive schema)', () => {
     await expect(
       failing.updateProfile('default', ACTOR, profileCommand({ companyName: 'X' }))
     ).rejects.toThrow('audit write failed');
-    const after = await new PgBrandingStore(harness.pool).getProfile('default');
+    const after = await brandingOn(harness.pool).getProfile('default');
     expect(after.companyName).toBe('KeeCo'); // seed untouched
     expect(after.revision).toBe(1);
     expect(await auditCount(harness.pool)).toBe(0);
@@ -309,7 +312,7 @@ describeP21a('branding PostgreSQL persistence (exclusive schema)', () => {
       })
     ).rejects.toMatchObject({ kind: 'conflict', code: 'branding_host_unavailable' });
     expect(await auditCount(harness.pool)).toBe(0);
-    expect((await new PgBrandingStore(harness.pool).getProfile('default')).assets).toEqual({});
+    expect((await brandingOn(harness.pool).getProfile('default')).assets).toEqual({});
   });
 
   it('keeps committed rows after the pool is closed and a new service reads them', async () => {
@@ -324,7 +327,7 @@ describeP21a('branding PostgreSQL persistence (exclusive schema)', () => {
     await harness.pool.end();
 
     const reopened = await harness.reopen();
-    const store = new PgBrandingStore(reopened);
+    const store = brandingOn(reopened);
     const profile = await store.getProfile('default');
     expect(profile.companyName).toBe('持久化品牌');
     expect(profile.revision).toBe(2);
@@ -335,7 +338,7 @@ describeP21a('branding PostgreSQL persistence (exclusive schema)', () => {
 
   it('plugin dispose waits for an in-flight delayed PostgreSQL transaction', async () => {
     const harness = await database();
-    const real = new PgBrandingAuditWriter(harness.pool);
+    const real = brandingOn(harness.pool);
     let releaseGate: (() => void) | undefined;
     const gated: BrandingAuditWriter = {
       record: async (entry, tx) => {
@@ -348,10 +351,10 @@ describeP21a('branding PostgreSQL persistence (exclusive schema)', () => {
     const ctx = new Context();
     const fiber = ctx.plugin(
       createBrandingPlugin({
-        store: new PgBrandingStore(harness.pool),
-        transactor: new PgBrandingTransactor(harness.pool),
+        store: real,
+        transactor: real,
         audit: gated,
-        hostResolver: new PgBrandingHostResolver(harness.pool),
+        hostResolver: real,
         permission: allowPort,
         now: () => FIXED_NOW
       }),
@@ -373,7 +376,7 @@ describeP21a('branding PostgreSQL persistence (exclusive schema)', () => {
     // REAL-transaction proof: a second connection still sees the committed
     // pre-transaction state while the writer sits in the gate.
     const observer = await harness.reopen();
-    const before = await new PgBrandingStore(observer).getProfile('default');
+    const before = await brandingOn(observer).getProfile('default');
     expect(before.companyName).toBe('KeeCo');
     expect(before.revision).toBe(1);
 
@@ -395,7 +398,7 @@ describeP21a('branding PostgreSQL persistence (exclusive schema)', () => {
     releaseGate!();
     await disposing;
     await expect(inFlight).resolves.toMatchObject({ revision: 2 });
-    const after = await new PgBrandingStore(observer).getProfile('default');
+    const after = await brandingOn(observer).getProfile('default');
     expect(after.companyName).toBe('延迟提交品牌');
     expect(await auditCount(observer)).toBe(1); // mutation AND audit committed together
     await expect(service.manageProfile('default', ACTOR)).rejects.toMatchObject({

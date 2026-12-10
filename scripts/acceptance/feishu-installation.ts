@@ -1,6 +1,7 @@
 /** Real isolated local composition and UI. Synthetic provider authorization and scope responses:
  * no Feishu network calls, no model calls, no shared data or credentials. */
 import assert from 'node:assert/strict';
+import { sqliteEngine } from '@keeco/storage';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
@@ -9,8 +10,8 @@ import { join, resolve } from 'node:path';
 import { chromium, type Browser } from 'playwright';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { SqliteConnectionCoreStore } from '@keeco/connections';
-import { SqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { SqlConnectionCoreStore } from '@keeco/connections';
+import { openSqliteCredentialStore, credentialKey } from '@keeco/credentials';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 const evidence = resolve(process.argv[2] ?? '.local/feishu-installation-ui');
 const root = await mkdtemp(join(tmpdir(), 'keeco-feishu-install-ui-'));
@@ -69,7 +70,7 @@ try {
     userAgent: 'isolated-feishu-install'
   });
   const owner = (await host.owners.current())!;
-  const core = new SqliteConnectionCoreStore(host.runtime.context.sqliteDatabase);
+  const core = new SqlConnectionCoreStore(sqliteEngine(host.runtime.context.sqliteDatabase));
   const app = await core.saveApp({
     providerId: 'feishu',
     appType: 'personal',
@@ -101,7 +102,7 @@ try {
     expiresAt: new Date(Date.now() + 600_000).toISOString(),
     displayLabel: '隔离验收授权'
   });
-  const credentials = await SqliteCredentialStore.open(host.runtime.context.sqliteDatabase, () =>
+  const credentials = await openSqliteCredentialStore(host.runtime.context.sqliteDatabase, () =>
     host!.secrets!.box()
   );
   await credentials.modifyRecord(

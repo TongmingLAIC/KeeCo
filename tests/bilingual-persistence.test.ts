@@ -5,9 +5,9 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteModelCatalogStore } from '@keeco/model-gateway';
 import { readDesktopSettings, writeDesktopSettings } from '../apps/desktop/src/config-bootstrap.js';
 import { bundledPluginDocumentation } from '../apps/api/src/bundled-plugin-documentation.js';
+import { openSqliteModelCatalogStore } from '@keeco/model-gateway';
 it('round-trips the standard model preference name across a SQLite reopen', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'keeco-bilingual-'));
   let db: SqliteDatabase | undefined;
@@ -15,8 +15,7 @@ it('round-trips the standard model preference name across a SQLite reopen', asyn
     db = await SqliteDatabase.open(join(dir, 'test.sqlite'));
     const { ownerId, tenantId, userId } = await ensureTestLocalOwner(db);
     const resolver = { resolveOwnerId: async () => ownerId };
-    let store = new SqliteModelCatalogStore(db, resolver);
-    await store.initialize();
+    let store = await openSqliteModelCatalogStore(db, resolver);
     const input = {
       tenantId,
       userId,
@@ -27,7 +26,7 @@ it('round-trips the standard model preference name across a SQLite reopen', asyn
     await store.savePreference(input);
     await db.close();
     db = await SqliteDatabase.open(join(dir, 'test.sqlite'));
-    store = new SqliteModelCatalogStore(db, resolver);
+    store = await openSqliteModelCatalogStore(db, resolver);
     expect((await store.getPreference(tenantId, userId, 'personal'))?.defaultModelName).toEqual(
       input.defaultModelName
     );

@@ -11,7 +11,7 @@ import {
 import { parseDataTables } from './tables.js';
 import { parseTable } from './csv.js';
 import type { DataRepository } from './repository.js';
-import { SqliteDataRepository } from './repository-sqlite.js';
+import { openSqliteDataRepository } from './repository-sqlite.js';
 export const textDigest = (text: string) =>
   `sha256:${createHash('sha256').update(text).digest('hex')}`;
 export const sourceTextDigest = (source: VersionRef) => source.extraction?.digest ?? source.digest;
@@ -46,7 +46,7 @@ export class UnifiedDataStore {
     models: DataModels,
     authority: DataAuthority
   ) {
-    return new UnifiedDataStore(await SqliteDataRepository.open(db), resources, models, authority);
+    return new UnifiedDataStore(await openSqliteDataRepository(db), resources, models, authority);
   }
   async store(
     inv: DataInvocation,

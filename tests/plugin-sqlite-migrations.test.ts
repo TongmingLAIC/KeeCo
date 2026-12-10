@@ -2,13 +2,17 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { SqliteConnectionCoreStore } from '@keeco/connections';
+import { openSqliteConnectionCoreStore } from '@keeco/connections';
 import { newEntityId } from '@keeco/ids';
 import {
-  SqliteAppStoreCatalog,
-  SqliteAppStoreInstallations
+  openSqliteAppStoreCatalog,
+  openSqliteAppStoreInstallations
 } from '@keeco/plugin-platform/resources';
-import { SqliteRunBindingPort, SqliteSessionStore, SqliteSyncReplicas } from '@keeco/session';
+import {
+  openSqliteSyncReplicas,
+  type SqlSyncReplicas,
+  migrateSqliteSessions
+} from '@keeco/session';
 import { SqliteDatabase } from '@keeco/storage';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { testHost } from './helpers/app-store-preparation.js';
@@ -69,17 +73,17 @@ describe.each([
     previous: 2,
     latest: 3,
     open(db: SqliteDatabase) {
-      const store = new SqliteSyncReplicas(db);
-      return () => store.initialize();
+      return async () => {
+        await openSqliteSyncReplicas(db);
+      };
     }
   },
   {
     domain: 'sessions',
-    previous: 6,
-    latest: 10,
+    previous: 9,
+    latest: 14,
     open(db: SqliteDatabase) {
-      const store = new SqliteSessionStore(db, new SqliteRunBindingPort(db));
-      return () => store.initialize();
+      return () => migrateSqliteSessions(db);
     }
   },
   {
@@ -87,8 +91,9 @@ describe.each([
     previous: 9,
     latest: 10,
     open(db: SqliteDatabase) {
-      const store = new SqliteConnectionCoreStore(db);
-      return () => store.migrate();
+      return async () => {
+        await openSqliteConnectionCoreStore(db);
+      };
     }
   }
 ])('$domain SQLite migrations', ({ domain, previous, latest, open }) => {
@@ -121,13 +126,15 @@ describe.each([
 
 it('adds replica expiry in v3 without changing the v1 local-owner receipt', async () => {
   const { db, owner } = await openDatabase();
-  const replicas = new SqliteSyncReplicas(db);
+  let replicas!: SqlSyncReplicas;
   const receiptVersionSql = 'SELECT version, checksum FROM keeco_domain_migrations WHERE domain=?';
   const receiptDomain = 'local-owner-sync_replicas';
   const indexSql = "SELECT name FROM sqlite_master WHERE type='index' AND name=?";
 
   // A v2 database already has the local-owner receipt, but not the expiry index.
-  await initializeAtVersion(db, 'sync-replicas', 2, () => replicas.initialize());
+  await initializeAtVersion(db, 'sync-replicas', 2, async () => {
+    replicas = await openSqliteSyncReplicas(db);
+  });
   expect((await db.query(indexSql, [replicaExpiryIndex])).rows).toEqual([]);
   const stream = await replicas.ensure({
     ownerId: owner.ownerId,
@@ -140,9 +147,8 @@ it('adds replica expiry in v3 without changing the v1 local-owner receipt', asyn
   const receiptVersion = (await db.query(receiptVersionSql, [receiptDomain])).rows;
   expect(receiptVersion).toEqual([{ version: 1, checksum: expect.any(String) }]);
 
-  await replicas.initialize();
-  const reopened = new SqliteSyncReplicas(db);
-  await reopened.initialize();
+  await openSqliteSyncReplicas(db);
+  const reopened = await openSqliteSyncReplicas(db);
   expect(await reopened.get(owner.ownerId, stream.sourceDeviceId, stream.grantId)).toEqual(stream);
   expect((await db.query(schemaVersion, ['sync-replicas'])).rows).toEqual([{ version: 3 }]);
   expect((await db.query(indexSql, [replicaExpiryIndex])).rows).toEqual([
@@ -155,8 +161,8 @@ it('adds replica expiry in v3 without changing the v1 local-owner receipt', asyn
 it('filters a scoped preparation claim in SQLite before loading operation records', async () => {
   const { db, owner: localOwner } = await openDatabase();
   const owner = { kind: 'local-owner' as const, id: localOwner.ownerId };
-  const catalog = await SqliteAppStoreCatalog.open(db);
-  const store = await SqliteAppStoreInstallations.open(db);
+  const catalog = await openSqliteAppStoreCatalog(db);
+  const store = await openSqliteAppStoreInstallations(db);
   const item = await catalog.createItem(owner, {
     kind: 'skill',
     name: 'Scoped claim fixture',
@@ -197,27 +203,27 @@ it('filters a scoped preparation claim in SQLite before loading operation record
     id: selected.operation.id,
     phase: 'preparing'
   });
-  const candidateQuery = query.mock.calls.find(([sql]) => sql.startsWith('SELECT o.id FROM'));
-  expect(candidateQuery).toEqual([
-    expect.stringContaining('AND o.installation_id=?'),
+  const candidate = query.mock.calls.findIndex(([sql]) =>
+    sql.startsWith('SELECT o.record_json FROM')
+  );
+  expect(query.mock.calls[candidate]).toEqual([
+    expect.stringContaining('o.installation_id=?'),
     expect.arrayContaining([selected.installation.id])
   ]);
-  const operationReads = query.mock.calls.filter(
-    ([sql]) => sql === 'SELECT record_json FROM plugin_resource_install_operations WHERE id=?'
-  );
-  expect(operationReads.map(([, params]) => params)).toEqual([[selected.operation.id]]);
+  const loaded = (await query.mock.results[candidate]!.value) as {
+    rows: { record_json: string }[];
+  };
+  expect(loaded.rows.map((row) => JSON.parse(row.record_json).id)).toEqual([selected.operation.id]);
   expect(await store.getOperation(owner, unrelated.operation.id)).toEqual(unrelated.operation);
 });
 
 it('verifies the v6 sessions migration checksum before applying v7', async () => {
   const { db } = await openDatabase();
   // Seed a v6 schema receipt whose recorded v6 checksum does not match migration 6.
-  const store = new SqliteSessionStore(db, new SqliteRunBindingPort(db));
-  await store.initialize();
+  await migrateSqliteSessions(db);
   await db.query("UPDATE keeco_schema_versions SET version = 6 WHERE domain = 'sessions'");
   await db.query(
     "UPDATE keeco_domain_migrations SET checksum = 'tampered-v6-checksum' WHERE domain = 'sessions' AND version = 6"
   );
-  const reopened = new SqliteSessionStore(db, new SqliteRunBindingPort(db));
-  await expect(reopened.initialize()).rejects.toThrow('sqlite_migration_checksum_mismatch');
+  await expect(migrateSqliteSessions(db)).rejects.toThrow('sqlite_migration_checksum_mismatch');
 });

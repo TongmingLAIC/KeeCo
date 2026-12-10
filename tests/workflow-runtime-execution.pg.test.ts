@@ -34,16 +34,16 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { Pool, QueryResultRow } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   ModelCatalogService,
-  PgModelCatalogStore,
   ProviderCredentialResolver,
   ProviderProbe,
   TenantScopeModelAccessPolicy,
   createDispatchModelClient,
-  type CatalogActor
+  type CatalogActor,
+  SqlModelCatalogStore
 } from '@keeco/model-gateway';
 import { AgentRunService, LocalTrustedTarget, PgRunStore } from '@keeco/agent-runtime';
 import { workflowNodeRuns } from '../packages/execution-plane/src/harness/workflow-node-runs.js';
@@ -54,13 +54,13 @@ import {
   workflowBindingAuthority
 } from '@keeco/execution-plane';
 import {
-  PgAgentPlatformStore,
   WorkflowAuthoringService,
   WorkflowDebugService,
   WorkflowLifecycleService,
   CandidatePluginResolutionService,
   newPluginDefinition,
-  newPluginProviderRevision
+  newPluginProviderRevision,
+  SqlAgentPlatformStore
 } from '@keeco/agent-platform';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -163,7 +163,9 @@ suite('workflow runtime execution (P14/F06)', () => {
 
     // Catalog: one enabled openai.chat model on an active credentialed
     // provider — the minimum workflowModelPins accepts.
-    const catalog = new PgModelCatalogStore(pool);
+    const catalog = new SqlModelCatalogStore(postgresEngine(pool, { detached: true }), {
+      preferences: { owner: 'account' }
+    });
     const credentials = new ProviderCredentialResolver(
       new SecretsBox({ masterKey: generateMasterKey() })
     );
@@ -204,7 +206,9 @@ suite('workflow runtime execution (P14/F06)', () => {
     const targets = [new LocalTrustedTarget(dispatchClient, [])];
 
     // Real workflow chain over the same throwaway schema.
-    const agentPlatformStore = new PgAgentPlatformStore(pool);
+    const agentPlatformStore = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+      personalDataOwner: 'accountId'
+    });
     const authoring = new WorkflowAuthoringService(agentPlatformStore);
     const lifecycle = new WorkflowLifecycleService(agentPlatformStore);
     const debug = new WorkflowDebugService(agentPlatformStore);
@@ -303,7 +307,12 @@ suite('workflow runtime execution (P14/F06)', () => {
         targets,
         scope: graphPrincipal
       },
-      new WorkflowAgentPinAuthority({ store: new PgAgentPlatformStore(pool), models: catalog })
+      new WorkflowAgentPinAuthority({
+        store: new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+          personalDataOwner: 'accountId'
+        }),
+        models: catalog
+      })
     );
     const store = new PgRunStore(pool);
     // Same composition order as WorkflowRunHost: the runtime (and its graph
@@ -648,7 +657,9 @@ suite('workflow runtime execution (P14/F06)', () => {
 
   it('loads sealed debug plugin providers from the exact candidate and rejects missing pins', async () => {
     const f = await fixture();
-    const platform = new PgAgentPlatformStore(f.pool);
+    const platform = new SqlAgentPlatformStore(postgresEngine(f.pool, { detached: true }), {
+      personalDataOwner: 'accountId'
+    });
     const definition = newPluginDefinition({
       id: newEntityId(),
       key: 'debug-docs',
@@ -718,8 +729,12 @@ suite('workflow runtime execution (P14/F06)', () => {
       actor: ACTOR
     });
     const authority = new WorkflowAgentPinAuthority({
-      store: new PgAgentPlatformStore(f.pool),
-      models: new PgModelCatalogStore(f.pool)
+      store: new SqlAgentPlatformStore(postgresEngine(f.pool, { detached: true }), {
+        personalDataOwner: 'accountId'
+      }),
+      models: new SqlModelCatalogStore(postgresEngine(f.pool, { detached: true }), {
+        preferences: { owner: 'account' }
+      })
     });
     const view = await authority.resolveInstalledRelease({
       tenantId: TENANT,

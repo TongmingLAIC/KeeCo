@@ -7,11 +7,11 @@ import { it, expect } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import {
   MemoryBudgetReservations,
-  SqliteBudgetReservations,
-  PgBudgetReservations,
+  SqlBudgetReservations,
+  openSqliteBudgetReservations,
   type BudgetReservationStore
 } from '@keeco/quota';
-import { SqliteDatabase, createPool, migrate } from '@keeco/storage';
+import { SqliteDatabase, createPool, migrate, postgresEngine } from '@keeco/storage';
 import { loadConfig } from '@keeco/config';
 import { dropTestSchema } from './helpers/bounded-test-database.js';
 
@@ -54,14 +54,86 @@ it('preserves the SQLite usage snapshot after closing and reopening its real dat
   const path = join(root, 'isolated.sqlite');
   let db = await SqliteDatabase.open(path);
   try {
-    let store = new SqliteBudgetReservations(db);
-    await store.initialize();
+    let store = await openSqliteBudgetReservations(db);
     const key = await verify(store);
     await db.close();
     db = await SqliteDatabase.open(path);
-    store = new SqliteBudgetReservations(db);
-    await store.initialize();
+    store = await openSqliteBudgetReservations(db);
     expect(await store.usage(key.tenantId, key.bucket)).toEqual({ charged: 40, reserved: 0 });
+  } finally {
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+it('never collects a hold, frees a window only after its settled expiry and settles once', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-budget-ledger-'));
+  const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
+  try {
+    let now = Date.parse('2026-01-01T00:00:00.000Z');
+    const store = await openSqliteBudgetReservations(db, () => now);
+    const other = await openSqliteBudgetReservations(db, () => now);
+    const input = {
+      tenantId: newEntityId(),
+      bucket: 'timed',
+      amount: 60,
+      limit: 100,
+      windowMs: 1000
+    };
+    const hold = newEntityId();
+    expect(await store.reserve({ ...input, id: hold })).toBe(true);
+    expect(await other.reserve({ ...input, id: hold })).toBe(true);
+    expect(await store.usage(input.tenantId, input.bucket)).toEqual({ charged: 0, reserved: 60 });
+
+    // Time alone releases nothing.
+    now += 365 * 86_400_000;
+    expect(await store.collectExpired()).toBe(0);
+    expect(await other.reserve({ ...input, id: newEntityId() })).toBe(false);
+    expect(await store.findPending(hold)).toMatchObject({ id: hold, amount: 60 });
+
+    // Settlements race each other and the collector: one charge, and the window starts at settlement.
+    const settled = await Promise.allSettled([
+      store.settle(hold, 50),
+      other.settle(hold, 50),
+      other.settle(hold, 49),
+      store.collectExpired(),
+      other.collectExpired()
+    ]);
+    expect(settled.map((result) => result.status)).toEqual([
+      'fulfilled',
+      'fulfilled',
+      'rejected',
+      'fulfilled',
+      'fulfilled'
+    ]);
+    expect(await store.usage(input.tenantId, input.bucket)).toEqual({ charged: 50, reserved: 0 });
+    expect(
+      (await db.query('SELECT expires_at FROM resource_budget_reservations WHERE id=?', [hold]))
+        .rows
+    ).toEqual([{ expires_at: new Date(now + 1000).toISOString() }]);
+    await expect(store.confirmEnded(hold)).rejects.toThrow('budget_settlement');
+    expect(await other.reserve({ ...input, id: newEntityId(), amount: 51 })).toBe(false);
+
+    now += 999;
+    expect(await store.collectExpired()).toBe(0);
+    now += 1;
+    expect(await store.usage(input.tenantId, input.bucket)).toEqual({ charged: 0, reserved: 0 });
+    expect(await Promise.all([store.collectExpired(), other.collectExpired()])).toEqual(
+      expect.arrayContaining([1, 0])
+    );
+    await expect(store.settle(hold, 50)).rejects.toThrow('budget_settlement');
+
+    // The freed window is spent once, whichever adapter asks.
+    const admitted = await Promise.all(
+      Array.from({ length: 12 }, (_, index) =>
+        (index % 2 ? store : other).reserve({ ...input, id: newEntityId(), amount: 30 })
+      )
+    );
+    expect(admitted.filter(Boolean)).toHaveLength(3);
+    const full = newEntityId();
+    await expect(store.reserve({ ...input, id: full, amount: 10 })).resolves.toBe(true);
+    await store.confirmEnded(full);
+    await other.confirmEnded(full);
+    expect(await store.usage(input.tenantId, input.bucket)).toEqual({ charged: 10, reserved: 90 });
   } finally {
     await db.close();
     await rm(root, { recursive: true, force: true });
@@ -76,7 +148,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const pool = createPool({ ...config.database, schema }, () => {});
     try {
       await migrate(pool, resolve('migrations'), schema);
-      await verify(new PgBudgetReservations(pool));
+      await verify(new SqlBudgetReservations(postgresEngine(pool, { detached: true })));
     } finally {
       try {
         await dropTestSchema(pool, schema);

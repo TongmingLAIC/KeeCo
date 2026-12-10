@@ -4,11 +4,11 @@ import { randomBytes, createHash, createHmac } from 'node:crypto';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { isEntityId } from '@keeco/ids';
 import { migrateProductionIdentity } from '../packages/identity/src/production-migration.js';
 import { importLegacyGatewayKeys } from '../packages/model-gateway/src/access/legacy-import.js';
-import { GatewayKeyService, PgGatewayApiKeyStore } from '@keeco/model-gateway';
+import { GatewayKeyService, SqlGatewayApiKeyStore } from '@keeco/model-gateway';
 import { hashPassword } from '@keeco/identity';
 
 const run = existsSync('.local/test-database.yaml') ? describe : describe.skip;
@@ -136,9 +136,12 @@ run('production identity migration in isolated schemas', () => {
           apply: true
         })
       ).toMatchObject({ application: 1, coding: 1 });
-      const keyService = new GatewayKeyService(new PgGatewayApiKeyStore(pool), {
-        legacyPepper: pepper
-      });
+      const keyService = new GatewayKeyService(
+        new SqlGatewayApiKeyStore(postgresEngine(pool, { detached: true })),
+        {
+          legacyPepper: pepper
+        }
+      );
       for (const token of tokens) {
         const first = await keyService.verify(token);
         expect(isEntityId(first.id)).toBe(true);

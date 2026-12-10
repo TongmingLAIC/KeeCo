@@ -5,24 +5,24 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { SqliteDatabase } from '@keeco/storage/local';
+import { resolvePersonalDataRoot, SqliteDatabase } from '@keeco/storage/local';
 import {
   AccountClaimExecutor,
   ArtifactSyncDomain,
   SessionSyncDomain,
-  SqliteAccountClaimStore,
-  SqliteHandoffStore,
+  openSqliteAccountClaimStore,
+  openSqliteHandoffStore,
   SqliteSessionAdmission,
-  SqliteSessionStore,
-  SqliteSyncStateStore,
+  openSqliteSyncStateStore,
   SyncAccountClaimPort,
   buildManifest,
   createSyncRuntime,
   type SyncDomainPort,
-  type SyncResourceKind
+  type SyncResourceKind,
+  openSqliteSessionStore
 } from '@keeco/session';
 import { unavailableSessionRunPorts } from '@keeco/plugins';
-import { ArtifactService, InMemoryBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
+import { ArtifactService, InMemoryBlobStore, openSqliteArtifactMetaStore } from '@keeco/artifacts';
 import { createLocalHttpApp, mountLocalSessionRoutes } from '../apps/api/src/app-core.js';
 import { registerSyncTransportRoutes } from '../apps/api/src/sync-transport.js';
 import type { FastifyInstance } from 'fastify';
@@ -76,23 +76,18 @@ describe('sync transport routes (local wiring)', () => {
 
   beforeAll(async () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-sync-transport-'));
-    database = await SqliteDatabase.open(join(directory, 'data', 'keeco.sqlite3'));
+    database = await SqliteDatabase.open(resolvePersonalDataRoot(directory).databaseFile);
 
     const runPorts = unavailableSessionRunPorts();
-    const sessions = new SqliteSessionStore(database, runPorts.binding);
-    await sessions.initialize();
+    const sessions = await openSqliteSessionStore(database);
     const admission = new SqliteSessionAdmission(database, runPorts.admission);
 
-    const meta = new SqliteArtifactMetaStore(database);
-    await meta.initialize();
+    const meta = await openSqliteArtifactMetaStore(database);
     artifacts = new ArtifactService(meta, new InMemoryBlobStore());
 
-    const syncState = new SqliteSyncStateStore(database);
-    await syncState.initialize();
-    const handoffs = new SqliteHandoffStore(database);
-    await handoffs.initialize();
-    const claims = new SqliteAccountClaimStore(database);
-    await claims.initialize();
+    const syncState = await openSqliteSyncStateStore(database);
+    const handoffs = await openSqliteHandoffStore(database);
+    const claims = await openSqliteAccountClaimStore(database);
 
     const placeholder = (): string => '?';
     const query = async (sql: string, params: readonly (string | number | null)[]) =>

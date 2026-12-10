@@ -1,14 +1,17 @@
 import { newEntityId } from '@keeco/ids';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { SqliteDatabase, createPool, migrate, postgresEngine } from '@keeco/storage';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import {
   InMemoryNotificationStore,
   NotificationService,
-  PgNotificationStore,
+  SqlNotificationStore,
+  openSqliteNotificationStore,
   type CreateNotification,
   type NotificationStore
 } from '@keeco/plugins/notifications';
@@ -16,9 +19,9 @@ import {
 /**
  * P15 batch 1 contract: user notifications (legacy notifications module —
  * owner-scoped list with total unread count, idempotent mark-read, validated
- * internal create). Runs identically against the in-memory and PostgreSQL
- * adapters; the PG-only active-owner guard is covered separately. Each run
- * uses a private schema which is removed after the test.
+ * internal create). Runs identically against the in-memory store and the one
+ * SQL store on the SQLite and PostgreSQL engines. Each run uses a private
+ * database or schema which is removed after the test.
  */
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -180,15 +183,36 @@ contractSuite('memory', () => {
   return Promise.resolve({ store, service: new NotificationService(store), owner: newOwner() });
 });
 
+async function makeSqlite() {
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-notifications-'));
+  const db = await SqliteDatabase.open(join(directory, 'keeco.sqlite3'));
+  cleanup.push(async () => {
+    try {
+      await db.close();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+  await db.query(
+    'CREATE TABLE identity_users (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, status TEXT NOT NULL)'
+  );
+  const owner = newOwner();
+  await db.query('INSERT INTO identity_users (id, tenant_id, status) VALUES (?, ?, ?)', [
+    owner.userId,
+    owner.tenantId,
+    'active'
+  ]);
+  const store = await openSqliteNotificationStore(db);
+  return { db, store, service: new NotificationService(store), owner };
+}
+
+contractSuite('sqlite', makeSqlite);
+
 const databaseConfig = resolve('.local/test-database.yaml');
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('notifications (PostgreSQL)', () => {
-  async function makePg(): Promise<{
-    store: NotificationStore;
-    service: NotificationService;
-    owner: Owner;
-  }> {
+  async function makePg() {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
     const schema = `notifications_${newEntityId().replaceAll('-', '')}`;
@@ -209,8 +233,9 @@ describePg('notifications (PostgreSQL)', () => {
        VALUES ($1, $2, $3, 'Owner', 'active', '[]', 'x', now(), now())`,
       [owner.userId, owner.tenantId, `${owner.userId}@example.com`]
     );
-    const store = new PgNotificationStore(pool);
-    return { store, service: new NotificationService(store), owner };
+    const engine = postgresEngine(pool);
+    const store = new SqlNotificationStore(engine);
+    return { engine, store, service: new NotificationService(store), owner };
   }
 
   contractSuite('pg', makePg);

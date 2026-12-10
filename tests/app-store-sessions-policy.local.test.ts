@@ -132,7 +132,7 @@ it('applies the installed sessions switch to existing sessions, aliases and proj
     // A migration-shaped owned alias resolves to the current session.
     await database().query(
       'INSERT INTO session_aliases (tenant_id, source_kind, source_id, session_id, created_at) VALUES (?,?,?,?,?)',
-      [tenantId, 'collaboration', 'legacy-owned-1', sessionId, Date.now()]
+      [tenantId, 'collaboration', 'legacy-owned-1', sessionId, new Date().toISOString()]
     );
     const resolved = await get('/api/v1/session-aliases/collaboration/legacy-owned-1');
     expect(resolved.statusCode, resolved.body).toBe(200);
@@ -148,7 +148,13 @@ it('applies the installed sessions switch to existing sessions, aliases and proj
     // Another tenant's alias never resolves (original isolation).
     await database().query(
       'INSERT INTO session_aliases (tenant_id, source_kind, source_id, session_id, created_at) VALUES (?,?,?,?,?)',
-      ['00000000-0000-0000-0000-000000000000', 'collaboration', 'foreign-1', sessionId, Date.now()]
+      [
+        '00000000-0000-0000-0000-000000000000',
+        'collaboration',
+        'foreign-1',
+        sessionId,
+        new Date().toISOString()
+      ]
     );
     const foreign = await get('/api/v1/session-aliases/collaboration/foreign-1');
     expect(foreign.statusCode).toBe(404);

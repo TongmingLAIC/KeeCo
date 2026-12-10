@@ -5,8 +5,8 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { loadConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
-import { PgNotificationStore } from '@keeco/plugins/notifications';
+import { createPool, postgresEngine } from '@keeco/storage';
+import { SqlNotificationStore } from '@keeco/plugins/notifications';
 
 const fixture = JSON.parse(await readFile('.local/control-audit/browser-environment.json', 'utf8'));
 const info = JSON.parse(await readFile(process.env.COMMUNITY_PREVIEW_INFO, 'utf8'));
@@ -65,7 +65,7 @@ try {
   await pool.query("DELETE FROM app_notifications WHERE user_id=$1 AND title='隔离通知恢复验收'", [
     owner.id
   ]);
-  const notification = await new PgNotificationStore(pool).create({
+  const notification = await new SqlNotificationStore(postgresEngine(pool)).create({
     tenantId: owner.tenant_id,
     userId: owner.id,
     title: '隔离通知恢复验收',

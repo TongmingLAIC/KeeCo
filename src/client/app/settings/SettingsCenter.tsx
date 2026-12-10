@@ -2,7 +2,7 @@ import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
 import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { useManagementScopes } from '../../shared/auth/useManagementScopes';
 import { useState, type ReactNode } from 'react';
-import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   DesktopWindowProvider,
   useDesktopWindow
@@ -10,7 +10,6 @@ import {
 import { SettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { LOGIN_CONTINUE_PATH, useAuth } from '@keeco/shared/auth';
-import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import {
   isSettingsManagedPath,
   settingsPageTitle,
@@ -18,15 +17,18 @@ import {
   translatedSettingsGroups
 } from './settingsNavigation';
 import { isMarketAuthoringPath } from '../../shared/menu/marketRoutes';
-import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
-import { MobileSettingsIndex } from '../pages/MobileSettingsIndex';
+import { useMobileForm } from '../../shared/hooks/useMobileForm';
+import { NameAvatar, Button } from '@keeco/components/basic';
+import { ContentState } from '@keeco/components/basic/ContentState';
+import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
+import { useSharedSessionLayout } from '../session/SessionLayout';
+import './SettingsCenter.css';
 import { useWorkspaceSidebar } from '../workspace/WorkspaceSidebarContext';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
+import { isLocalOwner } from '@keeco/shared/auth/subject';
 
 export function SettingsCenter({ children }: { children: ReactNode }) {
   const location = useLocation();
-  const compact = useCompactViewport();
-  if (compact && location.pathname === '/settings' && !location.search && !location.hash)
-    return <MobileSettingsIndex />;
   if (!isSettingsManagedPath(location.pathname)) return <>{children}</>;
   return <SettingsCenterContent>{children}</SettingsCenterContent>;
 }
@@ -35,9 +37,13 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
   useInterfaceLanguage();
   const location = useLocation();
   const host = useDesktopWindow();
-  const nativeMobile = hasMobileNativeCarrier();
-  const compact = useCompactViewport();
+  const nativeMobile = !hostCapability('fullSettings');
+  const compact = useMobileForm();
   const { user } = useAuth();
+  const navigate = useNavigate();
+  const shell = useSharedSessionLayout();
+  const localIdentity = hostCapability('localIdentity', user);
+  const index = location.pathname === '/settings' && !location.search && !location.hash;
   const sidebar = useWorkspaceSidebar('settings');
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const activeId = settingsSectionFor(location.pathname, location.search, location.hash);
@@ -45,12 +51,14 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
   const groups = translatedSettingsGroups({
     managementScopes: scopes,
     native: nativeMobile,
-    local: user?.kind === 'local-owner'
+    local: isLocalOwner(user)
   })
     .map((group) => ({
       label: group.label,
       items: group.items.map((item) => ({
         ...item,
+        // The first mobile level is the bare path, so the general panel needs its own address.
+        href: compact && item.href === '/settings' ? '/settings?section=general' : item.href,
         label:
           compact && item.id === activeId
             ? settingsPageTitle(location.pathname, location.search, location.hash)
@@ -61,7 +69,13 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
     .filter((group) => group.items.length > 0);
   return (
     <SettingsLayout
-      mobileDirectory
+      mobile={{
+        level: index ? 'index' : 'panel',
+        onBack: () => {
+          if (shell?.beforeNavigate?.() ?? true) navigate('/settings', { state: location.state });
+        },
+        indexHeader: !localIdentity && <SettingsIdentity />
+      }}
       hideHeading={location.pathname.startsWith('/settings/capabilities/')}
       title={interfaceCopy('设置')}
       navigationLabel={interfaceCopy('设置分类')}
@@ -89,10 +103,33 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
   );
 }
 
+function SettingsIdentity() {
+  const { user, status } = useAuth();
+  const { requestLogin } = useAuthChallenge();
+  const location = useLocation();
+  return (
+    <header className="settings-identity">
+      {status === 'authenticated' ? (
+        <Link to="/profile" state={location.state} aria-label={interfaceCopy('个人中心')}>
+          <NameAvatar fullText={user?.name} size={72} />
+          <strong>{user?.name || interfaceCopy('我的账号')}</strong>
+        </Link>
+      ) : status === 'loading' ? (
+        <ContentState busy title={interfaceCopy('正在读取…')} />
+      ) : (
+        <Button htmlType="button" onClick={() => requestLogin('manual')}>
+          <NameAvatar fallbackText="K" size={72} />
+          <strong>{interfaceCopy('登录 KeeCo')}</strong>
+        </Button>
+      )}
+    </header>
+  );
+}
+
 export function SettingsProfileLayout() {
   const { user } = useAuth();
   const location = useLocation();
-  if (user?.kind === 'local-owner' || hasMobileNativeCarrier()) {
+  if (hostCapability('localIdentity', user)) {
     const path = location.pathname.replace(/\/$/, '');
     if (['/profile', '/profile/card'].includes(path))
       return <Navigate to="/profile/devices" state={location.state} replace />;

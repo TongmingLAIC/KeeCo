@@ -1,5 +1,5 @@
 import { dropTestSchema } from './helpers/bounded-test-database.js';
-import { PgRunToolApprovalPort } from '@keeco/plugin-platform';
+import { SqlRunToolApprovalPort } from '@keeco/plugin-platform';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -10,7 +10,7 @@ import type { Pool } from 'pg';
 import type { SideEffect, ToolApprovalMode } from '@keeco/contracts';
 import { toolReviewApprovalPrefix } from '@keeco/contracts';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { MonitorService } from '@keeco/monitor';
 import {
   AgentRunService,
@@ -257,7 +257,7 @@ for (const backend of ['memory', 'pg'] as const) {
     if (backend === 'pg')
       it('releases native policy waiters and closes check-to-record races without waiving explicit asks', async () => {
         const { runId } = await waiting('on_demand');
-        const port = new PgRunToolApprovalPort(pool!);
+        const port = new SqlRunToolApprovalPort(postgresEngine(pool!));
         const pending = {
           runId,
           runtimeSessionId: 'policy-session',
@@ -331,7 +331,7 @@ for (const backend of ['memory', 'pg'] as const) {
     if (backend === 'pg')
       it('preserves reviews for writes and releases ordinary reads on switching to on_risk', async () => {
         const { runId } = await waiting('on_demand');
-        const port = new PgRunToolApprovalPort(pool!);
+        const port = new SqlRunToolApprovalPort(postgresEngine(pool!));
         const base = {
           runId,
           runtimeSessionId: 'risk-session',

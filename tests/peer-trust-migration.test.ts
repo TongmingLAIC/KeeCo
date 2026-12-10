@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqlitePeerTrustStore } from '@keeco/identity';
+import { openSqlitePeerTrustStore } from '@keeco/identity';
 import { SecretsAccess } from '@keeco/secrets';
 import { SecretsAccessOutboundSealer } from '../apps/api/src/outbound-enrollment.js';
 
@@ -21,11 +21,12 @@ it('upgrades the applied peer v7 without changing its checksum and reopens curre
   );
   try {
     // Build the earlier version through the real SQLite migration driver.
-    await SqlitePeerTrustStore.open(
+    await openSqlitePeerTrustStore(
       {
         path: db.path,
         query: db.query.bind(db),
         transaction: db.transaction.bind(db),
+        transact: db.transact.bind(db),
         coordinate: db.coordinate.bind(db),
         migrate: async (domain, version, statements) => {
           if (domain === 'identity-peer-trust' && version > 7) return;
@@ -52,8 +53,8 @@ it('upgrades the applied peer v7 without changing its checksum and reopens curre
         (row) => row.name === 'network_offer'
       )
     ).toBe(false);
-    await SqlitePeerTrustStore.open(db, sealer);
-    await SqlitePeerTrustStore.open(db, sealer);
+    await openSqlitePeerTrustStore(db, sealer);
+    await openSqlitePeerTrustStore(db, sealer);
     expect(
       (
         await db.query(

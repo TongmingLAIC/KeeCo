@@ -4,11 +4,11 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgSessionStore } from '@keeco/session';
-import { PgDocumentStore, documentDigest } from '@keeco/document';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { pgSessionStore } from '@keeco/session';
+import { SqlDocumentStore, documentDigest } from '@keeco/document';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
-import { PgSessionModelMessages } from '@keeco/execution-plane';
+import { SessionModelMessages, SqlSessionMessageEvidenceSource } from '@keeco/execution-plane';
 
 const configPath = resolve('.local/test-database.yaml');
 
@@ -21,7 +21,7 @@ it.skipIf(!existsSync(configPath))(
     const pool = createPool({ ...config.database, schema }, () => {});
     try {
       await migrate(pool, resolve('migrations'), schema);
-      const store = new PgSessionStore(pool);
+      const store = pgSessionStore(pool);
       for (const [sessionId, tenantId] of [
         ['session', 'tenant'],
         ['other-session', 'tenant'],
@@ -76,9 +76,13 @@ it.skipIf(!existsSync(configPath))(
       await pool.query(`INSERT INTO agent_call_correlations (run_id,call_id,attempt_id,provider_or_tool,kind,dispatch_state,intent_recorded_at)
       VALUES ('run-0','call-run-0','active','tool','tool','in-flight',now())`);
       const ledger = new PgRunLedgerPort(pool, { leaseMs: 30_000 });
-      const messages = new PgSessionModelMessages(pool, ledger, store);
-      const legacy = new PgSessionModelMessages(
-        pool,
+      const messages = new SessionModelMessages(
+        new SqlSessionMessageEvidenceSource(postgresEngine(pool)),
+        ledger,
+        store
+      );
+      const legacy = new SessionModelMessages(
+        new SqlSessionMessageEvidenceSource(postgresEngine(pool)),
         { loadCorrelations: ledger.loadCorrelations.bind(ledger) },
         store
       );
@@ -121,7 +125,7 @@ it.skipIf(!existsSync(configPath))(
       ).toBeNull();
       query.mockRestore();
 
-      const documents = new PgDocumentStore(pool, testDocumentContent(pool)),
+      const documents = new SqlDocumentStore(postgresEngine(pool), testDocumentContent(pool)),
         actor = { tenantId: 'tenant', userId: 'owner' };
       for (const version of [1, 2]) {
         const content = Buffer.from(`body ${version}`);

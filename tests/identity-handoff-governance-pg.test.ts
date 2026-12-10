@@ -5,8 +5,8 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgHandoffGovernance } from '@keeco/identity';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { SqlHandoffGovernance } from '@keeco/identity';
 
 type Pool = ReturnType<typeof createPool>;
 
@@ -72,9 +72,9 @@ const input = (tenantId: string) => ({
 });
 
 describePg('data: identity handoff governance cloud twin (PG)', () => {
-  it('allows activation only for proven active personal tenants and reports the audit revision (PgHandoffGovernance)', async () => {
+  it('allows activation only for proven active personal tenants and reports the audit revision (PostgreSQL)', async () => {
     const { pool } = await world();
-    const governance = new PgHandoffGovernance(pool);
+    const governance = new SqlHandoffGovernance(postgresEngine(pool));
     const tenantId = newEntityId();
     await seedTenant(pool, tenantId, 'personal');
     await seedAudit(pool, tenantId, 3);
@@ -91,9 +91,9 @@ describePg('data: identity handoff governance cloud twin (PG)', () => {
     });
   });
 
-  it('denies organization, team, non-active and unknown tenants fail-closed (PgHandoffGovernance)', async () => {
+  it('denies organization, team, non-active and unknown tenants fail-closed (PostgreSQL)', async () => {
     const { pool } = await world();
-    const governance = new PgHandoffGovernance(pool);
+    const governance = new SqlHandoffGovernance(postgresEngine(pool));
     const org = newEntityId();
     await seedTenant(pool, org, 'organization');
     await seedAudit(pool, org, 2);
@@ -124,9 +124,9 @@ describePg('data: identity handoff governance cloud twin (PG)', () => {
     });
   });
 
-  it('re-verifies live facts at every activation — a suspended or audited tenant changes verdict with no cache (PgHandoffGovernance)', async () => {
+  it('re-verifies live facts at every activation — a suspended or audited tenant changes verdict with no cache (PostgreSQL)', async () => {
     const { pool } = await world();
-    const governance = new PgHandoffGovernance(pool);
+    const governance = new SqlHandoffGovernance(postgresEngine(pool));
     const tenantId = newEntityId();
     await seedTenant(pool, tenantId, 'personal');
     await expect(governance.verify(input(tenantId))).resolves.toMatchObject({

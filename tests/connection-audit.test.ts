@@ -5,8 +5,12 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { AuthorizationPortService, SqliteAuthorizationAuditStore } from '@keeco/identity';
-import { EgressService, SqliteEgressAuditStore, runWithAuthorizedFetch } from '@keeco/connections';
+import { AuthorizationPortService, openSqliteAuthorizationAuditStore } from '@keeco/identity';
+import {
+  EgressService,
+  openSqliteEgressAuditStore,
+  runWithAuthorizedFetch
+} from '@keeco/connections';
 import type { AuthorizationRequest } from '@keeco/contracts';
 
 let root: string;
@@ -73,8 +77,8 @@ afterEach(async () => {
 });
 
 it('persists authorization and each HTTP attempt across SQLite restart without request secrets', async () => {
-  const auth = await SqliteAuthorizationAuditStore.open(db);
-  const egress = await SqliteEgressAuditStore.open(db);
+  const auth = await openSqliteAuthorizationAuditStore(db);
+  const egress = await openSqliteEgressAuditStore(db);
   const port = new AuthorizationPortService(new Context(), {
     hostAuthority: 'account',
     auditRequired: true,
@@ -138,7 +142,7 @@ it('does not send HTTP when the prepared audit cannot persist', async () => {
 it.each(['shorter-expiry', 'replace-evaluator'] as const)(
   'refuses an audited allow after %s while the audit was pending',
   async (change) => {
-    const store = await SqliteAuthorizationAuditStore.open(db);
+    const store = await openSqliteAuthorizationAuditStore(db);
     const originalExpiry = new Date(Date.now() + 60_000).toISOString();
     let expiry = originalExpiry;
     let writes = 0;
@@ -209,7 +213,7 @@ it('does not send after cancellation while the prepared audit is still pending',
 });
 
 it('retains each redirect and retry exchange and surfaces response-audit failure after a hook catches it', async () => {
-  const store = await SqliteEgressAuditStore.open(db);
+  const store = await openSqliteEgressAuditStore(db);
   const fetch = vi
     .fn()
     .mockResolvedValueOnce(new Response(null, { status: 307, headers: { location: '/next' } }))
@@ -275,7 +279,7 @@ it('closes the fetch capability before draining work so a late chained request c
 it.each([false, true])(
   'records the represented owner for device authorization (agent run: %s)',
   async (asRun) => {
-    const audit = await SqliteAuthorizationAuditStore.open(db);
+    const audit = await openSqliteAuthorizationAuditStore(db);
     const port = new AuthorizationPortService(new Context(), {
       hostAuthority: 'account',
       auditRequired: true,

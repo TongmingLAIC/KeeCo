@@ -6,6 +6,9 @@ import { lstat, open, realpath } from 'node:fs/promises';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { ProjectError } from '../sessions/index.js';
 
+/** Git reads this as an empty hooks directory and an empty global configuration. */
+export const gitNullDevice = process.platform === 'win32' ? 'NUL' : '/dev/null';
+
 const invalid = () =>
   new ProjectError(
     'project_unavailable',

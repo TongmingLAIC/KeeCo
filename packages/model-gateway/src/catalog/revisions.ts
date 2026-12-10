@@ -1,6 +1,10 @@
 import { createHash } from 'node:crypto';
-import type { Pool } from 'pg';
+import { defineTable, type StorageEngine } from '@keeco/storage/driver';
 import { z } from 'zod';
+import {
+  connectionModelServiceRoute,
+  modelServiceDirectory
+} from '@keeco/contracts/omniroute/model-service-setup';
 import {
   resolveAuthorizedModelById,
   type AuthorizedModelBinding,
@@ -20,6 +24,16 @@ const pinSchema = z
     providerRouteId: z.string().min(1),
     providerKey: z.string().min(1),
     baseUrl: z.string().min(1),
+    modelService: z
+      .object({
+        id: z.string().min(1),
+        version: z.string().min(1),
+        endpoint: z.string().min(1),
+        digest: z.string().min(1),
+        route: z.string().min(1)
+      })
+      .strict()
+      .optional(),
     upstreamModelId: z.string().min(1),
     ingressProtocol: z.string().min(1),
     upstreamProtocol: z.string().min(1),
@@ -69,6 +83,7 @@ function pinOf({ model, route, provider }: AuthorizedModelBinding): ModelPublica
     );
   }
   const complianceTags = [...new Set(route.complianceTags)].sort();
+  const registered = connectionModelServiceRoute(provider, route.protocol);
   return pinSchema.parse({
     routing: { version: 1, protocol: route.protocol },
     modelId: model.modelId,
@@ -77,6 +92,17 @@ function pinOf({ model, route, provider }: AuthorizedModelBinding): ModelPublica
     providerRouteId: route.id,
     providerKey: provider.providerKey,
     baseUrl: provider.baseUrl,
+    ...(registered && {
+      modelService: {
+        id: registered.modelService.id,
+        version: registered.modelService.version,
+        endpoint: registered.modelService.endpoint,
+        digest: modelServiceDirectory
+          .catalog(provider.tenantId)
+          .service(registered.modelService.id)!.digest,
+        route: registered.id
+      }
+    }),
     upstreamModelId: route.upstreamModelId,
     ingressProtocol: route.protocol,
     upstreamProtocol: route.protocol,
@@ -129,29 +155,62 @@ export interface ModelPublicationRevisionStore {
   read(tenantId: string, revisionDigest: string): Promise<ModelPublicationRevision | null>;
 }
 
-export class PgModelPublicationRevisionStore implements ModelPublicationRevisionStore {
-  constructor(private readonly pool: Pool) {}
+export const modelPublicationRevisionsTable = defineTable({
+  name: 'model_publication_revisions',
+  columns: {
+    tenant_id: { type: 'text' },
+    revision_digest: { type: 'text' },
+    catalog_id: { type: 'text' },
+    snapshot: { type: 'json' },
+    created_at: { type: 'timestamp' }
+  },
+  unique: [['tenant_id', 'revision_digest']]
+});
+
+/**
+ * The publication revision store of every host; the host supplies the engine.
+ * A row is written once, and every read re-derives the digest from the
+ * snapshot and refuses a mismatch instead of trusting the stored key.
+ */
+export class SqlModelPublicationRevisionStore implements ModelPublicationRevisionStore {
+  constructor(private readonly engine: StorageEngine) {}
 
   async save(tenantId: string, revision: ModelPublicationRevision): Promise<void> {
     const { revisionDigest, ...snapshot } = revision;
-    await this.pool.query(
-      `INSERT INTO model_publication_revisions (tenant_id, revision_digest, catalog_id, snapshot)
-       VALUES ($1,$2,$3,$4::jsonb) ON CONFLICT (tenant_id, revision_digest) DO NOTHING`,
-      [tenantId, revisionDigest, revision.catalogId, JSON.stringify(snapshot)]
+    await this.engine.query(
+      `INSERT INTO model_publication_revisions (tenant_id, revision_digest, catalog_id, snapshot, created_at)
+       VALUES (?,?,?,?,?) ON CONFLICT (tenant_id, revision_digest) DO NOTHING`,
+      [
+        tenantId,
+        revisionDigest,
+        revision.catalogId,
+        JSON.stringify(snapshot),
+        new Date().toISOString()
+      ]
     );
     const persisted = await this.read(tenantId, revisionDigest);
     if (!persisted) throw new Error('Model publication revision persistence failed');
   }
 
   async read(tenantId: string, revisionDigest: string): Promise<ModelPublicationRevision | null> {
-    const result = await this.pool.query<{ catalog_id: string; snapshot: unknown }>(
-      'SELECT catalog_id, snapshot FROM model_publication_revisions WHERE tenant_id=$1 AND revision_digest=$2',
-      [tenantId, revisionDigest]
-    );
-    const row = result.rows[0];
+    const row = (
+      await this.engine.query(
+        'SELECT catalog_id, snapshot FROM model_publication_revisions WHERE tenant_id=? AND revision_digest=?',
+        [tenantId, revisionDigest]
+      )
+    ).rows[0];
     if (!row) return null;
-    const revision = revisionOf(tenantId, pinSchema.parse(row.snapshot));
-    if (revision.revisionDigest !== revisionDigest || revision.catalogId !== row.catalog_id) {
+    let snapshot: unknown;
+    try {
+      snapshot = JSON.parse(String(row['snapshot']));
+    } catch {
+      throw new Error('Model publication revision integrity failure');
+    }
+    const revision = revisionOf(tenantId, pinSchema.parse(snapshot));
+    if (
+      revision.revisionDigest !== revisionDigest ||
+      revision.catalogId !== String(row['catalog_id'])
+    ) {
       throw new Error('Model publication revision integrity failure');
     }
     return revision;
@@ -188,6 +247,14 @@ export class ModelPublicationRevisionService {
     // releases authorize the same catalog identity; the gateway owns live routes.
     if (live.model.id !== revision.catalogId)
       throw new CatalogError('model_revision_drift', 409, 'Model identity changed');
+    if (revision.modelService) {
+      const current = connectionModelServiceRoute(live.provider, live.route.protocol)?.modelService;
+      if (
+        current?.id !== revision.modelService.id ||
+        current.endpoint !== revision.modelService.endpoint
+      )
+        throw new CatalogError('model_revision_drift', 409, 'Model service registration changed');
+    }
     return revision;
   }
 }

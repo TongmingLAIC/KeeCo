@@ -4,7 +4,7 @@ import type { RunRecord } from '@keeco/agent-runtime';
 import type { SessionItemView } from '@keeco/contracts';
 import type { CallCorrelationRecord } from '@keeco/harness';
 import type { SessionInputRecord } from '@keeco/session';
-import type { SqliteAgentPlatformStore } from '@keeco/plugins/agents';
+import type { SqlAgentPlatformStore } from '@keeco/plugins/agents';
 import {
   hydrateSessionItems,
   localSessionAgentProfile
@@ -152,7 +152,7 @@ describe('Session item fact hydration', () => {
       runRole: 'root',
       binding: { agent }
     } as RunRecord;
-    type Revision = NonNullable<Awaited<ReturnType<SqliteAgentPlatformStore['getRevision']>>>;
+    type Revision = NonNullable<Awaited<ReturnType<SqlAgentPlatformStore['getRevision']>>>;
     const revision = {
       id: 'revision',
       tenantId: 'tenant',

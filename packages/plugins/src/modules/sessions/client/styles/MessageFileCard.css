@@ -19,7 +19,7 @@
   flex-shrink: 0;
 }
 
-@media (max-width: 600px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .message-file-card-actions button {
     width: 36px;
     height: 36px;

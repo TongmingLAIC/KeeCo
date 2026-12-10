@@ -95,7 +95,7 @@
 .work-component-summary {
   white-space: pre-wrap;
 }
-@media (max-width: 480px) {
+@media (max-width: 767px) {
   .work-component {
     padding: 12px;
   }

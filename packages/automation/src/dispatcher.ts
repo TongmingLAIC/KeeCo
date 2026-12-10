@@ -3,7 +3,10 @@ import type { AutomationRun, AutomationWork } from './types.js';
 
 /** A business refusal is terminal; transport/storage failures are recoverable. */
 export class AutomationAdmissionRefused extends Error {
-  constructor(readonly code: string) {
+  constructor(
+    readonly code: string,
+    readonly skipped = false
+  ) {
     super(code);
   }
 }
@@ -135,8 +138,8 @@ export class AutomationDispatcher {
       await this.store.started(work, executionId);
     } catch (error) {
       if (!(error instanceof AutomationAdmissionRefused)) throw error;
-      await this.store.finish(work, 'failed', error.code);
-      await this.notifySettled(work, 'failed', error.code);
+      await this.store.finish(work, error.skipped ? 'skipped' : 'failed', error.code);
+      if (!error.skipped) await this.notifySettled(work, 'failed', error.code);
     }
   }
   /** Best-effort after the durable outcome: a notify failure never fails the run. */

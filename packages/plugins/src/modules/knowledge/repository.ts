@@ -1,13 +1,13 @@
-import type { Pool } from 'pg';
+import type { StorageEngine } from '@keeco/storage';
 import {
   EmbeddedKnowledgeEngine,
   FakeKnowledgeEngine,
-  PgKnowledgeRepository,
   RagflowKnowledgeEngine,
   type KnowledgeEngineAdapter,
   type KnowledgeRepository
 } from '@keeco/knowledge';
 import type { KnowledgeConfig } from './config.js';
+import { SqlKnowledgeRepository } from './sql-repository.js';
 
 /**
  * An unset `knowledge` configuration is degraded mode (the service keeps its
@@ -15,13 +15,13 @@ import type { KnowledgeConfig } from './config.js';
  * unknown engine is rejected by the configuration schema before reaching here.
  */
 export function knowledgeEngine(
-  pool: Pool,
+  engine: StorageEngine,
   config: KnowledgeConfig | null
 ): KnowledgeEngineAdapter | null {
   if (!config) return null;
   switch (config.engine) {
     case 'embedded':
-      return new EmbeddedKnowledgeEngine(pool);
+      return new EmbeddedKnowledgeEngine(engine);
     case 'fake':
       return new FakeKnowledgeEngine();
     case 'ragflow':
@@ -33,6 +33,6 @@ export function knowledgeEngine(
   }
 }
 
-export function knowledgeRepository(pool: Pool): KnowledgeRepository {
-  return new PgKnowledgeRepository(pool);
+export function knowledgeRepository(engine: StorageEngine): KnowledgeRepository {
+  return new SqlKnowledgeRepository(engine);
 }

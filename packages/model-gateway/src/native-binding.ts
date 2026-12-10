@@ -1,4 +1,5 @@
 import type { ModelCatalogStore } from './catalog/port.js';
+import { connectionModelServiceSetup } from '@keeco/contracts/omniroute/model-service-setup';
 import { CatalogError, type ProviderRecord } from './catalog/types.js';
 import {
   currentProviderOrFail,
@@ -166,8 +167,10 @@ export async function validateNativeBinding(
     );
 }
 
-/** Protocol follows the configured endpoint, never a guessed model name. */
+/** A known Model service declares its protocol; any other endpoint is read from its address, never a model name. */
 function personalProviderProtocol(provider: ProviderRecord): string {
+  const declared = connectionModelServiceSetup(provider)?.protocol;
+  if (declared) return declared;
   const url = new URL(provider.baseUrl);
   if (url.hostname === 'api.anthropic.com' || /(?:^|\/)anthropic(?:\/|$)/.test(url.pathname))
     return 'anthropic.messages';

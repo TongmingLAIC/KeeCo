@@ -16,11 +16,13 @@ function deviceCatalog() {
   const privateAgent = newEntityId();
   const releaseId = newEntityId();
   const skillId = newEntityId();
+  const mcpId = newEntityId();
   const members = [
     { id: memberId, tenant_id: tenantId, kind: 'organization', name: 'Organization' },
     { id: newEntityId(), tenant_id: deniedTenant, kind: 'organization', name: 'Restricted' }
   ];
   let proved = true;
+  let allowed = true;
   const query = vi.fn(async (sql: string, parameters: string[]) => {
     if (sql.includes('identity_device_credential_generations'))
       return { rows: proved ? [{ account_id: accountId }] : [] };
@@ -37,6 +39,7 @@ function deviceCatalog() {
     throw Error('Unexpected catalog query');
   });
   const skills = vi.fn(async () => [{ id: skillId, name: 'Approved skill' }]);
+  const mcp = vi.fn(async () => [{ id: mcpId, name: 'Approved MCP catalog' }]);
   const plugins = vi.fn(async () => {
     throw Error('Plugin service unavailable');
   });
@@ -74,8 +77,8 @@ function deviceCatalog() {
     trigger: {} as DeviceResourceOptions['trigger'],
     ledger: {} as DeviceResourceOptions['ledger'],
     runs: { cancel: vi.fn() },
-    canUse: async (actor) => actor.tenantId === tenantId && actor.userId === memberId,
-    enterpriseCapabilities: { skills, plugins }
+    canUse: async (actor) => allowed && actor.tenantId === tenantId && actor.userId === memberId,
+    enterpriseCapabilities: { skills, plugins, mcp }
   });
   const request = (action: 'agent' | 'catalog', payload: object, deviceKey = 'isolated-device') =>
     app.inject({
@@ -94,7 +97,12 @@ function deviceCatalog() {
     grantedAgent,
     privateAgent,
     skillId,
+    mcpId,
+    mcp,
     createSession,
+    withdraw: () => {
+      allowed = false;
+    },
     revoke: () => {
       proved = false;
     }
@@ -127,16 +135,40 @@ it('returns only granted agents and reports denied and failed capability reads s
     }
   ]);
   expect(catalog.plugins).toEqual([]);
+  expect(catalog.mcp).toEqual([
+    {
+      id: world.mcpId,
+      name: 'Approved MCP catalog',
+      source: expect.objectContaining({ id: world.tenantId })
+    }
+  ]);
   expect(catalog.enterpriseCatalog).toEqual({
     agents: { denied: [world.deniedTenant] },
     skills: { denied: [world.deniedTenant], unavailable: [] },
-    plugins: { denied: [world.deniedTenant], unavailable: [world.tenantId] }
+    plugins: { denied: [world.deniedTenant], unavailable: [world.tenantId] },
+    mcp: { denied: [world.deniedTenant], unavailable: [] }
   });
   expect(world.skills).toHaveBeenCalledExactlyOnceWith({
     tenantId: world.tenantId,
     userId: world.memberId
   });
   expect(world.plugins).toHaveBeenCalledTimes(1);
+});
+
+it('withholds catalog entries after the upstream withdraws access during the read', async () => {
+  const world = deviceCatalog();
+  world.mcp.mockImplementationOnce(async () => {
+    world.withdraw();
+    return [{ id: world.mcpId, name: 'Withdrawn MCP catalog' }];
+  });
+  const response = await world.request('catalog', { includeEnterpriseCapabilities: true });
+  expect(response.statusCode).toBe(200);
+  expect(response.json()).toMatchObject({
+    agents: [],
+    skills: [],
+    mcp: [],
+    enterpriseCatalog: { mcp: { denied: expect.arrayContaining([world.tenantId]) } }
+  });
 });
 
 it('refuses a private agent before launching and discards catalog data after device revocation', async () => {

@@ -1,4 +1,4 @@
-import type { Pool } from 'pg';
+import type { StorageEngine } from '@keeco/storage';
 import type { RunRecord } from '@keeco/agent-runtime';
 import type { IdentityAuthentication } from '@keeco/identity';
 import {
@@ -15,7 +15,7 @@ import {
  * member, and a shared tenant resource requires every recipient to be active.
  */
 export interface AuthorizedContextsRequest {
-  readonly pool: Pool;
+  readonly engine: StorageEngine;
   readonly permissions: CapabilityPermissionPort;
   readonly run: RunRecord;
   readonly capability: string;
@@ -38,7 +38,7 @@ export interface AuthorizedContexts {
 export async function authorizeContexts(
   request: AuthorizedContextsRequest
 ): Promise<AuthorizedContexts> {
-  const { pool, permissions, run, capability, args, callId, signal } = request;
+  const { engine, permissions, run, capability, args, callId, signal } = request;
   signal?.throwIfAborted();
   const offer = await permissions.assertCall(run, capability, args, callId);
   const source = permissionSource(run.input.principal!);
@@ -49,31 +49,38 @@ export async function authorizeContexts(
     (context) => ids.includes(context.id) && (request.acceptsContext?.(context) ?? true)
   );
   const sessionId = run.input.sessionContext?.sessionId;
+  const otherMembers = async () =>
+    (
+      await engine.query(
+        "SELECT principal_id FROM session_memberships WHERE session_id=? AND status='active' AND principal_type='human' AND principal_id<>?",
+        [sessionId!, run.input.principal!.subject.id]
+      )
+    ).rows.map((member) => String(member['principal_id']));
+  /** Every recipient is an active user whose account has an active member in the tenant. */
+  const reaches = async (tenantId: string, recipients: readonly string[]) =>
+    (
+      await engine.query(
+        `SELECT DISTINCT recipient.id FROM identity_users recipient
+         JOIN identity_account_memberships rm ON rm.user_id=recipient.id AND rm.status='linked'
+         JOIN identity_account_memberships cm ON cm.account_id=rm.account_id AND cm.tenant_id=? AND cm.status='linked'
+         JOIN identity_users member ON member.id=cm.user_id AND member.status='active'
+         JOIN identity_accounts a ON a.id=rm.account_id AND a.status='active'
+         WHERE recipient.status='active' AND recipient.id IN (${recipients.map(() => '?').join(',')})`,
+        [tenantId, ...recipients]
+      )
+    ).rows.length === recipients.length;
   let shared = false;
   let audienceDigest = permissionDigest([]);
   if (sessionId) {
-    const members = await pool.query<{ principal_id: string }>(
-      "SELECT principal_id FROM session_memberships WHERE session_id=$1 AND status='active' AND principal_type='human' AND principal_id<>$2",
-      [sessionId, run.input.principal!.subject.id]
-    );
-    shared = members.rows.length > 0;
-    audienceDigest = permissionDigest(members.rows.map((member) => member.principal_id).sort());
+    const members = await otherMembers();
+    shared = members.length > 0;
+    audienceDigest = permissionDigest([...members].sort());
     // A private resource is never disclosed to another session member.
     // Shared resources require every recipient to be an active member.
     if (shared) {
       const allowed: PermissionContext[] = [];
-      for (const context of contexts.filter((entry) => entry.kind !== 'personal')) {
-        const result = await pool.query<{ id: string }>(
-          `SELECT DISTINCT recipient.id FROM identity_users recipient
-           JOIN identity_account_memberships rm ON rm.user_id=recipient.id AND rm.status='linked'
-           JOIN identity_account_memberships cm ON cm.account_id=rm.account_id AND cm.tenant_id=$1 AND cm.status='linked'
-           JOIN identity_users member ON member.id=cm.user_id AND member.status='active'
-           JOIN identity_accounts a ON a.id=rm.account_id AND a.status='active'
-           WHERE recipient.status='active' AND recipient.id=ANY($2::text[])`,
-          [context.tenantId, members.rows.map((member) => member.principal_id)]
-        );
-        if (result.rowCount === members.rows.length) allowed.push(context);
-      }
+      for (const context of contexts.filter((entry) => entry.kind !== 'personal'))
+        if (await reaches(context.tenantId, members)) allowed.push(context);
       contexts = allowed;
     }
   }
@@ -84,28 +91,12 @@ export async function authorizeContexts(
     if (contexts.some((context) => !latest.contexts.some((next) => next.id === context.id)))
       throw new Error('permission_scope_changed');
     if (sessionId) {
-      const recipients = await pool.query<{ principal_id: string }>(
-        "SELECT principal_id FROM session_memberships WHERE session_id=$1 AND status='active' AND principal_type='human' AND principal_id<>$2",
-        [sessionId, run.input.principal!.subject.id]
-      );
-      if (
-        permissionDigest(recipients.rows.map((member) => member.principal_id).sort()) !==
-        audienceDigest
-      )
+      const recipients = await otherMembers();
+      if (permissionDigest([...recipients].sort()) !== audienceDigest)
         throw new Error('permission_audience_changed');
-      for (const context of shared ? contexts : []) {
-        const active = await pool.query<{ id: string }>(
-          `SELECT DISTINCT recipient.id FROM identity_users recipient
-           JOIN identity_account_memberships rm ON rm.user_id=recipient.id AND rm.status='linked'
-           JOIN identity_account_memberships cm ON cm.account_id=rm.account_id AND cm.tenant_id=$1 AND cm.status='linked'
-           JOIN identity_users member ON member.id=cm.user_id AND member.status='active'
-           JOIN identity_accounts a ON a.id=rm.account_id AND a.status='active'
-           WHERE recipient.status='active' AND recipient.id=ANY($2::text[])`,
-          [context.tenantId, recipients.rows.map((member) => member.principal_id)]
-        );
-        if (active.rowCount !== recipients.rows.length)
+      for (const context of shared ? contexts : [])
+        if (!(await reaches(context.tenantId, recipients)))
           throw new Error('permission_audience_changed');
-      }
     }
   };
   return { source, contexts, shared, revalidate };

@@ -1,0 +1,985 @@
+import { newEntityId } from '@keeco/ids';
+import {
+  StorageEngineError,
+  defineTable,
+  type CommitFence,
+  type EngineStatement,
+  type EngineValue,
+  type GuardStatement,
+  type StorageEngine,
+  type StorageTransaction
+} from '@keeco/storage/driver';
+import {
+  projectAppearanceSchema,
+  projectSessionBatchSchema,
+  type ProjectCatalogView,
+  type ProjectRepositoryLink,
+  type ProjectSessionQuery,
+  type ProjectView
+} from '@keeco/contracts';
+import { requireDefaultSessionsHash } from './platform-hash.js';
+import { listedSessionSql } from './catalog-listing-sqlite.js';
+import {
+  projectSessionPages,
+  projectSessionPageSize,
+  type ProjectSessionBatchRow
+} from './project-session-pages.js';
+import { ProjectError } from './project-errors.js';
+import type { ProjectActor, ProjectRepository } from './project-store.js';
+import type {
+  SessionProjectAdmission,
+  SessionProjectCommit,
+  SessionProjectGate
+} from './session-store.js';
+
+/** Which identity owns a host's projects: the Web host's account, or the device's local owner. */
+export type ProjectOwnerKind = 'account' | 'local-owner';
+
+export interface SqlProjectsOptions {
+  /** The host's partition kind, or how the host reads it when an owner may be bound later. */
+  readonly owner: ProjectOwnerKind | (() => Promise<ProjectOwnerKind>);
+  /** Brings the host's local-owner binding schema up to date before a local owner is resolved. */
+  readonly prepare?: () => Promise<void>;
+  /** Holds a consumer's commits to the project's active ownership; without it `withActiveProject` refuses. */
+  readonly fence?: CommitFence;
+  /** Session reassignment commits through this engine, which may enforce the request's session policy. */
+  readonly sessions?: StorageEngine;
+}
+
+/** A resolved owner and the identity rows its authority rests on. */
+export interface ProjectOwner {
+  readonly kind: ProjectOwnerKind;
+  readonly id: string;
+  readonly column: 'owner_account_id' | 'owner_id';
+  readonly guards: readonly GuardStatement[];
+}
+
+export interface ProjectFolder {
+  path: string;
+  device: string;
+  inode: string;
+}
+
+export interface ProjectPublication {
+  repository: ProjectRepositoryLink;
+  statements: (projectId: string) => EngineStatement[];
+  validate: () => Promise<void>;
+}
+
+type Row = Record<string, EngineValue>;
+type Reader = Pick<StorageTransaction, 'query'>;
+
+const ACCOUNT_OWNER = `SELECT a.id FROM identity_accounts a
+  JOIN identity_account_memberships m ON m.account_id=a.id AND m.status='linked'
+  JOIN identity_users u ON u.id=m.user_id AND u.tenant_id=m.tenant_id AND u.status='active'
+  JOIN identity_tenants t ON t.id=u.tenant_id AND t.status='active'
+  WHERE a.status='active' AND t.id=? AND u.id=?`;
+const LOCAL_OWNER = `SELECT h.owner_id AS id FROM host_owners h
+  JOIN identity_users u ON u.id=h.owner_user_id AND u.tenant_id=h.tenant_id AND u.status='active'
+  JOIN identity_tenants t ON t.id=h.tenant_id AND t.status='active'
+  WHERE h.tenant_id=? AND h.owner_user_id=?`;
+
+const listedProjectSessionsSql = `FROM project_sessions ps JOIN sessions s ON s.id=ps.session_id AND s.tenant_id=ps.tenant_id
+  WHERE ps.project_id=p.id AND ps.tenant_id=p.tenant_id AND s.lifecycle<>'tombstoned'
+    AND s.owner_type='human' AND s.owner_id=p.owner_user_id AND ${listedSessionSql}`;
+const listedProjectSql = `(NOT p.external_history OR p.revision>1 OR EXISTS (SELECT 1 ${listedProjectSessionsSql}))`;
+
+/** A run, queued input, goal, delegation or open question that a project change must wait for. */
+const sessionBusySql = `SELECT 1 AS busy FROM agent_runs WHERE session_id=? AND tenant_id=? AND status IN ('pending','running','canceling')
+  UNION ALL SELECT 1 FROM session_inputs i WHERE i.session_id=? AND i.tenant_id=? AND i.kind<>'context'
+    AND (i.status IN ('accepted','queued','steer_pending','attached') OR (i.status IN ('runtime_received','applied')
+      AND NOT EXISTS (SELECT 1 FROM agent_runs settled WHERE settled.tenant_id=i.tenant_id
+        AND settled.id IN (i.claimed_by_run,i.adopted_by_run) AND settled.status IN ('succeeded','failed','canceled'))))
+  UNION ALL SELECT 1 FROM session_goals WHERE session_id=? AND tenant_id=? AND status IN ('active','paused')
+  UNION ALL SELECT 1 FROM session_questions WHERE session_id=? AND tenant_id=? AND status='asked'
+  UNION ALL SELECT 1 FROM session_delegations WHERE session_id=? AND tenant_id=? AND state IN ('pending','dispatched')`;
+const sessionBusyParams = (sessionId: string, tenantId: string) =>
+  Array.from({ length: 5 }, () => [sessionId, tenantId]).flat();
+
+const text = (value: EngineValue | undefined) => String(value ?? '');
+const instant = (value: EngineValue | undefined) => new Date(String(value)).toISOString();
+
+const view = (r: Row): ProjectView => ({
+  id: text(r['id']),
+  name: text(r['name']),
+  description: text(r['description']),
+  ...(r['appearance']
+    ? { appearance: projectAppearanceSchema.parse(JSON.parse(text(r['appearance']))) }
+    : {}),
+  lifecycle: r['lifecycle'] as ProjectView['lifecycle'],
+  revision: Number(r['revision']),
+  folderRevision: Number(r['folder_revision'] ?? 0),
+  sessionCount: Number(r['session_count'] ?? 0),
+  createdAt: instant(r['created_at']),
+  updatedAt: instant(r['updated_at']),
+  ...(r['repository_link']
+    ? { repository: JSON.parse(text(r['repository_link'])) as ProjectRepositoryLink }
+    : {}),
+  ...(r['local_path'] ? { localFolder: { path: text(r['local_path']) } } : {})
+});
+
+export const isExpectationFailure = (error: unknown) =>
+  (error instanceof StorageEngineError && error.code === 'engine_expectation_failed') ||
+  (error as { code?: unknown } | null)?.code === 'sqlite_compare_and_swap_failed';
+
+const denied = () => new ProjectError('project_denied', '项目不存在或不可访问。');
+const unavailable = () => new ProjectError('project_unavailable', '项目功能等待服务更新。');
+
+/** Projects, their session links and creation receipts, on any engine. */
+export class SqlProjects implements ProjectRepository {
+  private ready = false;
+
+  constructor(
+    readonly engine: StorageEngine,
+    private readonly options: SqlProjectsOptions
+  ) {}
+
+  private async available(): Promise<boolean> {
+    if (!this.ready)
+      this.ready =
+        (await this.engine.describe('projects')).length > 0 &&
+        (await this.engine.describe('project_sessions')).length > 0;
+    return this.ready;
+  }
+
+  private async requireAvailable() {
+    if (!(await this.available())) throw unavailable();
+  }
+
+  /** The actor's owner on this host; null when the actor holds no active ownership. */
+  async ownership(actor: ProjectActor): Promise<ProjectOwner | null> {
+    const kind =
+      typeof this.options.owner === 'function' ? await this.options.owner() : this.options.owner;
+    if (kind === 'local-owner') await this.options.prepare?.();
+    const rows = (
+      await this.engine.query(kind === 'account' ? ACCOUNT_OWNER : LOCAL_OWNER, [
+        actor.tenantId,
+        actor.userId
+      ])
+    ).rows;
+    if (rows.length !== 1) return null;
+    const id = text(rows[0]!['id']);
+    const identity: GuardStatement[] = [
+      {
+        sql: "SELECT id FROM identity_users WHERE id=? AND tenant_id=? AND status='active'",
+        params: [actor.userId, actor.tenantId],
+        expectRows: 1
+      },
+      {
+        sql: "SELECT id FROM identity_tenants WHERE id=? AND status='active'",
+        params: [actor.tenantId],
+        expectRows: 1
+      }
+    ];
+    return kind === 'account'
+      ? {
+          kind,
+          id,
+          column: 'owner_account_id',
+          guards: [
+            {
+              sql: "SELECT id FROM identity_accounts WHERE id=? AND status='active'",
+              params: [id],
+              expectRows: 1
+            },
+            {
+              sql: "SELECT account_id FROM identity_account_memberships WHERE account_id=? AND tenant_id=? AND user_id=? AND status='linked'",
+              params: [id, actor.tenantId, actor.userId],
+              expectRows: 1
+            },
+            ...identity
+          ]
+        }
+      : {
+          kind,
+          id,
+          column: 'owner_id',
+          guards: [
+            {
+              sql: 'SELECT owner_id FROM host_owners WHERE owner_id=? AND tenant_id=? AND owner_user_id=?',
+              params: [id, actor.tenantId, actor.userId],
+              expectRows: 1
+            },
+            ...identity
+          ]
+        };
+  }
+
+  async requireOwner(actor: ProjectActor): Promise<ProjectOwner> {
+    const owner = await this.ownership(actor);
+    if (!owner) throw new ProjectError('project_denied', '当前账号不可访问项目。');
+    return owner;
+  }
+
+  /** Legacy account consumer: never return an owner ID as an account ID. */
+  async accountId(actor: ProjectActor): Promise<string> {
+    const owner = await this.requireOwner(actor);
+    if (owner.kind !== 'account')
+      throw new ProjectError('project_denied', '此设备使用本机所有者。');
+    return owner.id;
+  }
+
+  async ownerId(actor: ProjectActor): Promise<string> {
+    const owner = await this.requireOwner(actor);
+    if (owner.kind !== 'local-owner')
+      throw new ProjectError('project_denied', '本机所有者迁移尚未完成。');
+    return owner.id;
+  }
+
+  /** The guard on one owned project row, held until the enclosing transaction ends. */
+  projectGuard(
+    actor: ProjectActor,
+    owner: ProjectOwner,
+    id: string,
+    state: { revision?: number; writable?: boolean } = {}
+  ): GuardStatement {
+    return {
+      sql: `SELECT id FROM projects WHERE id=? AND tenant_id=? AND owner_user_id=? AND ${owner.column}=?
+        ${state.revision === undefined ? '' : 'AND revision=?'} ${state.writable ? "AND lifecycle='active'" : ''}`,
+      params: [
+        id,
+        actor.tenantId,
+        actor.userId,
+        owner.id,
+        ...(state.revision === undefined ? [] : [state.revision])
+      ],
+      expectRows: 1
+    };
+  }
+
+  /** Single-row guards that hold the actor's authority over one project revision. */
+  async accessGuards(
+    actor: ProjectActor,
+    id: string,
+    revision: number,
+    writable: boolean
+  ): Promise<GuardStatement[]> {
+    const owner = await this.requireOwner(actor);
+    return [...owner.guards, this.projectGuard(actor, owner, id, { revision, writable })];
+  }
+
+  private async rows(reader: Reader, actor: ProjectActor, owner: ProjectOwner, id?: string) {
+    return (
+      await reader.query(
+        `SELECT p.*,(SELECT count(*) ${listedProjectSessionsSql}) AS session_count
+        FROM projects p WHERE p.tenant_id=? AND p.owner_user_id=? AND p.${owner.column}=?
+        ${id ? 'AND p.id=?' : `AND ${listedProjectSql}`} ORDER BY p.updated_at DESC,p.id LIMIT 200`,
+        [actor.tenantId, actor.userId, owner.id, ...(id ? [id] : [])]
+      )
+    ).rows;
+  }
+
+  async list(actor: ProjectActor): Promise<ProjectCatalogView> {
+    if (!(await this.available()))
+      return { available: false, unavailableReason: 'service_unavailable', projects: [] };
+    const owner = await this.ownership(actor);
+    if (!owner) {
+      if (this.options.owner === 'account')
+        return { available: false, unavailableReason: 'identity_unavailable', projects: [] };
+      throw new ProjectError('project_denied', '当前主体不可访问项目。');
+    }
+    return { available: true, projects: (await this.rows(this.engine, actor, owner)).map(view) };
+  }
+
+  async get(actor: ProjectActor, id: string): Promise<ProjectView> {
+    await this.requireAvailable();
+    const owner = await this.requireOwner(actor);
+    const row = (await this.rows(this.engine, actor, owner, id))[0];
+    if (!row) throw denied();
+    return view(row);
+  }
+
+  async search(actor: ProjectActor, query: string, take: number) {
+    const owner = await this.requireOwner(actor);
+    const result = await this.engine.query(
+      `SELECT p.* FROM projects p WHERE p.tenant_id=? AND p.owner_user_id=? AND p.${owner.column}=?
+        AND ${listedProjectSql}
+        AND (?='' OR replace(lower(p.name || ' ' || p.description),?,'')<>lower(p.name || ' ' || p.description))
+        ORDER BY p.updated_at DESC,p.id LIMIT ?`,
+      [actor.tenantId, actor.userId, owner.id, query, query, take]
+    );
+    return result.rows.map(view);
+  }
+
+  async withActiveProject<T>(actor: ProjectActor, id: string, work: () => Promise<T>) {
+    const project = await this.get(actor, id);
+    if (project.lifecycle !== 'active') throw new ProjectError('project_archived', '项目已归档。');
+    const fence = this.options.fence;
+    if (!fence) throw new ProjectError('project_unavailable', '项目写入服务暂不可用。');
+    const guards = await this.accessGuards(actor, id, project.revision, true);
+    try {
+      return await fence(guards, work);
+    } catch (error) {
+      if (!isExpectationFailure(error)) throw error;
+      // After rollback, attribute the failure to the project only if its own fence changed.
+      const current = await this.get(actor, id);
+      if (current.lifecycle !== 'active')
+        throw new ProjectError('project_archived', '项目已归档。');
+      if (current.revision !== project.revision)
+        throw new ProjectError('project_conflict', '项目已更改，请刷新后重试。');
+      throw error;
+    }
+  }
+
+  async create(
+    actor: ProjectActor,
+    input: Parameters<ProjectRepository['create']>[1],
+    /** Trusted host binding only; never parsed from the normal create request. */
+    folder?: ProjectFolder,
+    /** Trusted clone owner: publish the project, link and receipt in one transaction. */
+    publication?: ProjectPublication
+  ): Promise<ProjectView> {
+    await this.requireAvailable();
+    return this.engine.coordinate(`project-create:${actor.tenantId}:${actor.userId}`, async () => {
+      const owner = await this.ownership(actor);
+      if (!owner)
+        throw new ProjectError('project_denied', '当前账号不可创建项目，请检查登录状态。');
+      const appearance = input.appearance
+        ? JSON.stringify(projectAppearanceSchema.parse(input.appearance))
+        : null;
+      const digest = requireDefaultSessionsHash().sha256Hex(
+        JSON.stringify([
+          input.name,
+          input.description,
+          ...(folder ? [folder] : []),
+          ...(publication ? [publication.repository] : []),
+          ...(input.appearance ? [projectAppearanceSchema.parse(input.appearance)] : [])
+        ])
+      );
+      const existing = async (prior: Row) => {
+        if (prior['digest'] !== digest)
+          throw new ProjectError('project_conflict', '这次创建请求的内容已变化。');
+        return this.get(actor, text(prior['project_id']));
+      };
+      const prior = await this.priorCommand(this.engine, actor, input.commandKey);
+      if (prior) {
+        const project = await existing(prior);
+        if (publication) {
+          if (JSON.stringify(project.repository) !== JSON.stringify(publication.repository))
+            throw new ProjectError('project_conflict', '项目的仓库关联已变化，请核对原项目。');
+          await publication.validate();
+          await this.engine.transact(async (tx) => {
+            await tx.guard([
+              ...owner.guards,
+              this.projectGuard(actor, owner, project.id, {
+                revision: project.revision,
+                writable: true
+              })
+            ]);
+            await tx.transaction(publication.statements(project.id));
+          });
+        }
+        return project;
+      }
+      if (folder) {
+        const bound = (
+          await this.engine.query(
+            'SELECT id FROM projects WHERE tenant_id=? AND owner_user_id=? AND local_path=?',
+            [actor.tenantId, actor.userId, folder.path]
+          )
+        ).rows[0];
+        if (bound) {
+          if (publication)
+            throw new ProjectError(
+              'project_conflict',
+              '目标目录已经关联另一个项目，请打开已有项目。'
+            );
+          const project = await this.get(actor, text(bound['id']));
+          if (project.lifecycle !== 'active')
+            throw new ProjectError('project_archived', '此文件夹的项目已归档，请先恢复项目。');
+          return project;
+        }
+      }
+      await publication?.validate();
+      const id = newEntityId();
+      const now = new Date().toISOString();
+      const raced = await this.engine.transact(async (tx) => {
+        await tx.lock(this.commandLock(actor, input.commandKey));
+        const raced = await this.priorCommand(tx, actor, input.commandKey);
+        if (raced) return raced;
+        await tx.guard(owner.guards);
+        await tx.transaction([
+          {
+            sql: `INSERT INTO projects(id,tenant_id,${owner.column},owner_user_id,name,description,revision,created_at,updated_at,local_path,local_device,local_inode,repository_link,appearance)
+              VALUES(?,?,?,?,?,?,1,?,?,?,?,?,?,?)`,
+            params: [
+              id,
+              actor.tenantId,
+              owner.id,
+              actor.userId,
+              input.name,
+              input.description,
+              now,
+              now,
+              folder?.path ?? null,
+              folder?.device ?? null,
+              folder?.inode ?? null,
+              publication ? JSON.stringify(publication.repository) : null,
+              appearance
+            ]
+          },
+          {
+            sql: 'INSERT INTO project_commands(tenant_id,owner_user_id,command_key,digest,project_id) VALUES(?,?,?,?,?)',
+            params: [actor.tenantId, actor.userId, input.commandKey, digest, id]
+          },
+          ...(publication?.statements(id) ?? [])
+        ]);
+        return null;
+      });
+      // A writer that predates this store may have published the same command meanwhile.
+      if (raced) {
+        if (publication)
+          throw new ProjectError('project_conflict', '这次创建请求已由另一个请求处理，请刷新。');
+        return existing(raced);
+      }
+      return this.get(actor, id);
+    });
+  }
+
+  /** The command lock creation and material writers of the previous release also take. */
+  commandLock(actor: ProjectActor, commandKey: string) {
+    return `project-command/${JSON.stringify([{ tenantId: actor.tenantId, userId: actor.userId }, commandKey])}`;
+  }
+
+  private async priorCommand(reader: Reader, actor: ProjectActor, commandKey: string) {
+    return (
+      await reader.query(
+        'SELECT digest,project_id FROM project_commands WHERE tenant_id=? AND owner_user_id=? AND command_key=?',
+        [actor.tenantId, actor.userId, commandKey]
+      )
+    ).rows[0];
+  }
+
+  async localFolder(actor: ProjectActor, id: string) {
+    const owner = await this.requireOwner(actor);
+    const row = (await this.rows(this.engine, actor, owner, id))[0];
+    if (!row) throw denied();
+    if (row['lifecycle'] !== 'active')
+      throw new ProjectError('project_archived', '项目已归档，请先恢复项目。');
+    if (!row['local_path']) return null;
+    return {
+      path: text(row['local_path']),
+      device: text(row['local_device']),
+      inode: text(row['local_inode']),
+      revision: Number(row['folder_revision'] ?? 0)
+    };
+  }
+
+  /** Only the trusted folder owner supplies a validated path and filesystem identity. */
+  async setLocalFolder(
+    actor: ProjectActor,
+    id: string,
+    expectedRevision: number,
+    folder: ProjectFolder | null,
+    validate: () => Promise<void>
+  ) {
+    return this.engine.coordinate(`local-code:${id}`, () =>
+      this.engine.coordinate(`project-create:${actor.tenantId}:${actor.userId}`, async () => {
+        const project = await this.get(actor, id);
+        if (project.lifecycle !== 'active')
+          throw new ProjectError('project_archived', '项目已归档，请先恢复项目。');
+        if (project.revision !== expectedRevision)
+          throw new ProjectError('project_conflict', '项目已变化，请刷新后重试。');
+        if (
+          folder &&
+          (
+            await this.engine.query(
+              'SELECT id FROM projects WHERE tenant_id=? AND owner_user_id=? AND local_path=? AND id<>?',
+              [actor.tenantId, actor.userId, folder.path, id]
+            )
+          ).rows.length
+        )
+          throw new ProjectError('project_conflict', '此文件夹已关联其他项目，请选择其他文件夹。');
+        const present = async (table: string) => (await this.engine.describe(table)).length > 0;
+        const versions: string[] = [];
+        for (const table of ['local_code_files', 'project_files'])
+          if (await present(table)) versions.push(table);
+        const grantColumns = (await this.engine.describe('external_project_grants')).map(
+          (column) => column.name
+        );
+        const executions = await present('local_code_executions');
+        const owner = await this.requireOwner(actor);
+        await validate();
+        try {
+          await this.engine.transact(async (tx) => {
+            await tx.guard(owner.guards);
+            await tx.transaction([
+              {
+                sql: `UPDATE projects SET local_path=?,local_device=?,local_inode=?,folder_revision=folder_revision+1,revision=revision+1,updated_at=?
+                  WHERE id=? AND tenant_id=? AND owner_user_id=? AND ${owner.column}=? AND revision=? AND lifecycle='active' RETURNING id`,
+                params: [
+                  folder?.path ?? null,
+                  folder?.device ?? null,
+                  folder?.inode ?? null,
+                  new Date().toISOString(),
+                  id,
+                  actor.tenantId,
+                  actor.userId,
+                  owner.id,
+                  expectedRevision
+                ],
+                expectRows: 1
+              }
+            ]);
+            // Advance both stores together so an old editor cannot write through a changed root,
+            // even when a same-named file has identical bytes in both directions.
+            const maximum = versions.length
+              ? Number(
+                  (
+                    await tx.query(
+                      `SELECT max(version) AS version FROM (${versions
+                        .map((table) => `SELECT version FROM ${table} WHERE project_id=?`)
+                        .join(' UNION ALL ')}) AS versions`,
+                      versions.map(() => id)
+                    )
+                  ).rows[0]?.['version'] ?? 0
+                )
+              : 0;
+            const sessions = (
+              await tx.query(
+                'SELECT session_id,tenant_id FROM project_sessions WHERE project_id=?',
+                [id]
+              )
+            ).rows;
+            for (const session of sessions)
+              if (
+                (
+                  await tx.query(
+                    sessionBusySql,
+                    sessionBusyParams(text(session['session_id']), text(session['tenant_id']))
+                  )
+                ).rows.length
+              )
+                throw busy();
+            if (executions)
+              for (const execution of (
+                await tx.query('SELECT record FROM local_code_executions WHERE project_id=?', [id])
+              ).rows)
+                if (
+                  (JSON.parse(text(execution['record'])) as { status?: unknown }).status ===
+                  'running'
+                )
+                  throw busy();
+            await tx.transaction([
+              ...versions.map((table) => ({
+                sql: `UPDATE ${table} SET version=? WHERE project_id=?`,
+                params: [maximum + 1, id]
+              })),
+              ...(grantColumns.length
+                ? [
+                    {
+                      sql: `UPDATE external_project_grants SET state='revoked',decided_at=?
+                        WHERE state<>'revoked' AND (
+                          session_id IN (SELECT session_id FROM project_sessions WHERE project_id=?)
+                          ${grantColumns.includes('project_id') ? 'OR project_id=?' : ''}
+                        )`,
+                      params: [
+                        new Date().toISOString(),
+                        id,
+                        ...(grantColumns.includes('project_id') ? [id] : [])
+                      ]
+                    }
+                  ]
+                : [])
+            ]);
+          });
+        } catch (error) {
+          await this.get(actor, id);
+          if (isExpectationFailure(error)) throw busy();
+          throw error;
+        }
+        return this.get(actor, id);
+      })
+    );
+  }
+
+  /** Called only after resolving the remote identity through the connection owner. */
+  async setRepository(
+    actor: ProjectActor,
+    id: string,
+    expectedRevision: number,
+    repository: ProjectRepositoryLink | null
+  ): Promise<ProjectView> {
+    const project = await this.get(actor, id);
+    if (project.lifecycle !== 'active')
+      throw new ProjectError('project_archived', '项目已归档，请先恢复项目。');
+    if (project.revision !== expectedRevision)
+      throw new ProjectError('project_conflict', '项目已变化，请刷新后重试。');
+    const owner = await this.requireOwner(actor);
+    const changed = await this.engine.transact(async (tx) => {
+      await tx.guard(owner.guards);
+      return (
+        await tx.query(
+          `UPDATE projects SET repository_link=?,revision=revision+1,updated_at=?
+           WHERE id=? AND tenant_id=? AND owner_user_id=? AND ${owner.column}=? AND revision=? AND lifecycle='active' RETURNING id`,
+          [
+            repository ? JSON.stringify(repository) : null,
+            new Date().toISOString(),
+            id,
+            actor.tenantId,
+            actor.userId,
+            owner.id,
+            expectedRevision
+          ]
+        )
+      ).rows.length;
+    });
+    if (!changed) {
+      // Re-read authorization before reporting a competing project update.
+      await this.get(actor, id);
+      throw new ProjectError('project_conflict', '项目已变化，请刷新后重试。');
+    }
+    return this.get(actor, id);
+  }
+
+  async update(
+    actor: ProjectActor,
+    id: string,
+    input: Parameters<ProjectRepository['update']>[2]
+  ): Promise<ProjectView> {
+    await this.get(actor, id);
+    const owner = await this.requireOwner(actor);
+    const changed = await this.engine.transact(async (tx) => {
+      await tx.guard(owner.guards);
+      return (
+        await tx.query(
+          `UPDATE projects SET name=?,description=?,lifecycle=?,appearance=COALESCE(?,appearance),revision=revision+1,updated_at=?
+           WHERE id=? AND tenant_id=? AND owner_user_id=? AND ${owner.column}=? AND revision=? RETURNING id`,
+          [
+            input.name,
+            input.description,
+            input.lifecycle,
+            input.appearance
+              ? JSON.stringify(projectAppearanceSchema.parse(input.appearance))
+              : null,
+            new Date().toISOString(),
+            id,
+            actor.tenantId,
+            actor.userId,
+            owner.id,
+            input.expectedRevision
+          ]
+        )
+      ).rows.length;
+    });
+    if (!changed) {
+      await this.get(actor, id);
+      throw new ProjectError('project_conflict', '项目已变化，请刷新后重试。');
+    }
+    return this.get(actor, id);
+  }
+
+  async sessionProjects(
+    actor: ProjectActor,
+    ids: readonly string[]
+  ): Promise<Record<string, string>> {
+    if (!ids.length || !(await this.available())) return {};
+    const owner = await this.ownership(actor);
+    if (!owner) {
+      if (this.options.owner === 'account') return {};
+      throw new ProjectError('project_denied', '当前主体不可访问项目。');
+    }
+    const rows = (
+      await this.engine.query(
+        `SELECT ps.session_id,ps.project_id FROM project_sessions ps JOIN projects p ON p.id=ps.project_id AND p.tenant_id=ps.tenant_id
+         WHERE p.tenant_id=? AND p.owner_user_id=? AND p.${owner.column}=? AND ps.session_id IN (${ids.map(() => '?').join(',')})`,
+        [actor.tenantId, actor.userId, owner.id, ...ids]
+      )
+    ).rows;
+    return Object.fromEntries(rows.map((r) => [text(r['session_id']), text(r['project_id'])]));
+  }
+
+  async sessionPages(actor: ProjectActor, queries: readonly ProjectSessionQuery[]) {
+    const request = projectSessionBatchSchema.parse({ queries });
+    await this.requireAvailable();
+    const owner = await this.requireOwner(actor);
+    const requested = [...new Set(request.queries.flatMap((query) => query.projectIds))];
+    const owned = new Set(
+      (
+        await this.engine.query(
+          `SELECT id FROM projects WHERE tenant_id=? AND owner_user_id=? AND ${owner.column}=?
+           AND id IN (${requested.map(() => '?').join(',')})`,
+          [actor.tenantId, actor.userId, owner.id, ...requested]
+        )
+      ).rows.map((row) => text(row['id']))
+    );
+    const rows: ProjectSessionBatchRow[] = [];
+    for (const [index, query] of request.queries.entries()) {
+      if (!query.projectIds.every((id) => owned.has(id))) continue;
+      const before = query.before ? new Date(query.before.updatedAt).toISOString() : null;
+      const sessions = (
+        await this.engine.query(
+          `SELECT ps.project_id,s.id,s.title,s.lifecycle,s.revision,s.updated_at FROM project_sessions ps
+           JOIN sessions s ON s.id=ps.session_id AND s.tenant_id=ps.tenant_id
+           JOIN session_memberships m ON m.session_id=s.id AND m.tenant_id=s.tenant_id
+             AND m.principal_type='human' AND m.principal_id=? AND m.status='active'
+           WHERE ps.tenant_id=? AND ps.project_id IN (${query.projectIds.map(() => '?').join(',')})
+             AND s.lifecycle<>'tombstoned' AND ${listedSessionSql}
+             AND (CAST(? AS TEXT) IS NULL OR s.updated_at<? OR (s.updated_at=? AND s.id<?))
+           ORDER BY s.updated_at DESC,s.id DESC LIMIT ?`,
+          [
+            actor.userId,
+            actor.tenantId,
+            ...query.projectIds,
+            before,
+            before,
+            before,
+            query.before?.id ?? null,
+            projectSessionPageSize + 1
+          ]
+        )
+      ).rows;
+      if (!sessions.length)
+        rows.push({
+          group_index: index,
+          allowed: index,
+          id: null,
+          project_id: null,
+          title: null,
+          lifecycle: null,
+          revision: null,
+          updated_at: null
+        });
+      for (const session of sessions)
+        rows.push({
+          group_index: index,
+          allowed: index,
+          id: text(session['id']),
+          project_id: text(session['project_id']),
+          title: text(session['title']),
+          lifecycle: text(session['lifecycle']),
+          revision: Number(session['revision']),
+          updated_at: text(session['updated_at'])
+        });
+    }
+    return projectSessionPages(rows, request.queries.length);
+  }
+
+  async sessions(actor: ProjectActor, id: string) {
+    await this.get(actor, id);
+    return (
+      await this.engine.query(
+        `SELECT s.id,s.title,s.lifecycle,s.revision,s.updated_at FROM project_sessions ps
+         JOIN sessions s ON s.id=ps.session_id AND s.tenant_id=ps.tenant_id
+         JOIN session_memberships m ON m.session_id=s.id AND m.tenant_id=s.tenant_id AND m.principal_type='human'
+           AND m.principal_id=? AND m.status='active'
+         WHERE ps.tenant_id=? AND ps.project_id=? AND s.lifecycle<>'tombstoned' AND ${listedSessionSql}
+         ORDER BY s.updated_at DESC,s.id LIMIT 200`,
+        [actor.userId, actor.tenantId, id]
+      )
+    ).rows.map((r) => ({
+      id: text(r['id']),
+      title: text(r['title']),
+      lifecycle: text(r['lifecycle']),
+      revision: Number(r['revision']),
+      updatedAt: instant(r['updated_at'])
+    }));
+  }
+
+  /**
+   * Decides outside the session transaction what needs the owner binding, and
+   * returns the statements that link the session inside it. Grouping does not
+   * grant access to project materials or change an existing session's execution.
+   */
+  async admit(input: SessionProjectAdmission): Promise<
+    | {
+        ok: true;
+        projectId?: string | null;
+        statements?: { sql: string; params?: EngineValue[]; expectRows?: number }[];
+      }
+    | { ok: false }
+  > {
+    if (!(await this.available()))
+      return input.requestedProjectId ? { ok: false } : { ok: true, projectId: null };
+    const prior = (
+      await this.engine.query(
+        'SELECT project_id FROM project_sessions WHERE tenant_id=? AND session_id=?',
+        [input.tenantId, input.sessionId]
+      )
+    ).rows[0];
+    const priorId = typeof prior?.['project_id'] === 'string' ? prior['project_id'] : null;
+    if (!input.requestedProjectId) return { ok: true, projectId: priorId };
+    if (!input.newSession) return { ok: priorId === input.requestedProjectId, projectId: priorId };
+    if (!input.userId) return { ok: false };
+    const actor = { tenantId: input.tenantId, userId: input.userId };
+    const owner = await this.ownership(actor);
+    if (!owner) return { ok: false };
+    const project = (await this.rows(this.engine, actor, owner, input.requestedProjectId))[0];
+    if (!project || project['lifecycle'] !== 'active') return { ok: false };
+    return {
+      ok: true,
+      projectId: input.requestedProjectId,
+      statements: [
+        ...[
+          ...owner.guards,
+          this.projectGuard(actor, owner, input.requestedProjectId, { writable: true })
+        ].map((guard) => ({
+          sql: guard.sql,
+          params: [...(guard.params ?? [])],
+          expectRows: guard.expectRows
+        })),
+        {
+          sql: 'INSERT INTO project_sessions(session_id,tenant_id,project_id,linked_by,linked_at) VALUES(?,?,?,?,?)',
+          params: [
+            input.sessionId,
+            input.tenantId,
+            input.requestedProjectId,
+            input.userId,
+            new Date().toISOString()
+          ]
+        }
+      ]
+    };
+  }
+
+  /** The session store's view of this catalog: decided first, held and linked in its transaction. */
+  sessionGate(): SessionProjectGate {
+    return {
+      owner: async (actor) => {
+        const owner = await this.ownership(actor);
+        if (!owner) return null;
+        return async (tx) => {
+          try {
+            await tx.guard(owner.guards);
+            return true;
+          } catch (error) {
+            if (isExpectationFailure(error)) return false;
+            throw error;
+          }
+        };
+      },
+      admit: async (input): Promise<SessionProjectCommit | null> => {
+        const decision = await this.admit(input);
+        if (!decision.ok) return null;
+        const statements = decision.statements ?? [];
+        const guards: GuardStatement[] = statements.flatMap((statement) =>
+          statement.expectRows === undefined
+            ? []
+            : [{ ...statement, expectRows: statement.expectRows }]
+        );
+        const writes = statements.filter((statement) => statement.expectRows === undefined);
+        return async (tx) => {
+          try {
+            if (guards.length) await tx.guard(guards);
+            if (writes.length) await tx.transaction(writes);
+            return true;
+          } catch (error) {
+            if (isExpectationFailure(error)) return false;
+            throw error;
+          }
+        };
+      }
+    };
+  }
+
+  async assign(
+    actor: ProjectActor,
+    sessionId: string,
+    projectId: string | null,
+    expectedRevision: number
+  ): Promise<void> {
+    await this.requireAvailable();
+    const owner = await this.ownership(actor);
+    if (!owner) throw new ProjectError('project_denied', '无权调整此会话的项目。');
+    if (projectId && (await this.get(actor, projectId)).lifecycle !== 'active')
+      throw new ProjectError('project_denied', '项目不可用，请先恢复项目。');
+    const sessions = this.options.sessions ?? this.engine;
+    // The session lock is shared with input admission.
+    await sessions.coordinate(`session:${actor.tenantId}:${sessionId}`, () =>
+      sessions.transact(async (tx) => {
+        const session = (
+          await tx.query(
+            `UPDATE sessions SET revision=revision WHERE id=? AND tenant_id=? AND owner_type='human'
+             AND owner_id=? AND lifecycle<>'tombstoned' RETURNING revision`,
+            [sessionId, actor.tenantId, actor.userId]
+          )
+        ).rows[0];
+        if (!session) throw new ProjectError('project_denied', '无权调整此会话的项目。');
+        try {
+          await tx.guard(owner.guards);
+        } catch (error) {
+          if (isExpectationFailure(error))
+            throw new ProjectError('project_denied', '无权调整此会话的项目。');
+          throw error;
+        }
+        if (Number(session['revision']) !== expectedRevision)
+          throw new ProjectError('project_conflict', '会话已变化，请刷新后重试。');
+        if (
+          (await tx.query(sessionBusySql, sessionBusyParams(sessionId, actor.tenantId))).rows.length
+        )
+          throw new ProjectError('project_busy', '请等待当前任务与排队输入结束后再调整项目。');
+        const now = new Date().toISOString();
+        if (projectId) {
+          try {
+            await tx.guard([this.projectGuard(actor, owner, projectId, { writable: true })]);
+          } catch (error) {
+            if (isExpectationFailure(error))
+              throw new ProjectError('project_denied', '项目不可用，请先恢复项目。');
+            throw error;
+          }
+          await tx.query(
+            `INSERT INTO project_sessions(session_id,tenant_id,project_id,linked_by,linked_at) VALUES(?,?,?,?,?)
+             ON CONFLICT(session_id) DO UPDATE SET project_id=excluded.project_id,linked_by=excluded.linked_by,linked_at=excluded.linked_at`,
+            [sessionId, actor.tenantId, projectId, actor.userId, now]
+          );
+        } else
+          await tx.query('DELETE FROM project_sessions WHERE session_id=? AND tenant_id=?', [
+            sessionId,
+            actor.tenantId
+          ]);
+        await tx.query(
+          'UPDATE sessions SET revision=revision+1,updated_at=? WHERE id=? AND tenant_id=?',
+          [now, sessionId, actor.tenantId]
+        );
+      })
+    );
+  }
+}
+
+const busy = () =>
+  new ProjectError('project_busy', '项目已变化或仍有未完成任务，请在任务结束后刷新重试。');
+
+export const projectsTable = defineTable({
+  name: 'projects',
+  columns: {
+    id: { type: 'text', primaryKey: true },
+    tenant_id: { type: 'text' },
+    owner_account_id: { type: 'text' },
+    owner_user_id: { type: 'text' },
+    name: { type: 'text' },
+    description: { type: 'text' },
+    lifecycle: { type: 'text' },
+    revision: { type: 'integer' },
+    created_at: { type: 'timestamp' },
+    updated_at: { type: 'timestamp' },
+    repository_link: { type: 'text', nullable: true },
+    appearance: { type: 'json', nullable: true },
+    local_path: { type: 'text', nullable: true },
+    local_device: { type: 'text', nullable: true },
+    local_inode: { type: 'text', nullable: true },
+    folder_revision: { type: 'integer' },
+    external_history: { type: 'boolean' }
+  }
+});
+
+export const projectCommandsTable = defineTable({
+  name: 'project_commands',
+  columns: {
+    tenant_id: { type: 'text' },
+    owner_user_id: { type: 'text' },
+    command_key: { type: 'text' },
+    digest: { type: 'text' },
+    project_id: { type: 'text' }
+  }
+});
+
+export const projectSessionsTable = defineTable({
+  name: 'project_sessions',
+  columns: {
+    session_id: { type: 'text', primaryKey: true },
+    tenant_id: { type: 'text' },
+    project_id: { type: 'text' },
+    linked_by: { type: 'text' },
+    linked_at: { type: 'timestamp' }
+  }
+});

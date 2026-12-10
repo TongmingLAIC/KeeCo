@@ -4,11 +4,11 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import {
   ACCOUNT_CLAIM_MATERIAL_TTL_MS,
   AccountClaimMaterialError,
-  PgAccountClaimMaterialStore
+  SqlAccountClaimMaterialStore
 } from '@keeco/identity';
 
 type Pool = ReturnType<typeof createPool>;
@@ -69,7 +69,10 @@ describePg('data: cloud account-claim material (T1 issue/consume)', () => {
     const { pool } = await world();
     await seedAccount(pool, ACCOUNT(1));
     const issuedAt = new Date('2026-10-18T10:00:00.000Z');
-    const store = new PgAccountClaimMaterialStore(pool, () => issuedAt);
+    const store = new SqlAccountClaimMaterialStore(
+      postgresEngine(pool, { detached: true }),
+      () => issuedAt
+    );
     const material = await store.issue({
       accountId: ACCOUNT(1),
       tenantId: 'tenant-claim-material',
@@ -102,7 +105,7 @@ describePg('data: cloud account-claim material (T1 issue/consume)', () => {
   it('consumes once, stamps the device, and replays idempotently for the same account and device', async () => {
     const { pool } = await world();
     await seedAccount(pool, ACCOUNT(1));
-    const store = new PgAccountClaimMaterialStore(pool);
+    const store = new SqlAccountClaimMaterialStore(postgresEngine(pool, { detached: true }));
     const material = await store.issue({
       accountId: ACCOUNT(1),
       tenantId: 'tenant-claim-material',
@@ -158,14 +161,17 @@ describePg('data: cloud account-claim material (T1 issue/consume)', () => {
     const { pool } = await world();
     await seedAccount(pool, ACCOUNT(1));
     const issuedAt = new Date('2026-10-18T10:00:00.000Z');
-    const material = await new PgAccountClaimMaterialStore(pool, () => issuedAt).issue({
+    const material = await new SqlAccountClaimMaterialStore(
+      postgresEngine(pool, { detached: true }),
+      () => issuedAt
+    ).issue({
       accountId: ACCOUNT(1),
       tenantId: 'tenant-claim-material',
       attestation: 'att-cloud'
     });
     // One millisecond past the recorded expiry: the column is authoritative.
-    const late = new PgAccountClaimMaterialStore(
-      pool,
+    const late = new SqlAccountClaimMaterialStore(
+      postgresEngine(pool, { detached: true }),
       () => new Date(issuedAt.getTime() + ACCOUNT_CLAIM_MATERIAL_TTL_MS + 1)
     );
     expect(
@@ -188,7 +194,7 @@ describePg('data: cloud account-claim material (T1 issue/consume)', () => {
     const { pool } = await world();
     await seedAccount(pool, ACCOUNT(1));
     await seedAccount(pool, ACCOUNT(2));
-    const store = new PgAccountClaimMaterialStore(pool);
+    const store = new SqlAccountClaimMaterialStore(postgresEngine(pool, { detached: true }));
     const material = await store.issue({
       accountId: ACCOUNT(1),
       tenantId: 'tenant-claim-material',
@@ -214,7 +220,7 @@ describePg('data: cloud account-claim material (T1 issue/consume)', () => {
   it('names no material for unknown ids or wrong tokens (no distinguishing oracle)', async () => {
     const { pool } = await world();
     await seedAccount(pool, ACCOUNT(1));
-    const store = new PgAccountClaimMaterialStore(pool);
+    const store = new SqlAccountClaimMaterialStore(postgresEngine(pool, { detached: true }));
     const material = await store.issue({
       accountId: ACCOUNT(1),
       tenantId: 'tenant-claim-material',
@@ -242,7 +248,7 @@ describePg('data: cloud account-claim material (T1 issue/consume)', () => {
   it('refuses incomplete issuance and consume input as typed validation errors', async () => {
     const { pool } = await world();
     await seedAccount(pool, ACCOUNT(1));
-    const store = new PgAccountClaimMaterialStore(pool);
+    const store = new SqlAccountClaimMaterialStore(postgresEngine(pool, { detached: true }));
     await expect(
       store.issue({ accountId: '', tenantId: 'tenant-claim-material', attestation: 'att' })
     ).rejects.toBeInstanceOf(AccountClaimMaterialError);

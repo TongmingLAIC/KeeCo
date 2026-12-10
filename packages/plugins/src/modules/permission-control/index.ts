@@ -3,6 +3,8 @@ import { permissionDisposition, toolPermissionRule, type ToolApprovalMode } from
 import type { PreToolDecision } from '@keeco/harness/runtime/tools';
 
 export { permissionCommandDefinition } from './command.js';
+export * from './execution.js';
+export * from './risk.js';
 
 type Ask = Extract<PreToolDecision, { kind: 'ask' }>;
 export interface PermissionFacts {

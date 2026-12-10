@@ -5,17 +5,22 @@ import { createNativeAgentCatalogPlugin } from '../packages/plugins/src/modules/
 import { DesktopExternalAgentLibrary } from '../packages/plugins/src/modules/external-agents/library.js';
 import { CodexNativeLibrary } from '../packages/plugins/src/modules/external-agents/codex-library.js';
 import { NativeAgentCatalogLinks } from '../packages/plugins/src/modules/external-agents/catalog-links.js';
-import { SqliteProjects } from '../packages/plugins/src/modules/sessions/service/src/projects-sqlite.js';
+import { openSqliteProjects } from '../packages/plugins/src/modules/sessions/service/src/projects-sqlite.js';
 import { projectExternalActivity } from '../packages/plugins/src/modules/external-agents/presentation.js';
 import { openExternalAgentStore } from '../packages/plugins/src/modules/external-agents/store.js';
-import { SqliteSessionAdmission, SqliteSessionStore, SessionItemProjection } from '@keeco/session';
+import {
+  SqliteSessionAdmission,
+  migrateSqliteSessions,
+  SessionItemProjection
+} from '@keeco/session';
 import { SqliteDatabase } from '@keeco/storage/local';
-import { SqliteAccountIdentityStore } from '@keeco/identity';
+import { openSqliteAccountIdentityStore } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { SqliteWorkspaceSearch } from '../apps/api/src/workspace-search-sqlite.js';
+import { unmigratedSessionStore } from './helpers/unmigrated-session-store.js';
 
 it('Cordis disposal closes protocol clients, drains pending reads and rejects retained ports', async () => {
   const root = new Context();
@@ -71,9 +76,7 @@ it('only explicitly enabled metadata compatibility readers are available', async
 it('imports structured history once into shared items and keeps the source fenced to its owner', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-native-presentation-'));
   const db = await SqliteDatabase.open(join(directory, 'isolated.sqlite'));
-  const sessions = new SqliteSessionStore(db, {
-    bindSessionRun: async () => ({ outcome: 'run_not_found' })
-  });
+  const sessions = unmigratedSessionStore(db);
   const rpc = {
     request: vi.fn(async (method: string) => {
       if (method === 'thread/list') return { data: [{ id: 'native-thread', name: '历史会话' }] };
@@ -115,8 +118,8 @@ it('imports structured history once into shared items and keeps the source fence
   const native = new CodexNativeLibrary(async () => rpc);
   try {
     const actor = await ensureTestLocalOwner(db);
-    await sessions.initialize();
-    const projects = await SqliteProjects.open(db);
+    await migrateSqliteSessions(db);
+    const projects = await openSqliteProjects(db);
     const owner = await openExternalAgentStore(db);
     let available = true;
     const makeLinks = () =>
@@ -235,9 +238,7 @@ it('imports structured history once into shared items and keeps the source fence
 it('freezes the native prefix before continuation and keeps it stable after restart', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-native-presentation-'));
   const db = await SqliteDatabase.open(join(directory, 'isolated.sqlite'));
-  const sessions = new SqliteSessionStore(db, {
-    bindSessionRun: async () => ({ outcome: 'run_not_found' })
-  });
+  const sessions = unmigratedSessionStore(db);
   const nativeHistory = {
     state: 'ready' as const,
     truncated: false,
@@ -268,7 +269,7 @@ it('freezes the native prefix before continuation and keeps it stable after rest
     close: async () => {}
   };
   try {
-    const accounts = await SqliteAccountIdentityStore.open(db, {
+    const accounts = await openSqliteAccountIdentityStore(db, {
       sessionTtlMs: 60000,
       rememberMeTtlMs: 60000
     });
@@ -283,8 +284,8 @@ it('freezes the native prefix before continuation and keeps it stable after rest
       )
     ).rows[0];
     const actor = { tenantId: boot.tenantId, userId: String(user?.user_id) };
-    await sessions.initialize();
-    const projects = await SqliteProjects.open(db);
+    await migrateSqliteSessions(db);
+    const projects = await openSqliteProjects(db);
     const makeLinks = () =>
       new NativeAgentCatalogLinks(db, projects, sessions, 'test', {
         history: () => native.history()
@@ -320,11 +321,9 @@ it('hides legacy native-only rows before pagination and keeps KeeCo continuation
   try {
     const actor = await ensureTestLocalOwner(db);
     const scope = { tenantId: actor.tenantId, workspaceId: 'test' };
-    const sessions = new SqliteSessionStore(db, {
-      bindSessionRun: async () => ({ outcome: 'run_not_found' })
-    });
-    await sessions.initialize();
-    const projects = await SqliteProjects.open(db);
+    const sessions = unmigratedSessionStore(db);
+    await migrateSqliteSessions(db);
+    const projects = await openSqliteProjects(db);
     const admission = new SqliteSessionAdmission(
       db,
       {

@@ -1,9 +1,7 @@
 import { todoDueInstant, type PersonalTodo } from '@keeco/contracts';
 import { sha256Hex } from '@keeco/contracts/sha256';
-import {
-  SqliteNotificationStore,
-  NotificationService
-} from '@keeco/plugins/notifications/portable';
+import { NotificationService, SqlNotificationStore } from '@keeco/plugins/notifications/portable';
+import { sqliteEngine, type SqliteDriverValue } from '@keeco/storage/driver';
 import type { TrustedFacilities } from '../src/trusted-abi.js';
 import type { openTrustedTodos } from './trusted-todo-entries.js';
 /** The original todo revision is checked in the notification insert transaction. Native schedules are a bounded projection, never a second task authority. */
@@ -64,7 +62,7 @@ export function openTrustedTodoReminders(
       const { driver, live } = access;
       const guarded = {
         ...driver,
-        query: async (sql: string, params?: (string | number | null)[]) => {
+        query: async (sql: string, params?: readonly SqliteDriverValue[]) => {
           const results = await driver.transaction([
             {
               sql: 'SELECT id FROM personal_todos WHERE owner_id=? AND id=? AND revision=? AND deleted=0',
@@ -76,7 +74,7 @@ export function openTrustedTodoReminders(
           return results[1]!;
         }
       };
-      await new NotificationService(new SqliteNotificationStore(guarded)).create({
+      await new NotificationService(new SqlNotificationStore(sqliteEngine(guarded))).create({
         tenantId: live.scope.tenantId,
         userId: live.scope.userId,
         title: '待办提醒',

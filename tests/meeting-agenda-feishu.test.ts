@@ -8,12 +8,16 @@ import Fastify from 'fastify';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
-import { SqliteCredentialStore, credentialKey, createCredentialsPlugin } from '@keeco/credentials';
+import {
+  openSqliteCredentialStore,
+  credentialKey,
+  createCredentialsPlugin
+} from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { ConnectionsService, createConnectionsPlugin } from '@keeco/connections';
 import {
   createAgendaService,
-  createSqliteAgendaStore,
+  openSqliteAgendaStore,
   type AgendaMeetingPort
 } from '@keeco/plugins/agenda';
 import { createMeetingAgendaPlugin } from '@keeco/plugins/agenda';
@@ -43,7 +47,7 @@ async function world(meeting?: AgendaMeetingPort) {
   clean.push(() => rm(directory, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(directory, 'isolated.sqlite'));
   clean.push(() => db.close());
-  const store = await SqliteCredentialStore.open(
+  const store = await openSqliteCredentialStore(
     db,
     new SecretsBox({ masterKey: generateMasterKey() })
   );
@@ -135,7 +139,7 @@ async function world(meeting?: AgendaMeetingPort) {
     localOrigin: 'http://127.0.0.1:4310'
   };
   let auth = createFeishuAuth(options);
-  const agendaStore = await createSqliteAgendaStore(db);
+  const agendaStore = await openSqliteAgendaStore(db);
   const agenda = createAgendaService({
     store: agendaStore,
     feishu: auth,

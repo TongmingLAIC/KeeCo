@@ -3,8 +3,8 @@
  * 2026-10-23).
  *
  * SAME OWNERS as the desktop local host, no second connection authority: the
- * bundle runs the REAL `SqliteAccountConnections` link owner and the REAL
- * `SqliteDeviceTrustStore` outbound-credential owner from
+ * bundle runs the REAL `AccountConnections` link owner and the REAL
+ * `DeviceTrustStore` outbound-credential owner from
  * `@keeco/identity/portable` over the ONE `MobileSqliteDriver` the identity
  * authority already claimed (the account_connections and
  * identity_outbound_target_credentials tables ship in the identity schema the
@@ -40,23 +40,31 @@
  * connection lane honestly unavailable, never a plaintext credential path.
  */
 import { decodeUtf8Bytes } from '@keeco/contracts/utf8';
-import { accountResourceCommandSchema } from '@keeco/contracts';
-import { requestAccountResource } from '@keeco/plugins/enterprise-link/flow';
 import {
-  SqliteAccountConnections,
-  SqliteDeviceTrustStore,
-  DeviceTrustError,
+  accountResourceRoute,
+  requestAccountResource,
+  type AccountResourceRouteContext
+} from '@keeco/plugins/enterprise-link/flow';
+import {
+  AccountConnections,
+  openSqliteAccountConnections,
+  DeviceTrustStore,
+  openSqliteDeviceTrustStore,
   type IdentityCryptoPort,
   type OutboundCredentialSealer
 } from '@keeco/identity/portable';
-import { ZodError } from 'zod';
 import {
+  accountConnectionRoutes,
+  accountConnectionUnauthenticated,
   createDeviceAuthorizationFlow,
   deviceAuthorizationInputSchema,
+  type AccountConnectionRouteContext,
   type DeviceAuthorizationFlow
 } from '@keeco/execution-plane/portable';
+import { RouteError } from '@keeco/contracts/host-route';
+import { refused, trustedRouteEntry, type TrustedRouteMount } from './trusted-route-entry.js';
 
-import { TrustedEntryFailure, type TrustedEntryHandler } from './trusted-engine-core.js';
+import type { TrustedEntryHandler } from './trusted-engine-core.js';
 import type { MobileSqliteDriver } from './sqlite-driver.js';
 import type { TrustedLocalOwnerView } from './trusted-entries.js';
 import type { TrustedSecretsFacility } from '../src/trusted-abi.js';
@@ -93,13 +101,6 @@ export interface TrustedConnectionRefusal {
   status: number;
   message: string;
 }
-
-const unauthenticated = (): TrustedConnectionRefusal => ({
-  ok: false,
-  code: 'unauthenticated',
-  status: 401,
-  message: '没有有效会话'
-});
 
 /** The one serialization key every mutating connection action shares. */
 const COORDINATION_KEY = 'account-connection';
@@ -157,8 +158,8 @@ function aadText(aad?: Uint8Array): string {
 
 /** The enterprise connection lane opened on the shared driver. */
 export interface TrustedAccountConnectionServices {
-  readonly links: SqliteAccountConnections;
-  readonly credentials: SqliteDeviceTrustStore;
+  readonly links: AccountConnections;
+  readonly credentials: DeviceTrustStore;
   readonly flow: DeviceAuthorizationFlow;
   createFlow(signal?: AbortSignal): DeviceAuthorizationFlow;
 }
@@ -201,12 +202,12 @@ export async function openTrustedAccountConnections(
   options: TrustedAccountConnectionOptions
 ): Promise<TrustedAccountConnectionServices> {
   const sealer = new MobileSecretsOutboundSealer(secrets);
-  const credentials = await SqliteDeviceTrustStore.open(database, {
+  const credentials = await openSqliteDeviceTrustStore(database, {
     outboundSealer: sealer,
     crypto: options.crypto,
     ...(options.now !== undefined ? { now: options.now } : {})
   });
-  const links = new SqliteAccountConnections(database, sealer);
+  const links = openSqliteAccountConnections(database, sealer);
   const createFlow = (signal?: AbortSignal) =>
     createDeviceAuthorizationFlow({
       ...(signal ? { signal } : {}),
@@ -276,29 +277,6 @@ function readConnectionIdPayload(payload: unknown): string | null {
 }
 
 /**
- * The desktop error ladder, verbatim: the store's own `DeviceTrustError`s
- * keep their code and status; a Zod failure is the fixed “authorization
- * answer invalid” message; any other Error carries its own (Chinese,
- * user-facing) message; anything else is the fixed fallback.
- */
-function connectionRefusalFrom(
-  error: unknown,
-  code: string,
-  fallback: string
-): TrustedConnectionRefusal {
-  if (error instanceof DeviceTrustError) {
-    return { ok: false, code: error.code, status: error.statusCode, message: error.message };
-  }
-  if (error instanceof ZodError) {
-    return { ok: false, code, status: 409, message: fallback };
-  }
-  if (error instanceof Error) {
-    return { ok: false, code, status: 409, message: error.message };
-  }
-  return { ok: false, code, status: 409, message: fallback };
-}
-
-/**
  * Builds the trusted entries for the account-connection lane. Every entry
  * revalidates the live host owner through `resolveCurrent` — the identity
  * authority decides the local owner id, never a caller-supplied one.
@@ -308,150 +286,109 @@ export function buildTrustedAccountConnectionEntries(
   requireServices: () => Pick<TrustedAccountConnectionServices, 'links' | 'credentials' | 'flow'>,
   resolveCurrent: () => Promise<TrustedLocalOwnerView | null>
 ): Map<string, TrustedEntryHandler> {
-  /** The live local owner id, or the typed 401 refusal envelope. */
-  const liveOwnerId = (): Promise<string | TrustedConnectionRefusal> =>
-    resolveCurrent().then((current) => (current === null ? unauthenticated() : current.ownerId));
-
-  const list: TrustedEntryHandler = async (payload) => {
-    if (payload !== null && payload !== undefined) {
-      throw new TrustedEntryFailure(
-        'trusted_payload_invalid',
-        'the entry payload does not match its allowed shape'
-      );
-    }
-    const ownerId = await liveOwnerId();
-    if (typeof ownerId !== 'string') return ownerId;
-    // A pure read of committed rows (desktop GET parity): no coordination —
-    // a connect in flight never leaves half-committed state visible.
-    return requireServices().flow.listConnections(ownerId);
+  const accepted = (data: Record<string, unknown> | null) =>
+    data ? ({ success: true, data } as const) : ({ success: false } as const);
+  const empty = {
+    safeParse: (raw: unknown) => accepted(raw === null || raw === undefined ? {} : null)
   };
-
-  const authorization = (action: 'start' | 'status' | 'cancel'): TrustedEntryHandler => {
-    return async (payload) => {
-      let origin: string | null = null;
-      if (action === 'start') {
-        origin = readOriginPayload(payload);
-        if (origin === null) {
-          throw new TrustedEntryFailure(
-            'trusted_payload_invalid',
-            'the entry payload does not match its allowed shape'
-          );
+  const incomplete = refused(
+    new RouteError(409, 'device_authorization_not_completed', '授权响应无效，请重新发起。')
+  );
+  const invalidCode = refused(new RouteError(400, 'invalid_authorization', '授权码格式无效。'));
+  const mounts: Record<
+    (typeof accountConnectionRoutes)[number]['operation'],
+    Pick<TrustedRouteMount<AccountConnectionRouteContext>, 'payload' | 'invalid'>
+  > = {
+    'account.connection.list': {
+      payload: empty,
+      invalid: refused(new RouteError(400, 'invalid_request', '请求参数不合法。'))
+    },
+    'account.connection.authorization.start': {
+      payload: {
+        safeParse(raw) {
+          const origin = readOriginPayload(raw);
+          return accepted(origin === null ? null : { origin });
         }
-      } else if (payload !== null && payload !== undefined) {
-        throw new TrustedEntryFailure(
-          'trusted_payload_invalid',
-          'the entry payload does not match its allowed shape'
-        );
-      }
-      const ownerId = await liveOwnerId();
-      if (typeof ownerId !== 'string') return ownerId;
-      const services = requireServices();
-      const startingOrigin = origin;
-      try {
-        return await database.coordinate(COORDINATION_KEY, async () => {
-          if (action === 'start') {
-            return services.flow.authorizationStart(ownerId as string, {
-              origin: startingOrigin as string
-            });
+      },
+      invalid: incomplete
+    },
+    'account.connection.authorization.status': { payload: empty, invalid: incomplete },
+    'account.connection.authorization.cancel': { payload: empty, invalid: incomplete },
+    'account.connection.preview': {
+      payload: { safeParse: (raw) => accepted(readAuthorizationCodePayload(raw)) },
+      invalid: invalidCode
+    },
+    'account.connection.connect': {
+      payload: { safeParse: (raw) => accepted(readAuthorizationCodePayload(raw)) },
+      invalid: invalidCode
+    },
+    'account.connection.revoke': {
+      payload: {
+        safeParse(raw) {
+          const id = readConnectionIdPayload(raw);
+          return accepted(id === null ? null : { id });
+        }
+      },
+      invalid: refused(new RouteError(404, 'not_found', '连接不存在。'))
+    }
+  };
+  const connectionEntries = accountConnectionRoutes.map(
+    (route) =>
+      [
+        route.operation,
+        trustedRouteEntry<AccountConnectionRouteContext>(route, {
+          ...mounts[route.operation],
+          failure: (error) =>
+            refused(
+              new RouteError(
+                409,
+                'connection_not_completed',
+                error instanceof Error ? error.message : '连接未完成。'
+              )
+            ),
+          // The identity authority decides the local owner on every call.
+          async context() {
+            const current = await resolveCurrent();
+            if (!current) throw accountConnectionUnauthenticated();
+            return {
+              ownerId: current.ownerId,
+              flow: () => requireServices().flow,
+              coordinate: (work) => database.coordinate(COORDINATION_KEY, work)
+            };
           }
-          if (action === 'cancel') return services.flow.authorizationCancel(ownerId as string);
-          return services.flow.authorizationStatus(ownerId as string);
-        });
-      } catch (error) {
-        return connectionRefusalFrom(
-          error,
-          'device_authorization_not_completed',
-          '授权响应无效，请重新发起。'
-        );
-      }
-    };
-  };
-
-  const connect = (action: 'preview' | 'connect'): TrustedEntryHandler => {
-    return async (payload) => {
-      const accepted = readAuthorizationCodePayload(payload);
-      if (accepted === null) {
-        // The desktop route's 400 invalid_authorization verdict for a body
-        // the schema refuses — a distinct code from the 409 completion
-        // failure below, never conflated.
-        return {
-          ok: false,
-          code: 'invalid_authorization',
-          status: 400,
-          message: '授权码格式无效。'
-        } satisfies TrustedConnectionRefusal;
-      }
-      const ownerId = await liveOwnerId();
-      if (typeof ownerId !== 'string') return ownerId;
-      const services = requireServices();
-      try {
-        return await database.coordinate(COORDINATION_KEY, () =>
-          services.flow.connectWithCode(ownerId as string, accepted, action)
-        );
-      } catch (error) {
-        return connectionRefusalFrom(error, 'connection_not_completed', '授权响应格式无效。');
-      }
-    };
-  };
-
-  const revoke: TrustedEntryHandler = async (payload) => {
-    const connectionId = readConnectionIdPayload(payload);
-    if (connectionId === null) {
-      throw new TrustedEntryFailure(
-        'trusted_payload_invalid',
-        'the entry payload does not match its allowed shape'
-      );
-    }
-    const ownerId = await liveOwnerId();
-    if (typeof ownerId !== 'string') return ownerId;
-    const services = requireServices();
-    try {
-      const outcome = await database.coordinate(COORDINATION_KEY, () =>
-        services.flow.revokeConnection(ownerId as string, connectionId)
-      );
-      if (outcome.kind === 'missing') {
-        return { ok: false, code: 'not_found', status: 404, message: '连接不存在。' };
-      }
-      if (outcome.kind === 'proof_unavailable') {
-        return {
-          ok: false,
-          code: 'revocation_proof_unavailable',
-          status: 409,
-          message: '设备凭据不可用，请在 Web 的登录设备页面撤销此设备。'
-        };
-      }
-      if (outcome.kind === 'revocation_pending') return { state: 'revocation_pending' };
-      return { state: 'revoked' };
-    } catch (error) {
-      return connectionRefusalFrom(error, 'connection_not_completed', '连接未完成。');
-    }
-  };
+        })
+      ] as const
+  );
 
   return new Map<string, TrustedEntryHandler>([
-    ['account.connection.list', list],
-    ['account.connection.authorization.start', authorization('start')],
-    ['account.connection.authorization.status', authorization('status')],
-    ['account.connection.authorization.cancel', authorization('cancel')],
-    ['account.connection.preview', connect('preview')],
-    ['account.connection.connect', connect('connect')],
-    ['account.connection.revoke', revoke],
+    ...connectionEntries,
     [
-      'account.resources',
-      async (payload) => {
-        if (!(await resolveCurrent())) return unauthenticated();
-        const command = accountResourceCommandSchema.safeParse(payload);
-        if (!command.success)
+      accountResourceRoute.operation,
+      trustedRouteEntry<AccountResourceRouteContext>(accountResourceRoute, {
+        payload: {
+          safeParse: (raw) =>
+            raw && typeof raw === 'object' && !Array.isArray(raw)
+              ? { success: true, data: raw as Record<string, unknown> }
+              : { success: false }
+        },
+        invalid: refused(new RouteError(400, 'invalid_resource_request', '资源请求格式无效。')),
+        failure(error) {
+          throw error;
+        },
+        async context() {
+          if (!(await resolveCurrent())) throw accountConnectionUnauthenticated();
           return {
-            ok: false,
-            status: 400,
-            code: 'invalid_resource_request',
-            message: '资源请求格式无效。'
+            request: (command) =>
+              requestAccountResource(
+                {
+                  ...requireServices(),
+                  owner: async () => (await resolveCurrent())?.ownerId ?? null
+                },
+                command
+              )
           };
-        return requestAccountResource(
-          { ...requireServices(), owner: async () => (await resolveCurrent())?.ownerId ?? null },
-          command.data
-        );
-      }
+        }
+      })
     ]
   ]);
 }

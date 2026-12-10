@@ -223,7 +223,7 @@ describe('ArtifactPane', () => {
     expect(workbook.textContent).toContain('10 B');
     expect(workbook.textContent).not.toContain('版本');
     expect(await within(list).findByRole('button', { name: /演示\.pptx/ })).toBeTruthy();
-    fireEvent.doubleClick(workbook);
+    fireEvent.click(workbook);
     const detail = await screen.findByRole('region', { name: '数据.xlsx' });
     expect(within(detail).queryByRole('group', { name: '版本' })).toBeNull();
     fireEvent.click(within(detail).getByRole('button', { name: '下载' }));

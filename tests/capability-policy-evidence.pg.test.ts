@@ -4,16 +4,16 @@ import { resolve } from 'node:path';
 import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
   AccountIdentityService,
   LoginThrottle,
   IdentityAuthorizationService,
-  PgIdentityStore,
-  PgRoleDirectoryStore,
-  PgIdentityTransactor,
-  PgIdentityAuditWriter
+  SqlIdentityStore,
+  SqlRoleDirectoryStore,
+  SqlIdentityTransactor,
+  SqlIdentityAuditWriter
 } from '@keeco/identity';
 import {
   CapabilityPermissions,
@@ -32,9 +32,9 @@ async function world(capability = 'knowledge.search') {
     rememberMeTtlMs: 600_000,
     throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 60_000 })
   });
-  const directory = new PgRoleDirectoryStore(pool);
+  const directory = new SqlRoleDirectoryStore(postgresEngine(pool, { detached: true }));
   const authorization = new IdentityAuthorizationService({
-    users: new PgIdentityStore(pool),
+    users: new SqlIdentityStore(postgresEngine(pool, { detached: true })),
     directory,
     transactor: null,
     audit: null
@@ -146,7 +146,7 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
           "INSERT INTO identity_user_roles(user_id,role_id) SELECT $1,id FROM identity_roles WHERE code='api_admin'",
           [w.memberId]
         );
-        const directory = new PgRoleDirectoryStore(w.pool);
+        const directory = new SqlRoleDirectoryStore(postgresEngine(w.pool, { detached: true }));
         const before = await directory.effectiveAccess(w.tenantId, w.memberId);
         await w.pool
           .query(`CREATE FUNCTION change_policy_mapping() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
@@ -180,10 +180,10 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
       const governor = newEntityId(),
         account = newEntityId();
       const roles = new IdentityAuthorizationService({
-        users: new PgIdentityStore(w.pool),
-        directory: new PgRoleDirectoryStore(w.pool),
-        transactor: new PgIdentityTransactor(w.pool),
-        audit: new PgIdentityAuditWriter()
+        users: new SqlIdentityStore(postgresEngine(w.pool, { detached: true })),
+        directory: new SqlRoleDirectoryStore(postgresEngine(w.pool, { detached: true })),
+        transactor: new SqlIdentityTransactor(postgresEngine(w.pool, { detached: true })),
+        audit: new SqlIdentityAuditWriter()
       });
       try {
         await w.pool.query('INSERT INTO identity_accounts(id) VALUES($1)', [account]);

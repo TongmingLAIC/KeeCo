@@ -33,7 +33,6 @@ describe('Creator contributions in an owner-mounted worker', () => {
     const registrations = buildWorkerCapabilityRegistrations({
       pool: {} as never,
       config: { websearch: { defaultProvider: 'none' } } as never,
-      databaseConfig: { schema: 'keeco' } as never,
       windows: {} as never,
       log: () => {}
     });

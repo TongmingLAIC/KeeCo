@@ -1,9 +1,22 @@
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { loadConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
-import { PgAppStoreCatalog, PgAppStoreInstallations } from '@keeco/plugin-platform/resources';
+import { createPool, postgresCommitFence, postgresEngine } from '@keeco/storage';
+import {
+  ExternalPublicationStore,
+  SqlAppStoreCatalog,
+  SqlAppStoreInstallations
+} from '@keeco/plugin-platform/resources';
 import { boundedTestDatabase, dropTestSchema } from './bounded-test-database.js';
+export function pgAppStoreInstallations(pool: import('pg').Pool, options?: { now?: () => Date }) {
+  return new SqlAppStoreInstallations(postgresEngine(pool), {
+    ...options,
+    fence: postgresCommitFence(pool)
+  });
+}
+export function pgExternalPublicationStore(pool: import('pg').Pool) {
+  return new ExternalPublicationStore(postgresEngine(pool), postgresCommitFence(pool));
+}
 export async function isolatedAppStorePg(
   beforeCutover?: (pool: import('pg').Pool) => Promise<void>
 ) {
@@ -39,8 +52,8 @@ export async function isolatedAppStorePg(
       pool,
       peer,
       options,
-      catalog: new PgAppStoreCatalog(pool),
-      store: new PgAppStoreInstallations(pool, options),
+      catalog: new SqlAppStoreCatalog(postgresEngine(pool)),
+      store: pgAppStoreInstallations(pool, options),
       setNow(value: Date) {
         now = value;
       },

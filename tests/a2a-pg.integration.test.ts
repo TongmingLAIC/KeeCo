@@ -1,13 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Client, Pool } from 'pg';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
+import { postgresEngine } from '@keeco/storage';
 import {
   A2APeerCredentialConflictError,
   InMemoryA2APeerApprovalStore,
   InMemoryA2APeerCredentialVault,
-  PgA2APeerApprovalStore,
-  PgA2APeerCredentialVault,
-  PgA2AProtocolStore,
+  SqlA2APeerApprovalStore,
+  SqlA2APeerCredentialVault,
+  SqlA2AProtocolStore,
   peerCredentialBinding,
   type A2APeerApprovalRecord,
   type A2APeerApprovalStore,
@@ -17,7 +18,7 @@ import {
 } from '@keeco/protocol-a2a';
 
 /**
- * P25b PgA2AProtocolStore integration contract (review-3).
+ * P25b SqlA2AProtocolStore integration contract (review-3).
  *
  * RUN POLICY: this file NEVER connects on its own. It runs only when the
  * serial integrator (root) provides the explicit test configuration
@@ -34,8 +35,7 @@ import {
  * Coverage per review-3: cross-instance concurrency (one created / one wire
  * claim), digest conflict, subject/agent isolation, reopen over a new pool,
  * unknown-no-resend, failure/cancel facts with explicit-null clearing, and
- * TWO exclusive schemas isolation (explicit-schema mode AND search_path
- * mode) — the deployment-isolation defect round 3 found.
+ * TWO exclusive schemas isolation through each pool's search_path.
  */
 
 const TEST_URL = process.env['KEECO_A2A_PG_TEST_URL'] ?? '';
@@ -48,6 +48,15 @@ const SCHEMA_B = `p25b_b_${SUFFIX}`;
 // to the sibling and fails at runtime with a ReferenceError.
 const SCOPE_A = { tenantId: 'tenant-a', workspaceId: 'ws-1' };
 const SCOPE_A2 = { tenantId: 'tenant-a', workspaceId: 'ws-2' };
+
+/** A pool whose unqualified references resolve in `schema` only, as createPool configures. */
+function schemaPool(schema: string): Pool {
+  return new Pool({ connectionString: TEST_URL, options: `-c search_path=${schema}` });
+}
+
+function engineOf(pool: Pool) {
+  return postgresEngine(pool, { detached: true });
+}
 
 function quoteIdent(name: string): string {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error(`bad identifier: ${name}`);
@@ -201,7 +210,7 @@ async function dropSchema(schema: string): Promise<void> {
 }
 
 function outboundInput(
-  overrides: Partial<Parameters<PgA2AProtocolStore['recordOutboundIntent']>[0]> = {}
+  overrides: Partial<Parameters<SqlA2AProtocolStore['recordOutboundIntent']>[0]> = {}
 ) {
   return {
     peerId: 'peer-1',
@@ -220,7 +229,7 @@ function outboundInput(
 }
 
 function inboundInput(
-  overrides: Partial<Parameters<PgA2AProtocolStore['recordInboundIntent']>[0]> = {}
+  overrides: Partial<Parameters<SqlA2AProtocolStore['recordInboundIntent']>[0]> = {}
 ) {
   return {
     tenantId: 'tenant-a',
@@ -236,32 +245,19 @@ function inboundInput(
   };
 }
 
-// Constructor validation needs NO database and must always run, even skipped.
-describe('P25b pg store: schema option validation (no connection needed)', () => {
-  it('rejects non-identifier schema names instead of quoting them through', () => {
-    const pool = {} as unknown as Pool; // never used: the constructor throws first
-    expect(() => new PgA2AProtocolStore(pool, { schema: 'a2a; DROP TABLE x' })).toThrow(
-      /plain identifier/
-    );
-    expect(() => new PgA2AProtocolStore(pool, { schema: 'with-dash' })).toThrow(/plain identifier/);
-    expect(() => new PgA2AProtocolStore(pool, { schema: '' })).toThrow(/plain identifier/);
-  });
-});
-
 describe.skipIf(TEST_URL === '')('P25b pg store: integration (exclusive schemas)', () => {
   let poolA: Pool;
   let poolB: Pool;
-  /** Explicit-schema stores: every reference qualified by the option. */
-  let storeA: PgA2AProtocolStore;
-  let storeB: PgA2AProtocolStore;
+  let storeA: SqlA2AProtocolStore;
+  let storeB: SqlA2AProtocolStore;
 
   beforeAll(async () => {
     await prepareSchema(SCHEMA_A);
     await prepareSchema(SCHEMA_B);
-    poolA = new Pool({ connectionString: TEST_URL });
-    poolB = new Pool({ connectionString: TEST_URL });
-    storeA = new PgA2AProtocolStore(poolA, { schema: SCHEMA_A });
-    storeB = new PgA2AProtocolStore(poolB, { schema: SCHEMA_B });
+    poolA = schemaPool(SCHEMA_A);
+    poolB = schemaPool(SCHEMA_B);
+    storeA = new SqlA2AProtocolStore(engineOf(poolA));
+    storeB = new SqlA2AProtocolStore(engineOf(poolB));
   }, 60_000);
 
   afterAll(async () => {
@@ -272,7 +268,7 @@ describe.skipIf(TEST_URL === '')('P25b pg store: integration (exclusive schemas)
     await dropSchema(SCHEMA_B).catch(() => undefined);
   }, 60_000);
 
-  it('two exclusive schemas with the SAME input stay independent (explicit-schema mode)', async () => {
+  it('two exclusive schemas with the SAME input stay independent', async () => {
     const input = outboundInput({ messageId: 'pg-iso-1' });
     const inA = await storeA.recordOutboundIntent(input);
     const inB = await storeB.recordOutboundIntent(input);
@@ -295,29 +291,6 @@ describe.skipIf(TEST_URL === '')('P25b pg store: integration (exclusive schemas)
     expect(await storeB.snapshot()).toMatchObject({ outboundIntents: 1 });
   });
 
-  it('two exclusive schemas stay independent in SEARCH_PATH mode too (unqualified references)', async () => {
-    const pathPoolA = new Pool({
-      connectionString: TEST_URL,
-      options: `-c search_path=${SCHEMA_A}`
-    });
-    const pathPoolB = new Pool({
-      connectionString: TEST_URL,
-      options: `-c search_path=${SCHEMA_B}`
-    });
-    try {
-      const viaPathA = new PgA2AProtocolStore(pathPoolA); // unqualified refs
-      const viaPathB = new PgA2AProtocolStore(pathPoolB);
-      const input = outboundInput({ messageId: 'pg-iso-path-1' });
-      const inA = await viaPathA.recordOutboundIntent(input);
-      const inB = await viaPathB.recordOutboundIntent(input);
-      expect(inA.outcome).toBe('created'); // NOT a duplicate of B's intent
-      expect(inB.outcome).toBe('created');
-    } finally {
-      await pathPoolA.end();
-      await pathPoolB.end();
-    }
-  });
-
   it('32 concurrent records of one outbound intent → exactly ONE created', async () => {
     const input = outboundInput({ messageId: 'pg-race-1' });
     const outcomes = await Promise.all(
@@ -328,7 +301,9 @@ describe.skipIf(TEST_URL === '')('P25b pg store: integration (exclusive schemas)
   });
 
   describe('task bindings: full-subject kind facts (round 3)', () => {
-    const bindInput = (overrides: Partial<Parameters<PgA2AProtocolStore['bindTask']>[0]> = {}) => ({
+    const bindInput = (
+      overrides: Partial<Parameters<SqlA2AProtocolStore['bindTask']>[0]> = {}
+    ) => ({
       externalTaskId: 'pg-task-kind-1',
       externalContextId: 'pg-ctx-kind',
       runId: 'run-kind-1',
@@ -401,9 +376,9 @@ describe.skipIf(TEST_URL === '')('P25b pg store: integration (exclusive schemas)
       await storeA.bindTask(
         bindInput({ externalTaskId: 'pg-task-reopen', ownerSubjectKind: 'service' })
       );
-      const reopenedPool = new Pool({ connectionString: TEST_URL });
+      const reopenedPool = schemaPool(SCHEMA_A);
       try {
-        const reopened = new PgA2AProtocolStore(reopenedPool, { schema: SCHEMA_A });
+        const reopened = new SqlA2AProtocolStore(engineOf(reopenedPool));
         const read = await reopened.getTaskBinding('pg-task-reopen');
         expect(read?.ownerSubjectKind).toBe('service');
         expect(read?.ownerSubjectId).toBe('subject-collide');
@@ -553,9 +528,9 @@ describe.skipIf(TEST_URL === '')('P25b pg store: integration (exclusive schemas)
       now: new Date()
     });
 
-    const reopenPool = new Pool({ connectionString: TEST_URL });
+    const reopenPool = schemaPool(SCHEMA_A);
     try {
-      const reopened = new PgA2AProtocolStore(reopenPool, { schema: SCHEMA_A });
+      const reopened = new SqlA2AProtocolStore(engineOf(reopenPool));
       const record = await reopened.getOutboundIntent({
         peerId: input.peerId,
         messageId: input.messageId,
@@ -666,7 +641,7 @@ describe.skipIf(TEST_URL === '')('P25b pg store: integration (exclusive schemas)
     });
 
     function approveInput(
-      overrides: Partial<Parameters<PgA2APeerApprovalStore['approvePeer']>[0]> = {}
+      overrides: Partial<Parameters<SqlA2APeerApprovalStore['approvePeer']>[0]> = {}
     ) {
       return {
         peerId: 'peer-ap-1',
@@ -695,7 +670,7 @@ describe.skipIf(TEST_URL === '')('P25b pg store: integration (exclusive schemas)
     }
 
     it('persists approval facts; same-facts re-approval is idempotent (no revision bump)', async () => {
-      const approvals = new PgA2APeerApprovalStore(poolA, { schema: SCHEMA_A });
+      const approvals = new SqlA2APeerApprovalStore(engineOf(poolA));
       const first = await approvals.approvePeer(approveInput());
       expect(first.revision).toBe(1);
       expect(first.enabled).toBe(true);
@@ -717,7 +692,7 @@ describe.skipIf(TEST_URL === '')('P25b pg store: integration (exclusive schemas)
     });
 
     it('a CHANGED re-approval and an update both bump the revision (credential resolvers re-verify)', async () => {
-      const approvals = new PgA2APeerApprovalStore(poolA, { schema: SCHEMA_A });
+      const approvals = new SqlA2APeerApprovalStore(engineOf(poolA));
       await approvals.approvePeer(approveInput());
       const changed = await approvals.approvePeer(
         approveInput({ credentialRef: 'sealed-ref-ap-2', cardVersion: '1.1.0' })
@@ -740,7 +715,7 @@ describe.skipIf(TEST_URL === '')('P25b pg store: integration (exclusive schemas)
     });
 
     it('revocation is terminal and durable; re-approval re-enables with a bumped revision', async () => {
-      const approvals = new PgA2APeerApprovalStore(poolA, { schema: SCHEMA_A });
+      const approvals = new SqlA2APeerApprovalStore(engineOf(poolA));
       await approvals.approvePeer(approveInput({ peerId: 'peer-ap-r' }));
       const revoked = await approvals.revokePeer({
         peerId: 'peer-ap-r',
@@ -770,8 +745,8 @@ describe.skipIf(TEST_URL === '')('P25b pg store: integration (exclusive schemas)
     });
 
     it('approvals are SCOPE-OWNED: the same peerId in another workspace or schema is a different fact', async () => {
-      const approvalsA = new PgA2APeerApprovalStore(poolA, { schema: SCHEMA_A });
-      const approvalsB = new PgA2APeerApprovalStore(poolB, { schema: SCHEMA_B });
+      const approvalsA = new SqlA2APeerApprovalStore(engineOf(poolA));
+      const approvalsB = new SqlA2APeerApprovalStore(engineOf(poolB));
       await approvalsA.approvePeer(approveInput({ peerId: 'peer-ap-scope' }));
       // Same peerId, another WORKSPACE of the same tenant: its own row.
       await approvalsA.approvePeer(approveInput({ peerId: 'peer-ap-scope', ...SCOPE_A2 }));
@@ -796,12 +771,12 @@ describe.skipIf(TEST_URL === '')('P25b pg store: integration (exclusive schemas)
     });
 
     it('a REOPENED store over a fresh pool reads the persisted approvals (durability)', async () => {
-      const writer = new PgA2APeerApprovalStore(poolA, { schema: SCHEMA_A });
+      const writer = new SqlA2APeerApprovalStore(engineOf(poolA));
       await writer.approvePeer(approveInput({ peerId: 'peer-ap-durable' }));
       await writer.revokePeer({ peerId: 'peer-ap-durable', ...SCOPE_A, now: new Date() });
-      const reopenPool = new Pool({ connectionString: TEST_URL });
+      const reopenPool = schemaPool(SCHEMA_A);
       try {
-        const reader = new PgA2APeerApprovalStore(reopenPool, { schema: SCHEMA_A });
+        const reader = new SqlA2APeerApprovalStore(engineOf(reopenPool));
         const record = await reader.getPeerApproval({ peerId: 'peer-ap-durable', ...SCOPE_A });
         expect(record).not.toBeNull();
         expect(record?.enabled).toBe(false); // the revocation survived the reopen
@@ -812,7 +787,7 @@ describe.skipIf(TEST_URL === '')('P25b pg store: integration (exclusive schemas)
     });
 
     it('memory and PG agree on the approval lifecycle (synonymy over a scripted sequence)', async () => {
-      const pg = new PgA2APeerApprovalStore(poolA, { schema: SCHEMA_A });
+      const pg = new SqlA2APeerApprovalStore(engineOf(poolA));
       const memory = new InMemoryA2APeerApprovalStore();
       // Tuple (not string[]): noUncheckedIndexedAccess would widen peers[i] to
       // string | undefined, which exactOptionalPropertyTypes rejects on the
@@ -919,7 +894,7 @@ describe.skipIf(TEST_URL === '')('P25b pg store: integration (exclusive schemas)
     });
 
     it('stores ONLY ciphertext (plaintext never at rest); guards create/rotate races', async () => {
-      const vault = new PgA2APeerCredentialVault(poolA, { schema: SCHEMA_A });
+      const vault = new SqlA2APeerCredentialVault(engineOf(poolA));
       const created = await vault.setCredential(credInput());
       expect(created.revision).toBe(1);
       expect(created.revokedAt).toBeNull();
@@ -1014,7 +989,7 @@ describe.skipIf(TEST_URL === '')('P25b pg store: integration (exclusive schemas)
     });
 
     it('revocation is terminal and durable across a reopened pool', async () => {
-      const vault = new PgA2APeerCredentialVault(poolA, { schema: SCHEMA_A });
+      const vault = new SqlA2APeerCredentialVault(engineOf(poolA));
       await vault.setCredential(credInput({ peerId: 'peer-pcv-r' }));
       expect(
         await vault.revokeCredential({ ...SCOPE_A, peerId: 'peer-pcv-r', now: new Date() })
@@ -1025,9 +1000,9 @@ describe.skipIf(TEST_URL === '')('P25b pg store: integration (exclusive schemas)
       expect(
         await vault.revokeCredential({ ...SCOPE_A, peerId: 'peer-pcv-none', now: new Date() })
       ).toBe(false); // nothing to revoke
-      const reopenPool = new Pool({ connectionString: TEST_URL });
+      const reopenPool = schemaPool(SCHEMA_A);
       try {
-        const reader = new PgA2APeerCredentialVault(reopenPool, { schema: SCHEMA_A });
+        const reader = new SqlA2APeerCredentialVault(engineOf(reopenPool));
         const record = await reader.getCredential({ ...SCOPE_A, peerId: 'peer-pcv-r' });
         expect(record).not.toBeNull();
         expect(record?.revokedAt).not.toBeNull(); // the revocation survived
@@ -1037,8 +1012,8 @@ describe.skipIf(TEST_URL === '')('P25b pg store: integration (exclusive schemas)
     });
 
     it('configurations are SCOPE-OWNED: another workspace or schema sees nothing', async () => {
-      const vaultA = new PgA2APeerCredentialVault(poolA, { schema: SCHEMA_A });
-      const vaultB = new PgA2APeerCredentialVault(poolB, { schema: SCHEMA_B });
+      const vaultA = new SqlA2APeerCredentialVault(engineOf(poolA));
+      const vaultB = new SqlA2APeerCredentialVault(engineOf(poolB));
       await vaultA.setCredential(credInput({ peerId: 'peer-pcv-scope' }));
       await vaultA.setCredential(
         credInput({ peerId: 'peer-pcv-scope', ...SCOPE_A2, expectedPriorRevision: null })
@@ -1059,7 +1034,7 @@ describe.skipIf(TEST_URL === '')('P25b pg store: integration (exclusive schemas)
     });
 
     it('memory and PG agree on the vault lifecycle (synonymy)', async () => {
-      const pg = new PgA2APeerCredentialVault(poolA, { schema: SCHEMA_A });
+      const pg = new SqlA2APeerCredentialVault(engineOf(poolA));
       const memory = new InMemoryA2APeerCredentialVault();
       const peers = ['peer-pcv-syn-1', 'peer-pcv-syn-2'];
       const keyOf = (peer: string) => ({

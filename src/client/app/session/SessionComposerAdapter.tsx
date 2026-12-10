@@ -7,8 +7,9 @@ import {
 } from '@keeco/contracts';
 import { useProtocolAgents } from '@keeco/shared/api/protocolAgents';
 import { useSessionLocalFolder } from './useSessionLocalFolder';
+import { useSessionGrantedFolders, type GrantedFolder } from './useSessionGrantedFolders';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
-import { authSubjectId } from '@keeco/shared/auth/subject';
+import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
 import { createRemoteSessionAttachments } from './remoteSessionAttachments';
 import { useMobileMediaPicker } from './useMobileMediaPicker';
 import { useSessionApi, useRemoteSession } from './SessionAccess';
@@ -72,7 +73,7 @@ import { useDocumentCollaborationSync } from './DocumentCollaborationSync';
  */
 
 import type { JSX, ReactNode } from 'react';
-import { Modal } from '@keeco/components/basic';
+import { IconButton, Modal } from '@keeco/components/basic';
 import type { ProjectView } from '@keeco/contracts';
 import { ProjectPicker, projectMessage } from './ProjectControls';
 import { getProject } from '@keeco/plugins/projects/client/projectApi';
@@ -89,7 +90,7 @@ import {
   type SessionDraftSnapshot
 } from './sessionDraft';
 import type { SessionExecutionOptions } from '@keeco/contracts';
-import { Crosshair, FolderOpen, Pencil, X } from 'lucide-react';
+import { Crosshair, FolderLock, FolderOpen, FolderPen, Pencil, X } from 'lucide-react';
 import type { SessionComposerContribution } from '@keeco/shared/pluginUI/composer';
 
 import {
@@ -101,11 +102,10 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { KnowledgeSourcePicker } from '@keeco/plugins/knowledge/client/KnowledgeSourcePicker';
 
 import SubmissionRecovery from './SubmissionRecovery';
-import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import SessionStart from './SessionStart';
 import { consumeSessionLaunch, hasConsumedSessionLaunch } from './sessionLaunchContext';
 import SessionComposerInput from './SessionComposerInput';
-import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import { SessionDocumentReferences } from './SessionDocumentReferences';
 import { useOfficeReferenceSettings } from '@keeco/plugins/documents/client/OfficeReferenceSettings';
 import { useDocumentOperationMode } from '@keeco/shared/systemAppearance/documentOperationMode';
@@ -144,6 +144,7 @@ import {
   type AgentInputComposerAgent,
   type AgentInputComposerCapabilityGroup
 } from '@keeco/components/advanced';
+import type { AgentInputComposerExtensionAction } from '@keeco/components/advanced/AgentInputComposer';
 import type { SessionGoalView, SessionPluginSelection, SessionTargetAnnotationMark } from './types';
 import type { SessionGoalControl } from '@keeco/contracts';
 import { PendingFirstMessage } from './SessionUserBubble';
@@ -152,6 +153,7 @@ import { useSessionAttachments } from './useSessionAttachments';
 import { useMessageAppendMode } from '../../shared/systemAppearance/messageAppendMode';
 import { taskModeName } from '../../components/advanced/TaskModeControl';
 import { canAppendToSession, hasPendingSessionInput } from './sessionReducer';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 
 /** How one send leaves the composer while a task is already running. */
 type QueueDelivery = 'now' | 'queue';
@@ -205,6 +207,7 @@ interface SessionComposerAdapterProps {
   loadPluginMentions?: boolean;
   workspaceCommands?: readonly import('@keeco/components/advanced/AgentInputComposer').AgentInputComposerCommand[];
   workspaceCommandError?: string;
+  workspaceAction?: AgentInputComposerExtensionAction | undefined;
   /** Hosts may arrange introductory content around the same complete composer. */
   renderSurface?: (surface: SessionComposerSurface) => JSX.Element;
   contributions?: readonly SessionComposerContribution[];
@@ -273,6 +276,7 @@ interface SessionComposerAdapterProps {
 export default function SessionComposerAdapter({
   workspaceCommands = [],
   workspaceCommandError,
+  workspaceAction,
   scope,
   contributions = [],
   session,
@@ -319,7 +323,7 @@ export default function SessionComposerAdapter({
   const { requestLogin } = useAuthChallenge();
   const signedIn = status === 'authenticated';
   const recentScope = signedIn ? homeRecentScope(user) : undefined;
-  const compactViewport = useCompactViewport();
+  const compactViewport = useMobileForm();
   const remoteSession = useRemoteSession();
   const remoteAttachments = useMemo(
     () => (remoteSession ? createRemoteSessionAttachments(remoteSession) : undefined),
@@ -768,9 +772,11 @@ export default function SessionComposerAdapter({
   useEffect(() => {
     for (const contribution of contributions) contribution.onModelChange?.(effectiveModelId);
   }, [contributions, effectiveModelId]);
-  const agents = useAgentCatalog(undefined, { enabled: signedIn });
+  const needsAgents =
+    signedIn && (scope !== 'new' || Boolean(agentId) || catalogsWanted || value.includes('@'));
+  const agents = useAgentCatalog(undefined, { enabled: needsAgents });
   const installedAgents = useInstalledSessionAgents(
-    signedIn && !remoteSession && !hasMobileNativeCarrier()
+    needsAgents && !remoteSession && hostCapability('hostProcesses')
   );
   const { error: agentCatalogError, refetch: refetchAgents } = agents;
   const { error: installedAgentCatalogError, refetch: refetchInstalledAgents } = installedAgents;
@@ -782,8 +788,8 @@ export default function SessionComposerAdapter({
       ]),
     [agentCatalogError, installedAgentCatalogError, refetchAgents, refetchInstalledAgents]
   );
-  const registered = useProtocolAgents(signedIn);
-  const externalAgents = useExternalAgents(signedIn);
+  const registered = useProtocolAgents(needsAgents);
+  const externalAgents = useExternalAgents(needsAgents);
   const externalProvider = agentId?.startsWith('external:')
     ? externalAgentSelectionSchema.safeParse(agentId.slice('external:'.length)).data
     : undefined;
@@ -865,7 +871,7 @@ export default function SessionComposerAdapter({
     signedIn &&
     Boolean(authSubjectId(user)) &&
     !remoteSession &&
-    !hasMobileNativeCarrier();
+    hostCapability('managedPlugins');
   const sessionPlugins = useSessionPlugins(
     selectedPlugins,
     setSelectedPlugins,
@@ -1535,7 +1541,7 @@ export default function SessionComposerAdapter({
     authSubjectId(user),
     existingSession?.id,
     signedIn &&
-      user?.kind === 'local-owner' &&
+      isLocalOwner(user) &&
       !remoteSession &&
       !externalProvider &&
       !draftAdvice &&
@@ -1549,6 +1555,51 @@ export default function SessionComposerAdapter({
   useEffect(() => {
     if (localFolder.error) setNotice(localFolder.error.message);
   }, [localFolder.error]);
+  const grantedFolders = useSessionGrantedFolders(
+    authSubjectId(user),
+    existingSession?.id,
+    signedIn &&
+      isLocalOwner(user) &&
+      !remoteSession &&
+      !externalProvider &&
+      !attachedTop &&
+      !!existingSession &&
+      session.state.role === 'owner'
+  );
+  async function grantFolder(access: GrantedFolder['access']) {
+    setPickingFolder(true);
+    try {
+      await grantedFolders.grant(access);
+    } catch (cause) {
+      setNotice(projectMessage(cause));
+    } finally {
+      setPickingFolder(false);
+    }
+  }
+  const grantedFolderChips = grantedFolders.folders.length ? (
+    <span className="sess-granted-folders" aria-label={interfaceCopy('已授权的文件夹')}>
+      {grantedFolders.folders.map((folder) => (
+        <span key={folder.id} className="sess-project-local-context" title={folder.path}>
+          {folder.access === 'write' ? <FolderPen size={15} /> : <FolderLock size={15} />}
+          {folder.path.split(/[/\\]/).pop()}
+          <span className="sess-granted-folder-access">
+            {folder.access === 'write' ? interfaceCopy('可修改') : interfaceCopy('只读')}
+          </span>
+          <IconButton
+            type="text"
+            size="small"
+            icon={<X size={13} />}
+            label={interfaceCopy('撤销对此文件夹的授权')}
+            onClick={() =>
+              void grantedFolders
+                .revoke(folder.id)
+                .catch((cause) => setNotice(projectMessage(cause)))
+            }
+          />
+        </span>
+      ))}
+    </span>
+  ) : null;
 
   async function chooseLocalFolder() {
     if (!localFolder.canChoose || currentProjectId || projectAssignmentBlocked) return;
@@ -2938,7 +2989,7 @@ export default function SessionComposerAdapter({
                 : {}),
               model: !preparingFresh && !externalProvider,
               runtimeModes: false,
-              ...(hasMobileNativeCarrier() ? { agents: false } : {})
+              ...(hostCapability('hostProcesses') ? {} : { agents: false })
             }}
             slotDisabledReason={
               contributions.find((entry) => entry.slotDisabledReason)?.slotDisabledReason
@@ -2977,6 +3028,12 @@ export default function SessionComposerAdapter({
                     <FolderOpen size={15} />
                     {localFolder.folder.path.split(/[/\\]/).pop()}
                   </span>
+                  {grantedFolderChips}
+                </>
+              ) : grantedFolderChips ? (
+                <>
+                  {projectChrome}
+                  {grantedFolderChips}
                 </>
               ) : (
                 projectChrome
@@ -2993,7 +3050,12 @@ export default function SessionComposerAdapter({
               ) : undefined
             }
             agents={selectableAgents}
-            agentsLoading={agents.isLoading || externalAgents.loading || installedAgents.isLoading}
+            agentsLoading={
+              agents.isLoading ||
+              registered.query.isLoading ||
+              externalAgents.loading ||
+              installedAgents.isLoading
+            }
             selectedParticipants={
               agentId
                 ? [
@@ -3093,10 +3155,11 @@ export default function SessionComposerAdapter({
                 ) : null}
               </>
             }
-            extensionActions={
-              signedIn &&
+            extensionActions={[
+              ...(workspaceAction ? [workspaceAction] : []),
+              ...(signedIn &&
               !remoteSession &&
-              !hasMobileNativeCarrier() &&
+              hostCapability('localFolders') &&
               !draftAdvice &&
               localFolder.canChoose &&
               !currentProjectId
@@ -3110,13 +3173,31 @@ export default function SessionComposerAdapter({
                       onSelect: () => void chooseLocalFolder()
                     }
                   ]
-                : []
-            }
+                : []),
+              ...(grantedFolders.available && hostCapability('localFolders') && !draftAdvice
+                ? (['read', 'write'] as const).map((access) => ({
+                    id: 'grant-folder-' + access,
+                    label:
+                      access === 'write'
+                        ? interfaceCopy('授权文件夹（可修改）')
+                        : interfaceCopy('授权文件夹（只读）'),
+                    description:
+                      access === 'write'
+                        ? interfaceCopy('命令可以读取和修改所选文件夹')
+                        : interfaceCopy('命令可以读取所选文件夹，不能修改'),
+                    icon: access === 'write' ? FolderPen : FolderLock,
+                    disabled: pickingFolder || Boolean(locked),
+                    onSelect: () => void grantFolder(access)
+                  }))
+                : [])
+            ]}
             capabilities={
-              preparingFresh || remoteSession || hasMobileNativeCarrier() ? [] : [skillGroup]
+              preparingFresh || remoteSession || !hostCapability('managedPlugins')
+                ? []
+                : [skillGroup]
             }
             pluginControl={
-              preparingFresh || remoteSession || hasMobileNativeCarrier()
+              preparingFresh || remoteSession || !hostCapability('managedPlugins')
                 ? undefined
                 : {
                     ...sessionPlugins.control,

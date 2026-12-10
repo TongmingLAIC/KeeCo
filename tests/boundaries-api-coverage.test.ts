@@ -1346,6 +1346,104 @@ describe('api coverage ledger', () => {
   // edits moved route locators. There is no pending branch anymore: a missing
   // or drifting ledger fails this test outright — coverage evidence must be
   // real or absent-and-loud, never "PENDING but green".
+  it('locates routes mounted from shared definitions where they are defined', async () => {
+    const root = await ledgerFixture();
+    const files: Record<string, string> = {
+      'packages/feature/package.json': JSON.stringify({
+        name: '@keeco/feature',
+        exports: { './routes': './src/routes.ts' }
+      }),
+      'packages/feature/src/routes.ts': [
+        'export const statusRoute = {',
+        "  method: 'GET',",
+        "  path: '/api/v1/feature/status',",
+        '  handler: async () => ({})',
+        '};',
+        'export const actionRoute = {',
+        "  method: 'POST',",
+        "  path: '/api/v1/feature/actions/:action',",
+        '  handler: async () => ({})',
+        '};',
+        ''
+      ].join('\n'),
+      'apps/api/src/host-routes.ts': [
+        'export function mountHostRoutes(app, definitions) {',
+        '  for (const definition of definitions)',
+        '    app.route({ method: definition.method, url: definition.path, handler: async () => ({}) });',
+        '}',
+        ''
+      ].join('\n'),
+      'apps/api/src/feature.ts': [
+        "import { actionRoute, statusRoute } from '@keeco/feature/routes';",
+        "import { mountHostRoutes } from './host-routes.js';",
+        'export function register(app) { mountHostRoutes(app, [statusRoute, actionRoute]); }',
+        ''
+      ].join('\n')
+    };
+    for (const [rel, content] of Object.entries(files)) {
+      await mkdir(dirname(join(root, rel)), { recursive: true });
+      await writeFile(join(root, rel), content);
+    }
+    await appendFile(
+      join(root, 'src/client/shared/api/endpoints.ts'),
+      "export const featureStatus = () => apiQuery('/api/v1/feature/status');\n"
+    );
+    const frontend = await discoverFrontend(root);
+    const node = await discoverNodeRoutes(root);
+    const evidenceIndex = await discoverTestEvidence(root);
+    const fresh = buildLedger({ frontend, node, evidenceIndex });
+    expect(entryByKey(fresh.entries, 'GET /api/v1/feature/status').node).toEqual({
+      locator: 'packages/feature/src/routes.ts:3',
+      route: 'GET /api/v1/feature/status'
+    });
+    const catalog: ManualEntry = {
+      key: 'POST /api/v1/feature/actions/catalog',
+      method: 'POST',
+      path: '/api/v1/feature/actions/catalog',
+      matchPath: '/api/v1/feature/actions/catalog',
+      protocol: 'http',
+      surface: 'tenant',
+      domain: 'feature',
+      queryTemplate: null,
+      frontendCallers: [],
+      node: {
+        locator: 'packages/feature/src/routes.ts:8',
+        route: 'POST /api/v1/feature/actions/:action'
+      },
+      evidence: [],
+      status: 'implemented-unverified',
+      statusReason: null,
+      gaps: [],
+      needsReview: [],
+      notes: null,
+      reviewOverrides: null,
+      unsupportedDecision: null,
+      origin: 'packages/feature/src/routes.ts',
+      note: 'catalog action of the shared action route'
+    };
+    const run = async (manual: ManualEntry) =>
+      (
+        await validateLedger({
+          ledger: { ...mergeLedger({ fresh }), manualEntries: [manual] },
+          frontend,
+          node,
+          evidenceIndex,
+          root
+        })
+      ).errors;
+    expect(await run(catalog)).toEqual([]);
+    expect(
+      await run({
+        ...catalog,
+        node: { ...catalog.node!, locator: 'packages/feature/src/routes.ts:3' }
+      })
+    ).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('manual-implementation-unbacked: POST /api/v1/feature')
+      ])
+    );
+  });
+
   it('discovers routes registered by literal wrapper calls and finite loops within their own scope', async () => {
     const root = await ledgerFixture();
     await writeFile(

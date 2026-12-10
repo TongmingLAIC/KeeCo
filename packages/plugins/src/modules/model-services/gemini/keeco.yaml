@@ -1,0 +1,67 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Model
+metadata:
+  namespace: keeco
+  name: gemini
+  version: 0.1.0
+  title: 'Google Gemini'
+spec:
+  credentials:
+    api-key: { label: API Key, secret: true }
+  endpoints:
+    gemini:
+      title: 'Google Gemini'
+      baseUrl: https://generativelanguage.googleapis.com/v1beta
+      credentialOptions: [api-key]
+  services:
+    language:
+      routes:
+        gemini:
+          endpoint: gemini
+          protocol: gemini.generate_content
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: gemini.models }
+          setup:
+            order: 8
+            suggestedModel: 'gemini-2.5-flash'
+            models:
+              - {
+                  id: gemini-3.8-flash,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1048576
+                }
+              - {
+                  id: gemini-4-argon,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1048576
+                }
+              - {
+                  id: gemini-3.7-flash,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1048576
+                }
+              - { id: gemini-3.1-pro-preview, vision: true, tools: true }
+              - { id: gemini-3.1-flash-lite, vision: true, tools: true }
+              - { id: gemini-3-flash-preview, vision: true, tools: true }
+              - { id: gemini-2.5-pro, vision: true, tools: true }
+              - {
+                  id: gemini-2.5-flash,
+                  vision: true,
+                  tools: true,
+                  reasoning: false,
+                  contextLength: 1048576
+                }
+              - { id: gemini-2.5-flash-lite, vision: true, tools: true }
+    embeddings:
+      routes:
+        embeddings:
+          endpoint: gemini
+          protocol: gemini.embeddings
+          operations: { model.embed: 1.0.0 }
+          discovery: { mode: manual }

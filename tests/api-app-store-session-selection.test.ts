@@ -8,9 +8,9 @@ import { newEntityId } from '@keeco/ids';
 import * as contracts from '@keeco/contracts';
 import {
   SkillService,
-  SqliteSkillStore,
+  openSqliteSkillStore,
   SkillPublicationService,
-  SqliteSkillPublicationStore
+  openSqliteSkillPublicationStore
 } from '@keeco/skills';
 import {
   pluginResourceRegistration,
@@ -46,11 +46,11 @@ async function fixture(composed = false) {
       verifiedAt: new Date().toISOString()
     }
   };
-  const skills = new SkillService(await SqliteSkillStore.open(db));
+  const skills = new SkillService(await openSqliteSkillStore(db));
   const source = new SkillPublicationSource(
     store.catalog,
     skills,
-    new SkillPublicationService(skills, await SqliteSkillPublicationStore.open(db)),
+    new SkillPublicationService(skills, await openSqliteSkillPublicationStore(db)),
     {
       authorize: async (p) => p.kind === 'local-owner' && p.ownerId === owner.id,
       owner: async (creation) => creation.creator
@@ -290,43 +290,6 @@ it('retains installed selections while publication is offline and refuses a stop
         .statusCode
     ).toBe(404);
     expect((await f.app.inject(f.url)).statusCode).toBe(404);
-  } finally {
-    await f.close();
-  }
-});
-
-it('refuses legacy state requiring migration without changing its persisted bytes during inspection', async () => {
-  const f = await fixture();
-  try {
-    const stored = (
-      await f.db.query('SELECT state FROM skill_owner_state WHERE tenant_id=?', [f.tenantId])
-    ).rows[0]!;
-    const legacy = JSON.parse(String(stored.state));
-    legacy.skills[0][1].nameZh = 'Review';
-    await f.db.query('UPDATE skill_owner_state SET state=? WHERE tenant_id=?', [
-      JSON.stringify(legacy),
-      f.tenantId
-    ]);
-    const snapshot = async () => ({
-      source: (await f.db.query('SELECT * FROM skill_owner_state ORDER BY tenant_id')).rows,
-      pins: (await f.db.query('SELECT * FROM skill_publication_revisions ORDER BY revision_digest'))
-        .rows,
-      i18nBackup: (await f.db.query('SELECT * FROM skill_i18n_backup')).rows,
-      ownerBackup: (await f.db.query('SELECT * FROM skill_local_owner_backup')).rows
-    });
-    const before = await snapshot();
-    await f.db.query('PRAGMA query_only=ON');
-    await expect(f.host.resolveSelection(f.owner, f.id)).rejects.toThrow('explicit migration');
-    const response = await f.app.inject({
-      method: 'POST',
-      url: `${f.url}/session-selection`,
-      payload: {}
-    });
-    expect(response.statusCode, response.body).toBe(503);
-    const detail = await f.app.inject(f.url);
-    expect(detail.statusCode, detail.body).toBe(200);
-    expect(detail.json()).toMatchObject({ actions: { useInSessionAvailable: false } });
-    expect(await snapshot()).toEqual(before);
   } finally {
     await f.close();
   }

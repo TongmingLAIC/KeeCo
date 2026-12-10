@@ -195,7 +195,7 @@ export interface SubmissionStatusView {
 }
 
 export interface SessionControlIntent {
-  peerAccess?: import('./peer-access-sqlite.js').SessionPeerBinding;
+  peerAccess?: import('./peer-access.js').SessionPeerBinding;
   controlToken: string;
   sessionId: string;
   tenantId: string;

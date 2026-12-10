@@ -219,7 +219,7 @@ describe('ModelsPage layout', () => {
       )
     );
     expect(screen.getByDisplayValue('GPT')).toBeTruthy();
-    fireEvent.click(getButton('重置筛选'));
+    fireEvent.click(getButton('清除筛选'));
     await waitFor(() =>
       expect(catalogQuery).toHaveBeenLastCalledWith(
         expect.objectContaining({
@@ -231,6 +231,20 @@ describe('ModelsPage layout', () => {
         })
       )
     );
+  });
+
+  it('applies a typed search to the catalog query without a separate search action', async () => {
+    viewport.width = 1440;
+    renderModelsPage();
+    fireEvent.change(screen.getByRole('textbox', { name: '搜索名称、调用标识或供应商' }), {
+      target: { value: 'qwen' }
+    });
+    await waitFor(() =>
+      expect(catalogQuery).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: 'qwen', page: 1 })
+      )
+    );
+    expect(getButton('清除筛选')).toBeTruthy();
   });
 
   it('sets a library default from the model row without editing user preferences', async () => {
@@ -515,6 +529,8 @@ describe('ModelsPage layout', () => {
     expect(queryColumnHeader('能力')).toBeNull();
     expect(queryColumnHeader('协议验证')).toBeNull();
     expect(document.querySelector('.model-row-facts')).toBeTruthy();
+    expect(getButton('新增模型').closest('.keeco-page-header')).toBeTruthy();
+    fireEvent.click(getButton('筛选'));
     expect(getButton('切换为千 Token')).toBeTruthy();
     expect(queryButton('更多页面操作')).toBeNull();
     expect(getButton('编辑')).toBeTruthy();

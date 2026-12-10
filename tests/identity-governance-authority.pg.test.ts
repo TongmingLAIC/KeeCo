@@ -3,14 +3,14 @@ import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine, postgresTransactionEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
   IdentityAuthorizationService,
-  PgIdentityStore,
-  PgRoleDirectoryStore,
-  PgIdentityTransactor,
-  PgIdentityAuditWriter
+  SqlIdentityStore,
+  SqlRoleDirectoryStore,
+  SqlIdentityTransactor,
+  SqlIdentityAuditWriter
 } from '@keeco/identity';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
@@ -19,10 +19,10 @@ async function world(throughVersion?: string) {
   if (!config.database) throw new Error('Independent test database required');
   const schema = `governance_authority_${randomBytes(6).toString('hex')}`;
   const pool = createPool(boundedTestDatabase(config.database, schema), () => {});
-  const users = new PgIdentityStore(pool);
-  const directory = new PgRoleDirectoryStore(pool);
-  const transactor = new PgIdentityTransactor(pool);
-  const audit = new PgIdentityAuditWriter();
+  const users = new SqlIdentityStore(postgresEngine(pool, { detached: true }));
+  const directory = new SqlRoleDirectoryStore(postgresEngine(pool, { detached: true }));
+  const transactor = new SqlIdentityTransactor(postgresEngine(pool, { detached: true }));
+  const audit = new SqlIdentityAuditWriter();
   const gate: { afterAudit?: () => Promise<void> } = {};
   const service = new IdentityAuthorizationService({
     users,
@@ -189,7 +189,9 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
         )
           throw new Error('Missing original receipt');
         const snapshots = await Promise.all(
-          [first, second, third].map((r) => w.audit.readGovernanceEvidence(w.pool, r.basis))
+          [first, second, third].map((r) =>
+            w.audit.readGovernanceEvidence(postgresEngine(w.pool), r.basis)
+          )
         );
         expect(snapshots[0]?.governance).toMatchObject({
           authority: { bindings: [{ status: 'incomplete', basis: [] }] }
@@ -221,7 +223,9 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
           'UPDATE identity_user_roles SET governance_basis=NULL WHERE user_id=$1',
           [w.actor.userId]
         );
-        expect(await w.audit.readGovernanceEvidence(w.pool, third.basis)).toEqual(snapshots[2]);
+        expect(await w.audit.readGovernanceEvidence(postgresEngine(w.pool), third.basis)).toEqual(
+          snapshots[2]
+        );
       } finally {
         await w.close();
       }
@@ -337,7 +341,9 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
         expect(await w.directory.governanceEvidence(w.tenantId, w.targetId)).toMatchObject([
           { roleCode: 'member', status: 'incomplete', basis: [] }
         ]);
-        expect(await w.audit.readGovernanceEvidence(w.pool, old.basis)).not.toBeNull();
+        expect(
+          await w.audit.readGovernanceEvidence(postgresEngine(w.pool), old.basis)
+        ).not.toBeNull();
         const next = await w.invoke('replace');
         if (next.status !== 'recorded') throw new Error('Missing receipt');
         expect(next.basis.id).not.toBe(old.basis.id);
@@ -576,7 +582,10 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
         ]);
         const record = (await w.records()).find((r) => r.action === 'identity.roles.replace')!;
         expect(receipt.basis.id).toBe(record.id);
-        const snapshot = await w.audit.readGovernanceEvidence(w.pool, receipt.basis);
+        const snapshot = await w.audit.readGovernanceEvidence(
+          postgresEngine(w.pool),
+          receipt.basis
+        );
         expect(snapshot).toMatchObject({
           action: 'identity.roles.replace',
           resourceId: w.targetId,
@@ -588,7 +597,7 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
           { ...receipt.basis, scope: { ...receipt.basis.scope, userId: w.targetId } },
           { ...receipt.basis, scope: { ...receipt.basis.scope, tenantId: newEntityId() } }
         ])
-          expect(await w.audit.readGovernanceEvidence(w.pool, invalid)).toBeNull();
+          expect(await w.audit.readGovernanceEvidence(postgresEngine(w.pool), invalid)).toBeNull();
         expect(record.actor_user_id).toBe(w.actor.userId);
         expect(record.payload).toMatchObject({
           roles: ['model_admin'],
@@ -606,12 +615,16 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
         await w.deactivate();
         await expect(w.invoke('replace')).rejects.toMatchObject({ code: 'subject_inactive' });
         expect((await w.records()).find((r) => r.id === record.id)).toEqual(record);
-        expect(await w.audit.readGovernanceEvidence(w.pool, receipt.basis)).toEqual(snapshot);
+        expect(await w.audit.readGovernanceEvidence(postgresEngine(w.pool), receipt.basis)).toEqual(
+          snapshot
+        );
         await w.pool.query(
           "UPDATE identity_audit_log SET payload=jsonb_set(payload,'{governance,actorRoles}','[\"member\"]') WHERE id=$1",
           [record.id]
         );
-        expect(await w.audit.readGovernanceEvidence(w.pool, receipt.basis)).toBeNull();
+        expect(
+          await w.audit.readGovernanceEvidence(postgresEngine(w.pool), receipt.basis)
+        ).toBeNull();
       } finally {
         await w.close();
       }
@@ -632,7 +645,9 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
           if (receipt.status !== 'recorded') throw new Error('Governance receipt missing');
           const client = await w.pool.connect();
           try {
-            expect(await w.audit.readGovernanceEvidence(client, receipt.basis)).toMatchObject({
+            expect(
+              await w.audit.readGovernanceEvidence(postgresTransactionEngine(client), receipt.basis)
+            ).toMatchObject({
               action:
                 kind === 'define' ? 'identity.tenant_role.define' : 'identity.tenant_role.assign',
               governance: { actorRoles: ['tenant_admin'], requiredPermission: 'user.create' }

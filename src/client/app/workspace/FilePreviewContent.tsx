@@ -1,7 +1,10 @@
 import { useCallback } from 'react';
 import { OfficePreviewSurface } from '@keeco/plugins/documents/client/OfficePreview';
 import { OfficeReadOnlyPreview } from '@keeco/plugins/documents/client/OfficeReadOnlyPreview';
-import { readAgentAttachmentBlob } from '../../shared/api/agentAttachments';
+import {
+  readAgentAttachmentBlob,
+  readCatalogAttachmentBlob
+} from '../../shared/api/agentAttachments';
 import {
   FileVisualPreview,
   filePreviewKind
@@ -16,7 +19,9 @@ export function filePreviewPresentation(entry: FileEntry) {
   return {
     kind,
     inlineSource,
-    office: entry.kind === 'document' || ['word', 'sheet', 'slides', 'html', 'pdf'].includes(kind)
+    office:
+      entry.kind === 'document' ||
+      (!entry.localFile && ['word', 'sheet', 'slides', 'html', 'pdf'].includes(kind))
   };
 }
 
@@ -39,14 +44,17 @@ export function FilePreviewContent({
   actionsContainer?: HTMLElement | null;
 }) {
   const { inlineSource, office } = filePreviewPresentation(entry);
+  const { id, localFile } = entry;
   const loadBlob = useCallback(
     (signal: AbortSignal) =>
       readBlob
         ? readBlob(signal)
         : inlineSource
           ? Promise.resolve(new Blob([entry.preview!], { type: entry.mediaType }))
-          : readAgentAttachmentBlob(entry.id, signal, 100 * 1024 * 1024),
-    [entry.id, entry.mediaType, entry.preview, inlineSource, readBlob]
+          : localFile
+            ? readCatalogAttachmentBlob({ id, localFile }, signal, 100 * 1024 * 1024)
+            : readAgentAttachmentBlob(id, signal, 100 * 1024 * 1024),
+    [id, localFile, entry.mediaType, entry.preview, inlineSource, readBlob]
   );
   if (office && !readBlob && purpose === 'input') {
     return (
@@ -72,7 +80,7 @@ export function FilePreviewContent({
     />
   ) : (
     <FileVisualPreview
-      sourceKey={`${entry.kind}:${entry.id}:${entry.version ?? ''}`}
+      sourceKey={`${entry.kind}:${entry.id}:${entry.version ?? entry.updatedAt ?? ''}`}
       name={entry.name}
       mediaType={entry.mediaType}
       sizeBytes={entry.sizeBytes}

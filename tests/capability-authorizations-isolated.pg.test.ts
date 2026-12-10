@@ -10,18 +10,25 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { createCallApproval, type RunRecord, type CallRecord } from '@keeco/agent-runtime';
+import {
+  PgRunStore,
+  createCallApproval,
+  type RunRecord,
+  type CallRecord
+} from '@keeco/agent-runtime';
 import {
   CapabilityPermissions,
   createRunToolApprovalPolicy,
   startMcpDshToolSync,
-  createPgSessionApprovalPolicy
+  createSessionToolApprovalPolicy
 } from '@keeco/execution-plane';
+import { authorizeOfficeUse } from '@keeco/plugins/documents';
 import { knowledgeTools } from '@keeco/plugins/knowledge';
 import { directoryTools, DirectoryService } from '@keeco/plugins/directory';
-import { KnowledgeService, PgKnowledgeRepository, FakeKnowledgeEngine } from '@keeco/knowledge';
+import { KnowledgeService, FakeKnowledgeEngine } from '@keeco/knowledge';
+import { SqlKnowledgeRepository } from '../packages/plugins/src/modules/knowledge/sql-repository.js';
 import { standardMcpPluginKey, type InstalledMcpReadyComponent } from '@keeco/protocol-mcp';
 import { buildApp } from '../apps/api/src/app.js';
 
@@ -168,7 +175,7 @@ suite('unified capability authorization, isolated database', () => {
       const request = { query: 'launch', limit: 20, offset: 0 };
       // Old availability and exact grants are retained as history, never upgraded implicitly.
       await pool.query(
-        "INSERT INTO account_capability_settings(account_id,executor_key,capability,enabled,revision,mode,migrated_from) VALUES($1,'builtin:assistant','knowledge.search',true,1,'allow','account:agents')",
+        "INSERT INTO account_capability_settings(owner_id,executor_key,capability,enabled,revision,mode,migrated_from) VALUES($1,'builtin:assistant','knowledge.search',true,1,'allow','account:agents')",
         [owner.account_id]
       );
       await pool.query(
@@ -220,16 +227,17 @@ suite('unified capability authorization, isolated database', () => {
       expect((await switchUse('knowledge.search', false, 0, stranger.cookie)).statusCode).toBe(410);
       expect((await switchUse('knowledge.search', false, 1)).statusCode).toBe(410);
       await pool.query(
-        "UPDATE account_capability_settings SET enabled=false,mode='deny',revision=2 WHERE account_id=$1 AND capability='knowledge.search'",
+        "UPDATE account_capability_settings SET enabled=false,mode='deny',revision=2 WHERE owner_id=$1 AND capability='knowledge.search'",
         [owner.account_id]
       );
       expect((await decision()).kind).toBe('allow');
       await permissions.assertCall(run, 'knowledge.search', request);
-      const legacyPolicy = createPgSessionApprovalPolicy(
-        pool,
-        undefined,
-        () => catalogue.capabilities
-      );
+      const legacyPolicy = createSessionToolApprovalPolicy({
+        runs: new PgRunStore(pool),
+        officeUse: (invocation) =>
+          authorizeOfficeUse(postgresEngine(pool, { detached: true }), invocation),
+        permissions: new CapabilityPermissions(pool, () => catalogue.capabilities)
+      });
       const legacyInput = {
         runId: run.id,
         tenantId: run.tenantId,
@@ -254,7 +262,7 @@ suite('unified capability authorization, isolated database', () => {
       ).toMatchObject({ status: 'pending', reason: 'operation-confirmation' });
       // Actual knowledge discovery still pages and checks resource ownership.
       const knowledge = new KnowledgeService(
-        new PgKnowledgeRepository(pool),
+        new SqlKnowledgeRepository(postgresEngine(pool, { detached: true })),
         new FakeKnowledgeEngine()
       );
       const actor = { tenantId: personal.tenantId, userId: personal.id, permissions: [] };
@@ -288,7 +296,11 @@ suite('unified capability authorization, isolated database', () => {
         api.runtime.harness.capabilityCatalog.list
       );
       const business = [
-        ...knowledgeTools({ pool, permissions: businessPermissions, knowledge }),
+        ...knowledgeTools({
+          engine: postgresEngine(pool, { detached: true }),
+          permissions: businessPermissions,
+          knowledge
+        }),
         ...directoryTools({
           pool,
           permissions: businessPermissions,

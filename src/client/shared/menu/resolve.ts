@@ -45,7 +45,7 @@ export function legacyTenantSettingsTarget(section: string): string {
     case 'help-feedback':
       return '/settings?section=access';
     case 'default-initial-password':
-      return '/tenant/default-password';
+      return '/tenant/users';
     case 'speech-recognition':
       return '/tenant/speech-recognition';
     default:

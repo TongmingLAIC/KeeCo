@@ -79,6 +79,20 @@ export function digest(value: unknown): string {
 }
 export function normalizeDefinition(input: unknown): TaskDefinition {
   const value = definitionSchema.parse(input);
+  if (
+    ((value.reviewMode || value.reviewSources) && value.deliveryPolicy !== 'owner_review') ||
+    (value.reviewSources && value.schedule.kind === 'change') ||
+    (value.deliveryPolicy === 'owner_review' &&
+      (!value.targetSessionId ||
+        value.projectId ||
+        value.resources ||
+        value.permission !== 'request_approval'))
+  )
+    throw new AutomationError(
+      'automation_delivery_conflict',
+      422,
+      '请使用可访问的个人会话和逐次确认权限。'
+    );
   if (value.permission === 'scoped_research' && !value.researchConsent)
     throw new AutomationError(
       'automation_research_consent_required',

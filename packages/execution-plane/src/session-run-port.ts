@@ -590,7 +590,7 @@ export function createAgentRunSessionExecutionPort(options: {
           !options.session?.verifyDocumentReferences
         )
           return { ok: false, reason: 'document_selection_unavailable' };
-        if (input.agents?.length || input.agentId || plugins.length || input.connectors?.length)
+        if (input.agents?.length || plugins.length || input.connectors?.length)
           return { ok: false, reason: 'document_selection_requires_direct_session' };
         try {
           const validate = async () => {
@@ -962,6 +962,9 @@ export function createAgentRunSessionExecutionPort(options: {
           ? {
               agentId: inherited.agent.agentId,
               installationId: inherited.agent.installationId,
+              ...(inherited.agent.capabilityPolicy === 'session'
+                ? { sessionCapabilities: true as const }
+                : {}),
               expected: inherited.agent
             }
           : undefined;
@@ -1030,6 +1033,8 @@ export function createAgentRunSessionExecutionPort(options: {
           }
         }
       }
+      if (documentReferences.length && agent && !agent.sessionCapabilities)
+        return { ok: false, reason: 'document_selection_requires_direct_session' };
       // G1: validate a multi-agent selection up front — every entry must
       // resolve for real or the refusal is honest and the draft stays usable
       // (S02). The mainline run itself stays GENERIC: each entry binds its
@@ -1135,7 +1140,7 @@ export function createAgentRunSessionExecutionPort(options: {
       const inheritedForExecution = queuedWithoutPlugins ? undefined : inherited;
       const ordinaryNative =
         !externalAgent &&
-        !agent &&
+        (!agent || agent.sessionCapabilities === true) &&
         !agentDebug &&
         !decision &&
         !serviceScope &&
@@ -1159,9 +1164,9 @@ export function createAgentRunSessionExecutionPort(options: {
         options.modelSelection &&
         !externalAgent &&
         !inherited &&
-        !agent &&
+        (!agent || agent.sessionCapabilities === true) &&
         !agentDebug &&
-        !isGoalContinuationActor(input.actor)
+        (!isGoalContinuationActor(input.actor) || agent?.sessionCapabilities)
       ) {
         const selected = await options.modelSelection.select(
           {
@@ -1198,10 +1203,10 @@ export function createAgentRunSessionExecutionPort(options: {
         !decision &&
         !serviceScope &&
         !inherited &&
-        !agent &&
+        (!agent || agent.sessionCapabilities === true) &&
         !agentDebug &&
         !documentReferences.length &&
-        !isGoalContinuationActor(input.actor)
+        (!isGoalContinuationActor(input.actor) || agent?.sessionCapabilities)
       ) {
         if (namedSkill && options.namedSkill) {
           try {
@@ -1253,7 +1258,7 @@ export function createAgentRunSessionExecutionPort(options: {
                     }
                   : inheritedForExecution && !freshAgent
                     ? { tools: inheritedForExecution.tools.map((t) => t.capability) }
-                    : agent || agentDebug
+                    : (agent && !agent.sessionCapabilities) || agentDebug
                       ? {}
                       : {
                           tools: documentReferences.length ? scopedDocumentTools : [...nativeTools]

@@ -7,9 +7,9 @@ import { expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { createPool, migrate } from '@keeco/storage';
-import { AuthorizationPortService, PgAuthorizationAuditStore } from '@keeco/identity';
-import { EgressService, PgEgressAuditStore } from '@keeco/connections';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { AuthorizationPortService, SqlAuthorizationAuditStore } from '@keeco/identity';
+import { EgressService, SqlEgressAuditStore } from '@keeco/connections';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
@@ -35,7 +35,7 @@ test('persists authorization and both HTTP attempts of a real isolated 401 excha
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('HTTP fixture address missing');
     const origin = `http://127.0.0.1:${address.port}`;
-    const authStore = new PgAuthorizationAuditStore(pool);
+    const authStore = new SqlAuthorizationAuditStore(postgresEngine(pool));
     const port = new AuthorizationPortService(ctx, {
       hostAuthority: 'account',
       auditRequired: true,
@@ -64,7 +64,7 @@ test('persists authorization and both HTTP attempts of a real isolated 401 excha
       resource: { type: 'fixture.resource', id: connectionId, scope }
     });
     expect(decision.effect).toBe('allow');
-    const auditStore = new PgEgressAuditStore(pool);
+    const auditStore = new SqlEgressAuditStore(postgresEngine(pool));
     let revision = 1;
     const service = new EgressService(ctx, {
       auditRequired: true,

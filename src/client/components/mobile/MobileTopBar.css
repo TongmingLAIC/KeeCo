@@ -1,0 +1,46 @@
+.keeco-mobile-top-bar {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: var(--keeco-space-1);
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: calc(var(--keeco-mobile-bar-height) + var(--keeco-safe-top));
+  padding: var(--keeco-safe-top) max(var(--keeco-space-2), var(--keeco-safe-right)) 0
+    max(var(--keeco-space-2), var(--keeco-safe-left));
+  border-bottom: 1px solid var(--keeco-color-split);
+  background: var(--keeco-color-bg-container);
+  color: var(--keeco-color-text-heading);
+}
+.keeco-mobile-top-bar-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--keeco-font-section);
+  font-weight: var(--keeco-weight-strong);
+  line-height: var(--keeco-leading-section);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.keeco-mobile-top-bar-title:first-child {
+  padding-inline-start: var(--keeco-space-2);
+}
+.keeco-mobile-top-bar-actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: var(--keeco-space-2);
+  max-width: 50%;
+}
+.keeco-mobile-top-bar-actions:empty {
+  display: none;
+}
+.keeco-mobile-top-bar :is(button, a).keeco-button {
+  flex: none;
+  min-width: var(--keeco-touch-target);
+  min-height: var(--keeco-touch-target);
+}
+.keeco-mobile-slot {
+  display: contents;
+}

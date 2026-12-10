@@ -12,8 +12,9 @@ import {
 } from '@keeco/contracts';
 import { peerSessionOperation } from '@keeco/connections';
 import { effectiveRole, roleAllows } from '@keeco/session';
+import { postgresIsolatedEngine } from '@keeco/storage';
 import {
-  PgPeerSessionAuthorization,
+  CloudPeerSessionAuthorization,
   PeerTrustError,
   readResourceIdentity,
   type AccountAuthentication,
@@ -47,7 +48,7 @@ export async function registerCloudPeerSessions(
     account(request: FastifyRequest): Promise<AccountAuthentication | null>;
   }
 ) {
-  const grants = new PgPeerSessionAuthorization(deps.pool);
+  const grants = new CloudPeerSessionAuthorization(postgresIsolatedEngine(deps.pool));
   type Invocation = {
     actor: { tenantId: string; userId: string };
     binding: CloudPeerSessionBinding;

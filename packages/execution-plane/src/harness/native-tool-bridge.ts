@@ -8,7 +8,6 @@ import { localizedAssetField } from '@keeco/contracts';
 import { assertSessionToolNamespace } from '@keeco/plugins/sessions';
 import { ownedToolMediaBlocks } from './tool-media.js';
 import { nativeToolDispatchOf, nativeChildWaitOf } from './tool-dispatch-reference.js';
-import { renderNativeToolReceiptLocator } from './native-tool-receipt.js';
 /**
  * Native ToolDefinitions over the KeeCo tool inventory (handoff B05).
  *
@@ -34,6 +33,7 @@ import {
 } from '../capability-presentation.js';
 import {
   invocationOf,
+  nativeToolReceiptLocator,
   describeToolForModel,
   modelFacingToolSchema,
   type BoundTool,
@@ -42,14 +42,14 @@ import {
   type RunStore,
   type ExecutionTarget
 } from '@keeco/agent-runtime';
-import type { Pool } from 'pg';
 import type { ExecutionLease } from '@keeco/harness';
 import type { ContentBlock } from '@keeco/harness/runtime/types';
-import type { SqliteDatabase } from '@keeco/storage';
+import type { StorageEngine } from '@keeco/storage/driver';
 
 /** One projected tool spec (from NativeAgentTools.toolSpecs or an Office adapter). */
 export interface NativeToolSpec {
   readonly sessionRole?: ToolDefinition['sessionRole'];
+  readonly effects?: ToolDefinition['effects'];
   /** Only set by the owner of a non-interactive, read-only native implementation. */
   readonly taskReadScope?: 'session-folder' | 'pinned-instructions';
   readonly streamingRead?: true;
@@ -117,37 +117,18 @@ export interface NativeToolBridgeInput {
 
 /** All native adapters use the same mapping and current authorization check. */
 export function createLedgerNativeRunResolver(
-  pool: Pool,
-  store: RunStore
-): (input: { runtimeSessionId: string | null; signal: AbortSignal }) => Promise<RunRecord> {
-  return async (input) => {
-    input.signal.throwIfAborted();
-    if (!input.runtimeSessionId) throw new Error('native_run_context_required');
-    const mapped = await pool.query<{ run_id: string }>(
-      'SELECT run_id FROM agent_session_mappings WHERE runtime_session_id=$1',
-      [input.runtimeSessionId]
-    );
-    const run = mapped.rows[0] ? await store.getRun(mapped.rows[0].run_id) : null;
-    if (!run?.binding || run.status !== 'running') throw new Error('native_run_context_required');
-    if (run.input.sessionContext && !(await store.revalidateSessionRun?.(run.id))?.ok)
-      throw new Error('session_authorization_revoked');
-    return run;
-  };
-}
-
-export function createSqliteLedgerNativeRunResolver(
-  database: Pick<SqliteDatabase, 'query'>,
+  engine: Pick<StorageEngine, 'query'>,
   store: RunStore
 ): (input: { runtimeSessionId: string | null; signal: AbortSignal }) => Promise<RunRecord> {
   return async (input) => {
     input.signal.throwIfAborted();
     if (!input.runtimeSessionId) throw new Error('native_run_context_required');
     const mapped = (
-      await database.query('SELECT run_id FROM agent_session_mappings WHERE runtime_session_id=?', [
+      await engine.query('SELECT run_id FROM agent_session_mappings WHERE runtime_session_id=?', [
         input.runtimeSessionId
       ])
     ).rows[0];
-    const run = mapped ? await store.getRun(String(mapped.run_id)) : null;
+    const run = mapped ? await store.getRun(String(mapped['run_id'])) : null;
     if (!run?.binding || run.status !== 'running') throw new Error('native_run_context_required');
     if (run.input.sessionContext && !(await store.revalidateSessionRun?.(run.id))?.ok)
       throw new Error('session_authorization_revoked');
@@ -343,6 +324,7 @@ export function defineNativeToolDefinitions(
       ...(spec.activity ? { activity: spec.activity } : {}),
       executionPin: { capability: spec.id },
       sideEffect: spec.sideEffect,
+      ...(spec.effects ? { effects: spec.effects } : {}),
       ...(spec.taskReadScope && spec.sideEffect === 'none'
         ? { taskReadScope: spec.taskReadScope }
         : {}),
@@ -401,7 +383,7 @@ export function defineNativeToolDefinitions(
           ...result.content,
           {
             type: 'text',
-            text: renderNativeToolReceiptLocator(exec.callId)
+            text: nativeToolReceiptLocator(exec.callId)
           }
         ];
         const operation =

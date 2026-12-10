@@ -3,7 +3,7 @@ import { localSessionDeliveryAccess } from './local-session-delivery-access.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { FastifyInstance } from 'fastify';
 import type { Context } from '@keeco/cordis';
-import type { SqliteDatabase } from '@keeco/storage';
+import { sqliteEngine, type SqliteDatabase } from '@keeco/storage';
 import type { ArtifactService } from '@keeco/artifacts';
 import type { DocumentStore } from '@keeco/document';
 import {
@@ -30,7 +30,7 @@ import {
 } from '@keeco/plugins/sessions';
 import {
   createGenuiPlugin,
-  SqliteGenuiStore,
+  openSqliteGenuiStore,
   createGenuiActionHandlers
 } from '@keeco/plugins/interactions';
 import {
@@ -38,16 +38,15 @@ import {
   createGoalCompletionPreflight,
   DocumentStoreRevisionSource,
   SessionArtifacts,
-  SqliteOfficeCallEvidenceSource,
+  SqlOfficeCallEvidenceSource,
   type DocumentDisplayNameSource
 } from '@keeco/execution-plane';
 import { registerGenuiRoutes } from './genui.js';
 import { registerSessionMemberRoutes } from './session-members.js';
 import { registerSessionSurfaceRoutes } from './session-surfaces.js';
 import { registerSessionGoalRoutes } from './session-goals.js';
-import { registerSessionMemoryPortRoutes } from './session-memory.js';
+import { openSqliteSessionMemoryStore, registerSessionMemoryPortRoutes } from './session-memory.js';
 import { createSessionDocumentChangePort } from './session-document-changes.js';
-import { SqliteSessionMemoryStore } from './local-session-memory.js';
 
 /** Same Session/GenUI services and HTTP adapters as the PostgreSQL root. */
 export async function openLocalSessionCapabilities(options: {
@@ -79,13 +78,13 @@ export async function openLocalSessionCapabilities(options: {
 }) {
   const { app, db, context, store, workspaceId } = options;
   registerSessionMemoryPortRoutes(app, {
-    store: await SqliteSessionMemoryStore.open(db),
+    store: await openSqliteSessionMemoryStore(db),
     resolveActor: (request) => request.localActor
   });
   const fiber = context.plugin(createGenuiPlugin());
   await fiber;
   app.addHook('onClose', () => fiber.dispose());
-  const surfaces = await SqliteGenuiStore.open(db);
+  const surfaces = await openSqliteGenuiStore(db);
   const authority = new SessionResourceAuthority(
     {
       artifacts: options.artifacts,
@@ -254,12 +253,12 @@ export async function openLocalSessionCapabilities(options: {
             "SELECT policy_revision,role,status,history_from_input_seq FROM session_memberships WHERE tenant_id=? AND session_id=? AND principal_type='human' AND principal_id=?",
             [action.tenantId, action.sessionId, action.actor.id]
           ),
-          db.query('SELECT facts FROM session_surfaces WHERE tenant_id=? AND surface_id=?', [
-            action.tenantId,
-            action.surfaceId
-          ]),
           db.query(
-            'SELECT fingerprint FROM surface_action_executions WHERE tenant_id=? AND action_token=?',
+            'SELECT session_id,audience,source_input_seq,actions FROM session_surfaces WHERE tenant_id=? AND surface_id=?',
+            [action.tenantId, action.surfaceId]
+          ),
+          db.query(
+            'SELECT session_id,surface_id,action_key,draft_params FROM surface_action_executions WHERE tenant_id=? AND action_token=?',
             [action.tenantId, token]
           )
         ]);
@@ -295,13 +294,27 @@ export async function openLocalSessionCapabilities(options: {
               expectRows: 1
             },
             {
-              sql: 'SELECT surface_id FROM session_surfaces WHERE tenant_id=? AND surface_id=? AND facts=?',
-              params: [action.tenantId, action.surfaceId, String(f.facts)],
+              sql: 'SELECT surface_id FROM session_surfaces WHERE tenant_id=? AND surface_id=? AND session_id=? AND audience=? AND source_input_seq IS ? AND actions=?',
+              params: [
+                action.tenantId,
+                action.surfaceId,
+                f.session_id!,
+                f.audience!,
+                f.source_input_seq ?? null,
+                f.actions!
+              ],
               expectRows: 1
             },
             {
-              sql: 'SELECT action_token FROM surface_action_executions WHERE tenant_id=? AND action_token=? AND fingerprint=?',
-              params: [action.tenantId, token, String(i.fingerprint)],
+              sql: 'SELECT action_token FROM surface_action_executions WHERE tenant_id=? AND action_token=? AND session_id=? AND surface_id=? AND action_key=? AND draft_params=?',
+              params: [
+                action.tenantId,
+                token,
+                i.session_id!,
+                i.surface_id!,
+                i.action_key!,
+                i.draft_params!
+              ],
               expectRows: 1
             }
           ],
@@ -370,7 +383,7 @@ export async function openLocalSessionCapabilities(options: {
     artifacts: new SessionArtifacts(
       resources,
       { describe: (input) => receiptAuthority.describe(input) },
-      new SqliteOfficeCallEvidenceSource(db)
+      new SqlOfficeCallEvidenceSource(sqliteEngine(db))
     ),
     async recover() {
       await pump.pump();

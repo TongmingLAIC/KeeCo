@@ -1,8 +1,6 @@
-.admin-console-nav {
-  display: flex;
-  padding: 10px 10px 14px;
+.console-menu-link.is-current {
+  font-weight: var(--keeco-weight-medium);
 }
-
-.admin-console-sider-collapsed .admin-console-nav {
-  padding-inline: 10px;
+.console-frame .console-menu-scroll .keeco-app-glyph.is-current {
+  color: var(--keeco-color-primary);
 }

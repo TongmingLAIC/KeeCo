@@ -228,16 +228,11 @@ describe.skipIf(!url)('highlight incident safety (disposable PostgreSQL)', () =>
   it('late receipts remain recorded without charging waived calls or releasing holds twice', async () => {
     const s = await seed('uncertain');
     await refund([s.entry]);
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      const service = new MonthlyBudgetService(pool);
-      await service.settleInTransaction(client, tenant, s.r, { tokens: 200n, cost: '20' });
-      await service.settleInTransaction(client, tenant, s.r, { tokens: 200n, cost: '20' });
-      await client.query('COMMIT');
-    } finally {
-      client.release();
-    }
+    const service = new MonthlyBudgetService(pool);
+    await service.ledger.transaction(tenant, async (tx) => {
+      await service.settleInTransaction(tx, tenant, s.r, { tokens: 200n, cost: '20' });
+      await service.settleInTransaction(tx, tenant, s.r, { tokens: 200n, cost: '20' });
+    });
     expect(
       (await pool.query('SELECT used_cost,reserved_cost FROM monthly_quotas')).rows[0]
     ).toEqual({ used_cost: '12', reserved_cost: '0' });

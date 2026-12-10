@@ -6,14 +6,14 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
-import { SqliteInstalledMcpStore } from '@keeco/protocol-mcp';
+import { openSqliteInstalledMcpStore } from '@keeco/protocol-mcp';
 import { newEntityId } from '@keeco/ids';
 import { MCP_SCHEMA, PLUGIN_SCHEMA } from '@keeco/imports';
 import {
-  SqliteAgentPlatformStore,
   WorkflowAuthoringService,
   WorkflowDebugService,
-  WorkflowLifecycleService
+  WorkflowLifecycleService,
+  openSqliteAgentPlatformStore
 } from '@keeco/plugins/agents';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import {
@@ -111,7 +111,7 @@ it.each(['streamable-http', 'stdio'] as const)(
               url: url.replace(/\/enable$/, ''),
               headers
             });
-            const store = await SqliteInstalledMcpStore.open(host!.runtime.context.sqliteDatabase);
+            const store = await openSqliteInstalledMcpStore(host!.runtime.context.sqliteDatabase);
             const bindingFailures = await store.transact(
               String(inspection.json().installation.tenantId),
               (state) => state.bindings.map(({ state, failure }) => ({ state, failure }))
@@ -204,7 +204,7 @@ it.each(['streamable-http', 'stdio'] as const)(
         (tool: { installationHandle: string }) => tool.installationHandle === other.id
       );
       expect(plugin.installationHandle).toBe(installed.id);
-      const platform = await SqliteAgentPlatformStore.open(host.runtime.context.sqliteDatabase);
+      const platform = await openSqliteAgentPlatformStore(host.runtime.context.sqliteDatabase);
       const authoring = new WorkflowAuthoringService(platform),
         debug = new WorkflowDebugService(platform),
         lifecycle = new WorkflowLifecycleService(platform);

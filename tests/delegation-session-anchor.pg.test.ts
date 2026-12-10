@@ -2,7 +2,7 @@ import { dropTestSchema } from './helpers/bounded-test-database.js';
 /**
  * R39 (EC-06b cloud target anchor — real PostgreSQL facts).
  *
- * Same contract as R38, resolved against the REAL `PgSessionStore` on a
+ * Same contract as R38, resolved against the REAL `SqlSessionStore` on a
  * throwaway schema: the tenant wall is the store's own `WHERE tenant_id=`
  * (a session id from another tenant is simply not visible, so the anchor is
  * null), and the owner/lifecycle mapping is the real row vocabulary
@@ -20,7 +20,11 @@ import type { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
-import { PgSessionStore, resolveDelegationSessionAnchor } from '@keeco/session';
+import {
+  resolveDelegationSessionAnchor,
+  pgSessionStore,
+  type SqlSessionStore
+} from '@keeco/session';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -28,7 +32,7 @@ const describePg = existsSync(configPath) ? describe : describe.skip;
 describePg('resolveDelegationSessionAnchor (PostgreSQL)', () => {
   const schema = `delegation_anchor_${randomBytes(8).toString('hex')}`;
   let pool: Pool;
-  let store: PgSessionStore;
+  let store: SqlSessionStore;
 
   const create = async (input: {
     tenantId: string;
@@ -55,7 +59,7 @@ describePg('resolveDelegationSessionAnchor (PostgreSQL)', () => {
     if (!config.database) throw new Error('Missing test database');
     pool = createPool({ ...config.database, schema }, () => {});
     await migrate(pool, resolve('migrations'), schema);
-    store = new PgSessionStore(pool);
+    store = pgSessionStore(pool);
 
     await create({
       tenantId: 'tenant-a',

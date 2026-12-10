@@ -19,20 +19,20 @@ import type { ArtifactService } from '@keeco/artifacts';
 import type { AgentPublicationSource } from '../modules/agents/publication.js';
 import { FeishuCalendarSource } from '../modules/feishu/calendar-source.js';
 import type { Pool } from 'pg';
+import { postgresCommitFence, postgresEngine } from '@keeco/storage';
 import {
   ExternalPublicationService,
-  SqliteExternalPublicationStore,
-  PgExternalPublicationStore,
-  type ExternalPublicationStore,
+  ExternalPublicationStore,
+  openSqliteExternalPublicationStore,
   type ExternalContentScanner,
   type ExternalPublicationOptions,
   AppStoreError,
   AppStoreManagementService,
   sameOwner,
-  PgAppStoreCatalog,
-  PgAppStoreInstallations,
-  SqliteAppStoreCatalog,
-  SqliteAppStoreInstallations,
+  SqlAppStoreCatalog,
+  SqlAppStoreInstallations,
+  openSqliteAppStoreCatalog,
+  openSqliteAppStoreInstallations,
   type AppStoreCatalog,
   type AppStoreInstallations,
   type AppStoreManagementAdapters
@@ -91,17 +91,22 @@ export function pluginResourceRegistration(
       async apply(ctx) {
         const catalog =
           'sqlite' in options
-            ? await SqliteAppStoreCatalog.open(ctx.sqliteDatabase)
-            : new PgAppStoreCatalog(options.pool);
+            ? await openSqliteAppStoreCatalog(ctx.sqliteDatabase)
+            : new SqlAppStoreCatalog(postgresEngine(options.pool));
         const installations =
           'sqlite' in options
-            ? await SqliteAppStoreInstallations.open(ctx.sqliteDatabase)
-            : new PgAppStoreInstallations(options.pool);
+            ? await openSqliteAppStoreInstallations(ctx.sqliteDatabase)
+            : new SqlAppStoreInstallations(postgresEngine(options.pool), {
+                fence: postgresCommitFence(options.pool)
+              });
         const feishuSource = new FeishuCalendarSource(catalog);
         const externalStore =
           'sqlite' in options
-            ? await SqliteExternalPublicationStore.open(ctx.sqliteDatabase)
-            : new PgExternalPublicationStore(options.pool);
+            ? await openSqliteExternalPublicationStore(ctx.sqliteDatabase)
+            : new ExternalPublicationStore(
+                postgresEngine(options.pool),
+                postgresCommitFence(options.pool)
+              );
         let externalPublication: ExternalPublicationService | undefined;
         let skillHost: SkillInstallationHost | undefined;
         let agentHost: AgentInstallationHost | undefined;

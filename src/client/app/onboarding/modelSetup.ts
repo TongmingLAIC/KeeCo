@@ -7,6 +7,7 @@ import { apiCommand } from '@keeco/shared/api/client';
 import type { DiscoveredProviderModel } from '@keeco/shared/api/types';
 import { isChatModelCandidate, type LanguageProtocol } from '@keeco/contracts/language-protocol';
 import type { SetupProvider } from '@keeco/contracts/omniroute/setup-providers';
+import { requiresManualModelRegistration } from '@keeco/contracts/omniroute/model-service-setup';
 import { providerCatalogModel } from '@keeco/contracts/provider-catalog-model';
 import {
   recommendedModelConfig,
@@ -67,6 +68,11 @@ export async function saveModelSetup(
     if (!isCurrent()) throw new Error('setup_context_changed');
   };
   checkCurrent();
+  if (
+    requiresManualModelRegistration(values.baseUrl, values.protocol) &&
+    !values.upstreamModelId?.trim()
+  )
+    throw new SetupConnectionError(interfaceCopy('请填写模型 ID'));
   onStage('保存连接…');
   const providerId = await saveModelSetupConnection(values, progress);
   checkCurrent();
@@ -89,7 +95,7 @@ export async function saveModelSetup(
       if (!preset)
         throw new SetupConnectionError(interfaceCopy('无法读取模型列表，请输入模型名称后重试。'));
     }
-    if (!candidates.length && preset) candidates = [preset.suggestedModel];
+    if (!candidates.length && preset?.suggestedModel) candidates = [preset.suggestedModel];
     if (!candidates.length)
       throw new SetupConnectionError(interfaceCopy('未找到对话模型，请输入模型名称后重试。'));
   }

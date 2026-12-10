@@ -8,7 +8,7 @@ import { Context } from '@keeco/cordis';
 import { MonitorService } from '@keeco/monitor';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
-import { PgSessionStore } from '@keeco/session';
+import { pgSessionStore } from '@keeco/session';
 import { CollaborationCompat } from './helpers/retired-api/collaboration-compat.js';
 import { registerCollaborationRoutes } from './helpers/retired-api/collaborations.js';
 import { registerCollaborationLegacyRoutes } from './helpers/retired-api/collaboration-legacy.js';
@@ -112,7 +112,7 @@ async function fixture(
     VALUES('orphan',$1,'main',513,'text','human','owner','orphan-private',now())`,
     [handle]
   );
-  const compat = new CollaborationCompat({ pool, store: new PgSessionStore(pool) });
+  const compat = new CollaborationCompat({ pool, store: pgSessionStore(pool) });
   const app = Fastify();
   app.addHook('onRequest', async (request) => {
     const reader = request.headers['x-test-reader'];

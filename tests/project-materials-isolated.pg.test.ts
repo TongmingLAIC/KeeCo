@@ -6,9 +6,9 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgDocumentStore, documentDigest, type DocumentActor } from '@keeco/document';
-import { projectContextSnapshot, searchProjectSessions } from '@keeco/session';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { SqlDocumentStore, documentDigest, type DocumentActor } from '@keeco/document';
+import { pgProjectMaterials, pgProjects, projectContextSnapshot } from '@keeco/session';
 import { createProjectToolsAccess } from '@keeco/execution-plane';
 import { buildApp } from '../apps/api/src/app.js';
 
@@ -93,8 +93,8 @@ describePg('project materials pinning, context index and cross-session search', 
       const currentSession = await startSession('当前会话');
       const historySession = await startSession('历史调研');
 
-      const documents = new PgDocumentStore(
-        pool,
+      const documents = new SqlDocumentStore(
+        postgresEngine(pool),
         createDocumentContentStore({ directory, s3: null })
       );
       const documentId = 'material-document-1';
@@ -180,7 +180,7 @@ describePg('project materials pinning, context index and cross-session search', 
       expect((await pool.query('SELECT id FROM project_materials')).rowCount).toBe(1);
 
       // The context snapshot carries the bounded index, not document bodies.
-      const snapshot = await projectContextSnapshot(pool, owner.actor, currentSession);
+      const snapshot = await projectContextSnapshot(pgProjects(pool), owner.actor, currentSession);
       expect(snapshot).toMatchObject({
         format: 'keeco.project-context.v1',
         projectId: project.id,
@@ -199,8 +199,12 @@ describePg('project materials pinning, context index and cross-session search', 
       });
       expect(JSON.stringify(snapshot)).not.toContain('第一版内容');
       // Other principals and unlinked sessions resolve null — no shared leakage.
-      expect(await projectContextSnapshot(pool, other.actor, currentSession)).toBeNull();
-      expect(await projectContextSnapshot(pool, owner.actor, 'unlinked-session')).toBeNull();
+      expect(
+        await projectContextSnapshot(pgProjects(pool), other.actor, currentSession)
+      ).toBeNull();
+      expect(
+        await projectContextSnapshot(pgProjects(pool), owner.actor, 'unlinked-session')
+      ).toBeNull();
 
       // Revising the document leaves the pin at v1 and reports the drift.
       await commit(v2, 'rev-2');
@@ -216,7 +220,7 @@ describePg('project materials pinning, context index and cross-session search', 
         currentVersion: 2
       });
       expect(
-        (await projectContextSnapshot(pool, owner.actor, currentSession))!.materials[0]
+        (await projectContextSnapshot(pgProjects(pool), owner.actor, currentSession))!.materials[0]
       ).toMatchObject({ pinnedVersion: 1, source: 'revised' });
 
       // The tool reads the PINNED version and rechecks everything per call.
@@ -263,7 +267,12 @@ describePg('project materials pinning, context index and cross-session search', 
           JSON.stringify({ detail: '私密备注：固定版本。' })
         ]
       );
-      const search = await searchProjectSessions(pool, owner.actor, currentSession, '50% 完成', 10);
+      const search = await pgProjectMaterials(pool).searchSessions(
+        owner.actor,
+        currentSession,
+        '50% 完成',
+        10
+      );
       expect(search).toMatchObject({ project: { id: project.id } });
       if (!search || 'unavailable' in search) throw new Error('Expected project search results');
       expect(search!.hits).toHaveLength(1);
@@ -274,10 +283,10 @@ describePg('project materials pinning, context index and cross-session search', 
       });
       expect(search!.hits[0]!.excerpt).toContain('固定版本');
       await expect(
-        searchProjectSessions(pool, other.actor, currentSession, '固定版本')
+        pgProjectMaterials(pool).searchSessions(other.actor, currentSession, '固定版本')
       ).resolves.toBeNull();
       await expect(
-        searchProjectSessions(pool, owner.actor, 'unlinked-session', '固定版本')
+        pgProjectMaterials(pool).searchSessions(owner.actor, 'unlinked-session', '固定版本')
       ).resolves.toBeNull();
 
       // Removing is idempotent and revokes both index and tool access.
@@ -297,9 +306,9 @@ describePg('project materials pinning, context index and cross-session search', 
           })
         ).json().materials[0]
       ).toMatchObject({ id: material.id, lifecycle: 'removed' });
-      expect((await projectContextSnapshot(pool, owner.actor, currentSession))!.materials).toEqual(
-        []
-      );
+      expect(
+        (await projectContextSnapshot(pgProjects(pool), owner.actor, currentSession))!.materials
+      ).toEqual([]);
       await expect(
         tools.readMaterial({
           actor: owner.actor,

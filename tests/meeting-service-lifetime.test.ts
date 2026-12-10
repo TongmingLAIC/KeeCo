@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { afterEach, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteRunStore } from '@keeco/agent-runtime';
-import { SqliteSessionStore, SqliteRunBindingPort } from '@keeco/session';
+import { openSqliteSessionStore } from '@keeco/session';
 import { newEntityId } from '@keeco/ids';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { createSqliteMeetingStore } from '../packages/plugins/src/modules/meeting/sqlite.js';
@@ -24,8 +24,7 @@ it.each(['get', 'catalog', 'overview', 'notices', 'context'] as const)(
     cleanup.push(() => db.close());
     const actor = await ensureTestLocalOwner(db);
     await SqliteRunStore.open(db);
-    const sessions = new SqliteSessionStore(db, new SqliteRunBindingPort(db));
-    await sessions.initialize();
+    const sessions = await openSqliteSessionStore(db);
     const session = await sessions.createSession({
       sessionId: newEntityId(),
       tenantId: actor.tenantId,

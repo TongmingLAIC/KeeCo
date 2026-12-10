@@ -4,12 +4,11 @@ import { tmpdir } from 'node:os';
 import { afterEach, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
-import { UsageMeter, MonthlyQuotaReconciler } from '@keeco/usage';
+import { UsageMeter, MonthlyQuotaReconciler, SqlMonthlyReconciliation } from '@keeco/usage';
 import { parseDashScopeMessage } from '@keeco/asr';
 import { seedLegacyLocalAccount } from './helpers/local-owner.js';
-import { SqliteBudgetStorage } from '../apps/api/src/storage/budget-store-sqlite.js';
-import { SqliteUsageStore } from '../apps/api/src/storage/usage-store-sqlite.js';
-import { SqliteMonthlyReconciliation } from '../apps/api/src/storage/reconciliation-store-sqlite.js';
+import { openSqliteMonthlyBudget } from '../apps/api/src/storage/budget-store-sqlite.js';
+import { openSqliteUsageStore } from '../apps/api/src/storage/usage-store-sqlite.js';
 import { SpeechUsage } from '../apps/api/src/speech-usage.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -30,19 +29,17 @@ async function world() {
   ).rows[0]!;
   const tenantId = String(member.tenant_id),
     userId = String(member.user_id);
-  const budget = await SqliteBudgetStorage.open(db);
-  const ledger = await SqliteUsageStore.open(db, budget);
-  const reconciliation = new SqliteMonthlyReconciliation(budget);
-  await budget.transaction(tenantId, async (tx) => {
-    tx.save('tenant', tenantId, {
-      tenant_id: tenantId,
-      billing_cycle_day: 1,
-      monthly_token_limit: '1',
-      monthly_cost_limit: '10',
-      member_monthly_token_limit: '1',
-      member_monthly_cost_limit: '8'
-    });
-  });
+  const budget = await openSqliteMonthlyBudget(db);
+  const ledger = await openSqliteUsageStore(db, budget);
+  const reconciliation = new SqlMonthlyReconciliation(budget.storage.engine);
+  const now = new Date().toISOString();
+  await db.query(
+    `INSERT INTO tenant_quotas(tenant_id,max_users,max_instances,max_running_instances,billing_cycle_day,
+      monthly_token_limit,monthly_cost_limit_cents,monthly_cost_limit,member_monthly_token_limit,
+      member_monthly_cost_limit_cents,member_monthly_cost_limit,created_at,updated_at)
+     VALUES (?,0,0,0,1,1,1000,'10.000000000000',1,800,'8.000000000000',?,?)`,
+    [tenantId, now, now]
+  );
   const event = {
     id: newEntityId(),
     requestId: newEntityId(),

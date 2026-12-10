@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { App, Drawer, Modal } from './Overlays';
 import { Button } from './Controls';
 import { useNativeBackIntentController } from '../../shared/hooks/useNativeBackIntent';
+import { MOBILE_FORM_QUERY } from '../../shared/hooks/useMobileForm';
 
 describe('shared overlay behavior', () => {
   it('closes only the focused drawer and honors keyboard and content guards', async () => {
@@ -795,5 +796,37 @@ describe('shared imperative confirmation promise authority', () => {
     });
     expect(screen.getByLabelText('decision').textContent).toBe('confirmed');
     await awaitClosed('共享确认');
+  });
+  it('is a bottom sheet below the mobile breakpoint and a full page for a long form', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === MOBILE_FORM_QUERY,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn()
+    }));
+    const fields = (count: number) =>
+      Array.from({ length: count }, (_, index) => <div className="ant-form-item" key={index} />);
+    const { rerender } = render(
+      <Modal open title="重命名" onCancel={vi.fn()}>
+        {fields(2)}
+      </Modal>
+    );
+    const dialog = await screen.findByRole('dialog', { name: '重命名' });
+    expect(dialog.classList.contains('keeco-overlay-sheet')).toBe(true);
+    rerender(
+      <Modal open title="重命名" onCancel={vi.fn()}>
+        {fields(7)}
+      </Modal>
+    );
+    await waitFor(() => expect(dialog.classList.contains('keeco-overlay-form')).toBe(true));
+    expect(dialog.classList.contains('keeco-overlay-sheet')).toBe(false);
+    render(
+      <Modal open title="备注" onCancel={vi.fn()}>
+        <textarea />
+      </Modal>
+    );
+    const multiline = await screen.findByRole('dialog', { name: '备注' });
+    await waitFor(() => expect(multiline.classList.contains('keeco-overlay-form')).toBe(true));
+    vi.unstubAllGlobals();
   });
 });

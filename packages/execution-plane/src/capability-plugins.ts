@@ -23,8 +23,9 @@ export function builtinCapabilityProvider(
   if (id.startsWith('files.')) return builtin('@keeco/files', '文件与目录');
   if (id.startsWith('knowledge.')) return builtin('@keeco/knowledge', '知识库');
   if (id.startsWith('organization.')) return builtin('@keeco/identity-directory', '通讯录');
-  if (/^project\.(files|process|shell)\./.test(id))
+  if (/^project\.(files|process)\./.test(id))
     return builtin('@keeco/project-workspace', '项目文件与执行环境');
+  if (id.startsWith('shell.')) return builtin('@keeco/shell', '命令执行');
   if (id.startsWith('project.')) return builtin('@keeco/plugins/projects', '项目管理');
   if (localizedAssetField(tool.display, 'provider') === '会话管理')
     return builtin('@keeco/session-management', '会话管理');

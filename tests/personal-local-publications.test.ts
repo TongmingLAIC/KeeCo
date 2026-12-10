@@ -3,17 +3,19 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { SqliteDatabase } from '@keeco/storage/local';
-import { ArtifactService, InMemoryBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
+import { resolvePersonalDataRoot, SqliteDatabase } from '@keeco/storage/local';
+import { ArtifactService, InMemoryBlobStore, openSqliteArtifactMetaStore } from '@keeco/artifacts';
+import { SqliteRunStore } from '@keeco/agent-runtime';
 import {
   compositionArtifactVerifier,
   cordisHost,
   executionCompositionScope,
   lockProfile,
+  openSqliteCompositionPublicationStore,
   resolveProfile,
-  SqliteCompositionPublicationStore,
   type CompositionOwnerClaim,
-  type LockedProfile
+  type LockedProfile,
+  type SqlCompositionPublicationStore
 } from '@keeco/plugins';
 
 /**
@@ -52,8 +54,8 @@ describe('sqlite composition publication store', () => {
   let directory: string;
   let database: SqliteDatabase;
   let artifacts: ArtifactService;
-  let store: SqliteCompositionPublicationStore;
-  let other: SqliteCompositionPublicationStore;
+  let store: SqlCompositionPublicationStore;
+  let other: SqlCompositionPublicationStore;
   let revision: LockedProfile;
   const scope = executionCompositionScope('tenant-local', 'workspace');
   const verifierOf = () => compositionArtifactVerifier(artifacts);
@@ -86,13 +88,11 @@ describe('sqlite composition publication store', () => {
 
   it('saves idempotently, claims with fences, publishes as a generation CAS', async () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-local-pub-'));
-    database = await SqliteDatabase.open(join(directory, 'data', 'keeco.sqlite3'));
-    const meta = new SqliteArtifactMetaStore(database);
-    await meta.initialize();
+    database = await SqliteDatabase.open(resolvePersonalDataRoot(directory).databaseFile);
+    const meta = await openSqliteArtifactMetaStore(database);
     artifacts = new ArtifactService(meta, new InMemoryBlobStore());
-    store = new SqliteCompositionPublicationStore(database);
-    other = new SqliteCompositionPublicationStore(database);
-    await store.initialize();
+    store = await openSqliteCompositionPublicationStore(database);
+    other = await openSqliteCompositionPublicationStore(database);
 
     const artifact = await stage(artifacts, scope, 'version-one');
     revision = await lockedRevision('1.0.0', artifact);
@@ -123,6 +123,8 @@ describe('sqlite composition publication store', () => {
     expect(apiOwner.role).toBe('api');
     expect(apiOwner.fence).toBe(1);
     expect(await store.ready(apiOwner, new Date())).toBe(true);
+    // Leases are judged by the database clock, never the caller's.
+    expect(await store.isReady(apiOwner, new Date('2099-01-01T00:00:00.000Z'))).toBe(true);
     // The owner role is immutable across fences and re-claims.
     await expect(
       store.claim(scope, revision.publicationId, 'owner-api', new Date(), 60_000, 'worker')
@@ -149,7 +151,7 @@ describe('sqlite composition publication store', () => {
     expect((await other.head(scope)).generation).toBe(1);
   });
 
-  it('holds an active worker until runs are known unbound or a replacement worker lives', async () => {
+  it('holds an active worker while bound Runs have no live replacement worker', async () => {
     // A publication of its own: the previous case leaves its owners active on
     // `revision`, and a live worker on the SAME publication legitimately IS a
     // replacement — the "no replacement" half of this case must not inherit it.
@@ -158,12 +160,21 @@ describe('sqlite composition publication store', () => {
       await stage(artifacts, scope, 'version-one-one')
     );
     await store.save(isolated);
+    await SqliteRunStore.open(database);
+    const now = new Date().toISOString();
+    await database.query(
+      `INSERT INTO agent_runs (id, tenant_id, workspace_id, authority, idempotency_key,
+         idempotency_digest, status, input, budget, usage, lease_generation, barrier, driver_state,
+         composition_publication_id, composition_generation, composition_scope, created_at, updated_at)
+       VALUES ('bound-run', 'tenant-local', 'workspace', 'test', 'bound', 'bound', 'running',
+         '{}', '{}', '{}', 0, '{}', '{}', ?, 1, ?, ?, ?)`,
+      [isolated.publicationId, scope, now, now]
+    );
     const claimWorker = (ownerId: string): Promise<CompositionOwnerClaim> =>
       store.claim(scope, isolated.publicationId, ownerId, new Date(), 60_000, 'worker');
 
     const worker1 = await claimWorker('owner-worker-1');
     expect(await store.ready(worker1, new Date())).toBe(true);
-    // Conservative default (no run knowledge): refuse without a replacement.
     expect(await store.beginRelease(worker1, new Date())).toBe(false);
 
     const worker2 = await claimWorker('owner-worker-2');
@@ -172,13 +183,13 @@ describe('sqlite composition publication store', () => {
     expect(await store.beginRelease(worker1, new Date())).toBe(true);
     expect(await store.released(worker1, new Date())).toBe(true);
 
-    // With run knowledge reporting none bound, release needs no replacement.
-    const withRuns = new SqliteCompositionPublicationStore(database, {
-      hasActiveBoundRuns: async () => false
-    });
+    await database.query(`UPDATE agent_runs SET status = 'completed' WHERE id = 'bound-run'`);
     const worker3 = await claimWorker('owner-worker-3');
-    expect(await withRuns.ready(worker3, new Date())).toBe(true);
-    expect(await withRuns.beginRelease(worker3, new Date())).toBe(true);
-    expect(await withRuns.released(worker3, new Date())).toBe(true);
+    expect(await store.ready(worker3, new Date())).toBe(true);
+    expect(await store.beginRelease(worker2, new Date())).toBe(true);
+    expect(await store.released(worker2, new Date())).toBe(true);
+    // With no bound Run left, the last worker releases without a replacement.
+    expect(await store.beginRelease(worker3, new Date())).toBe(true);
+    expect(await store.released(worker3, new Date())).toBe(true);
   });
 });

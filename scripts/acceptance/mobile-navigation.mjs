@@ -125,7 +125,7 @@ try {
   assert.equal(await page.getByRole('dialog').count(), 0);
   await page.screenshot({ path: join(evidence, 'sidebar.png') });
   await page.getByRole('link', { name: '设置', exact: true }).click();
-  await page.locator('.mobile-settings-index').waitFor();
+  await page.locator('.settings-layout-index').waitFor();
   await page.screenshot({ path: join(evidence, 'settings.png') });
   report.checks.push('push sidebar opens settings through shared router');
   await page.goto(origin);

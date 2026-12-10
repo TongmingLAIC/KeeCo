@@ -9,11 +9,11 @@ import {
 } from '@keeco/execution-plane';
 import {
   SessionService,
-  SqliteSessionStore,
   SqliteSessionAdmission,
-  type SessionActorRef
+  type SessionActorRef,
+  openSqliteSessionStore
 } from '@keeco/session';
-import { SqliteRunBindingPort, SqliteAdmissionRunPort } from '@keeco/session/portable';
+import { SqliteAdmissionRunPort } from '@keeco/session/portable';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import { withAgentBindingUse } from '../packages/execution-plane/dist/agent-binding-use.js';
 import { newEntityId } from '@keeco/ids';
@@ -501,8 +501,7 @@ it.each(['valid', 'reservation', 'revoked'] as const)(
     const runs = await SqliteRunStore.open(f.db, {
       sessions: new PgMirroringSessionLedgerQueries(f.db)
     });
-    const sessions = new SqliteSessionStore(f.db, new SqliteRunBindingPort(f.db));
-    await sessions.initialize();
+    const sessions = await openSqliteSessionStore(f.db);
     const admission = new SqliteSessionAdmission(f.db, new SqliteAdmissionRunPort(f.db));
     const execution = createAgentRunSessionExecutionPort({
       runs: new AgentRunService({
@@ -579,7 +578,7 @@ it.each(['valid', 'reservation', 'revoked'] as const)(
       );
     } else {
       if (change === 'reservation')
-        await expect(child).rejects.toMatchObject({ code: 'sqlite_compare_and_swap_failed' });
+        await expect(child).rejects.toMatchObject({ code: 'engine_expectation_failed' });
       else
         await expect(child).resolves.toMatchObject({
           outcome: 'deferred',

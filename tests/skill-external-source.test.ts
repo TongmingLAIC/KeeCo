@@ -1,9 +1,10 @@
+import { postgresEngine } from '@keeco/storage';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import {
   SkillService,
-  SqliteSkillStore,
-  PgSkillStore,
+  openSqliteSkillStore,
+  SqlSkillStore,
   canonicalSkillManifest,
   sha256Digest,
   readInstructionDocument
@@ -16,7 +17,10 @@ it.each(['sqlite', 'pg'] as const)(
   async (kind) => {
     const w = await externalWorld(kind, false);
     try {
-      const open = async () => (w.db ? SqliteSkillStore.open(w.db) : new PgSkillStore(w.pool!));
+      const open = async () =>
+        w.db
+          ? openSqliteSkillStore(w.db)
+          : new SqlSkillStore(postgresEngine(w.pool!, { detached: true }));
       const store = await open();
       const skills = new SkillService(store);
       const skill = await skills.createSkill({

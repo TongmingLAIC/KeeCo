@@ -4,8 +4,8 @@ import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgAgentPlatformStore } from '@keeco/agent-platform';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { SqlAgentPlatformStore } from '@keeco/agent-platform';
 import { agentSourceContract, seedAgentSource } from './helpers/agent-source-evidence.js';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
@@ -29,10 +29,17 @@ describe.skipIf(!existsSync(configPath))('source evidence in isolated PostgreSQL
       await pool.end();
     }
   });
-  agentSourceContract(async () => new PgAgentPlatformStore(pool));
+  agentSourceContract(
+    async () =>
+      new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+        personalDataOwner: 'accountId'
+      })
+  );
 
   it('rejects a draft changed by a writer that did not maintain its source binding', async () => {
-    const store = new PgAgentPlatformStore(pool);
+    const store = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+      personalDataOwner: 'accountId'
+    });
     const { scope, agent } = await seedAgentSource(store);
     await pool.query(
       'UPDATE agent_drafts SET version=version+1 WHERE tenant_id=$1 AND agent_id=$2',
@@ -44,9 +51,13 @@ describe.skipIf(!existsSync(configPath))('source evidence in isolated PostgreSQL
   });
 
   it('preserves source history across readers and atomically rolls back failed updates', async () => {
-    const store = new PgAgentPlatformStore(pool);
+    const store = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+      personalDataOwner: 'accountId'
+    });
     const { scope, agent, author } = await seedAgentSource(store);
-    const reader = new PgAgentPlatformStore(readerPool);
+    const reader = new SqlAgentPlatformStore(postgresEngine(readerPool, { detached: true }), {
+      personalDataOwner: 'accountId'
+    });
     const original = (await reader.getDraft(scope.tenantId, agent.id))!;
     const originalAgent = await reader.getAgent(scope.tenantId, agent.id);
     expect(original.sourceEvidence?.creation).not.toBeNull();

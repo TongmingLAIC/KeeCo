@@ -4,9 +4,22 @@ import {
   type SessionMeeting
 } from '@keeco/contracts';
 
-/** The meeting owner stores the source fence; execution only checks its current facts. */
+/**
+ * The id space of `session_meetings.owner_id` on a host: accounts on the Web
+ * host, local owners on a personal host. The host states it; it is never
+ * inferred from the stored row.
+ */
+export type MeetingSubjectSpace = 'account' | 'owner';
+
+/**
+ * The meeting owner stores the source fence; execution only checks its current
+ * facts. A basis is accepted only in the host's id space: an owner host also
+ * accepts the account a meeting was rekeyed from, and a subject that cannot be
+ * resolved is refused.
+ */
 export async function authorizeMeetingResearch(
   query: (sql: string, values: (string | number)[]) => Promise<Record<string, unknown>[]>,
+  subjects: MeetingSubjectSpace,
   sessionId: string,
   inputSeq: number,
   taskMode: string | undefined
@@ -35,14 +48,18 @@ export async function authorizeMeetingResearch(
       sessionId
     ])
   )[0];
-  let subject = 'ownerId' in basis.data ? row['owner_id'] : row['account_id'];
-  if ('accountId' in basis.data && typeof row['owner_id'] === 'string') {
+  const stored = row['owner_id'];
+  if (typeof stored !== 'string') return false;
+  let subject: unknown;
+  if ('ownerId' in basis.data) subject = subjects === 'owner' ? stored : undefined;
+  else if (subjects === 'account') subject = stored;
+  else {
     // Local migration rekeys the meeting. The accepted input keeps its original scope.
     const mapped = await query(
       'SELECT account_id FROM host_owner_legacy_accounts WHERE owner_id=? AND account_id=?',
-      [row['owner_id'], basis.data.accountId]
+      [stored, basis.data.accountId]
     );
-    subject = mapped[0]?.account_id;
+    subject = mapped[0]?.['account_id'];
   }
   return (
     typeof subject === 'string' &&

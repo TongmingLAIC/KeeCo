@@ -1,12 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import {
   IdentityAuthorizationService,
-  InMemoryIdentityAuditLog,
-  InMemoryIdentityStore,
-  InMemoryRoleDirectoryStore,
-  InMemoryServiceAccountStore,
-  MemoryIdentityTransactor,
   ServiceAccountError,
   ServiceAccountService,
   createServiceAccountPlugin,
@@ -14,50 +9,48 @@ import {
   type IdentityAuthorizationDeps,
   type ServiceAccountWriteInput
 } from '@keeco/identity';
+import { openIdentityDirectory, type IdentityDirectory } from './helpers/identity-directory.js';
 
 /**
- * P01c C1 behavior: tenant service accounts over the memory authority —
- * api.manage gate, owner-joined writes, legacy cleanStrings/normalizeStatus
+ * Tenant service accounts over a throwaway SQLite identity directory:
+ * api.manage gate, owner-held writes, legacy cleanStrings/normalizeStatus
  * semantics, same-transaction audit with rollback, the transaction-handle
  * discipline at every write port, the machine read authority, and the
- * official Cordis lifecycle. PostgreSQL rehearsal lives in
- * tests/gateway-service-accounts-pg.test.ts (root-executed).
+ * Cordis lifecycle.
  */
 
 const FIXED_NOW = new Date('2026-09-19T00:00:00Z');
 const TENANT = 'tenant-a';
 
-interface Stack {
-  users: InMemoryIdentityStore;
-  directory: InMemoryRoleDirectoryStore;
-  transactor: MemoryIdentityTransactor;
-  audit: InMemoryIdentityAuditLog;
+interface Stack extends IdentityDirectory {
   accounts: ServiceAccountService;
-  store: InMemoryServiceAccountStore;
+  store: IdentityDirectory['serviceAccounts'];
 }
 
-function makeStack(depsOver: Partial<IdentityAuthorizationDeps> = {}): Stack {
-  const users = new InMemoryIdentityStore();
-  const directory = new InMemoryRoleDirectoryStore(users, () => FIXED_NOW);
-  const transactor = new MemoryIdentityTransactor();
-  const audit = new InMemoryIdentityAuditLog();
+const opened: IdentityDirectory[] = [];
+afterEach(async () => {
+  await Promise.all(opened.splice(0).map((directory) => directory.close()));
+});
+
+async function makeStack(depsOver: Partial<IdentityAuthorizationDeps> = {}): Promise<Stack> {
+  const h = await openIdentityDirectory({ now: () => FIXED_NOW });
+  opened.push(h);
   const service = new IdentityAuthorizationService({
-    users,
-    directory,
-    transactor,
-    audit,
+    users: h.users,
+    directory: h.directory,
+    transactor: h.transactor,
+    audit: h.audit,
     now: () => FIXED_NOW,
     ...depsOver
   });
-  const store = new InMemoryServiceAccountStore(users);
   const accounts = new ServiceAccountService({
-    store,
+    store: h.serviceAccounts,
     authorization: service,
-    transactor,
-    audit,
+    transactor: h.transactor,
+    audit: h.audit,
     now: () => FIXED_NOW
   });
-  return { users, directory, transactor, audit, accounts, store };
+  return Object.assign(h, { accounts, store: h.serviceAccounts });
 }
 
 const baseInput: ServiceAccountWriteInput = {
@@ -66,51 +59,17 @@ const baseInput: ServiceAccountWriteInput = {
 };
 
 async function makeWorld(depsOver: Partial<IdentityAuthorizationDeps> = {}): Promise<Stack> {
-  const stack = makeStack(depsOver);
-  const { users, directory } = stack;
-  directory.defineTenantStatus(TENANT, 'active');
-  directory.defineTenantStatus('tenant-b', 'active');
-  users.createUser({
-    id: 'manager',
-    tenantId: TENANT,
-    email: 'manager@example.com',
-    displayName: 'Manager',
-    roles: ['api_admin'],
-    passwordHash: 'test-hash'
-  });
-  users.createUser({
-    id: 'plain',
-    tenantId: TENANT,
-    email: 'plain@example.com',
-    displayName: 'Plain',
-    roles: ['member'],
-    passwordHash: 'test-hash'
-  });
-  users.createUser({
-    id: 'colleague',
-    tenantId: TENANT,
-    email: 'colleague@example.com',
-    displayName: 'Colleague',
-    roles: ['member'],
-    passwordHash: 'test-hash'
-  });
-  users.createUser({
+  const stack = await makeStack(depsOver);
+  await stack.seedUser({ id: 'manager', tenantId: TENANT, roles: ['api_admin'] });
+  await stack.seedUser({ id: 'plain', tenantId: TENANT, roles: ['member'] });
+  await stack.seedUser({ id: 'colleague', tenantId: TENANT, roles: ['member'] });
+  await stack.seedUser({
     id: 'suspended-owner',
     tenantId: TENANT,
-    email: 'suspended@example.com',
-    displayName: 'Suspended',
     roles: ['member'],
-    passwordHash: 'test-hash'
+    status: 'suspended'
   });
-  users.setUserStatus('suspended-owner', 'suspended', FIXED_NOW.toISOString());
-  users.createUser({
-    id: 'foreign-owner',
-    tenantId: 'tenant-b',
-    email: 'foreign@example.com',
-    displayName: 'Foreign',
-    roles: ['member'],
-    passwordHash: 'test-hash'
-  });
+  await stack.seedUser({ id: 'foreign-owner', tenantId: 'tenant-b', roles: ['member'] });
   return stack;
 }
 
@@ -136,8 +95,9 @@ describe('service account governance (C1)', () => {
       endpointScope: ['chat']
     });
     expect(created.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
-    expect(world.audit.entries).toHaveLength(1);
-    expect(world.audit.entries[0]).toMatchObject({
+    const entries = await world.auditEntries();
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
       tenantId: TENANT,
       actorUserId: 'manager',
       action: 'identity.service_accounts.create',
@@ -162,7 +122,7 @@ describe('service account governance (C1)', () => {
       (error: unknown) => error
     );
     expect(listed).toMatchObject({ kind: 'forbidden', code: 'api_manage_required' });
-    expect(world.audit.entries).toHaveLength(0);
+    expect(await world.auditEntries()).toHaveLength(0);
   });
 
   it('rejects blank names and unknown/suspended/cross-tenant owners with zero writes', async () => {
@@ -180,7 +140,7 @@ describe('service account governance (C1)', () => {
       expect(bad).toMatchObject({ kind: 'invalid', code: 'invalid_owner' });
     }
     expect(await world.store.list(TENANT)).toEqual([]);
-    expect(world.audit.entries).toHaveLength(0);
+    expect(await world.auditEntries()).toHaveLength(0);
   });
 
   it('updates accounts, revalidates the owner and reports unknown ids', async () => {
@@ -209,7 +169,7 @@ describe('service account governance (C1)', () => {
       (error: unknown) => error
     );
     expect(missing).toMatchObject({ kind: 'not_found', code: 'service_account_not_found' });
-    const actions = world.audit.entries.map((entry) => entry.action);
+    const actions = (await world.auditEntries()).map((entry) => entry.action);
     expect(actions).toEqual([
       'identity.service_accounts.create',
       'identity.service_accounts.update'
@@ -238,7 +198,7 @@ describe('service account governance (C1)', () => {
     });
     await expect(failing.create(manager, baseInput)).rejects.toThrow('audit sink down');
     expect(await world.store.list(TENANT)).toEqual([]);
-    expect(world.audit.entries).toHaveLength(0);
+    expect(await world.auditEntries()).toHaveLength(0);
   });
 
   it('rejects null, undefined and foreign transaction handles at every write port', async () => {
@@ -248,10 +208,10 @@ describe('service account governance (C1)', () => {
       const handle = tx as unknown as Parameters<typeof world.store.create>[1];
       await expect(
         world.store.create({ ...baseInput, ownerUserId: 'manager' }, handle)
-      ).rejects.toThrow('transaction handle required by InMemoryServiceAccountStore');
+      ).rejects.toThrow('transaction handle required by SqlServiceAccountStore');
       await expect(
         world.store.update('id0000000000', { ...baseInput, ownerUserId: 'manager' }, handle)
-      ).rejects.toThrow('transaction handle required by InMemoryServiceAccountStore');
+      ).rejects.toThrow('transaction handle required by SqlServiceAccountStore');
     }
     expect(await world.store.list(TENANT)).toEqual([]);
   });
@@ -287,15 +247,8 @@ describe('service account governance (C1)', () => {
 
   it('a dependency failure is unavailable, never a deny-then-write', async () => {
     // Null directory wiring: the permission authority cannot answer.
-    const world = makeStack({ directory: null });
-    await world.users.createUser({
-      id: 'manager',
-      tenantId: TENANT,
-      email: 'manager@example.com',
-      displayName: 'Manager',
-      roles: ['api_admin'],
-      passwordHash: 'test-hash'
-    });
+    const world = await makeStack({ directory: null });
+    await world.seedUser({ id: 'manager', tenantId: TENANT, roles: ['api_admin'] });
     const unavailable = await world.accounts.create(manager, baseInput).then(
       () => null,
       (error: unknown) => error
@@ -378,7 +331,7 @@ describe('service account §4 read port (round 2)', () => {
     });
     expect(reread?.revision).toBe(3);
     // The update audit carries the revision it produced.
-    const updateAudit = world.audit.entries
+    const updateAudit = (await world.auditEntries())
       .filter((entry) => entry.action === 'identity.service_accounts.update')
       .at(-1);
     expect(updateAudit?.payload).toMatchObject({ revision: 3 });
@@ -397,7 +350,7 @@ describe('service account §4 read port (round 2)', () => {
     });
     expect(healthy?.owner).toEqual({ userId: 'colleague', status: 'active' });
 
-    world.users.setUserStatus('colleague', 'suspended', FIXED_NOW.toISOString());
+    await world.users.setUserStatus('colleague', 'suspended', FIXED_NOW.toISOString());
     const suspended = await world.accounts.authority.read({
       tenantId: TENANT,
       subjectId: created.id
@@ -405,7 +358,7 @@ describe('service account §4 read port (round 2)', () => {
     expect(suspended?.owner).toEqual({ userId: 'colleague', status: 'suspended' });
     expect(suspended?.status).toBe('active'); // the ACCOUNT is untouched
 
-    world.users.setUserStatus('colleague', 'archived', FIXED_NOW.toISOString());
+    await world.users.setUserStatus('colleague', 'archived', FIXED_NOW.toISOString());
     const archived = await world.accounts.authority.read({
       tenantId: TENANT,
       subjectId: created.id

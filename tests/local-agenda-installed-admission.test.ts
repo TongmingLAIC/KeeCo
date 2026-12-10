@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { createSqliteAgendaStore, type AgendaInvocation } from '@keeco/plugins/agenda';
+import { openSqliteAgendaStore, type AgendaInvocation } from '@keeco/plugins/agenda';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { localAgendaAuthority } from '../apps/api/src/local-agenda-authority.js';
 
@@ -41,7 +41,7 @@ it('admits only an explicitly bound installed sync and retains policy, invocatio
   try {
     const db = host.runtime.context.sqliteDatabase;
     const owner = (await host.owners.current())!;
-    const store = await createSqliteAgendaStore(db);
+    const store = await openSqliteAgendaStore(db);
     const sourceId = newEntityId(),
       legacyId = newEntityId();
     await store.saveSource(owner.ownerId, {

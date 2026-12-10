@@ -489,7 +489,7 @@
   padding-block: var(--keeco-space-3);
 }
 
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   :is(.plugin-record, .plugin-settings-record) .plugin-detail-header {
     padding-block: var(--keeco-space-2) var(--keeco-space-3);
   }

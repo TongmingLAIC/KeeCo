@@ -5,13 +5,13 @@ import { resolve } from 'node:path';
 import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
   DuplicateEmailError,
   IdentityService,
   InMemoryIdentityStore,
-  PgIdentityStore,
+  SqlIdentityStore,
   hashPassword,
   verifyPassword,
   verifyPasswordDetailed,
@@ -126,6 +126,6 @@ if (existsSync(databaseConfig)) {
       await cleanup();
       throw error;
     }
-    return { store: new PgIdentityStore(pool), pool, cleanup };
+    return { store: new SqlIdentityStore(postgresEngine(pool, { detached: true })), pool, cleanup };
   });
 }

@@ -2,17 +2,17 @@ import {
   AgentAuthoringService,
   ConstructionService,
   InMemoryAgentPlatformStore,
-  PgAgentPlatformStore,
   marshalConstructionSource,
   parseAgentSpec,
   unmarshalConstructionSource,
   type AgentPlatformStore,
   type AgentSpec,
   type ConstructionCoordinator,
-  type ConstructionSource
+  type ConstructionSource,
+  SqlAgentPlatformStore
 } from '@keeco/agent-platform';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -351,7 +351,11 @@ describePg('agent construction (PostgreSQL)', () => {
       }
     });
     await migrate(pool, resolve('migrations'), schema);
-    return makeHarness(new PgAgentPlatformStore(pool));
+    return makeHarness(
+      new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+        personalDataOwner: 'accountId'
+      })
+    );
   }
 
   contractSuite('pg', makePg);

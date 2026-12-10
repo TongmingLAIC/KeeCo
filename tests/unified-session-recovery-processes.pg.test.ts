@@ -20,10 +20,11 @@ import { createPool, migrate } from '@keeco/storage';
 import { SessionAdvance, SessionScheduler, type RunFacts } from '@keeco/execution-plane';
 import {
   PgSessionAdmission,
-  PgSessionStore,
   SessionService,
   type SessionActorRef,
-  type SessionExecutionPort
+  type SessionExecutionPort,
+  pgSessionStore,
+  type SqlSessionStore
 } from '@keeco/session';
 
 const configPath = resolve('.local/test-database.yaml');
@@ -116,7 +117,7 @@ class LedgerBackedPort implements SessionExecutionPort {
 }
 
 interface Instances {
-  store: PgSessionStore;
+  store: SqlSessionStore;
   admission: PgSessionAdmission;
   service: SessionService;
   scheduler: SessionScheduler;
@@ -124,7 +125,7 @@ interface Instances {
 
 /** Build a fresh object graph over the same durable schema ("a restart"). */
 function buildInstances(pool: Pool): Instances {
-  const store = new PgSessionStore(pool);
+  const store = pgSessionStore(pool);
   const admission = new PgSessionAdmission(pool);
   const service = new SessionService({ store, admission, execution: new LedgerBackedPort(pool) });
   const scheduler = new SessionScheduler({

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Alert, Button } from '@keeco/components/basic';
-import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { performMobileDeviceAction } from '@keeco/shared/api/mobileDevice';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 
 export function ConnectionBrowserButton({
   url,
@@ -17,7 +17,7 @@ export function ConnectionBrowserButton({
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => () => controller.current?.abort(), []);
-  if (!hasMobileNativeCarrier())
+  if (!hostCapability('deviceActions'))
     return (
       <Button type="primary" href={url} target="_blank" rel="noopener noreferrer" icon={icon}>
         {children}

@@ -1,17 +1,22 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { createPool, migrate } from '@keeco/storage';
+import { SqliteDatabase, createPool, migrate, postgresEngine } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
+  applyModelServicePolicy,
   CatalogError,
+  gatewaySecurityPolicySchema,
   InMemoryModelCatalogStore,
   ModelCatalogService,
-  PgModelCatalogStore,
+  SqlModelCatalogStore,
+  openSqliteModelCatalogStore,
   ProviderCredentialResolver,
   ProviderProbe,
   TenantScopeModelAccessPolicy,
@@ -21,9 +26,10 @@ import {
   type CatalogActor,
   type ModelCatalogStore
 } from '@keeco/model-gateway';
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
 /**
- * P03 contract suite. Runs against the in-memory store and, when
+ * P03 contract suite. Runs against the in-memory store, the SQLite store and, when
  * .local/test-database.yaml exists, the PostgreSQL store over all current migrations.
  * Plaintext key material must never appear in views, records, or error text —
  * the CANARY assertions enforce that end to end.
@@ -997,6 +1003,29 @@ function catalogContract(
 
 catalogContract('model catalog (in-memory)', async () => new InMemoryModelCatalogStore());
 
+const sqliteRoots: string[] = [];
+let sqliteCatalog: SqliteDatabase | undefined;
+afterAll(async () => {
+  await sqliteCatalog?.close();
+  await Promise.all(sqliteRoots.map((root) => rm(root, { recursive: true, force: true })));
+});
+catalogContract(
+  'model catalog (SQLite)',
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-model-catalog-contract-'));
+    sqliteRoots.push(root);
+    sqliteCatalog = await SqliteDatabase.open(join(root, 'catalog.db'));
+    await ensureTestLocalOwner(sqliteCatalog);
+    return openSqliteModelCatalogStore(sqliteCatalog, {
+      resolveOwnerId: async (tenantId, userId) => `${tenantId}:${userId}`
+    });
+  },
+  async () => {
+    await sqliteCatalog?.close();
+    sqliteCatalog = undefined;
+  }
+);
+
 const databaseConfig = resolve('.local/test-database.yaml');
 if (existsSync(databaseConfig)) {
   const schema = `model_catalog_${randomBytes(8).toString('hex')}`;
@@ -1050,7 +1079,9 @@ if (existsSync(databaseConfig)) {
           );
         }
       }
-      return new PgModelCatalogStore(db);
+      return new SqlModelCatalogStore(postgresEngine(db, { detached: true }), {
+        preferences: { owner: 'account' }
+      });
     },
     async () => {
       // Include dependent tables explicitly to keep cleanup inside this test schema.
@@ -1063,6 +1094,8 @@ if (existsSync(databaseConfig)) {
             'models',
             'model_routes',
             'model_grants',
+            'model_list_values',
+            'model_route_compliance_tags',
             'provider_protocol_checks',
             'provider_model_capabilities',
             'model_preferences',
@@ -1074,3 +1107,29 @@ if (existsSync(databaseConfig)) {
     }
   );
 }
+
+it('refuses a custom connection to the address of a service the organization disabled', async () => {
+  const tenantId = newEntityId();
+  const actor: CatalogActor = { ...ADMIN_T1, tenantId };
+  const h = harness(new InMemoryModelCatalogStore());
+  applyModelServicePolicy(
+    tenantId,
+    gatewaySecurityPolicySchema.parse({ disabledModelServices: ['Model/keeco/deepseek'] })
+  );
+  const custom = { providerKey: 'setup-custom', name: 'Custom', apiKey: CANARY };
+  await expect(
+    h.service.createProvider(actor, { ...custom, baseUrl: 'https://api.deepseek.com/v1' })
+  ).rejects.toMatchObject({ code: 'model_not_authorized', httpStatus: 403 });
+  const provider = await h.service.createProvider(actor, {
+    ...custom,
+    baseUrl: 'https://llm.internal.example/v1'
+  });
+  expect(provider.modelService).toBeNull();
+  await expect(
+    h.service.updateProvider(actor, provider.id, {
+      baseUrl: 'https://api.deepseek.com',
+      apiKey: CANARY
+    })
+  ).rejects.toMatchObject({ code: 'model_not_authorized', httpStatus: 403 });
+  applyModelServicePolicy(tenantId, gatewaySecurityPolicySchema.parse({}));
+});

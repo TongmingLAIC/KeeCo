@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
-import type { ObjectStore } from '@keeco/storage';
+import { postgresEngine, type ObjectStore } from '@keeco/storage';
 import {
-  PgTraceStore,
+  TraceStore,
   archiveDueTraces,
   decodeTraceArchive,
   type TraceListQuery
@@ -83,7 +83,7 @@ const LLM_UNAVAILABLE = {
 };
 
 export function registerTraceRoutes(app: FastifyInstance, options: TraceRouteOptions): void {
-  const store = new PgTraceStore(options.pool);
+  const store = new TraceStore(postgresEngine(options.pool, { detached: true }));
   const tenantTraces = {
     preHandler: async (request: FastifyRequest, reply: FastifyReply) => {
       const principal = request.sessionPrincipal;

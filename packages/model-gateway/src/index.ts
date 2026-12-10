@@ -21,13 +21,22 @@ export type {
   RouteStatus
 } from './catalog/types.js';
 export { modelCheckRequest, modelCheckResult } from './model-readiness.js';
+export { modelCheckRoute, type ModelCheckRouteContext } from './model-check-route.js';
+export * from './model-catalog-routes.js';
 export { CatalogError } from './catalog/types.js';
+export { ModelServiceOwner } from './model-service-owner.js';
+export {
+  applyModelServicePolicy,
+  syncModelServicePolicy,
+  readInstalledModelServicesFrom,
+  type InstalledModelServiceSource
+} from './model-service-policy.js';
 export type { ContextBudgetPolicy } from './context-budget.js';
 export { contextModelCapacityOf } from './context-budget.js';
 export { createAssemblyModelCapacity } from './assembly-capacity.js';
 export {
   ModelPublicationRevisionService,
-  PgModelPublicationRevisionStore,
+  SqlModelPublicationRevisionStore,
   modelPublicationRevisionOf,
   type ModelPublicationRevision,
   type ModelPublicationRevisionStore
@@ -40,8 +49,7 @@ export type {
   RoutePatch
 } from './catalog/port.js';
 export { InMemoryModelCatalogStore } from './catalog/memory.js';
-export { PgModelCatalogStore } from './catalog/pg.js';
-export { PgClaimPreferencePort, SqliteClaimPreferencePort } from './catalog/account-preferences.js';
+export { SqlClaimPreferencePort } from './catalog/account-preferences.js';
 export type { ClaimPreferenceFact, ClaimPreferencePort } from './catalog/account-preferences.js';
 export {
   LEGACY_IMPORT_CLI_USAGE,
@@ -138,7 +146,7 @@ export type {
 export { CURRENT_HASH_SCHEME, LEGACY_TOKEN_PREFIX, GatewayKeyError } from './access/types.js';
 export type { GatewayApiKeyPatch, GatewayApiKeyStore } from './access/port.js';
 export { InMemoryGatewayApiKeyStore } from './access/memory.js';
-export { PgGatewayApiKeyStore } from './access/pg.js';
+export { SqlGatewayApiKeyStore } from './access/sql.js';
 export {
   GatewayKeyService,
   hashGatewayToken,
@@ -188,11 +196,11 @@ export {
   InMemoryGovernedKeyStore
 } from './access/governed-memory.js';
 export {
-  PgGatewayKeyAuditWriter,
-  PgGatewayKeyTransactor,
-  PgGovernedKeyStore,
-  type PgGatewayKeyTx
-} from './access/governed-pg.js';
+  SqlGatewayKeyAuditWriter,
+  SqlGatewayKeyTransactor,
+  SqlGovernedKeyStore,
+  type SqlGatewayKeyTx
+} from './access/governed-sql.js';
 // P01c round 2: official-Cordis lifecycle hosts for the key services.
 export {
   GatewayKeyServiceHost,
@@ -212,6 +220,7 @@ export * from './operations.js';
 export * from './native-binding.js';
 export { createEmbeddingClient } from '@keeco/model-adapters';
 export type { ModelMediaReader, ModelOutputWriter } from './dispatch.js';
+export { readPublicProviderOutput } from './provider-transport.js';
 export type {
   NativeModelCall,
   NativeModelRequest,
@@ -233,13 +242,14 @@ export { resolveDefaultModelIdentifier } from './default-model.js';
 
 // Stage A local persistence: SQLite catalog and publication-revision
 // stores over the same neutral ports (interfaces.md §4).
+export * from './catalog/sql-store.js';
 export * from './catalog/sqlite.js';
 export * from './catalog/revisions-sqlite.js';
 export { createProviderUsageLookup } from './usage-reconciliation.js';
 export * from './catalog/source-types.js';
 export * from './catalog/descriptor.js';
 export * from './protocol-routing.js';
-export * from './catalog/protocol-graph-pg.js';
+export * from './catalog/protocol-graph.js';
 export * from './provider-transport.js';
 
 export { summarizeModelRequest } from './tracing.js';

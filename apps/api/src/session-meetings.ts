@@ -2,90 +2,64 @@ import { PluginUnavailableError } from './plugin-errors.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { MeetingActor, MeetingService } from '@keeco/plugins/meeting';
 import { DocumentError } from '@keeco/document';
-import {
-  meetingReadCursorSchema,
-  meetingSnapshot,
-  type MeetingActionSelection,
-  type MeetingCatalogQuery
-} from '@keeco/contracts';
+import type { MeetingActionSelection } from '@keeco/contracts';
+import { RouteError } from '@keeco/contracts/host-route';
+import { meetingRoutes, type MeetingRouteContext } from '@keeco/contracts/meeting-routes';
+import type { Host } from './host.js';
+import { mountHostRoutes } from './host-routes.js';
 
-const cursorOf = (query: unknown) => {
-  const parsed = meetingReadCursorSchema.safeParse(query);
-  if (!parsed.success) throw Object.assign(new Error('转写读取位置无效。'), { statusCode: 400 });
-  return parsed.data;
-};
-
-/** HTTP authentication stays in the host; each call resolves the current plugin. */
-export function mountSessionMeetings(
-  app: FastifyInstance,
-  resolve: () => MeetingService | undefined,
-  resolveActor: (request: FastifyRequest) => MeetingActor | null
+/** Authentication stays in the host; each call resolves the current plugin. */
+export function sessionMeetings(
+  host: Pick<Host, 'principal'>,
+  resolve: () => MeetingService | undefined
 ) {
+  const resolveActor = (request: FastifyRequest): MeetingActor | null => host.principal(request);
   const service = () => {
     const current = resolve();
     if (!current) throw new PluginUnavailableError('会议插件');
     return current;
   };
-  app.get<{ Querystring: MeetingCatalogQuery }>('/api/v1/meetings', async (request, reply) => {
-    reply.header('cache-control', 'private, no-store');
-    const actor = resolveActor(request);
-    if (!actor) throw Object.assign(new Error('需要有效账号。'), { statusCode: 401 });
-    return service().catalog(actor, request.query);
-  });
-  app.get<{ Querystring: { after?: string } }>(
-    '/api/v1/meeting-research',
-    async (request, reply) => {
-      reply.header('cache-control', 'private, no-store');
-      const actor = resolveActor(request);
-      if (!actor) throw Object.assign(new Error('需要有效账号。'), { statusCode: 401 });
-      return service().overview(actor, request.query.after);
-    }
-  );
-  app.get<{ Params: { sessionId: string }; Querystring: { history?: string } }>(
-    '/api/v1/sessions/:sessionId/meeting',
-    async (request) => {
-      const actor = resolveActor(request);
-      if (!actor) throw Object.assign(new Error('需要有效账号。'), { statusCode: 401 });
-      const cursor = cursorOf(request.query);
-      const history = request.query.history === '1';
-      const result = await service().get(actor, request.params.sessionId, history);
-      return meetingSnapshot(result, cursor, history);
-    }
-  );
-  app.post<{ Params: { sessionId: string } }>(
-    '/api/v1/sessions/:sessionId/meeting',
-    async (request) => {
-      let sameOrigin = false;
-      try {
-        sameOrigin =
-          Boolean(request.headers.origin) &&
-          new URL(request.headers.origin!).origin ===
-            new URL(`${request.protocol}://${request.host}`).origin;
-      } catch {
-        // Invalid origins cannot authorize a cookie-authenticated mutation.
-      }
-      if (!sameOrigin) throw Object.assign(new Error('需要有效应用来源。'), { statusCode: 403 });
-      const actor = resolveActor(request);
-      if (!actor) throw Object.assign(new Error('需要有效账号。'), { statusCode: 401 });
-      const cursor = cursorOf(request.query);
-      try {
-        return meetingSnapshot(
-          await service().command(actor, request.params.sessionId, request.body),
-          cursor
-        );
-      } catch (error) {
-        if (
-          error instanceof DocumentError &&
-          ['document_not_found', 'document_invalid'].includes(error.code)
-        )
-          throw Object.assign(new Error('录音附件不可用或无权访问。'), {
-            statusCode: error.code === 'document_invalid' ? 400 : 404
-          });
-        throw error;
-      }
-    }
-  );
   return {
+    mount(app: FastifyInstance) {
+      app.get<{ Querystring: { after?: string } }>(
+        '/api/v1/meeting-research',
+        async (request, reply) => {
+          reply.header('cache-control', 'private, no-store');
+          const actor = resolveActor(request);
+          if (!actor) throw Object.assign(new Error('需要有效账号。'), { statusCode: 401 });
+          return service().overview(actor, request.query.after);
+        }
+      );
+      mountHostRoutes(app, meetingRoutes, {
+        context(request): MeetingRouteContext {
+          const actor = resolveActor(request);
+          if (!actor) throw Object.assign(new Error('需要有效账号。'), { statusCode: 401 });
+          return {
+            catalog: (query) => service().catalog(actor, query),
+            get: (sessionId, history) => service().get(actor, sessionId, history),
+            async command(sessionId, command) {
+              try {
+                return await service().command(actor, sessionId, command);
+              } catch (error) {
+                if (
+                  error instanceof DocumentError &&
+                  ['document_not_found', 'document_invalid'].includes(error.code)
+                )
+                  throw Object.assign(new Error('录音附件不可用或无权访问。'), {
+                    statusCode: error.code === 'document_invalid' ? 400 : 404
+                  });
+                throw error;
+              }
+            }
+          };
+        },
+        invalid: () => new RouteError(400, 'INVALID_REQUEST', 'Invalid request'),
+        crossOrigin: () => new RouteError(403, 'INVALID_REQUEST', 'Invalid request'),
+        failure(error) {
+          throw error;
+        }
+      });
+    },
     withAction<T>(
       request: FastifyRequest,
       subjectId: string,
@@ -118,3 +92,5 @@ export function mountSessionMeetings(
     }
   };
 }
+
+export type SessionMeetings = ReturnType<typeof sessionMeetings>;
