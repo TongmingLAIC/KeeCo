@@ -1436,3 +1436,32 @@ it('jumps to an outline destination from the reading bar and marks the current e
   fireEvent.click(entries.find((entry) => entry.textContent?.startsWith('Chapter 2'))!);
   expect(onPageChange).toHaveBeenCalledWith(3);
 });
+
+it('scrolls the current chapter into view when the outline opens on a long document', async () => {
+  const reveal = vi.fn();
+  const original = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = reveal;
+  try {
+    render(
+      <OfficePdfReadingBar
+        page={12}
+        count={20}
+        outline={Array.from({ length: 20 }, (_, index) => ({
+          title: `Chapter ${index + 1}`,
+          page: index + 1,
+          level: 0
+        }))}
+        onPageChange={() => {}}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '目录' }));
+    const nav = await screen.findByRole('navigation', { name: 'PDF 目录' });
+    await waitFor(() => expect(reveal).toHaveBeenCalled());
+    const current = within(nav)
+      .getAllByRole('button')
+      .find((entry) => entry.getAttribute('aria-current') === 'page');
+    expect(reveal.mock.contexts[0]).toBe(current);
+  } finally {
+    Element.prototype.scrollIntoView = original;
+  }
+});
