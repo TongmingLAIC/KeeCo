@@ -43,7 +43,6 @@ import { SqlSessionHandoff } from '@keeco/session';
 import { registerCloudPeerSessions } from '../cloud-peer-sessions.js';
 import { registerConnectionsV1Routes } from '../connections-v1.js';
 import { feishuPermissionDirectory } from '../feishu-permission-directory.js';
-import { registerGenuiRoutes } from '../genui.js';
 import { registerIntentRouterRoutes } from '../intent-router.js';
 import { browserCapabilityIds, computerCapabilityIds } from '../interaction-compose.js';
 import { withOfficeHistoryEvidence } from '../local-office-history-evidence.js';
@@ -163,10 +162,7 @@ import {
 } from '../delegation-transport.js';
 import { gatewaySessionRequests } from '../management-session-traces.js';
 import { sessionRunPreviewVisibility } from '../session-events.js';
-import { registerSessionGoalRoutes } from '../session-goals.js';
 import { hydratePgSessionItems } from '../session-item-hydration.js';
-import { registerSessionMemberRoutes } from '../session-members.js';
-import { registerSessionSurfaceRoutes } from '../session-surfaces.js';
 import { createSessionService, sessionRouteOptions } from '../session-host.js';
 import { createAgentRunSessionExecutionPort, registerSessionRoutes } from '../sessions.js';
 import type { PublicRoutesScope } from './public-routes.js';
@@ -1628,14 +1624,12 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
         resolveActor: host.actor,
         hasOtherInteraction: d.creatorServices.hasOtherInteraction
       });
-    registerSessionGoalRoutes(app, {
+    const sessionGoalRoutes = {
       goals: d.sessionGoalContinuation,
       ...(d.quotaGuard.reservations ? { budgetReservations: d.quotaGuard.reservations } : {}),
       admission: unifiedSessionAdmission,
-      resolveActor: host.actor,
-      workspaceId: scope.workspaceId,
       kick: d.kickExecution
-    });
+    };
     if (d.skillsHost && skillsAdmin)
       d.product.skillUpgrades({
         host: d.skillsHost,
@@ -1643,14 +1637,11 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
         store: unifiedSessionStore
       });
     runtime.context.genui.interactions.bind({ questions: sessionDelegation });
-    registerSessionMemberRoutes(app, {
-      genui: runtime.context.genui,
+    const sessionMemberRoutes = {
       participants: sessionParticipants,
       fork: sessionFork,
-      delegation: sessionDelegation,
-      resolveActor: host.actor,
-      workspaceId: scope.workspaceId
-    });
+      delegation: sessionDelegation
+    };
     // US10 real ports: whitelisted surfaces + one-token actions, resource
     // relations and validation snapshots, delivery manifests. The resource
     // store triple-shares the 0167 tables; delivery needs the artifacts
@@ -1778,12 +1769,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
           }
         : {})
     };
-    registerGenuiRoutes(app, {
-      genui: runtime.context.genui,
-      workspaceId: scope.workspaceId,
-      resolveActor: host.actor
-    });
-    registerSessionSurfaceRoutes(app, {
+    const sessionSurfaceRoutes: Parameters<typeof d.product.sessionCapabilities>[0]['surfaces'] = {
       resources: sessionSurfaceResources,
       ...(d.officeHost
         ? {
@@ -1853,9 +1839,13 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
               return d.sessionDeliveryRecovery;
             })()
           }
-        : {}),
-      workspaceId: scope.workspaceId,
-      resolveActor: host.actor
+        : {})
+    };
+    d.product.sessionCapabilities({
+      genui: runtime.context.genui,
+      members: sessionMemberRoutes,
+      surfaces: sessionSurfaceRoutes,
+      goals: sessionGoalRoutes
     });
     // A confirmed Office version supersedes its predecessor in every
     // Session holding the document, without a legacy resource projection.
