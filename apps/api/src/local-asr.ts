@@ -2,7 +2,7 @@ import type { SpeechModelResources } from './speech-models.js';
 import { AsrError, type AsrService } from '@keeco/asr';
 import type { LocalOwnerSession } from '@keeco/identity';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { ASR_STREAM_PATH, ASR_STREAM_PROTOCOL, registerAsrStreamRoute } from './asr.js';
+import { ASR_STREAM_PATH, ASR_STREAM_PROTOCOL } from './asr.js';
 import { registerLocalWebsocket } from './local-websocket.js';
 import { readSessionToken } from './session-auth.js';
 import type { ProductDomains } from './shared-domains.js';
@@ -10,7 +10,7 @@ import type { ProductDomains } from './shared-domains.js';
 export async function mountLocalAsr(
   app: FastifyInstance,
   options: {
-    product: Pick<ProductDomains, 'asr'>;
+    product: Pick<ProductDomains, 'asr' | 'asrStream'>;
     service: () => AsrService | undefined;
     cookieName: string;
     models?: SpeechModelResources;
@@ -60,14 +60,15 @@ export async function mountLocalAsr(
     { service, resolveActor, models: options.models, personalOnly: true },
     within
   );
-  void within((routes) =>
-    registerAsrStreamRoute(routes, {
+  options.product.asrStream(
+    {
       service,
       resolveActor,
       models: options.models,
       ...(options.validateLegacyStream
         ? { validateLegacyStream: options.validateLegacyStream }
         : {})
-    })
+    },
+    within
   );
 }

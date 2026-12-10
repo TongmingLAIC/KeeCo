@@ -157,7 +157,7 @@ import { gatewaySessionRequests } from '../management-session-traces.js';
 import { sessionRunPreviewVisibility } from '../session-events.js';
 import { hydratePgSessionItems } from '../session-item-hydration.js';
 import { createSessionService, sessionRouteOptions } from '../session-host.js';
-import { createAgentRunSessionExecutionPort, registerSessionRoutes } from '../sessions.js';
+import { createAgentRunSessionExecutionPort } from '../sessions.js';
 import type { PublicRoutesScope } from './public-routes.js';
 
 /** @internal */
@@ -1013,7 +1013,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
       store: unifiedSessionStore,
       admission: unifiedSessionAdmission
     });
-    registerSessionRoutes(app, peerSessionRoutes);
+    d.product.sessions(peerSessionRoutes);
     d.product.runningAgents({
       service: RunningAgents.postgres(pool)
     });
