@@ -136,12 +136,14 @@ export async function scopedRepositoryPage(
   return { repositories, page, hasMore: false };
 }
 
-// A chosen path is only a lookup key. Confirm the platform ID before using
-// its credential so a deleted, renamed or transferred repository cannot inherit a grant.
+const hasControlCharacter = (value: string): boolean =>
+  [...value].some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127);
+
 function parseScopedRepositoryPath(path: string): { root: string; owner: string } | null {
   if (!path.startsWith('/repos/') || path.includes('#') || path.includes('\\')) return null;
   const queryIndex = path.indexOf('?');
   const pathname = queryIndex === -1 ? path : path.slice(0, queryIndex);
+  if (hasControlCharacter(pathname)) return null;
   const segments = pathname.slice(1).split('/');
   if (segments.length < 3 || segments[0] !== 'repos') return null;
   let owner = '';
@@ -154,7 +156,7 @@ function parseScopedRepositoryPath(path: string): { root: string; owner: string 
     } catch {
       return null;
     }
-    if (decoded.includes('\\')) return null;
+    if (decoded.includes('\\') || hasControlCharacter(decoded)) return null;
     if (i <= 2) {
       if (decoded === '.' || decoded === '..' || decoded.includes('/')) return null;
       if (i === 1) owner = decoded;
@@ -165,6 +167,8 @@ function parseScopedRepositoryPath(path: string): { root: string; owner: string 
   return { root: `/repos/${segments[1]}/${segments[2]}`, owner };
 }
 
+// A chosen path is only a lookup key. Confirm the platform ID before using
+// its credential so a deleted, renamed or transferred repository cannot inherit a grant.
 export function scopeRepositoryRequests<T extends RepositoryResponse>(
   protocol: RepositoryHostingProtocol,
   access: RepositoryAccess,
