@@ -128,6 +128,9 @@ it('keeps edge metadata and directory messages with each local neighbor and reve
   expect(await search.findByRole('button', { name: /资料助手.*检索协作组/ })).toBeTruthy();
   await user.keyboard('{Enter}');
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '查找节点' }))
+  );
   expect(screen.getByRole('tab', { name: '列表' }).getAttribute('aria-selected')).toBe('true');
   expect(host.getAttribute('aria-expanded')).toBe('true');
   const hostRow = within(host.closest('li')!);
