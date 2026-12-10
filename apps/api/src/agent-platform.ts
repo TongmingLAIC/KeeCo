@@ -212,6 +212,43 @@ export function registerAgentPlatformRoutes(
     }
   });
 
+  app.get('/api/v1/agents/deletion-preview', async (request, reply) => {
+    const who = await resolveActor(request);
+    try {
+      return await service.previewDeletion(who.tenantId, agentIdOf(request));
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  app.delete('/api/v1/agents', async (request, reply) => {
+    const who = await resolveActor(request);
+    const query = request.query as Record<string, string | undefined>;
+    try {
+      const agentId = agentIdOf(request);
+      const preview = await service.previewDeletion(who.tenantId, agentId);
+      if (query['confirm'] !== 'true')
+        return fail(
+          reply,
+          request,
+          409,
+          'agent_deletion_confirmation_required',
+          `Deleting this agent removes ${preview.releases} release(s) and ${preview.installations} installation(s); resend with confirm=true`
+        );
+      const summary = await service.deleteAgent({
+        tenantId: who.tenantId,
+        agentId,
+        actor: who.userId,
+        reasonCode: 'agent_deleted'
+      });
+      return { deleted: true, agentId, ...summary };
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
   app.get('/api/v1/agents/detail', async (request, reply) => {
     const who = await resolveActor(request);
     try {

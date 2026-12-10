@@ -46,7 +46,12 @@ import {
   validateAgentSpec,
   type ValidationIssue
 } from './spec.js';
-import type { AgentPlatformStore, AuthoringListOptions } from './store.js';
+import type {
+  AgentDeletionCounts,
+  AgentDeletionSummary,
+  AgentPlatformStore,
+  AuthoringListOptions
+} from './store.js';
 import {
   AgentPlatformError,
   type AgentDraftRecord,
@@ -399,6 +404,30 @@ export class AgentAuthoringService {
 
   listAgents(tenantId: string, options: AuthoringListOptions = {}): Promise<AgentRecord[]> {
     return this.store.listAgents(tenantId, options);
+  }
+
+  /** Authorized upstream check is the caller's job; this only reports scope-local rows. */
+  async previewDeletion(tenantId: string, agentId: string): Promise<AgentDeletionCounts> {
+    await this.getAgent(tenantId, agentId);
+    return this.store.previewAgentDeletion(tenantId, agentId);
+  }
+
+  /**
+   * Delete an agent and its owned history. Tenant-scoped: a foreign tenant
+   * observes `agent_not_found` and nothing is removed.
+   */
+  async deleteAgent(input: {
+    tenantId: string;
+    agentId: string;
+    actor: string;
+    reasonCode?: string;
+  }): Promise<AgentDeletionSummary> {
+    requireValues(input.tenantId, input.agentId, input.actor);
+    await this.getAgent(input.tenantId, input.agentId);
+    return this.store.deleteAgent(input.tenantId, input.agentId, {
+      actor: input.actor,
+      reasonCode: input.reasonCode?.trim() || 'agent_deleted'
+    });
   }
 
   async getDraft(tenantId: string, agentId: string): Promise<AgentDraftRecord> {

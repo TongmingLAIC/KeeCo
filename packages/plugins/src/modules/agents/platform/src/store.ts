@@ -75,6 +75,20 @@ export interface AuthoringListOptions {
 
 export type WorkflowListOptions = AuthoringListOptions;
 
+/** Preflight counts for a destructive agent delete (subject to tenant scope). */
+export interface AgentDeletionCounts {
+  readonly releases: number;
+  readonly installations: number;
+  readonly candidates: number;
+  readonly constructionRuns: number;
+  readonly revisions: number;
+}
+
+export interface AgentDeletionSummary extends AgentDeletionCounts {
+  readonly revokedReleases: number;
+  readonly uninstalledInstallations: number;
+}
+
 export interface AgentPlatformStore {
   /** Trusted source consumption only; absent adapters cannot issue guarded preparation receipts. */
   withReadCommitGuard?<T>(task: () => Promise<T>): Promise<T>;
@@ -105,6 +119,25 @@ export interface AgentPlatformStore {
   getAgent(tenantId: string, id: string): Promise<AgentRecord | null>;
   findAgentByIdempotencyKey(tenantId: string, key: string): Promise<AgentRecord | null>;
   listAgents(tenantId: string, options?: AuthoringListOptions): Promise<AgentRecord[]>;
+  /**
+   * Destructive cascade preview. Never mutates. Callers must have authorized
+   * the delete; this only reports the rows the cascade would remove.
+   */
+  previewAgentDeletion(tenantId: string, agentId: string): Promise<AgentDeletionCounts>;
+  /**
+   * Remove an agent and every row it owns in one transaction: installations
+   * (marked uninstalled first), releases (revoked first), revocation records,
+   * candidates, admission decisions, revisions, construction runs and their
+   * inputs/outputs/steps/bindings, artifacts, evidence, plugin/candidate
+   * configuration resolutions, snapshots, drafts and editor documents.
+   * Append-only history is cleaned up together with its owner; the returned
+   * summary is the audit witness. A missing agent is a no-op returning zeroes.
+   */
+  deleteAgent(
+    tenantId: string,
+    agentId: string,
+    input: { actor: string; reasonCode: string }
+  ): Promise<AgentDeletionSummary>;
 
   getDraft(
     tenantId: string,

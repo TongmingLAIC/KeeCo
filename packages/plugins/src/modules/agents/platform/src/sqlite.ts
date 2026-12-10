@@ -301,6 +301,16 @@ export class SqliteAgentPlatformStore implements AgentPlatformStore {
   ): ReturnType<AgentPlatformStore['listAgents']> {
     return this.access(false, (state) => state.listAgents(...args));
   }
+  previewAgentDeletion(
+    ...args: Parameters<AgentPlatformStore['previewAgentDeletion']>
+  ): ReturnType<AgentPlatformStore['previewAgentDeletion']> {
+    return this.access(false, (state) => state.previewAgentDeletion(...args));
+  }
+  deleteAgent(
+    ...args: Parameters<AgentPlatformStore['deleteAgent']>
+  ): ReturnType<AgentPlatformStore['deleteAgent']> {
+    return this.access(true, (state) => state.deleteAgent(...args));
+  }
   getDraft(
     ...args: Parameters<AgentPlatformStore['getDraft']>
   ): ReturnType<AgentPlatformStore['getDraft']> {
