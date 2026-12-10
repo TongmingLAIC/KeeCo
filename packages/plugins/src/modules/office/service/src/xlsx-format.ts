@@ -342,6 +342,8 @@ type CellEdit =
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
   | { type: 'insertRows'; sheetId: string; atRow: number; count: number }
   | { type: 'insertColumns'; sheetId: string; atCol: number; count: number }
+  | { type: 'deleteRows'; sheetId: string; atRow: number; count: number }
+  | { type: 'deleteColumns'; sheetId: string; atCol: number; count: number }
   | { type: 'setDefaultRowHeight'; sheetId: string; height: number }
   | { type: 'setSheetZeroHeight'; sheetId: string; zeroHeight: boolean }
   | { type: 'setRowHidden'; sheetId: string; row: string; hidden: boolean }
@@ -471,6 +473,8 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setRowHeight',
         'insertRows',
         'insertColumns',
+        'deleteRows',
+        'deleteColumns',
         'setDefaultRowHeight',
         'setSheetZeroHeight',
         'setRowOutline',
@@ -1308,6 +1312,24 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         throw new OfficeError('operationInvalid', 'Spreadsheet hyperlink is invalid.');
       return command as CellEdit;
     }
+    if (command['type'] === 'deleteRows') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'atRow', 'count'].includes(key)) ||
+        boundedInteger(command['atRow'], 1, 1_048_576) === null ||
+        boundedInteger(command['count'], 1, 1_048_576) === null
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet row deletion is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'deleteColumns') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'atCol', 'count'].includes(key)) ||
+        boundedInteger(command['atCol'], 1, 16_384) === null ||
+        boundedInteger(command['count'], 1, 16_384) === null
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet column deletion is invalid.');
+      return command as CellEdit;
+    }
     if (command['type'] === 'setDefaultRowHeight') {
       if (
         Object.keys(command).some((key) => !['type', 'sheetId', 'height'].includes(key)) ||
@@ -1612,6 +1634,88 @@ function shiftSqrefColumns(value: string, at: number, count: number): string | n
     shifted.push(next);
   }
   return shifted.join(' ');
+}
+
+/** The inverse of shifting: contract one A1 token or `A1:B2` range after
+ *  `count` rows/columns are deleted starting at `at` (1-based, inclusive).
+ *  Returns `{ kind: 'drop' }` when the whole reference falls inside the
+ *  deleted band, otherwise `{ kind: 'keep', ref }` with the surviving span
+ *  (a straddling range shrinks; a range past the band moves left/up by
+ *  `count`). Only one axis is read, selected by `axis`. */
+function shrinkReference(
+  ref: string,
+  at: number,
+  count: number,
+  axis: 'row' | 'column'
+): { kind: 'drop' } | { kind: 'keep'; ref: string } {
+  const parts = ref.split(':');
+  if (parts.length > 2) return { kind: 'keep', ref };
+  const parse = (
+    token: string
+  ): { absCol: string; col: string; absRow: string; row: number } | null => {
+    const match = /^(\$?)([A-Za-z]{1,3})(\$?)([1-9]\d{0,6})$/.exec(token);
+    if (!match) return null;
+    const column = columnPosition(match[2]!);
+    const row = Number(match[4]);
+    if (column === null || !Number.isInteger(row) || row < 1 || row > 1_048_576) return null;
+    return { absCol: match[1]!, col: match[2]!, absRow: match[3]!, row };
+  };
+  const lo = parse(parts[0]!);
+  const hi = parts.length === 2 ? parse(parts[1]!) : lo;
+  if (!lo || !hi) return { kind: 'keep', ref };
+  const loValue = axis === 'row' ? lo.row : columnPosition(lo.col)!;
+  const hiValue = axis === 'row' ? hi.row : columnPosition(hi.col)!;
+  const bandEnd = at + count - 1;
+  // Wholly before the band, or wholly after it: move by `count` when after.
+  if (hiValue < at || loValue > bandEnd) {
+    const delta = loValue > bandEnd ? -count : 0;
+    const rebuild = (token: typeof lo, value: number): string =>
+      axis === 'row'
+        ? `${token.absCol}${token.col}${token.absRow}${value}`
+        : `${token.absCol}${cellName(1, value).replace(/[0-9]+$/, '')}${token.absRow}${token.row}`;
+    const head = rebuild(lo, loValue + delta);
+    return {
+      kind: 'keep',
+      ref: parts.length === 2 ? `${head}:${rebuild(hi, hiValue + delta)}` : head
+    };
+  }
+  // Wholly inside the band: the reference disappears.
+  if (loValue >= at && hiValue <= bandEnd) return { kind: 'drop' };
+  // Straddles: the top/left edge stays (or pins to `at`), the bottom/right
+  // edge shrinks by `count` if it lies past the band, else to `at-1`.
+  const newLo = loValue < at ? loValue : at;
+  const newHi = hiValue > bandEnd ? hiValue - count : Math.min(hiValue, at - 1);
+  if (newHi < newLo) return { kind: 'drop' };
+  const rebuild = (token: typeof lo, value: number): string =>
+    axis === 'row'
+      ? `${token.absCol}${token.col}${token.absRow}${value}`
+      : `${token.absCol}${cellName(1, value).replace(/[0-9]+$/, '')}${token.absRow}${token.row}`;
+  const head = rebuild(lo, newLo);
+  return {
+    kind: 'keep',
+    ref: parts.length === 2 ? `${head}:${rebuild(hi, newHi)}` : head
+  };
+}
+
+/** Contract a whitespace-separated `sqref` list; tokens that fall wholly
+ *  inside the deleted band are removed. Returns `dropped: true` when no token
+ *  survives, so the caller can delete the whole element. */
+function shrinkSqref(
+  value: string,
+  at: number,
+  count: number,
+  axis: 'row' | 'column'
+): { dropped: boolean; value: string } {
+  const tokens = value
+    .trim()
+    .split(/\s+/)
+    .filter((token) => token !== '');
+  const kept: string[] = [];
+  for (const token of tokens) {
+    const result = shrinkReference(token, at, count, axis);
+    if (result.kind === 'keep') kept.push(result.ref);
+  }
+  return { dropped: kept.length === 0, value: kept.join(' ') };
 }
 
 function parseTarget(raw: unknown): XlsxInspectTarget | null {
@@ -9075,6 +9179,519 @@ function patchInsertColumns(source: Uint8Array, at: number, count: number): Uint
   );
 }
 
+/** Delete `count` rows starting at `atRow` (1-based, inclusive), pulling every
+ *  row below them up. A `<row>` inside the band is dropped; a row below moves
+ *  up by `count` keeping its attributes and cells. References on the row axis
+ *  shrink or disappear: a merge fully inside the band is dropped (a merge only
+ *  partly covered is refused, as Excel does), an auto filter / conditional
+ *  format / validation / hyperlink that falls wholly inside is dropped, a
+ *  straddling one shrinks, and page breaks inside the band are removed. */
+function patchDeleteRows(source: Uint8Array, at: number, count: number): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  refuseInsertDrawing(root, '行');
+  const bandEnd = at + count - 1;
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const decoder = new TextDecoder();
+  const raw = (element: XmlElement): string =>
+    decoder.decode(source.subarray(element.start, element.end));
+  const shiftOpen = (element: XmlElement, attribute: string, value: string): void => {
+    patches.push({
+      start: element.start,
+      end: element.openEnd,
+      bytes: encode(openMarkup(element, { [attribute]: value }))
+    });
+  };
+  const drop = (element: XmlElement): void => {
+    patches.push({ start: element.start, end: element.end, bytes: new Uint8Array() });
+  };
+  // Shrink a container's counted children on the row axis; drop children wholly
+  // inside the band, shift straddling ones, and recompute/drop the container.
+  const shrinkChildren = (
+    container: XmlElement | undefined,
+    childName: string,
+    attribute: string,
+    transform: (
+      child: XmlElement
+    ) => { kind: 'drop' } | { kind: 'keep'; value: string } | { kind: 'refuse' } | null,
+    countAttr?: string
+  ): void => {
+    if (!container) return;
+    const children = directChildren(container, SHEET, childName);
+    if (!children.length) return;
+    const drops: XmlElement[] = [];
+    const keeps: Array<{ child: XmlElement; value: string }> = [];
+    for (const child of children) {
+      const plan = transform(child);
+      if (!plan) continue;
+      if (plan.kind === 'refuse')
+        throw new OfficeError('operationInvalid', '不能删除合并单元格的一部分，原文件未修改。');
+      if (plan.kind === 'drop') drops.push(child);
+      else keeps.push({ child, value: plan.value });
+    }
+    if (!drops.length && !keeps.length) return;
+    const remaining = children.length - drops.length;
+    if (remaining === 0) {
+      drop(container);
+      return;
+    }
+    for (const child of drops) drop(child);
+    for (const { child, value } of keeps) shiftOpen(child, attribute, value);
+    if (drops.length && countAttr)
+      patches.push({
+        start: container.start,
+        end: container.openEnd,
+        bytes: encode(openMarkup(container, { [countAttr]: String(remaining) }))
+      });
+  };
+  // Classify an [lo,hi] span against the deleted band on the row axis.
+  const classify = (lo: number, hi: number): 'outside' | 'inside' | 'straddle' =>
+    hi < at || lo > bandEnd ? 'outside' : lo >= at && hi <= bandEnd ? 'inside' : 'straddle';
+
+  // <dimension ref> is advisory; contract it when possible, keep it otherwise.
+  const dimension = child(root, 'dimension');
+  const dimensionRef = dimension ? attr(dimension, 'ref') : undefined;
+  if (dimension && dimensionRef) {
+    const result = shrinkReference(dimensionRef, at, count, 'row');
+    if (result.kind === 'keep' && result.ref !== dimensionRef)
+      shiftOpen(dimension, 'ref', result.ref);
+  }
+
+  // <sheetData>: drop rows inside the band, pull later rows up.
+  const data = child(root, 'sheetData');
+  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  if (
+    data.children.some((node) =>
+      node.kind === 'element'
+        ? node.ns !== SHEET || node.localName !== 'row'
+        : node.kind !== 'text' || node.text.trim() !== ''
+    )
+  )
+    throw new OfficeError('operationUnsupported', 'Worksheet data has unsupported content.');
+  const output: string[] = [];
+  let previousRow = 0;
+  for (const row of directChildren(data, SHEET, 'row')) {
+    const number = attr(row, 'r') === undefined ? previousRow + 1 : Number(attr(row, 'r'));
+    if (!Number.isInteger(number) || number <= previousRow || number > 1_048_576)
+      throw new OfficeError('packageInvalid', 'Worksheet row index is invalid.');
+    previousRow = number;
+    if (number >= at && number <= bandEnd) continue; // dropped
+    if (
+      row.children.some((node) =>
+        node.kind === 'element'
+          ? node.ns !== SHEET || node.localName !== 'c'
+          : node.kind !== 'text' || node.text.trim() !== ''
+      )
+    )
+      throw new OfficeError('operationUnsupported', 'Worksheet row has unsupported content.');
+    if (number < at) {
+      output.push(raw(row));
+      continue;
+    }
+    const newRow = number - count;
+    const open = openMarkup(row, { r: String(newRow) });
+    if (row.end === row.openEnd) {
+      output.push(open);
+      continue;
+    }
+    const cells: string[] = [];
+    let previousColumn = 0;
+    for (const cell of directChildren(row, SHEET, 'c')) {
+      const reference = attr(cell, 'r');
+      const position = reference ? cellPosition(reference) : null;
+      if (reference && (!position || position.row !== number))
+        throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
+      const column = position ? position.column : previousColumn + 1;
+      if (column <= previousColumn)
+        throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
+      previousColumn = column;
+      const cellOpen = openMarkupWithout(cell, [], { r: cellName(newRow, column) });
+      const inner =
+        cell.end === cell.openEnd ? '' : decoder.decode(source.subarray(cell.openEnd, cell.end));
+      cells.push(cellOpen + inner);
+    }
+    output.push(`${open}${cells.join('')}</${row.rawName}>`);
+  }
+  if (data.end === data.openEnd)
+    patches.push({
+      start: data.start,
+      end: data.end,
+      bytes: encode(`${openMarkup(data, {}).slice(0, -2)}>${output.join('')}</${data.rawName}>`)
+    });
+  else patches.push({ start: data.openEnd, end: data.closeStart, bytes: encode(output.join('')) });
+
+  // <mergeCell ref> — a merge only partly inside the band is refused.
+  shrinkChildren(
+    child(root, 'mergeCells'),
+    'mergeCell',
+    'ref',
+    (merge) => {
+      const ref = attr(merge, 'ref');
+      const bounds = ref ? rangeBounds(ref) : null;
+      if (!ref || !bounds) return null;
+      const relation = classify(bounds.top, bounds.bottom);
+      if (relation === 'inside') return { kind: 'drop' };
+      if (relation === 'straddle') return { kind: 'refuse' };
+      const result = shrinkReference(ref, at, count, 'row');
+      if (result.kind === 'drop') return { kind: 'drop' };
+      return result.ref === ref ? null : { kind: 'keep', value: result.ref };
+    },
+    'count'
+  );
+
+  // <autoFilter ref> — rows only, so filter column offsets are unchanged.
+  const autoFilter = child(root, 'autoFilter');
+  if (autoFilter) {
+    const ref = attr(autoFilter, 'ref');
+    const result = ref ? shrinkReference(ref, at, count, 'row') : null;
+    if (result?.kind === 'drop') drop(autoFilter);
+    else if (result && ref && result.ref !== ref) shiftOpen(autoFilter, 'ref', result.ref);
+  }
+
+  // <conditionalFormatting sqref>
+  for (const block of directChildren(root, SHEET, 'conditionalFormatting')) {
+    const sqref = attr(block, 'sqref');
+    if (!sqref) continue;
+    const result = shrinkSqref(sqref, at, count, 'row');
+    if (result.dropped) drop(block);
+    else if (result.value !== sqref) shiftOpen(block, 'sqref', result.value);
+  }
+
+  // <dataValidations><dataValidation sqref>
+  shrinkChildren(
+    child(root, 'dataValidations'),
+    'dataValidation',
+    'sqref',
+    (validation) => {
+      const sqref = attr(validation, 'sqref');
+      if (!sqref) return null;
+      const result = shrinkSqref(sqref, at, count, 'row');
+      if (result.dropped) return { kind: 'drop' };
+      return result.value === sqref ? null : { kind: 'keep', value: result.value };
+    },
+    'count'
+  );
+
+  // <hyperlinks><hyperlink ref>
+  shrinkChildren(child(root, 'hyperlinks'), 'hyperlink', 'ref', (link) => {
+    const ref = attr(link, 'ref');
+    if (!ref) return null;
+    const result = shrinkReference(ref, at, count, 'row');
+    if (result.kind === 'drop') return { kind: 'drop' };
+    return result.ref === ref ? null : { kind: 'keep', value: result.ref };
+  });
+
+  // <rowBreaks><brk id> — drop breaks inside the band, move those below it up.
+  shrinkChildren(
+    child(root, 'rowBreaks'),
+    'brk',
+    'id',
+    (brk) => {
+      const id = Number(attr(brk, 'id'));
+      if (!Number.isInteger(id) || id <= 0) return null;
+      if (id >= at && id <= bandEnd) return { kind: 'drop' };
+      if (id > bandEnd) return { kind: 'keep', value: String(id - count) };
+      return null;
+    },
+    'count'
+  );
+
+  return applyBytePatches(
+    source,
+    patches.sort((left, right) => left.start - right.start)
+  );
+}
+
+/** Delete `count` columns starting at `atCol` (1-based, inclusive), pulling
+ *  every column to the right left. Each row keeps its number; a cell inside the
+ *  band is dropped, a cell to the right moves left by `count`. `<cols>` ranges
+ *  split or shrink so widths follow their columns. References on the column
+ *  axis shrink or disappear like patchDeleteRows, and the auto filter's
+ *  per-column filters are re-based (dropped columns lose their filter). */
+function patchDeleteColumns(source: Uint8Array, at: number, count: number): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  refuseInsertDrawing(root, '列');
+  const bandEnd = at + count - 1;
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const decoder = new TextDecoder();
+  const raw = (element: XmlElement): string =>
+    decoder.decode(source.subarray(element.start, element.end));
+  const shiftOpen = (element: XmlElement, attribute: string, value: string): void => {
+    patches.push({
+      start: element.start,
+      end: element.openEnd,
+      bytes: encode(openMarkup(element, { [attribute]: value }))
+    });
+  };
+  const drop = (element: XmlElement): void => {
+    patches.push({ start: element.start, end: element.end, bytes: new Uint8Array() });
+  };
+  const shrinkChildren = (
+    container: XmlElement | undefined,
+    childName: string,
+    attribute: string,
+    transform: (
+      child: XmlElement
+    ) => { kind: 'drop' } | { kind: 'keep'; value: string } | { kind: 'refuse' } | null,
+    countAttr?: string
+  ): void => {
+    if (!container) return;
+    const children = directChildren(container, SHEET, childName);
+    if (!children.length) return;
+    const drops: XmlElement[] = [];
+    const keeps: Array<{ child: XmlElement; value: string }> = [];
+    for (const child of children) {
+      const plan = transform(child);
+      if (!plan) continue;
+      if (plan.kind === 'refuse')
+        throw new OfficeError('operationInvalid', '不能删除合并单元格的一部分，原文件未修改。');
+      if (plan.kind === 'drop') drops.push(child);
+      else keeps.push({ child, value: plan.value });
+    }
+    if (!drops.length && !keeps.length) return;
+    const remaining = children.length - drops.length;
+    if (remaining === 0) {
+      drop(container);
+      return;
+    }
+    for (const child of drops) drop(child);
+    for (const { child, value } of keeps) shiftOpen(child, attribute, value);
+    if (drops.length && countAttr)
+      patches.push({
+        start: container.start,
+        end: container.openEnd,
+        bytes: encode(openMarkup(container, { [countAttr]: String(remaining) }))
+      });
+  };
+  const classify = (lo: number, hi: number): 'outside' | 'inside' | 'straddle' =>
+    hi < at || lo > bandEnd ? 'outside' : lo >= at && hi <= bandEnd ? 'inside' : 'straddle';
+
+  // <dimension ref>
+  const dimension = child(root, 'dimension');
+  const dimensionRef = dimension ? attr(dimension, 'ref') : undefined;
+  if (dimension && dimensionRef) {
+    const result = shrinkReference(dimensionRef, at, count, 'column');
+    if (result.kind === 'keep' && result.ref !== dimensionRef)
+      shiftOpen(dimension, 'ref', result.ref);
+  }
+
+  // <cols>: drop widths inside the band, shift those to the right, split those
+  // straddling it.
+  const { container, ranges } = columnRanges(root);
+  if (container && ranges.length) {
+    const cols: string[] = [];
+    for (const range of ranges) {
+      if (range.max < at) {
+        cols.push(raw(range.element));
+        continue;
+      }
+      if (range.min > bandEnd) {
+        cols.push(
+          columnMarkup(range.element, {
+            min: String(range.min - count),
+            max: String(range.max - count)
+          })
+        );
+        continue;
+      }
+      // Straddles or is wholly inside: keep the left part, shift the right part.
+      if (range.min < at)
+        cols.push(columnMarkup(range.element, { min: String(range.min), max: String(at - 1) }));
+      if (range.max > bandEnd)
+        cols.push(
+          columnMarkup(range.element, {
+            min: String(at),
+            max: String(range.max - count)
+          })
+        );
+    }
+    if (cols.length === 0) drop(container);
+    else if (container.end === container.openEnd)
+      patches.push({
+        start: container.start,
+        end: container.end,
+        bytes: encode(
+          `${openMarkup(container, {}).slice(0, -2)}>${cols.join('')}</${container.rawName}>`
+        )
+      });
+    else
+      patches.push({
+        start: container.openEnd,
+        end: container.closeStart,
+        bytes: encode(cols.join(''))
+      });
+  }
+
+  // <sheetData>: keep every row; drop cells inside the band, move the rest left.
+  const data = child(root, 'sheetData');
+  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  if (
+    data.children.some((node) =>
+      node.kind === 'element'
+        ? node.ns !== SHEET || node.localName !== 'row'
+        : node.kind !== 'text' || node.text.trim() !== ''
+    )
+  )
+    throw new OfficeError('operationUnsupported', 'Worksheet data has unsupported content.');
+  const output: string[] = [];
+  let previousRow = 0;
+  for (const row of directChildren(data, SHEET, 'row')) {
+    const number = attr(row, 'r') === undefined ? previousRow + 1 : Number(attr(row, 'r'));
+    if (!Number.isInteger(number) || number <= previousRow || number > 1_048_576)
+      throw new OfficeError('packageInvalid', 'Worksheet row index is invalid.');
+    previousRow = number;
+    if (
+      row.children.some((node) =>
+        node.kind === 'element'
+          ? node.ns !== SHEET || node.localName !== 'c'
+          : node.kind !== 'text' || node.text.trim() !== ''
+      )
+    )
+      throw new OfficeError('operationUnsupported', 'Worksheet row has unsupported content.');
+    const cells = directChildren(row, SHEET, 'c');
+    let touches = false;
+    const positions: number[] = [];
+    let previousColumn = 0;
+    for (const cell of cells) {
+      const reference = attr(cell, 'r');
+      const position = reference ? cellPosition(reference) : null;
+      if (reference && (!position || position.row !== number))
+        throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
+      const column = position ? position.column : previousColumn + 1;
+      if (column <= previousColumn)
+        throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
+      previousColumn = column;
+      positions.push(column);
+      if (column >= at) touches = true;
+    }
+    if (!touches) {
+      output.push(raw(row));
+      continue;
+    }
+    const body = cells
+      .map((cell, index) => {
+        const column = positions[index]!;
+        if (column >= at && column <= bandEnd) return '';
+        if (column < at) return raw(cell);
+        const cellOpen = openMarkupWithout(cell, [], { r: cellName(number, column - count) });
+        const inner =
+          cell.end === cell.openEnd ? '' : decoder.decode(source.subarray(cell.openEnd, cell.end));
+        return cellOpen + inner;
+      })
+      .join('');
+    output.push(`${openMarkup(row, {})}${body}</${row.rawName}>`);
+  }
+  if (data.end === data.openEnd)
+    patches.push({
+      start: data.start,
+      end: data.end,
+      bytes: encode(`${openMarkup(data, {}).slice(0, -2)}>${output.join('')}</${data.rawName}>`)
+    });
+  else patches.push({ start: data.openEnd, end: data.closeStart, bytes: encode(output.join('')) });
+
+  // <mergeCell ref> — a merge only partly inside the band is refused.
+  shrinkChildren(
+    child(root, 'mergeCells'),
+    'mergeCell',
+    'ref',
+    (merge) => {
+      const ref = attr(merge, 'ref');
+      const bounds = ref ? rangeBounds(ref) : null;
+      if (!ref || !bounds) return null;
+      const relation = classify(bounds.left, bounds.right);
+      if (relation === 'inside') return { kind: 'drop' };
+      if (relation === 'straddle') return { kind: 'refuse' };
+      const result = shrinkReference(ref, at, count, 'column');
+      if (result.kind === 'drop') return { kind: 'drop' };
+      return result.ref === ref ? null : { kind: 'keep', value: result.ref };
+    },
+    'count'
+  );
+
+  // <autoFilter ref> and its per-column filters (colId is an offset from the
+  // range's left edge, so a deleted left edge or filtered column re-bases them).
+  const autoFilter = child(root, 'autoFilter');
+  if (autoFilter) {
+    const ref = attr(autoFilter, 'ref');
+    const bounds = ref ? rangeBounds(ref) : null;
+    const result = ref ? shrinkReference(ref, at, count, 'column') : null;
+    if (result?.kind === 'drop') drop(autoFilter);
+    else if (result && ref && bounds) {
+      if (result.ref !== ref) shiftOpen(autoFilter, 'ref', result.ref);
+      const newBounds = rangeBounds(result.ref) ?? bounds;
+      for (const column of directChildren(autoFilter, SHEET, 'filterColumn')) {
+        const colId = Number(attr(column, 'colId'));
+        if (!Number.isInteger(colId) || colId < 0) continue;
+        const absolute = bounds.left + colId;
+        if (absolute >= at && absolute <= bandEnd) {
+          drop(column);
+          continue;
+        }
+        const newColId = (absolute > bandEnd ? absolute - count : absolute) - newBounds.left;
+        if (newColId !== colId && newColId >= 0) shiftOpen(column, 'colId', String(newColId));
+      }
+    }
+  }
+
+  // <conditionalFormatting sqref>
+  for (const block of directChildren(root, SHEET, 'conditionalFormatting')) {
+    const sqref = attr(block, 'sqref');
+    if (!sqref) continue;
+    const result = shrinkSqref(sqref, at, count, 'column');
+    if (result.dropped) drop(block);
+    else if (result.value !== sqref) shiftOpen(block, 'sqref', result.value);
+  }
+
+  // <dataValidations><dataValidation sqref>
+  shrinkChildren(
+    child(root, 'dataValidations'),
+    'dataValidation',
+    'sqref',
+    (validation) => {
+      const sqref = attr(validation, 'sqref');
+      if (!sqref) return null;
+      const result = shrinkSqref(sqref, at, count, 'column');
+      if (result.dropped) return { kind: 'drop' };
+      return result.value === sqref ? null : { kind: 'keep', value: result.value };
+    },
+    'count'
+  );
+
+  // <hyperlinks><hyperlink ref>
+  shrinkChildren(child(root, 'hyperlinks'), 'hyperlink', 'ref', (link) => {
+    const ref = attr(link, 'ref');
+    if (!ref) return null;
+    const result = shrinkReference(ref, at, count, 'column');
+    if (result.kind === 'drop') return { kind: 'drop' };
+    return result.ref === ref ? null : { kind: 'keep', value: result.ref };
+  });
+
+  // <colBreaks><brk id>
+  shrinkChildren(
+    child(root, 'colBreaks'),
+    'brk',
+    'id',
+    (brk) => {
+      const id = Number(attr(brk, 'id'));
+      if (!Number.isInteger(id) || id <= 0) return null;
+      if (id >= at && id <= bandEnd) return { kind: 'drop' };
+      if (id > bandEnd) return { kind: 'keep', value: String(id - count) };
+      return null;
+    },
+    'count'
+  );
+
+  return applyBytePatches(
+    source,
+    patches.sort((left, right) => left.start - right.start)
+  );
+}
+
 function refreshFormulaCaches(
   source: Uint8Array,
   calculated: Map<string, CalculatedCell>
@@ -11300,6 +11917,32 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       atCol: { type: 'integer', minimum: 1, maximum: 16384 },
       count: { type: 'integer', minimum: 1, maximum: 16384 }
     }
+  },
+  deleteRows: {
+    type: 'object',
+    required: ['type', 'sheetId', 'atRow', 'count'],
+    additionalProperties: false,
+    description:
+      'Delete count rows starting at row atRow, pulling every row below them up. A merge fully inside the deleted rows is removed, a merge only partly covered is refused, and a merge below moves up. Merged cells, page breaks, the auto filter, conditional formats, validations and hyperlinks that fall wholly inside are removed, straddling ones shrink, and the used range contracts. Refuses a sheet that contains formulas or drawing objects, and a workbook that carries named or print areas, charts, tables or pivots.',
+    properties: {
+      type: { const: 'deleteRows' },
+      sheetId: { type: 'string' },
+      atRow: { type: 'integer', minimum: 1, maximum: 1048576 },
+      count: { type: 'integer', minimum: 1, maximum: 1048576 }
+    }
+  },
+  deleteColumns: {
+    type: 'object',
+    required: ['type', 'sheetId', 'atCol', 'count'],
+    additionalProperties: false,
+    description:
+      'Delete count columns starting at column atCol, pulling every column to the right left. Column widths split or shrink so widths follow their columns. A merge fully inside the deleted columns is removed, a merge only partly covered is refused, and a merge to the right moves left. The auto filter re-bases its per-column filters and drops the filters of deleted columns; conditional formats, validations and hyperlinks that fall wholly inside are removed, straddling ones shrink. Refuses a sheet that contains formulas or drawing objects, and a workbook that carries named or print areas, charts, tables or pivots.',
+    properties: {
+      type: { const: 'deleteColumns' },
+      sheetId: { type: 'string' },
+      atCol: { type: 'integer', minimum: 1, maximum: 16384 },
+      count: { type: 'integer', minimum: 1, maximum: 16384 }
+    }
   }
 };
 
@@ -11361,6 +12004,8 @@ export class XlsxFormatEngine {
         'setRowHeight',
         'insertRows',
         'insertColumns',
+        'deleteRows',
+        'deleteColumns',
         'setDefaultRowHeight',
         'setSheetZeroHeight',
         'setRowOutline',
@@ -12668,6 +13313,40 @@ export class XlsxFormatEngine {
             entry.name,
             { ...filterBounds, left: newLeft, right: newRight },
             true
+          );
+          updated = archive.replaceParts({ [entry.part]: sheet, 'xl/workbook.xml': workbook });
+        } else updated = archive.replace(entry.part, sheet);
+        continue;
+      } else if (command.type === 'deleteRows' || command.type === 'deleteColumns') {
+        const axis = command.type === 'deleteRows' ? 'row' : 'column';
+        const at = command.type === 'deleteRows' ? command.atRow : command.atCol;
+        const count = command.count;
+        refuseInsertFormulas(parsed, axis === 'row' ? '行' : '列');
+        if (safety.namedReferences)
+          throw new OfficeError(
+            'operationUnsupported',
+            `工作簿含有命名区域或打印区域，删除${axis === 'row' ? '行' : '列'}未改写这些引用，原文件未修改。`
+          );
+        assertDocumentResources(
+          (parsed.cells.length + parsed.rowCount + parsed.columnCount + 1) * 128,
+          `Excel 删除${axis === 'row' ? '行' : '列'}`
+        );
+        const sheet =
+          axis === 'row'
+            ? patchDeleteRows(archive.part(entry.part), at, count)
+            : patchDeleteColumns(archive.part(entry.part), at, count);
+        // The auto filter's _FilterDatabase name follows its contracted range; a
+        // filter swallowed by the deletion removes the name entirely.
+        const filterRef = parsed.autoFilter;
+        const shrunk = filterRef ? shrinkReference(filterRef, at, count, axis) : null;
+        if (shrunk) {
+          const bounds = shrunk.kind === 'keep' ? rangeBounds(shrunk.ref) : null;
+          const workbook = patchFilterName(
+            archive.part('xl/workbook.xml'),
+            catalog.findIndex((item) => item.id === entry.id),
+            entry.name,
+            bounds ?? rangeBounds(filterRef!) ?? { left: 1, top: 1, right: 1, bottom: 1 },
+            shrunk.kind === 'keep' && bounds !== null
           );
           updated = archive.replaceParts({ [entry.part]: sheet, 'xl/workbook.xml': workbook });
         } else updated = archive.replace(entry.part, sheet);
