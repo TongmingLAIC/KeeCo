@@ -13,6 +13,7 @@ export function ProjectFilesNavigation({
   projectId,
   selectedPath,
   archived = false,
+  workspaceMissing = false,
   previewContent,
   onReturn,
   presentation
@@ -20,6 +21,7 @@ export function ProjectFilesNavigation({
   projectId: string;
   selectedPath?: string;
   archived?: boolean;
+  workspaceMissing?: boolean;
   previewContent?: ReactNode;
   onReturn?: () => void;
   presentation?: 'tree' | 'directory';
@@ -36,6 +38,7 @@ export function ProjectFilesNavigation({
         archived={
           archived || (Boolean(references.references) && !references.error && !references.active)
         }
+        workspaceMissing={workspaceMissing}
         previewContent={previewContent}
         onReturn={onReturn}
         references={references.references}

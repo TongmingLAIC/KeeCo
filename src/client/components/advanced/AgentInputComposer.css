@@ -1375,6 +1375,11 @@
 .agent-home-agent-config {
   gap: 9px;
   max-width: 200px;
+  /* 文字任何档位完整可见：flex-shrink: 0 使按钮宽度随内容自适应、不被工具行
+     flex 收缩压字（塌缩由模型按钮等弹性项吸收）；38px 地板仅防极端空态。
+     max-width 200px + 名称省略号只作超长智能体名的数据护栏，与模型按钮同标准。 */
+  min-width: 38px;
+  flex-shrink: 0;
 }
 
 .agent-home-agent-config-name {
@@ -2270,14 +2275,15 @@
   .agent-home-permission-label,
   .agent-home-permission .lucide-chevron-down,
   .agent-home-model-config-name,
-  .agent-home-model-config .lucide-chevron-down,
-  .agent-home-agent-config-name {
+  .agent-home-model-config .lucide-chevron-down {
     display: none;
   }
 
+  /* 智能体选择器不参与窄档塌缩：文字任何档位完整可见，宽度随内容自适应
+     （flex-shrink: 0 见基座规则），工具行收缩由模型按钮等弹性项吸收。 */
+
   .agent-home-permission,
-  .agent-home-model-config,
-  .agent-home-agent-config {
+  .agent-home-model-config {
     width: 38px;
     min-width: 38px;
     max-width: 38px;
@@ -2301,14 +2307,14 @@
 
   .agent-home-permission-label,
   .agent-home-model-config-name,
-  .agent-home-model-config .lucide-chevron-down,
-  .agent-home-agent-config-name {
+  .agent-home-model-config .lucide-chevron-down {
     display: none;
   }
 
+  /* 智能体选择器同上：窄档文字完整可见、宽度随内容，不参与塌缩。 */
+
   .agent-home-permission,
-  .agent-home-model-config,
-  .agent-home-agent-config {
+  .agent-home-model-config {
     width: 2.625rem;
     min-width: 2.625rem;
     max-width: 2.625rem;
@@ -2331,14 +2337,14 @@
   .agent-home-permission-label,
   .agent-home-permission .lucide-chevron-down,
   .agent-home-model-config-name,
-  .agent-home-model-config .lucide-chevron-down,
-  .agent-home-agent-config-name {
+  .agent-home-model-config .lucide-chevron-down {
     display: none;
   }
 
+  /* 智能体选择器同上：窄档文字完整可见、宽度随内容，不参与塌缩。 */
+
   .agent-home-permission,
-  .agent-home-model-config,
-  .agent-home-agent-config {
+  .agent-home-model-config {
     width: 42px;
     min-width: 42px;
     max-width: 42px;
@@ -2399,7 +2405,12 @@
 
 /* Portalled preferences stay above the keyboard and within narrow viewports. */
 @media (max-width: 767px) {
-  html :is(.agent-home-model-popover-shell, .agent-home-permission-popover, .agent-home-agent-popover-shell).ant-popover {
+  html
+    :is(
+      .agent-home-model-popover-shell,
+      .agent-home-permission-popover,
+      .agent-home-agent-popover-shell
+    ).ant-popover {
     position: fixed;
     inset: auto max(12px, env(safe-area-inset-right))
       calc(var(--mobile-keyboard-inset, 0px) + max(12px, env(safe-area-inset-bottom)))
@@ -2410,7 +2421,11 @@
     transform: none;
   }
   html
-    :is(.agent-home-model-popover-shell, .agent-home-permission-popover, .agent-home-agent-popover-shell).ant-popover
+    :is(
+      .agent-home-model-popover-shell,
+      .agent-home-permission-popover,
+      .agent-home-agent-popover-shell
+    ).ant-popover
     .ant-popover-container {
     max-height: calc(
       var(--mobile-viewport-height, 100dvh) - 32px - env(safe-area-inset-top) -

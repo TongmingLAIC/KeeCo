@@ -54,6 +54,34 @@ describe('AgentInputComposer add menu', () => {
       '--composer-palette-available-height'
     );
   });
+
+  it('keeps the agent picker text fully visible at every width tier (never flex-crushed to 0)', () => {
+    // 基座规则：flex-shrink: 0 使按钮宽度随内容自适应（= 文字宽 + chevron + padding），
+    // 工具行 flex 收缩不压文字；min-width: 38px 只防极端空态。
+    expect(composerStyles).toMatch(
+      /\.agent-home-agent-config\s*\{[^}]*min-width\s*:\s*38px[^}]*flex-shrink\s*:\s*0/
+    );
+    // 文字不换行、不参与任何窄档隐藏——三档都完整显示「智能体」/选中名。
+    expect(getRule('.agent-home-agent-config-name')).toMatch(/white-space\s*:\s*nowrap/);
+    expect(composerStyles).not.toMatch(
+      /\.agent-home-agent-config-name\s*[,{][^}]*display\s*:\s*none/
+    );
+    // 窄三档不再钉死宽度（钉死会截断文字），塌缩只发生在模型按钮等弹性项上。
+    // 按块切片断言（file-spanning 正则会误伤其后的 single-layout 覆盖规则）。
+    const tier52 = composerStyles.indexOf('@container agent-composer (max-width: 52rem)');
+    const tier45 = composerStyles.indexOf('@container app-content (max-width: 45rem)');
+    // 640px 媒体查询在文件更早处还有别块，取紧随 45rem 档之后的那一块。
+    const tier640 = composerStyles.indexOf('@media (max-width: 640px)', tier45);
+    expect(tier52).toBeGreaterThan(-1);
+    expect(tier45).toBeGreaterThan(tier52);
+    expect(tier640).toBeGreaterThan(tier45);
+    const band52 = composerStyles.slice(tier52, tier45);
+    const band45 = composerStyles.slice(tier45, tier640);
+    const band640 = composerStyles.slice(tier640, composerStyles.indexOf('\n}\n', tier640));
+    expect(band52).not.toContain('.agent-home-agent-config');
+    expect(band45).not.toContain('.agent-home-agent-config');
+    expect(band640).not.toContain('.agent-home-agent-config');
+  });
 });
 
 describe('AgentInputComposer draft queue', () => {

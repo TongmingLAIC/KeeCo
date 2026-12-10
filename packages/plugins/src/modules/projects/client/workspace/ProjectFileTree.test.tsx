@@ -98,6 +98,24 @@ it('loads and opens files while optional Git status is still pending', async () 
   expect(signal?.aborted).toBe(true);
 });
 
+it('hides file creation actions while the project has no workspace folder', async () => {
+  prepareFiles();
+  vi.mocked(listProjectFiles).mockImplementation(async (_id, prefix) => ({
+    prefix: prefix ?? '',
+    truncated: false,
+    entries: []
+  }));
+  const openProjectFile = vi.fn();
+  render(
+    <FileOpenProvider openFile={() => true} project={{ openProjectFile, openGit: vi.fn() }}>
+      <ProjectFileTree projectId="project" workspaceMissing />
+    </FileOpenProvider>
+  );
+  await screen.findByText('创建工作区后即可管理项目文件');
+  expect(screen.queryByRole('button', { name: '新建文件' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '新建文件夹' })).toBeNull();
+});
+
 it('opens quick file search for the visible project instead of a retained hidden tab', async () => {
   prepareFiles();
   vi.mocked(listProjectFilePaths).mockImplementation(async (projectId) => ({

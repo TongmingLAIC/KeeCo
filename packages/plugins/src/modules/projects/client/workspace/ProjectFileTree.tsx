@@ -64,6 +64,8 @@ interface ProjectFileTreeProps {
   projectId: string;
   selectedPath?: string;
   archived?: boolean;
+  /** True while the project has no workspace folder: creation actions cannot land anywhere. */
+  workspaceMissing?: boolean;
   previewContent?: ReactNode;
   onReturn?: () => void;
   references?: ProjectMaterialView[];
@@ -80,6 +82,7 @@ function ProjectFiles({
   projectId,
   selectedPath,
   archived = false,
+  workspaceMissing = false,
   previewContent,
   onReturn,
   references = noReferences,
@@ -675,9 +678,16 @@ function ProjectFiles({
         emptyState={
           <ContentState
             layout="fill"
-            title={interfaceCopy(directory ? '此文件夹为空' : '还没有项目文件')}
+            title={interfaceCopy(
+              workspaceMissing && !directory
+                ? '创建工作区后即可管理项目文件'
+                : directory
+                  ? '此文件夹为空'
+                  : '还没有项目文件'
+            )}
             actions={
-              !readOnly && (
+              !readOnly &&
+              !workspaceMissing && (
                 <>
                   <Button variant="outlined" disabled={busy} onClick={() => create(directory)}>
                     {interfaceCopy('新建文件')}
@@ -710,7 +720,7 @@ function ProjectFiles({
               icon={<Search size={15} />}
               onClick={() => setQuickOpen(true)}
             />
-            {!readOnly && (
+            {!readOnly && !workspaceMissing && (
               <>
                 <IconButton
                   label={interfaceCopy('新建文件')}

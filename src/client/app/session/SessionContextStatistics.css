@@ -67,6 +67,7 @@
 }
 .sess-context-bar > span {
   flex-basis: 0;
+  min-width: 3px;
 }
 .sess-context-categories {
   display: grid;
@@ -88,28 +89,71 @@
   border-radius: var(--keeco-radius-round);
   flex-shrink: 0;
 }
-.sess-context-color-messages {
-  background: var(--keeco-color-info);
+/* Neutral luminance ladder: tone 1 (largest share) takes the strongest contrast. */
+.sess-context-tone-1 {
+  --ctx-stripe: color-mix(in srgb, var(--keeco-color-bg-container) 65%, transparent);
+  background: var(--keeco-color-text-heading);
 }
-.sess-context-color-systemTools {
-  background: color-mix(in srgb, var(--keeco-color-info) 80%, var(--keeco-color-bg-container));
+.sess-context-tone-2 {
+  --ctx-stripe: color-mix(in srgb, var(--keeco-color-bg-container) 65%, transparent);
+  background: var(--keeco-color-text-secondary);
 }
-.sess-context-color-mcpTools {
-  background: color-mix(in srgb, var(--keeco-color-info) 65%, var(--keeco-color-bg-container));
-}
-.sess-context-color-skills {
-  background: color-mix(in srgb, var(--keeco-color-info) 50%, var(--keeco-color-bg-container));
-}
-.sess-context-color-systemPrompt {
-  background: color-mix(in srgb, var(--keeco-color-info) 35%, var(--keeco-color-bg-container));
-}
-.sess-context-color-other {
+.sess-context-tone-3 {
+  --ctx-stripe: color-mix(in srgb, var(--keeco-color-text-heading) 14%, transparent);
   background: var(--keeco-color-text-tertiary);
+}
+.sess-context-tone-4 {
+  --ctx-stripe: color-mix(in srgb, var(--keeco-color-text-heading) 14%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--keeco-color-text-tertiary) 60%,
+    var(--keeco-color-bg-container)
+  );
+}
+.sess-context-tone-5 {
+  --ctx-stripe: color-mix(in srgb, var(--keeco-color-text-heading) 14%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--keeco-color-text-tertiary) 35%,
+    var(--keeco-color-bg-container)
+  );
+}
+.sess-context-tone-6 {
+  --ctx-stripe: color-mix(in srgb, var(--keeco-color-text-heading) 14%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--keeco-color-text-tertiary) 18%,
+    var(--keeco-color-bg-container)
+  );
+}
+/* Even tones carry a diagonal pattern so adjacent near-lightness ranks stay separable. */
+.sess-context-tone-2,
+.sess-context-tone-4,
+.sess-context-tone-6 {
+  background-image: repeating-linear-gradient(45deg, transparent 0 3px, var(--ctx-stripe) 3px 5px);
 }
 .sess-context-cache {
   margin-top: var(--keeco-space-5);
   padding-top: var(--keeco-space-4);
   border-top: 1px solid var(--keeco-color-split);
+}
+/* 0% keeps an outlined empty slot instead of a gray block; null data shows no slot. */
+.sess-context-cache-meter {
+  height: 6px;
+  margin: var(--keeco-space-2) 0 var(--keeco-space-1);
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-pill);
+  background: var(--keeco-color-bg-fill);
+  overflow: hidden;
+}
+.sess-context-cache-meter-zero {
+  background: transparent;
+}
+.sess-context-cache-meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--keeco-color-text-secondary);
 }
 .sess-context-cache-value {
   margin: var(--keeco-space-3) 0 var(--keeco-space-2);

@@ -45,10 +45,31 @@ export function contextShares(statistics: ModelContextStatistics) {
   return rows.sort((a, b) => b.weight - a.weight);
 }
 
+/** Shares under 3% fold into 其他 so sliver-wide segments stay readable. */
+const minorShareTenths = 30;
+
+export function contextDisplayRows(statistics: ModelContextStatistics) {
+  const rows = contextShares(statistics);
+  const minors = rows.filter((row) => row.key !== 'other' && row.tenths < minorShareTenths);
+  if (!minors.length || minors.every((row) => !row.weight && !row.tenths)) return rows;
+  const minorTenths = minors.reduce((total, row) => total + row.tenths, 0);
+  const minorWeight = minors.reduce((total, row) => total + row.weight, 0);
+  return rows
+    .map((row) =>
+      row.key === 'other'
+        ? { ...row, weight: row.weight + minorWeight, tenths: row.tenths + minorTenths }
+        : row
+    )
+    .filter((row) => row.key === 'other' || row.tenths >= minorShareTenths)
+    .sort((a, b) => b.weight - a.weight);
+}
+
 export function ContextStatisticsContent({ data }: { data: Statistics }) {
   useInterfaceLanguage();
   const statistics = data.latest?.statistics;
-  const rows = statistics ? contextShares(statistics) : [];
+  const rows = statistics ? contextDisplayRows(statistics) : [];
+  /** Tone index follows share rank: the largest share takes the darkest neutral. */
+  const toneByCategory = new Map(rows.map((row, index) => [row.key, Math.min(index + 1, 6)]));
   const percent = (value: number) =>
     new Intl.NumberFormat(interfaceLocale(), {
       style: 'percent',
@@ -69,7 +90,7 @@ export function ContextStatisticsContent({ data }: { data: Statistics }) {
               .map((row) => (
                 <span
                   key={row.key}
-                  className={`sess-context-color-${row.key}`}
+                  className={`sess-context-tone-${toneByCategory.get(row.key)}`}
                   style={{ flexGrow: row.weight }}
                 />
               ))}
@@ -79,7 +100,7 @@ export function ContextStatisticsContent({ data }: { data: Statistics }) {
               <div key={row.key}>
                 <dt>
                   <span
-                    className={`sess-context-dot sess-context-color-${row.key}`}
+                    className={`sess-context-dot sess-context-tone-${toneByCategory.get(row.key)}`}
                     aria-hidden="true"
                   />
                   {interfaceCopy(labels[row.key])}
@@ -115,6 +136,19 @@ export function ContextStatisticsContent({ data }: { data: Statistics }) {
               : interfaceCopy('暂无数据')}
           </span>
         </div>
+        {cache.hitRate !== null && (
+          <div
+            className={`sess-context-cache-meter${cache.hitRate === 0 ? ' sess-context-cache-meter-zero' : ''}`}
+            aria-hidden="true"
+          >
+            <span
+              className="sess-context-cache-meter-fill"
+              style={{
+                width: `${Math.round(Math.min(Math.max(cache.hitRate, 0), 1) * 100)}%`
+              }}
+            />
+          </div>
+        )}
         <div className="sess-context-cache-value">
           <span>{interfaceCopy('本会话')}</span>
           <strong>{cache.hitRate === null ? '—' : percent(cache.hitRate)}</strong>

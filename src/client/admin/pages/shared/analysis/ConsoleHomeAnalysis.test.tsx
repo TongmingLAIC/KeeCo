@@ -116,6 +116,7 @@ describe('console home usage projection', () => {
     expect(within(modelSection).getByText('模型甲')).toBeTruthy();
     expect(within(modelSection).queryByText('智能体甲')).toBeNull();
     expect(screen.getByText('智能体甲')).toBeTruthy();
+    expect(within(modelSection).getByText('调用')).toBeTruthy();
   });
   it('shows dashes while the first read is in progress and does not repeat the status', () => {
     renderHome(undefined, { loading: true });

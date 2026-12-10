@@ -521,6 +521,20 @@ it.each([{ background: true }, { composerHidden: true }])(
   }
 );
 
+it('keeps the hidden todo-view composer out of the accessibility tree', () => {
+  mocks.unavailableFeatures = ['homeOverview'];
+  const { container } = render(
+    <MemoryRouter initialEntries={['/?homeView=todos']}>
+      <DesktopHome />
+    </MemoryRouter>
+  );
+  const hiddenComposer = container.querySelector('.workspace-home-composer');
+  expect(hiddenComposer?.hasAttribute('hidden')).toBe(true);
+  expect(hiddenComposer?.hasAttribute('inert')).toBe(true);
+  expect(hiddenComposer?.getAttribute('aria-hidden')).toBe('true');
+  expect(hiddenComposer?.querySelector('[aria-label="共享会话输入区"]')).toBeTruthy();
+});
+
 it('does not prompt for local models when browsing a remote home', () => {
   render(
     <MemoryRouter initialEntries={['/?homeDevice=remote']}>

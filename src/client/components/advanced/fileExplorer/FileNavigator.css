@@ -50,10 +50,11 @@
   outline-offset: -1px;
 }
 .file-navigator-header .keeco-icon-button.ant-btn {
-  min-width: 24px;
-  width: 24px;
-  height: 28px;
-  padding: 3px;
+  min-width: var(--keeco-space-8);
+  width: var(--keeco-space-8);
+  height: var(--keeco-space-8);
+  min-height: var(--keeco-space-8);
+  padding: 0;
   color: var(--app-text-secondary, #68758b);
 }
 .file-navigator-viewport {

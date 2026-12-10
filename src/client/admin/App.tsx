@@ -287,6 +287,7 @@ export default function AdminApp() {
           colorText: adminTokens.textBody,
           colorTextSecondary: adminTokens.textSecondary,
           colorTextDescription: adminTokens.textSecondary,
+          colorTextQuaternary: adminTokens.textTertiary,
           colorBorder: adminTokens.border,
           colorSplit: adminTokens.split,
           fontFamily,

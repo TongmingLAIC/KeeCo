@@ -1,5 +1,6 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Bot, CircleUserRound } from 'lucide-react';
@@ -204,6 +205,7 @@ export function ConsoleHomeAnalysis({
                 available={Boolean(usage?.byModel)}
                 empty="暂无模型用量"
                 unavailable={quiet ? '' : modelStatus?.loading ? '正在加载' : '数据暂不可用'}
+                numericHeader={interfaceCopy('调用')}
               />
               {!quiet && <small>按调用次数排序</small>}
             </>
@@ -247,13 +249,16 @@ function HomeRanking({
   available,
   empty,
   unavailable,
-  icon
+  icon,
+  numericHeader
 }: {
   items: AnalysisRankItem[];
   available: boolean;
   empty: string;
   unavailable: string;
   icon?: 'user' | 'agent';
+  /** Column label above the numeric column; purely visual, values self-describe. */
+  numericHeader?: string;
 }) {
   if (!items.length) {
     const message = available ? empty : unavailable;
@@ -265,24 +270,31 @@ function HomeRanking({
     );
   }
   return (
-    <ol className="keeco-console-home-ranking">
-      {items.map((item, index) => (
-        <li key={item.id}>
-          {icon === 'user' ? (
-            <CircleUserRound size={18} aria-hidden />
-          ) : icon === 'agent' ? (
-            <Bot size={18} aria-hidden />
-          ) : (
-            <small>{index + 1}</small>
-          )}
-          <span title={item.title}>{item.title}</span>
-          <span>
-            {item.display}
-            {icon ? ' 次' : ''}
-          </span>
-        </li>
-      ))}
-    </ol>
+    <>
+      {numericHeader && (
+        <div className="keeco-console-home-ranking-header" aria-hidden="true">
+          <span>{numericHeader}</span>
+        </div>
+      )}
+      <ol className="keeco-console-home-ranking">
+        {items.map((item, index) => (
+          <li key={item.id}>
+            {icon === 'user' ? (
+              <CircleUserRound size={18} aria-hidden />
+            ) : icon === 'agent' ? (
+              <Bot size={18} aria-hidden />
+            ) : (
+              <small>{index + 1}</small>
+            )}
+            <span title={item.title}>{item.title}</span>
+            <span>
+              {item.display}
+              {icon ? ' 次' : ''}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </>
   );
 }
 

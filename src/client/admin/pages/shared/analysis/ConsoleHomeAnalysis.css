@@ -74,6 +74,13 @@
   padding: 0;
   list-style: none;
 }
+.keeco-console-home-ranking-header {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 var(--keeco-space-3);
+  color: var(--keeco-color-text-tertiary);
+  font-size: var(--keeco-font-caption);
+}
 .keeco-console-home-ranking li {
   display: flex;
   align-items: center;

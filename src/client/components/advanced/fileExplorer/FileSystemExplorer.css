@@ -310,7 +310,7 @@
 }
 .file-directory-workspace .file-navigation-rail {
   border-right: 0;
-  border-left: 1px solid var(--app-border-soft, #e5e9f0);
+  border-left: 1px solid var(--keeco-color-split);
 }
 
 .file-system-name:hover {

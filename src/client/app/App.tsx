@@ -270,6 +270,7 @@ export default function AppRoot() {
           colorTextSecondary: themeCssVars['--keeco-color-text-secondary'],
           colorTextDescription: themeCssVars['--keeco-color-text-secondary'],
           colorTextTertiary: themeCssVars['--keeco-color-text-tertiary'],
+          colorTextQuaternary: themeCssVars['--keeco-color-text-tertiary'],
           colorBorder: themeCssVars['--keeco-color-border'],
           colorSplit: themeCssVars['--keeco-color-split'],
           fontFamily: resolveAppearanceFontStack(fontId),

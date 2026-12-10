@@ -71,6 +71,53 @@ describe('session context panel', () => {
     expect(screen.getByText('暂无数据')).toBeTruthy();
     expect(screen.getByText(/后续请求会自动记录/)).toBeTruthy();
     expect(screen.queryByText('0%')).toBeNull();
+    expect(document.querySelector('.sess-context-cache-meter')).toBeNull();
+  });
+
+  it('ranks tones by share and folds sub-3% categories into other', () => {
+    render(
+      <ContextStatisticsContent
+        data={{
+          ...data,
+          latest: {
+            ...data.latest!,
+            statistics: {
+              ...statistics,
+              categories: {
+                messages: 970,
+                systemTools: 0,
+                mcpTools: 0,
+                skills: 20,
+                systemPrompt: 0,
+                other: 10
+              }
+            }
+          }
+        }}
+      />
+    );
+    const segments = Array.from(document.querySelector('.sess-context-bar')!.children).map(
+      (segment) => segment.className
+    );
+    expect(segments).toEqual(['sess-context-tone-1', 'sess-context-tone-2']);
+    const legend = document.querySelector('.sess-context-categories')!;
+    expect(
+      Array.from(legend.querySelectorAll('.sess-context-dot')).map((dot) => dot.className)
+    ).toEqual(['sess-context-dot sess-context-tone-1', 'sess-context-dot sess-context-tone-2']);
+    expect(screen.getByText('97%')).toBeTruthy();
+    expect(screen.getByText('3%')).toBeTruthy();
+    expect(screen.queryByText('技能')).toBeNull();
+    expect(screen.queryByText('2%')).toBeNull();
+  });
+
+  it('marks a zero hit rate with an outlined empty meter slot', () => {
+    render(<ContextStatisticsContent data={{ ...data, cache: { ...data.cache, hitRate: 0 } }} />);
+    const meter = document.querySelector('.sess-context-cache-meter');
+    expect(meter?.classList.contains('sess-context-cache-meter-zero')).toBe(true);
+    expect(meter?.querySelector<HTMLElement>('.sess-context-cache-meter-fill')?.style.width).toBe(
+      '0%'
+    );
+    expect(screen.getByText('0%')).toBeTruthy();
   });
 
   it('explains when statistics become available on a new draft without fetching', async () => {

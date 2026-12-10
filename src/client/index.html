@@ -7,9 +7,63 @@
     <link rel="icon" href="%KEECO_DEFAULT_FAVICON_URL%" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <title>KeeCo</title>
+    <style>
+      /* Boot skeleton (docs/plans/2026-10-30-design-tokens-and-page-skeletons.md §3.6):
+         the document paints the brand loading state before any JS module arrives;
+         React replaces this node on mount. Values mirror the default theme surfaces. */
+      .app-boot-skeleton {
+        position: fixed;
+        inset: 0;
+        z-index: 40;
+        display: grid;
+        place-items: center;
+        place-content: center;
+        gap: 16px;
+        background: #ffffff;
+        color: #5c5c5c;
+        font-family: 'KeeCo Noto Sans SC', sans-serif;
+        font-size: 14px;
+      }
+      .app-boot-skeleton-mark {
+        width: 64px;
+        height: 64px;
+        background: #171717;
+        opacity: 0.62;
+        mask: url('/logo-mark.svg') center / 140% no-repeat;
+        animation: app-boot-breathe 2.8s ease-in-out infinite;
+      }
+      @keyframes app-boot-breathe {
+        0%,
+        100% {
+          opacity: 0.28;
+        }
+        50% {
+          opacity: 0.78;
+        }
+      }
+      @media (prefers-color-scheme: dark) {
+        .app-boot-skeleton {
+          background: #171717;
+          color: #b3b3b3;
+        }
+        .app-boot-skeleton-mark {
+          background: #ededed;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .app-boot-skeleton-mark {
+          animation: none;
+        }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="app-boot-skeleton" role="status" aria-live="polite" aria-busy="true">
+        <div class="app-boot-skeleton-mark" aria-hidden="true"></div>
+        <span>加载中</span>
+      </div>
+    </div>
     <script type="module" src="/app/main.tsx"></script>
   </body>
 </html>

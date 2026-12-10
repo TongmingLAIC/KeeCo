@@ -775,7 +775,7 @@
   max-width: var(--sess-user-bubble-width);
 }
 .sess-round-pin-card {
-  border-radius: 13px;
+  border-radius: var(--keeco-radius-lg);
   padding: 10px 16px;
 }
 /* The shared DSH bubble owns its reading metrics inside the right-aligned stack. */
@@ -1733,26 +1733,25 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.sess-plan-summary progress {
+.sess-plan-summary-bar {
   flex: none;
   width: 3rem;
   height: 4px;
-  vertical-align: middle;
-  appearance: none;
-  border: 0;
   border-radius: var(--keeco-radius-checkbox);
   overflow: hidden;
-  color: var(--keeco-color-primary);
   background: var(--keeco-color-border);
 }
-.sess-plan-summary progress::-webkit-progress-bar {
-  background: var(--keeco-color-border);
-}
-.sess-plan-summary progress::-webkit-progress-value {
+.sess-plan-summary-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
   background: var(--keeco-color-primary);
+  transition: width 300ms ease-out;
 }
-.sess-plan-summary progress::-moz-progress-bar {
-  background: var(--keeco-color-primary);
+@media (prefers-reduced-motion: reduce) {
+  .sess-plan-summary-bar > i {
+    transition: none;
+  }
 }
 .sess-plan-progress {
   margin-left: auto;
