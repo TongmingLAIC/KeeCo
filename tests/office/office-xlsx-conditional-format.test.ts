@@ -176,6 +176,38 @@ test('clears the rule on a range with none', () => {
   expect(sheetXml(cleared.document)).not.toContain('conditionalFormatting');
 });
 
+test('adds the dxfs group after cellStyles in a full stylesheet', () => {
+  // A real stylesheet carries cellStyles after cellXfs; CT_Stylesheet orders
+  // dxfs after cellStyles, so inserting right after cellXfs would be invalid.
+  const source = zipFromParts({
+    '[Content_Types].xml': bytes(
+      `<Types xmlns="${CONTENT_TYPES}"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-document.spreadsheetml.worksheet+xml"/></Types>`
+    ),
+    'xl/workbook.xml': bytes(
+      `<workbook xmlns="${SHEET}" xmlns:r="${REL}"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets></workbook>`
+    ),
+    'xl/_rels/workbook.xml.rels': bytes(
+      `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId1" Type="${REL}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${REL}/styles" Target="styles.xml"/></Relationships>`
+    ),
+    'xl/worksheets/sheet1.xml': bytes(
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>`
+    ),
+    'xl/styles.xml': bytes(
+      `<styleSheet xmlns="${SHEET}"><fonts count="1"><font/></fonts><fills count="1"><fill/></fills><borders count="1"><border/></borders><cellXfs count="1"><xf numFmtId="0"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0"/></cellStyles></styleSheet>`
+    )
+  });
+  const saved = engine.apply(source, [
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'B2:B10',
+      rule: { operator: 'greaterThan', value1: '100', fill: '#FF0000' }
+    }
+  ]);
+  const styles = stylesXml(saved.document);
+  expect(styles.indexOf('<dxfs')).toBeGreaterThan(styles.indexOf('<cellStyles'));
+});
+
 test('rejects an invalid fill color', () => {
   expect(() =>
     engine.apply(fixture(), [
