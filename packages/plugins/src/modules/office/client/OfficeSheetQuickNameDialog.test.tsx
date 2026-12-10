@@ -68,6 +68,22 @@ it('disables create for an invalid or colliding name', () => {
   expect(create().disabled).toBe(false);
 });
 
+it('treats defined-name collisions as case-insensitive', () => {
+  render(
+    <OfficeSheetQuickNameDialog
+      session={session()}
+      sheetName="Data"
+      range={range}
+      names={[{ name: 'TaxRate', refersTo: "'Data'!$A$1" }]}
+      onClose={vi.fn()}
+    />
+  );
+  fireEvent.change(screen.getByRole('textbox', { name: '名称' }), {
+    target: { value: 'taxrate' }
+  });
+  expect((screen.getByRole('button', { name: '创建' }) as HTMLButtonElement).disabled).toBe(true);
+});
+
 it('refuses to run while the session is busy', () => {
   const run = vi.fn();
   const busy = { run, busy: true } as unknown as OfficeSession;

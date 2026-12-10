@@ -52,7 +52,11 @@ export function OfficeSheetQuickNameDialog({
   );
   const refersTo = quickNameReference(sheetName, range);
   const trimmed = name.trim();
-  const collides = names.some((item) => item.name === trimmed && trimmed !== '');
+  const collides =
+    trimmed !== '' &&
+    names.some(
+      (item) => item.name.toLocaleUpperCase('en-US') === trimmed.toLocaleUpperCase('en-US')
+    );
   const invalid = !validName(trimmed) || collides;
   const submit = () => {
     if (locked || invalid) return;
