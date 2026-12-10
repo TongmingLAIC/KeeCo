@@ -1,4 +1,4 @@
-import { migrateTestSchema } from './helpers/bounded-test-database.js';
+import { migrateTestSchema, dropTestSchema } from './helpers/bounded-test-database.js';
 import { testDocumentContent } from './helpers/document-content.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';

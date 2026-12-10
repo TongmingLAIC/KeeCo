@@ -1,4 +1,4 @@
-import { migrateTestSchema } from './helpers/bounded-test-database.js';
+import { migrateTestSchema, dropTestSchema } from './helpers/bounded-test-database.js';
 /**
  * US02 (docs/runtime/UNIFIED-SESSION-CONTRACTS.md §3): SqlSessionStore against a
  * throwaway schema with migration 0164 applied. Identity, alias resolution,
