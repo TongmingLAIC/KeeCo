@@ -130,10 +130,10 @@ export async function composeIdentity(d: FoundationScope) {
     set officeFiber(value) {
       officeFiber = value;
     },
-    get officeHost() {
+    get officeHost(): OfficeHost | null {
       return officeHost;
     },
-    set officeHost(value) {
+    set officeHost(value: OfficeHost | null) {
       officeHost = value;
     },
     get sessionSurfaceResourcesRef() {
