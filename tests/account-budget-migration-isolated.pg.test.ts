@@ -1,4 +1,4 @@
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readdir, symlink, rm } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
@@ -78,8 +78,8 @@ suite('account budget additive migration (isolated TEST)', () => {
       const snapshots = new Map<string, { row: Record<string, unknown> }[]>();
       for (const table of tables)
         snapshots.set(table, (await pool.query(`SELECT to_jsonb(t) AS row FROM ${table} t`)).rows);
-      await migrate(pool, resolve('migrations'), schema);
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
+      await migrateTestSchema(pool, schema);
       await expect(
         pool.query(
           `INSERT INTO monthly_quota_reservations(id,tenant_id,user_id,request_id,state,currency,exchange_rate,estimated_tokens,estimated_cost)

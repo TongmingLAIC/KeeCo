@@ -4,8 +4,8 @@ import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import { createPool, postgresEngine } from '@keeco/storage';
+import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import {
   AgentAuthoringService,
   AgentLifecycleService,
@@ -428,7 +428,7 @@ describePg('agent lifecycle (PostgreSQL)', () => {
       await dropTestSchema(pool, schema);
       await pool.end();
     });
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const store = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
       personalDataOwner: 'accountId'
     });

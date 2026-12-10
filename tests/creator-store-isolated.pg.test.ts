@@ -1,9 +1,8 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
+import { createPool, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
   SqlSkillStore,
@@ -20,6 +19,7 @@ import {
   type CreatorJob
 } from '@keeco/creator-runtime';
 import { createCreatorSkillDomain, skillCreatorContribution } from '@keeco/skill-creator';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
   'persists Creator checkpoints and serializes two owners over an isolated schema',
@@ -28,7 +28,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const schema = `creator_store_${randomBytes(8).toString('hex')}`;
     const pool = createPool({ ...config.database!, schema }, () => {});
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const first = new SqlCreatorStore(postgresIsolatedEngine(pool));
       const second = new SqlCreatorStore(postgresIsolatedEngine(pool));
       const actor = { tenantId: newEntityId(), userId: newEntityId(), sessionId: newEntityId() };
@@ -225,7 +225,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       ).toHaveLength(0);
       calls.mockRestore();
     } finally {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   },

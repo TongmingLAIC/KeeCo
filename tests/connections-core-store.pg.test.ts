@@ -15,7 +15,11 @@ import { createPool, migrate, postgresIsolatedEngine } from '@keeco/storage';
 import { SqlConnectionCoreStore, type ProviderAppOwner } from '@keeco/connections';
 import { SqlCredentialStore, credentialKey } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 /**
  * 连接核心存储（PG 端）跑与 SQLite 端相同的行为断言（§4.4/§5）：
@@ -33,7 +37,7 @@ test('PostgreSQL connections core store matches the SQLite contract', async () =
   const schema = `connections_core_${randomBytes(6).toString('hex')}`;
   const pool = createPool(boundedTestDatabase(config.database, schema), () => {});
   try {
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const store = new SqlConnectionCoreStore(postgresIsolatedEngine(pool));
     await assertExternalAccountBinding(
       store,
@@ -345,7 +349,7 @@ test('PostgreSQL personal provider app owners: 0336 migration and class isolatio
          NULL,'[]'::jsonb,'active',now(),now())`,
       [newEntityId(), newEntityId(), newEntityId()]
     );
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const store = new SqlConnectionCoreStore(postgresIsolatedEngine(pool));
     const ownerA: ProviderAppOwner = { kind: 'account', id: newEntityId() };
     const ownerB: ProviderAppOwner = { kind: 'local-owner', id: newEntityId() };

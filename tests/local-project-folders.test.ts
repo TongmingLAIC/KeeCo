@@ -28,7 +28,8 @@ import { newEntityId } from '@keeco/ids';
 import { createLocalCodeSandbox, createProjectFileToolsAccess } from '@keeco/execution-plane';
 import { sqliteProjectFiles } from '@keeco/plugins/sessions';
 import { ExternalProjectGrants } from '@keeco/plugins/external-agents';
-import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+import type { PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 const execute = promisify(execFile);
 let runtime: PersonalLocalRuntime;

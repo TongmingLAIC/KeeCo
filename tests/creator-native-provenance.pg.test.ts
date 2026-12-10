@@ -1,10 +1,9 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresIsolatedEngine, postgresEngine } from '@keeco/storage';
+import { createPool, postgresIsolatedEngine, postgresEngine } from '@keeco/storage';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
 import { SqlAgentPlatformStore } from '@keeco/agent-platform';
@@ -15,7 +14,11 @@ import {
   createCreatorNativeProvenanceReader,
   createRunPrincipalReader
 } from '@keeco/execution-plane';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { seedToolCreationDispatch } from './helpers/agent-creation-provenance.js';
 import { creatorNativeHost } from './helpers/creator-native-host.js';
 
@@ -29,7 +32,7 @@ test('PG native Creator records the full origin across pools and obeys actual Se
   const pool = createPool(database, () => {}),
     reader = createPool(database, () => {});
   try {
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     for (const legacy of [false, true]) {
       const f = await seedToolCreationDispatch(new PgRunStore(pool), new PgRunLedgerPort(pool), {
         legacy,

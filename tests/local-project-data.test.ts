@@ -19,7 +19,8 @@ import {
 } from '@keeco/plugins/sessions';
 import { pptxEngine, type OfficeHost } from '@keeco/plugins/documents';
 import { projectContextContributor } from '@keeco/execution-plane';
-import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+import type { PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { localProjectContextSource } from '../apps/api/src/local-project-context.js';
 import { localDataProjectFiles } from '@keeco/plugins/data/host/project-files';
 import { validateRecordedDataSource } from '@keeco/plugins/data/host/source-consumption';

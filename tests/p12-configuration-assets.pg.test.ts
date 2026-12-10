@@ -29,7 +29,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import type { Pool } from 'pg';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { PackageStore } from '@keeco/harness';
 import {
   HarnessInstallationService,
@@ -39,6 +39,7 @@ import {
   type PluginPackageRecord,
   type PluginPlatformStore
 } from '@keeco/plugin-platform';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -57,12 +58,12 @@ async function freshSchema(): Promise<Pool> {
   const pool = createPool(database, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   return pool;
 }
 

@@ -1,14 +1,13 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresIsolatedEngine, postgresEngine } from '@keeco/storage';
+import { createPool, postgresIsolatedEngine, postgresEngine } from '@keeco/storage';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
 import { SqlAgentPlatformStore } from '@keeco/agent-platform';
 import { SqlCreatorStore } from '@keeco/creator-runtime';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import {
   nativeDerivationContract,
   creatorDerivationContract
@@ -24,7 +23,7 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
       const database = boundedTestDatabase(config.database, schema);
       const pool = createPool(database, () => {}),
         reader = createPool(database, () => {});
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       return {
         pool,
         reader,

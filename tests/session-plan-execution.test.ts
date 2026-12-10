@@ -7,7 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { expect, it, vi } from 'vitest';
 import { SessionResources } from '@keeco/session';
 import { configSchema } from '@keeco/config';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { setLocalPluginAvailability } from './helpers/local-application-permissions.js';
 
 it('submits a plan from a normal Session and pairs the graph result with the initiating tool, without planning for a direct turn', async () => {

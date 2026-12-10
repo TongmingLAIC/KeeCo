@@ -4,10 +4,11 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import Fastify from 'fastify';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { registerOAuthAuthRoutes } from '../apps/api/src/oauth-auth.js';
 import { registerSandboxRoutes } from '../apps/api/src/sandboxes.js';
+import { migrateTestSchema } from './helpers/bounded-test-database.js';
 
 // Feishu's browser-bound exchange and original identity login are exercised in
 // feishu-oauth-isolated.pg.test.ts. Other providers and sandbox projections
@@ -25,7 +26,7 @@ async function harness(_email: string) {
   const pool = createPool({ ...config.database, schema }, () => {});
   cleanup.push(() => pool.end());
   cleanup.push(() => pool.query('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE'));
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   const app = Fastify({ logger: false });
   registerOAuthAuthRoutes(app, { pool, identity: null });
   registerSandboxRoutes(app, {

@@ -1,13 +1,16 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { readCandidateSourceChain, SqlAgentPlatformStore } from '@keeco/agent-platform';
 import { agentDerivationContract, seedDerivation } from './helpers/agent-derivation-source.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 const configPath = '.local/test-database.yaml';
 describe.skipIf(!existsSync(configPath))('derivation in isolated PostgreSQL', () => {
   const schema = `agent_derivation_${randomBytes(6).toString('hex')}`;
@@ -18,7 +21,7 @@ describe.skipIf(!existsSync(configPath))('derivation in isolated PostgreSQL', ()
     const database = boundedTestDatabase(config.database, schema);
     pool = createPool(database, () => {});
     reader = createPool(database, () => {});
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
   }, 60_000);
   afterAll(async () => {
     await reader?.end();

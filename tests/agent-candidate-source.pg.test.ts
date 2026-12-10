@@ -1,14 +1,17 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { NativeAgentBuildService, SqlAgentPlatformStore } from '@keeco/agent-platform';
 import { candidateSourceContract } from './helpers/agent-candidate-source.js';
 import { seedAgentSource } from './helpers/agent-source-evidence.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
 describe.skipIf(!existsSync(configPath))('candidate source in isolated PostgreSQL', () => {
@@ -21,7 +24,7 @@ describe.skipIf(!existsSync(configPath))('candidate source in isolated PostgreSQ
     const database = boundedTestDatabase(config.database, schema);
     pool = createPool(database, () => {});
     readerPool = createPool(database, () => {});
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
   }, 60_000);
   afterAll(async () => {
     await readerPool?.end();

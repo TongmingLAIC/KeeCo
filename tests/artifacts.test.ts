@@ -7,7 +7,7 @@ import { afterAll, beforeAll, afterEach, beforeEach, describe, expect, it, vi } 
 import { newEntityId } from '@keeco/ids';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
+import { createPool, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import {
   ArtifactService,
   FsBlobStore,
@@ -17,6 +17,7 @@ import {
   type ArtifactMetaStore,
   SqlArtifactMetaStore
 } from '@keeco/artifacts';
+import { migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const T0 = new Date('2026-09-18T01:00:00Z');
 
@@ -311,7 +312,7 @@ describe.runIf(existsSync(databaseConfig))('artifact service (pg meta)', () => {
     if (!config.database) throw new Error('Integration database is not configured');
     admin = createPool({ ...config.database, maxConnections: 1 }, () => {});
     pool = createPool({ ...config.database, schema }, () => {});
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
   });
   afterAll(async () => {
     await pool?.end();

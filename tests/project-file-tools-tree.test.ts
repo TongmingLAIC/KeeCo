@@ -12,7 +12,7 @@ import { openSqliteProjectFiles, sqliteProjects } from '@keeco/plugins/sessions'
 import { projectFileNativeTools } from '@keeco/plugins/project-files';
 import { createProjectFileToolsAccess } from '@keeco/execution-plane';
 import { taskModeAllowsTool } from '../packages/execution-plane/src/harness/task-mode.js';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 const names = ['observe', 'mkdir', 'move', 'copy', 'remove_node'] as const;
 it('declares tree mutation modes and rejects model-owned authority and invalid revisions', () => {

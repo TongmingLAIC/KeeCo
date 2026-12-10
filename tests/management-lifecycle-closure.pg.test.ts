@@ -1,3 +1,4 @@
+import { migrateTestSchema, dropTestSchema } from './helpers/bounded-test-database.js';
 /**
  * R05 management lifecycle closure over migration 0148: intent-digest
  * bound idempotency, heartbeat liveness, adoption CAS, fenced settlement,
@@ -10,7 +11,7 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import type { Pool } from 'pg';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { LifecycleCoordinator, managementIntentDigest } from '@keeco/harness';
 import { HarnessInstallationService, SqlControlGate } from '@keeco/plugin-platform';
 
@@ -29,12 +30,12 @@ async function freshSchema(): Promise<Pool> {
   const pool = createPool(database, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   return pool;
 }
 

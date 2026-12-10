@@ -1,3 +1,4 @@
+import { migrateTestSchema, dropTestSchema } from './helpers/bounded-test-database.js';
 /**
  * US02 (docs/runtime/UNIFIED-SESSION-CONTRACTS.md §3): SqlSessionStore against a
  * throwaway schema with migration 0164 applied. Identity, alias resolution,
@@ -35,7 +36,7 @@ async function freshSchema(throughVersion?: string): Promise<Pool> {
   const pool = createPool(database, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
@@ -122,7 +123,7 @@ describePg('SqlSessionStore (US02 unified session identity)', () => {
     );
     const schema = (await pool.query<{ schema: string }>('SELECT current_schema() AS schema'))
       .rows[0]!.schema;
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     expect((await store.resolveAlias(scope.tenantId, 'assistant', 'old-source'))?.sessionId).toBe(
       sessionId
     );
@@ -386,7 +387,7 @@ describePg('SqlSessionStore (US02 unified session identity)', () => {
     // Verify its rerun at its own schema version, then upgrade normally.
     const schema = (await pool.query<{ schema: string }>('SELECT current_schema() AS schema'))
       .rows[0]!.schema;
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const store = pgSessionStore(pool);
     const sessionId = newEntityId();
     await store.createSession({

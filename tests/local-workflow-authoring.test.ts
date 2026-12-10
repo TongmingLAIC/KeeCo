@@ -11,7 +11,7 @@ import { expect, it } from 'vitest';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { configSchema } from '@keeco/config';
 import { WorkflowAuthoringService, openSqliteAgentPlatformStore } from '@keeco/agent-platform';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 it('authors an optional workflow through authorized session calls, audit and isolated SQLite recovery', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-local-workflow-'));

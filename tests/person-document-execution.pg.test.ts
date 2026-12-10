@@ -1,18 +1,22 @@
 import { createModelProviderFetch } from '@keeco/model-gateway';
 import { managementCookie } from './helpers/account-world.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { approvedOfficeAgent, installOffice } from './helpers/office-agent-fixture.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Context, type Fiber } from '@keeco/cordis';
 
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { approvalDigest, PgRunStore, type ExecutionPrincipal } from '@keeco/agent-runtime';
 import { PgSessionAdmission, SessionService, pgSessionStore } from '@keeco/session';
 import {
@@ -157,7 +161,7 @@ describePg('personal and shared Document execution through production assemblies
     const officeFibers = new Set<Fiber>();
     let firstOfficeHost: OfficeHost | undefined;
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       built = await buildApp(config, {
         modelProviderFetch: createModelProviderFetch({ allowPrivate: true })
       });

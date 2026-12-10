@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig, type DatabaseConfig } from '@keeco/config';
-import { createPool, InMemoryObjectStore, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, InMemoryObjectStore, postgresEngine } from '@keeco/storage';
 import {
   TraceStore,
   archiveDueTraces,
@@ -12,6 +12,7 @@ import {
   traceArchiveKey,
   type TraceRow
 } from '@keeco/traces';
+import { migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /**
  * Rolling trace archiver — WRITTEN by the coding session, EXECUTED ONLY BY
@@ -120,7 +121,7 @@ describePg('rolling trace archiver (PostgreSQL)', () => {
     setup = createPool({ ...scoped, maxConnections: 2 }, () => {});
     admin = createPool({ ...fileConfig.database, maxConnections: 2 }, () => {});
     cleanup.push(schemaName);
-    await migrate(setup, resolve('migrations'), schemaName);
+    await migrateTestSchema(setup, schemaName);
     pool = createPool(scoped, () => {});
 
     await pool.query(

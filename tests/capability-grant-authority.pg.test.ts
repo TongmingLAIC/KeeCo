@@ -1,9 +1,8 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
 import {
   CapabilityPermissions,
@@ -11,7 +10,11 @@ import {
   SYSTEM_PERMISSION_KEY
 } from '@keeco/execution-plane';
 import { newEntityId } from '@keeco/ids';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 async function world() {
   const config = await loadConfig(
@@ -32,7 +35,7 @@ async function world() {
     await pool.end();
   };
   try {
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const { login } = await accounts.register({
       email: 'grant@example.test',
       password: 'Isolated-Grant-2026!',

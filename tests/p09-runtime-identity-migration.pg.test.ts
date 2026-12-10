@@ -55,6 +55,7 @@ import {
   validateStoredEvents
 } from '@keeco/harness/runtime/session';
 import type { SessionHeader } from '@keeco/harness/runtime/session';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -80,7 +81,7 @@ async function freshSchema(options?: {
 }
 
 const dropSchema = async ({ pool, schema }: PoolAndName): Promise<void> => {
-  await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`).catch(() => undefined);
+  await dropTestSchema(pool, schema).catch(() => undefined);
   await pool.end().catch(() => undefined);
 };
 
@@ -177,7 +178,7 @@ describePg('P09.1/P09.2 — runtime identity migration shape and cutover gate', 
       const renamed = await columnsOf(pinned.pool, pinned.schema, 'agent_session_mappings');
       expect(renamed).toContain('runtime_session_id');
       expect(renamed).not.toContain('dsh_session_id');
-      const again = await migrate(pinned.pool, resolve('migrations'), pinned.schema);
+      const again = await migrateTestSchema(pinned.pool, pinned.schema);
       expect(again).toEqual([]);
     } finally {
       await dropSchema(pinned);

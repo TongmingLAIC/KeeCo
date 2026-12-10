@@ -16,7 +16,7 @@ import {
   reducedContextRecoveryInput
 } from '../packages/execution-plane/src/harness/context-overflow.js';
 import { Session, SessionId, type SessionEvent } from '@keeco/harness/runtime/session';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { codingSkillDefinitions } from '../packages/plugins/src/modules/coding/index.js';
 import { withoutToolReceipt } from './helpers/native-peer-tool.js';
 

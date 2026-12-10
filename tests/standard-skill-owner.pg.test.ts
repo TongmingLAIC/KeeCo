@@ -15,9 +15,10 @@ import {
   SkillPublicationService,
   SkillService
 } from '@keeco/skills';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { StandardSkillOwner } from '../apps/api/src/standard-skill-owner.js';
 import { registerSkillRoutes } from '../apps/api/src/skill.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve(
   process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-database.yaml'
@@ -32,7 +33,7 @@ it.skipIf(!existsSync(configPath))(
     const pool = createPool({ ...config.database, schema }, () => {});
     let app: ReturnType<typeof Fastify> | null = null;
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const artifacts = new ArtifactService(
         new InMemoryArtifactMetaStore(),
         new InMemoryBlobStore()
@@ -440,7 +441,7 @@ it.skipIf(!existsSync(configPath))(
     } finally {
       try {
         await app?.close();
-        await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
       }

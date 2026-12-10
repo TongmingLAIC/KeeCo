@@ -1,5 +1,9 @@
 import { managementCookie } from './helpers/account-world.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { newEntityId } from '@keeco/ids';
 import { pbkdf2Sync, randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
@@ -8,7 +12,7 @@ import { resolve } from 'node:path';
 import { Context } from '@keeco/cordis';
 import { afterEach, describe, expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   createAccountIdentityPlugin,
   hashPassword,
@@ -51,7 +55,7 @@ async function world() {
       rmSync(directory, { recursive: true, force: true });
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   const { app } = await buildApp(
     configSchema.parse({
       database,

@@ -34,7 +34,7 @@ import { SessionEvidenceReader, type SessionEvidenceOptions } from '@keeco/execu
 import { dataChatCapabilities } from '@keeco/plugins/data';
 import { dataSourceEvidenceSchema } from '@keeco/plugins/data/host/source-evidence';
 import { agentRuntimeTools, SessionContextService } from '@keeco/plugins/sessions';
-import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './warm-personal-local.js';
 
 export async function fixture(
   dynamic = false,

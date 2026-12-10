@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { runSubmitSchema } from '@keeco/contracts';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 // E01 round-9: this suite pins the HISTORY PROJECTION semantics that land in
 // round-9 (policy v2 — the final no-tool-round reply enters the projection),
 // so it imports the runtime SOURCE tree directly; the package dist is built
@@ -30,6 +30,7 @@ import {
   type RunStore,
   type ServiceObservation
 } from '../packages/agent-runtime/src/index.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const SCRIPT_BASE = Date.parse('2026-09-19T00:00:00Z');
 const SCOPE = { tenantId: 'tenant-a', workspaceId: 'ws-1' } as const;
@@ -713,7 +714,7 @@ const databaseHandles: { pool: Pool; schema: string }[] = [];
 afterEach(async () => {
   for (const { pool, schema } of databaseHandles.splice(0)) {
     try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
@@ -726,7 +727,7 @@ if (existsSync(databaseConfig)) {
     const schema = `history_${randomBytes(8).toString('hex')}`;
     const pool = createPool({ ...config.database, schema }, () => {});
     databaseHandles.push({ pool, schema });
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     return { store: new PgRunStore(pool), pool };
   });
 }

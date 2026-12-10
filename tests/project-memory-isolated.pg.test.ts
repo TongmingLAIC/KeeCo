@@ -1,11 +1,15 @@
-import { boundedTestDatabase } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import { pgProjects, projectContextSnapshot, pgSessionStore } from '@keeco/session';
 import { PgCoreMemoryProvider } from '@keeco/execution-plane';
@@ -23,7 +27,7 @@ it.skipIf(!existsSync(databaseConfig)).each(['personal', 'organization'] as cons
     const pool = createPool(database, () => {});
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       api = await buildApp(
         configSchema.parse({
           database,
@@ -294,7 +298,7 @@ it.skipIf(!existsSync(databaseConfig)).each(['personal', 'organization'] as cons
       ).toEqual([1, 2, 3, 4, 5, 6]);
     } finally {
       await api?.app.close();
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
       rmSync(directory, { recursive: true, force: true });
     }

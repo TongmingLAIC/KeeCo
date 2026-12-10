@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { NotificationService, openSqliteNotificationStore } from '@keeco/plugins/notifications';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 it.each(['desktop', 'mobile'] as const)(
   'loads notifications from a Bundle on %s and guards real notification routes with the new installation',

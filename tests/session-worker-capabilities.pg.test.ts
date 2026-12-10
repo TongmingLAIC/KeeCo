@@ -13,6 +13,7 @@ import { SqlDocumentStore } from '@keeco/document';
 import { composeExecutionWorker, createSessionAgentResolver } from '@keeco/execution-plane';
 import { expect, it } from 'vitest';
 import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
   'worker Session lanes expose the same installed-agent pins and document reader as API admission',
@@ -111,7 +112,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     } finally {
       await worker?.close();
       await context.fiber.dispose();
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   }

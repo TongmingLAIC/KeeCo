@@ -15,7 +15,7 @@ import {
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { NativeAgentTools, CapabilityPermissions } from '@keeco/execution-plane';
 import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src/harness/approval-core.js';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 // Real host, original native tools/approval/declaration authorities and SQLite ledger.
 // Dispatch is driven explicitly; no model or automatic Harness execution is claimed.

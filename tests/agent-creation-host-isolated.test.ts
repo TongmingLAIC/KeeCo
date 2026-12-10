@@ -4,7 +4,7 @@ import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { openSqliteAgentPlatformStore } from '@keeco/agent-platform';
 import { newEntityId } from '@keeco/ids';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { createPersonalLocalRoot } from './helpers/personal-local.js';
 
 // Real host identity, HTTP hooks and SQLite. No model/provider is configured or called.

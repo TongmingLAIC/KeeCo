@@ -1,10 +1,11 @@
+import { migrateTestSchema, dropTestSchema } from './helpers/bounded-test-database.js';
 /** D7: latest committed revision provenance. Written for unified verification; not run during development. */
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { pgSessionStore } from '@keeco/session';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { CapabilityPermissions, createSessionToolApprovalPolicy } from '@keeco/execution-plane';
@@ -29,12 +30,12 @@ async function fixture(lane: ReceiptLane) {
   const pool = createPool({ ...config.database, schema }, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   const sessions = pgSessionStore(pool);
   const makeSession = async (sourceId: string) =>
     (

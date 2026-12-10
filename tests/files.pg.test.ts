@@ -1,3 +1,4 @@
+import { migrateTestSchema, dropTestSchema } from './helpers/bounded-test-database.js';
 import { testDocumentContent } from './helpers/document-content.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -7,7 +8,7 @@ import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { SqlDocumentStore } from '@keeco/document';
 import { SqlFileCatalog } from '@keeco/files';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { registerFileRoutes } from '../apps/api/src/files.js';
 const configPath = resolve('.local/test-database.yaml');
 const actor = { tenantId: 'tenant-a', userId: 'user-a' };
@@ -26,7 +27,7 @@ suite('independent file catalog over existing document and attachment identities
     const config = await loadConfig(configPath);
     if (!config.database) throw new Error('Test database is not configured');
     pool = createPool({ ...config.database, schema }, () => {});
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     for (const [tenant, user, id, name, key] of [
       ['tenant-a', 'user-a', 'bytes-one', 'notes.txt', 'document-host:user-a:attachment-one'],
       ['tenant-a', 'user-b', 'bytes-other', 'private.txt', 'document-host:user-b:attachment-other'],
@@ -75,7 +76,7 @@ suite('independent file catalog over existing document and attachment identities
   afterAll(async () => {
     await server?.close();
     if (pool) {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   });
@@ -237,12 +238,12 @@ suite('file operations are transactional and actor scoped', () => {
     const config = await loadConfig(configPath);
     if (!config.database) throw new Error('Dedicated test database required');
     pool = createPool({ ...config.database, schema }, () => {});
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     catalog = webCatalog(pool);
   }, 60000);
   afterAll(async () => {
     if (pool) {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   });

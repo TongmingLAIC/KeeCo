@@ -1,4 +1,4 @@
-import { boundedTestDatabase } from './helpers/bounded-test-database.js';
+import { boundedTestDatabase, migrateTestSchema } from './helpers/bounded-test-database.js';
 import { createDocumentContentStore } from '@keeco/document';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { SqlDocumentStore, documentDigest, type DocumentActor } from '@keeco/document';
 import { pgProjectMaterials, pgProjects, projectContextSnapshot } from '@keeco/session';
 import { createProjectToolsAccess } from '@keeco/execution-plane';
@@ -23,7 +23,7 @@ describePg('project materials pinning, context index and cross-session search', 
     const pool = createPool(database, () => {});
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       api = await buildApp(
         configSchema.parse({
           database,

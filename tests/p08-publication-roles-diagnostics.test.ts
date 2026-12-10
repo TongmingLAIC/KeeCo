@@ -28,7 +28,11 @@
  * (P05/P06) plus P07 reconcile; V96's convergence is P07.3's 'current'
  * outcome plus the B09/P14 UI adaptation.
  */
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -38,7 +42,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import Fastify from 'fastify';
 import { loadConfig } from '@keeco/config';
 import type { Pool } from 'pg';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { ModuleResolver, sanitizeSnapshot } from '@keeco/harness';
 import { HarnessBootstrap } from '@keeco/execution-plane';
 import { Context } from '@keeco/cordis';
@@ -148,7 +152,7 @@ async function freshSchema(): Promise<Pool> {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   return pool;
 }
 

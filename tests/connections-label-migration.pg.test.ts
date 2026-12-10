@@ -8,7 +8,11 @@ import { createPool, migrate, postgresIsolatedEngine } from '@keeco/storage';
 import { SqlConnectionCoreStore } from '@keeco/connections';
 import { SqlCredentialStore, credentialKey } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 const path = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
 const test = existsSync(path) ? it : it.skip;
@@ -58,7 +62,7 @@ test('0354 backfills only bound public account/archive labels and preserves cred
     const key = credentialKey('connection', ids[0]!);
     await credentials.modifyRecord('tenant', key, () => ({ token: 'not-label-metadata' }));
     const before = await credentials.describeRecord('tenant', key);
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     expect((await store.connectionOf(ids[0]!))?.displayLabel).toBe('Original service');
     expect((await store.connectionOf(ids[1]!))?.displayLabel).toBe('Public account');
     expect((await store.connectionOf(ids[2]!))?.displayLabel).toBeUndefined();
@@ -70,7 +74,7 @@ test('0354 backfills only bound public account/archive labels and preserves cred
         (row: { id: string }) => row.id
       )
     ).toEqual([...ids].sort());
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     expect((await store.connectionOf(ids[0]!))?.displayLabel).toBe('Original service');
   } finally {
     await dropTestSchema(pool, schema);

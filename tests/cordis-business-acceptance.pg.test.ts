@@ -8,12 +8,16 @@ import { nativeBundleFiles } from './helpers/native-bundle-fixture.js';
  *
  * Skips silently unless .local/test-database.yaml exists (repo convention).
  */
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { SESSION_TITLE_INSTRUCTION } from '@keeco/execution-plane';
 import { DEFAULT_SESSION_TITLE } from '@keeco/plugins/sessions';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createModelProviderFetch } from '@keeco/model-gateway';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -81,7 +85,7 @@ async function world() {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   const directory = await mkdtemp(join(tmpdir(), 'cordis-business-'));
   cleanup.push(() => rm(directory, { recursive: true, force: true }));
   const appConfig = configSchema.parse({

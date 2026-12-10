@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { meetingSkillDefinitions } from '../packages/plugins/src/modules/meeting/index.js';
 
 it('loads a published meeting skill and reads the full transcript through authorized native calls', async () => {

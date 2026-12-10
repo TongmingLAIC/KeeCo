@@ -1,21 +1,24 @@
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { createPool, migrate, pgTransaction, postgresEngine } from '@keeco/storage';
+import { createPool, pgTransaction, postgresEngine } from '@keeco/storage';
 import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
 import { InternalTodos } from '@keeco/plugins/todos';
 import { NotificationService, SqlNotificationStore } from '@keeco/plugins/notifications';
 import { emptyTodoDetails } from '@keeco/contracts';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 it('shares original todo authority with role limits, exact retries, notification receipts and revocation', async () => {
   const config = await loadConfig('.local/test-database.yaml');
   if (!config.database) throw new Error('Independent PostgreSQL required');
   const schema = 'todo_share_' + randomBytes(8).toString('hex'),
     pool = createPool(boundedTestDatabase(config.database, schema), () => {});
   try {
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const identity = new AccountIdentityService(pool, {
       sessionTtlMs: 60000,
       rememberMeTtlMs: 60000,

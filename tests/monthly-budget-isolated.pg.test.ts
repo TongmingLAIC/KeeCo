@@ -1,10 +1,9 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import type { Pool } from 'pg';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { billingPeriod, MonthlyBudgetService } from '@keeco/usage';
 import {
@@ -15,6 +14,7 @@ import {
   UsageOutboxFlusher,
   MonthlyQuotaReconciler
 } from '@keeco/usage';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 describe('monthly billing calendar', () => {
   it('clamps the 31st to month end in Shanghai and handles year rollover', () => {
@@ -42,7 +42,7 @@ run('monthly ledger in disposable schemas', () => {
     if (!config.database) throw Error('Test database required');
     schema = `budget_${randomBytes(8).toString('hex')}`;
     pool = createPool({ ...config.database, schema }, () => {});
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     tenant = newEntityId();
     user = newEntityId();
     team = newEntityId();
@@ -78,7 +78,7 @@ run('monthly ledger in disposable schemas', () => {
   afterEach(async () => {
     if (pool) {
       try {
-        await pool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
       }

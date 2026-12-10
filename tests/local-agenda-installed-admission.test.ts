@@ -9,7 +9,7 @@ import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { openSqliteAgendaStore, type AgendaInvocation } from '@keeco/plugins/agenda';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { localAgendaAuthority } from '../apps/api/src/local-agenda-authority.js';
 
 it('admits only an explicitly bound installed sync and retains policy, invocation and final source guards', async () => {

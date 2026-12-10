@@ -7,7 +7,7 @@ import { expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { SqlProjects } from '@keeco/plugins/sessions';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { accountWorld, accountCookie } from './helpers/account-world.js';
 import { isolatedHostKey } from './helpers/isolated-host-key.js';
 

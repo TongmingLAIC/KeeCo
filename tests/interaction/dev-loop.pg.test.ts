@@ -1,4 +1,4 @@
-import { boundedTestDatabase } from '../helpers/bounded-test-database.js';
+import { boundedTestDatabase, migrateTestSchema } from '../helpers/bounded-test-database.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { chromium } from 'playwright';
 import { loadConfig, configSchema } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import {
   createProjectFileToolsAccess,
   pgProjectFileToolStorage,
@@ -116,7 +116,7 @@ describePg('A22 development loop: bug page → project code fix → same-conditi
     let staticServer: ReturnType<typeof createServer> | undefined;
     let provider: PlaywrightProvider | undefined;
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       api = await buildApp(
         configSchema.parse({
           database,

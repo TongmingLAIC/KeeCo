@@ -1,3 +1,4 @@
+import { migrateTestSchema, dropTestSchema } from './helpers/bounded-test-database.js';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -6,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine, sqliteEngine } from '@keeco/storage';
+import { createPool, postgresEngine, sqliteEngine } from '@keeco/storage';
 import { SqliteDatabase } from '@keeco/storage/local';
 import {
   InMemoryUsageOutboxStore,
@@ -206,7 +207,7 @@ if (existsSync(databaseConfig)) {
   afterEach(async () => {
     for (const [pool, schema] of allocated) {
       try {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
         allocated.delete(pool);
@@ -219,7 +220,7 @@ if (existsSync(databaseConfig)) {
     const schema = `usage_outbox_${randomBytes(8).toString('hex')}`;
     const pool = createPool({ ...config.database, schema }, () => {});
     allocated.set(pool, schema);
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     return {
       ledger: new WebUsageLedger(pool),
       outbox: new SqlUsageOutbox(postgresEngine(pool, { detached: true }))

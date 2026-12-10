@@ -3,12 +3,12 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { deserialize, serialize } from 'node:v8';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import Fastify from 'fastify';
 import { loadConfig } from '@keeco/config';
-import { SqliteDatabase, createPool, migrate, postgresEngine } from '@keeco/storage';
+import { SqliteDatabase, createPool, postgresEngine } from '@keeco/storage';
 import { personalDataOwnerId } from '@keeco/identity/portable';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import {
@@ -20,7 +20,11 @@ import {
   SqlAgentPlatformStore,
   openSqliteAgentPlatformStore
 } from '@keeco/agent-platform';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { definition, start, end, literal, edge } from './helpers/graph-driver-fixtures.js';
 import { registerWorkflowInstallationRoutes } from '../apps/api/src/workflow-installations.js';
 
@@ -52,7 +56,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
           await dropTestSchema(pool, schema);
           await pool.end();
         });
-        await migrate(pool, resolve('migrations'), schema);
+        await migrateTestSchema(pool, schema);
         store = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
           personalDataOwner: 'accountId'
         });

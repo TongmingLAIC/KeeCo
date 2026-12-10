@@ -7,7 +7,7 @@ import { startAgendaReminderPump } from '@keeco/plugins/agenda';
 import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { hostPluginBinding, stopHostPlugin } from './helpers/host-plugin.js';
 
 it('prepares the current agenda Bundle automatically and preserves its owner permission policy', async () => {

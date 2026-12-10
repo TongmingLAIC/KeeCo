@@ -32,7 +32,7 @@ import { customMcpSupply } from '../apps/api/src/custom-mcp-connector.js';
 import { loopbackPeer } from './fixtures/mcp-installed/helpers.js';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { AgentRpc } from '../packages/plugins/src/modules/external-agents/rpc.js';
 
 const codex = await discoverCodexExecutable(process.env.PATH);

@@ -7,7 +7,7 @@ import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { defaultProjectAppearance, projectAppearanceSchema } from '@keeco/contracts';
 import { openSqliteProjects } from '@keeco/plugins/sessions';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 it('persists validated project marks, preserves omitted values, and upgrades legacy projects without changing identity', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-project-appearance-'));

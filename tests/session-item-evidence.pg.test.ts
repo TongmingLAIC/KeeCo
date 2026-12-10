@@ -1,9 +1,10 @@
+import { migrateTestSchema, dropTestSchema } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { contentSourceInputSeq, pgSessionStore } from '@keeco/session';
 
 const configPath = resolve('.local/test-database.yaml');
@@ -15,7 +16,7 @@ it.skipIf(!existsSync(configPath))(
     const schema = `item_evidence_${randomBytes(8).toString('hex')}`;
     const pool = createPool({ ...config.database, schema }, () => {});
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const store = pgSessionStore(pool),
         scope = { tenantId: 'tenant' };
       await store.createSession({
@@ -82,7 +83,7 @@ it.skipIf(!existsSync(configPath))(
       expect(await store.readItemEvidence(scope, 'session', ['item'])).toEqual([]);
     } finally {
       vi.restoreAllMocks();
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   },

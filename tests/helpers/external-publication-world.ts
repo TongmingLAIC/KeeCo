@@ -5,13 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import {
-  SqliteDatabase,
-  createPool,
-  migrate,
-  postgresEngine,
-  postgresIsolatedEngine
-} from '@keeco/storage';
+import { SqliteDatabase, createPool, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import {
   ArtifactService,
   FsBlobStore,
@@ -23,7 +17,7 @@ import { newEntityId } from '@keeco/ids';
 import * as store from '@keeco/plugin-platform/resources';
 import { externalArtifactCipher } from '../../apps/api/src/plugin-resource-external.js';
 import { externalPackage } from './app-store-external.js';
-import { boundedTestDatabase, dropTestSchema } from './bounded-test-database.js';
+import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './bounded-test-database.js';
 
 export async function externalWorld(kind: 'sqlite' | 'pg' = 'sqlite', scannerConfigured = true) {
   const root = await mkdtemp(join(tmpdir(), 'keeco-external-contract-'));
@@ -34,7 +28,7 @@ export async function externalWorld(kind: 'sqlite' | 'pg' = 'sqlite', scannerCon
     const config = await loadConfig('.local/test-database.yaml');
     if (!config.database) throw new Error('Isolated PG database required');
     pool = createPool(boundedTestDatabase(config.database, schema), () => {});
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
   }
   const state = db
     ? await store.openSqliteExternalPublicationStore(db)

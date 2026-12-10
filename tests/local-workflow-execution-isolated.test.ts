@@ -13,7 +13,7 @@ import {
   WorkflowLifecycleService,
   openSqliteAgentPlatformStore
 } from '@keeco/agent-platform';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { workflowDigest } from '../packages/execution-plane/src/harness/workflow-interactions.js';
 import {
   baseNode,

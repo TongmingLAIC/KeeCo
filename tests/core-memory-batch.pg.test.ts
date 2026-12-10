@@ -1,9 +1,9 @@
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { CallGate, CoreMemory, type MemoryScopeAccess } from '@keeco/memory';
 
@@ -21,7 +21,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const authority = { scopes: vi.fn(async () => scopes) };
     const memory = new CoreMemory(postgresEngine(pool), authority, new CallGate());
     try {
-      await migrate(pool, 'migrations', schema);
+      await migrateTestSchema(pool, schema);
       const insert = async (
         scope: MemoryScopeAccess,
         title: string,

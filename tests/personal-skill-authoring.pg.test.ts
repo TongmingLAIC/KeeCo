@@ -10,6 +10,7 @@ import { AccountParticipationService, SqlIdentityStore } from '@keeco/identity';
 import { SqlSkillStore, SkillService, sha256Digest } from '@keeco/skills';
 import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { buildApp } from '../apps/api/src/app.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -28,7 +29,7 @@ async function database() {
   const pool = createPool(config, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
@@ -38,7 +39,7 @@ async function database() {
 
 async function world() {
   const db = await database();
-  await migrate(db.pool, resolve('migrations'), db.schema);
+  await migrateTestSchema(db.pool, db.schema);
   const directory = await mkdtemp(join(tmpdir(), 'keeco-personal-skill-test-'));
   cleanup.push(() => rm(directory, { recursive: true, force: true }));
   const config = configSchema.parse({
@@ -502,6 +503,6 @@ describePg('personal Skill ownership and private authors (PostgreSQL)', () => {
     expect(
       (await db.pool.query('SELECT count(*)::int AS count FROM skill_drafts')).rows[0]?.count
     ).toBe(2);
-    expect(await migrate(db.pool, resolve('migrations'), db.schema)).toEqual([]);
+    expect(await migrateTestSchema(db.pool, db.schema)).toEqual([]);
   }, 60_000);
 });

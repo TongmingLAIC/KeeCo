@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   ModelCatalogService,
@@ -35,6 +35,7 @@ import {
 import { registerRuntimeExecRoutes } from '../apps/api/src/runtime-executions.js';
 import { modelCallGraph } from './helpers/graph-driver-fixtures.js';
 import { graphPrincipal } from './helpers/graph-bound-fixture.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /**
  * Workflow executions surface against real PostgreSQL: the P14/F06 lanes are
@@ -72,12 +73,12 @@ describePg('workflow executions surface (PostgreSQL)', () => {
     // while the pool still lives, then end the pool.
     cleanup.push(async () => {
       try {
-        await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
       }
     });
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
 
     const TENANT = graphPrincipal.tenantId;
     const WORKSPACE = graphPrincipal.workspaceId;
@@ -346,7 +347,7 @@ describePg('workflow executions surface (PostgreSQL)', () => {
     const pool = createPool({ ...fileConfig.database, schema }, () => {});
     cleanup.push(() => pool.end());
     cleanup.push(() => pool.query('DROP SCHEMA "' + schema + '" CASCADE'));
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const ledger = new PgRunStore(pool);
     const runs = new AgentRunService({
       store: ledger,

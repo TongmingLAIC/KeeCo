@@ -1,12 +1,11 @@
 import { testDocumentContent } from './helpers/document-content.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { AgentContextService, agentContextConfigSchema } from '@keeco/agent-context';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, postgresEngine } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   PgRunStore,
   buildExecutionBinding,
@@ -29,6 +28,7 @@ import {
   SqlSessionMessageEvidenceSource,
   type NativeSessionCapabilities
 } from '@keeco/execution-plane';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
   'revalidates Office source authority on legacy and native ledger readback after reconstruction',
@@ -39,7 +39,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const pool = createPool({ ...config.database, schema }, () => {});
     let target: NativeAgentTools | undefined;
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const sessions = pgSessionStore(pool);
       for (const kind of ['legacy', 'harness'])
         await sessions.createSession({
@@ -388,7 +388,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         ).rejects.toThrow('session_authorization_revoked');
     } finally {
       await target?.close();
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   },

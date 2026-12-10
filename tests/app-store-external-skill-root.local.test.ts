@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { expect } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { SkillService, openSqliteSkillStore } from '@keeco/skills';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { externalPackage, externalStatus } from './helpers/app-store-external.js';
 
 it('scans, installs, selects and restores an external skill through the actual isolated local HTTP root', async () => {

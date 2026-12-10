@@ -1,4 +1,8 @@
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
@@ -7,7 +11,7 @@ import { createServer } from 'node:http';
 import { describe, expect, it } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
 import { DEFAULT_MAX_TOKENS } from '@keeco/contracts/language-protocol';
-import { createPool, migrate, PgFairScheduler, postgresEngine } from '@keeco/storage';
+import { createPool, PgFairScheduler, postgresEngine } from '@keeco/storage';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import { SqlBudgetReservations } from '@keeco/quota';
 import { buildApp } from '../apps/api/src/app.js';
@@ -56,7 +60,7 @@ describePg('native gateway in the actual API assembly (isolated DB/files/cookie)
     });
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
       const addr = server.address();
       if (!addr || typeof addr === 'string') throw Error('Socket required');
