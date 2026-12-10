@@ -102,6 +102,16 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   setTableColumnWidth: ['elementId', 'column', 'widthEmu'],
   setTableRowHeight: ['elementId', 'row', 'heightEmu'],
   setTableCellFill: ['elementId', 'row', 'column', 'fillColor'],
+  setTableStyle: [
+    'elementId',
+    'styleId',
+    'firstRow',
+    'lastRow',
+    'firstColumn',
+    'lastColumn',
+    'bandColumn',
+    'bandRow'
+  ],
   setElementStyle: [
     'elementId',
     'fillColor',
@@ -244,11 +254,26 @@ const optional = new Set([
   'flipH',
   'flipV',
   'vert',
+  'styleId',
+  'firstRow',
+  'lastRow',
+  'firstColumn',
+  'lastColumn',
+  'bandColumn',
+  'bandRow',
   ...styleFields,
   ...paragraphFields
 ]);
 const hex = (value: unknown): value is string =>
   typeof value === 'string' && /^#[a-f0-9]{6}$/i.test(value);
+const TABLE_STYLE_FLAGS = new Set([
+  'firstRow',
+  'lastRow',
+  'firstColumn',
+  'lastColumn',
+  'bandColumn',
+  'bandRow'
+]);
 // The control characters are the thing being detected: untrusted command
 // strings must not carry them, so the regexes are intentional
 // (no-control-regex is suppressed locally, not by weakening the check).
@@ -385,6 +410,10 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       if (field === 'allowOverflow') continue;
       if (field === 'hidden') {
         if (typeof item !== 'boolean') invalid('hidden must be a boolean');
+        continue;
+      }
+      if (command.type === 'setTableStyle' && TABLE_STYLE_FLAGS.has(field)) {
+        if (typeof item !== 'boolean') invalid(`${field} must be a boolean`);
         continue;
       }
       if (
@@ -536,6 +565,27 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       !(command.fillColor === 'none' || hex(command.fillColor))
     )
       invalid();
+    if (command.type === 'setTableStyle') {
+      const keys = [
+        'styleId',
+        'firstRow',
+        'lastRow',
+        'firstColumn',
+        'lastColumn',
+        'bandColumn',
+        'bandRow'
+      ] as const;
+      // A style command must change at least one field beyond the target element.
+      if (keys.every((key) => command[key] === undefined)) invalid();
+      // A style GUID is a braced 8-4-4-4-12 hex string.
+      if (
+        command.styleId !== undefined &&
+        !/^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}$/.test(
+          command.styleId
+        )
+      )
+        invalid();
+    }
     if (
       command.type === 'setTableCellAnchor' &&
       !['top', 'center', 'bottom'].includes(command.anchor)

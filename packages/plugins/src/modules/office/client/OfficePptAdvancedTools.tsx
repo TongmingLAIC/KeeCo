@@ -57,6 +57,33 @@ import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import type { OfficeElement, OfficeSlide } from '@keeco/shared/api/types/office';
 import type { OfficeSession } from './useOfficeSession';
 
+/** The two table styles the package can render: the built-in "Medium Style 2 -
+ *  Accent 1" GUID the engine writes by default and the deck's own ThemeTable
+ *  style. PowerPoint/WPS resolve both natively. */
+const PPT_TABLE_STYLES: ReadonlyArray<{ styleId: string; name: string; accent: string }> = [
+  {
+    styleId: '{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}',
+    name: '中等样式 2 - 强调 1',
+    accent: '#4472C4' // token-exempt: swatch previews a native table-style accent, a document-model value independent of the app theme
+  },
+  {
+    styleId: '{A7C3E1B2-4D55-4F10-9B6E-0C8F2A91D4E7}',
+    name: '主题表格样式',
+    accent: '#B4C6E7' // token-exempt: swatch previews a native table-style accent, a document-model value independent of the app theme
+  }
+];
+
+/** Boolean a:tblPr flags exposed as checkboxes below the gallery. */
+const PPT_TABLE_STYLE_OPTIONS: ReadonlyArray<
+  ['firstRow' | 'lastRow' | 'firstColumn' | 'lastColumn' | 'bandRow' | 'bandColumn', string]
+> = [
+  ['firstRow', '标题行'],
+  ['bandRow', '镶边行'],
+  ['firstColumn', '第一列'],
+  ['lastColumn', '最后一列'],
+  ['bandColumn', '镶边列']
+];
+
 export function insertSlideLayoutIds(packageLayouts: readonly string[] | undefined): string[] {
   const names = (packageLayouts ?? []).filter((name) => name !== '');
   if (!names.includes('cover')) return Object.keys(officeSlideLayoutLabels);
@@ -546,6 +573,68 @@ export function OfficePptAdvancedTools({
             <Grid2X2 size={14} />
             {interfaceCopy('编辑表格内容')}
           </Disclosure.Summary>
+          <div
+            className="office-ppt-table-styles"
+            role="group"
+            aria-label={interfaceCopy('表格样式')}
+          >
+            <span className="office-ppt-table-styles-label">{interfaceCopy('表格样式')}</span>
+            <div className="office-ppt-table-style-grid">
+              {PPT_TABLE_STYLES.map((style) => {
+                const active = element.tableStyle?.styleId === style.styleId;
+                return (
+                  <button
+                    key={style.styleId}
+                    type="button"
+                    className="office-ppt-table-style-swatch"
+                    aria-label={interfaceCopy(style.name)}
+                    aria-pressed={active}
+                    disabled={locked}
+                    onClick={() =>
+                      session.apply(`table-style:${element.elementId}:${style.styleId}`, [
+                        {
+                          type: 'setTableStyle',
+                          elementId: element.elementId,
+                          styleId: style.styleId
+                        }
+                      ])
+                    }
+                  >
+                    <span
+                      className="office-ppt-table-style-swatch-bar"
+                      style={{ background: style.accent }}
+                      aria-hidden
+                    />
+                    <span className="office-ppt-table-style-swatch-name">
+                      {interfaceCopy(style.name)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="office-ppt-table-style-options">
+              {PPT_TABLE_STYLE_OPTIONS.map(([field, label]) => (
+                <label key={field}>
+                  <input
+                    type="checkbox"
+                    checked={element.tableStyle?.[field] ?? false}
+                    disabled={locked}
+                    aria-label={interfaceCopy(label)}
+                    onChange={(event) =>
+                      session.apply(`table-style:${element.elementId}:${field}`, [
+                        {
+                          type: 'setTableStyle',
+                          elementId: element.elementId,
+                          [field]: event.target.checked
+                        }
+                      ])
+                    }
+                  />
+                  <span>{interfaceCopy(label)}</span>
+                </label>
+              ))}
+            </div>
+          </div>
           {element.tableGeometry?.columnWidths.length ? (
             <div
               className="office-ppt-table-columns"

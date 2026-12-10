@@ -42,6 +42,7 @@ import {
   type SetTableColumnWidthCommand,
   type SetTableRowHeightCommand,
   type SetTableCellFillCommand,
+  type SetTableStyleCommand,
   type SetTransformCommand
 } from './protocol.js';
 import {
@@ -1513,6 +1514,116 @@ export function applySetTableCellAnchor(
       }
     ])
   );
+  return parts;
+}
+
+/** Boolean banding flags on a:tblPr, keyed by their command field. */
+const TABLE_STYLE_FLAGS: ReadonlyArray<
+  [
+    keyof SetTableStyleCommand &
+      ('firstRow' | 'lastRow' | 'firstColumn' | 'lastColumn' | 'bandColumn' | 'bandRow'),
+    string
+  ]
+> = [
+  ['firstRow', 'firstRow'],
+  ['lastRow', 'lastRow'],
+  ['firstColumn', 'firstCol'],
+  ['lastColumn', 'lastCol'],
+  ['bandColumn', 'bandCol'],
+  ['bandRow', 'bandRow']
+];
+
+/** Restyle a native table: rewrite a:tableStyleId text and the a:tblPr banding
+ *  flags without touching cell text or geometry. Only provided fields change;
+ *  a missing tblPr is created, and a self-closing one is expanded. */
+export function applySetTableStyle(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetTableStyleCommand
+): PartMap {
+  const { element } = findElement(model, command.elementId);
+  if (element.kind !== 'graphicFrame')
+    throw new OfficeError('targetMissing', 'Target is not a table.');
+  const table = elementsByNs(nativeElement(parts, element), NS.drawing, 'tbl')[0];
+  if (!table)
+    throw new OfficeError('targetMissing', 'Target is not a table.', {
+      elementId: element.elementId
+    });
+  const bytes = requirePart(parts, element.partName);
+  const props = directChildren(table, NS.drawing, 'tblPr')[0];
+  const styleText = command.styleId !== undefined ? escapeXmlText(command.styleId) : undefined;
+  const flagText = TABLE_STYLE_FLAGS.flatMap(([field, name]) => {
+    const value = command[field];
+    return value === undefined ? [] : [`${name}="${value ? '1' : '0'}"`];
+  });
+  const prefix = table.prefix ? table.prefix + ':' : '';
+  const styleMarkup =
+    styleText !== undefined ? `<${prefix}tableStyleId>${styleText}</${prefix}tableStyleId>` : '';
+  if (!props) {
+    // No tblPr: insert a fresh one as the first child of the table.
+    const attrs = flagText.length ? ` ${flagText.join(' ')}` : '';
+    const markup = `<${prefix}tblPr${attrs}>${styleMarkup}</${prefix}tblPr>`;
+    parts.set(
+      element.partName,
+      applyBytePatches(bytes, [
+        { start: table.openEnd, end: table.openEnd, bytes: utf8Encode(markup) }
+      ])
+    );
+    return parts;
+  }
+  if (props.openEnd === props.end) {
+    // Self-closing <a:tblPr .../>: expand it so flags and style id land inside.
+    // Rebuild the opening tag: drop any existing flag attribute we are changing
+    // (a duplicate would make the XML invalid) then append the new values.
+    let opening = utf8Decode(bytes.slice(props.start, props.openEnd)).slice(0, -2);
+    for (const [field, name] of TABLE_STYLE_FLAGS) {
+      if (command[field] === undefined) continue;
+      opening = opening.replace(new RegExp(`\\s+${name}="[^"]*"`, 'gu'), '');
+    }
+    const attrs = flagText.length ? ` ${flagText.join(' ')}` : '';
+    const expanded = `${opening}${attrs}>${styleMarkup}</${props.rawName}>`;
+    parts.set(
+      element.partName,
+      applyBytePatches(bytes, [{ start: props.start, end: props.end, bytes: utf8Encode(expanded) }])
+    );
+    return parts;
+  }
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  for (const [field, name] of TABLE_STYLE_FLAGS) {
+    const value = command[field];
+    if (value === undefined) continue;
+    const next = value ? '1' : '0';
+    const existing = props.attrs.find((item) => item.localName === name && !item.ns);
+    if (existing) {
+      if (existing.value === next) continue;
+      patches.push({ start: existing.valueStart, end: existing.valueEnd, bytes: utf8Encode(next) });
+    } else {
+      patches.push({
+        start: props.openEnd - 1,
+        end: props.openEnd - 1,
+        bytes: utf8Encode(` ${name}="${next}"`)
+      });
+    }
+  }
+  if (styleText !== undefined) {
+    const styleNode = directChildren(props, NS.drawing, 'tableStyleId')[0];
+    if (styleNode) {
+      patches.push({
+        start: styleNode.openEnd,
+        end: styleNode.closeStart,
+        bytes: utf8Encode(styleText)
+      });
+    } else {
+      // tableStyleId is the last child of tblPr; append before its close tag.
+      patches.push({
+        start: props.closeStart,
+        end: props.closeStart,
+        bytes: utf8Encode(styleMarkup)
+      });
+    }
+  }
+  if (!patches.length) return parts;
+  parts.set(element.partName, applyBytePatches(bytes, patches));
   return parts;
 }
 

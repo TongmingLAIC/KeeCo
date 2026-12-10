@@ -94,6 +94,16 @@ export interface OfficeElement {
     anchor?: 'top' | 'center' | 'bottom';
   }[];
   tableGeometry?: { headerRows: number; rowHeights: number[]; columnWidths: number[] };
+  /** Native table style: the a:tableStyleId GUID plus which banding options are on. */
+  tableStyle?: {
+    styleId?: string;
+    firstRow: boolean;
+    lastRow: boolean;
+    firstColumn: boolean;
+    lastColumn: boolean;
+    bandColumn: boolean;
+    bandRow: boolean;
+  };
   chart?: {
     kind: 'column' | 'bar' | 'line' | 'area' | 'pie' | 'doughnut';
     title?: string;

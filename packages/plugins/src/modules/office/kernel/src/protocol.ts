@@ -301,6 +301,29 @@ export interface SetTableCellFillCommand {
   fillColor: string;
 }
 
+/** Table style flags that control which bands of a DrawingML table a style
+ *  accents. All are optional so one command can flip a single option while
+ *  leaving the rest of the table's style untouched. */
+export interface SetTableStyleCommand {
+  type: 'setTableStyle';
+  elementId: string;
+  /** Table-style GUID written into a:tableStyleId. Omit to keep the current
+   *  style and only change the banding flags. */
+  styleId?: string;
+  /** Bold/filled header row. */
+  firstRow?: boolean;
+  /** Accent the last row. */
+  lastRow?: boolean;
+  /** Accent the first column. */
+  firstColumn?: boolean;
+  /** Accent the last column. */
+  lastColumn?: boolean;
+  /** Alternating column shading. */
+  bandColumn?: boolean;
+  /** Alternating row shading. */
+  bandRow?: boolean;
+}
+
 export interface SetElementStyleCommand {
   type: 'setElementStyle';
   elementId: string;
@@ -590,6 +613,7 @@ export type DocumentCommand =
   | SetTableColumnWidthCommand
   | SetTableRowHeightCommand
   | SetTableCellFillCommand
+  | SetTableStyleCommand
   | SetElementStyleCommand
   | SetTextRangeStyleCommand
   | SetParagraphPropsCommand
@@ -719,6 +743,11 @@ export const COMMAND_REGISTRY: Record<
     edit: true,
     description:
       "Fill one native table cell: fields elementId, row, column (zero-based), and fillColor ('#rrggbb', or 'none' to clear the explicit cell fill and inherit the table style)."
+  },
+  setTableStyle: {
+    edit: true,
+    description:
+      'Restyle a native table without touching its text or geometry. Optional styleId (table-style GUID written into a:tableStyleId) plus optional boolean banding flags firstRow (bold header), lastRow, firstColumn, lastColumn, bandColumn, bandRow (alternating shading). Only the provided fields change; the rest keep their current value.'
   },
   setElementStyle: {
     edit: true,
