@@ -7,7 +7,11 @@ import type { MonitorService } from '@keeco/monitor';
 import type { Composition } from '@keeco/plugins';
 import type { createPool } from '@keeco/storage';
 import type { FastifyInstance } from 'fastify';
-import { assembleRunOrchestration } from '../apps/api/src/composition/web/run-orchestration-assembly.js';
+import {
+  assembleRunLedger,
+  assembleRunRouting
+} from '../apps/api/src/composition/web/run-orchestration-assembly.js';
+import { composeRunOrchestration } from '../apps/api/src/run-orchestration.js';
 import type { PlatformRuntime } from '../apps/api/src/runtime.js';
 import type { ApiStartupCleanup } from '../apps/api/src/startup-cleanup.js';
 
@@ -28,7 +32,7 @@ function fakePool() {
 
 const testConfig: AppConfig = configSchema.parse({ logging: { level: 'silent' } });
 
-function assemble(overrides: { pool: Pool | null; installationLifecycle?: boolean }) {
+async function assemble(overrides: { pool: Pool | null; installationLifecycle?: boolean }) {
   const pool = overrides.pool ?? null;
   const decisionProviders: unknown[] = [];
   const borrowed: string[] = [];
@@ -56,7 +60,7 @@ function assemble(overrides: { pool: Pool | null; installationLifecycle?: boolea
     },
     agentContext: {}
   } as unknown as PlatformRuntime;
-  const assembly = assembleRunOrchestration({
+  const deps = {
     pool,
     config: testConfig,
     runStore: { getRun: async () => null } as unknown as PgRunStore,
@@ -86,13 +90,21 @@ function assemble(overrides: { pool: Pool | null; installationLifecycle?: boolea
     nativeRunResolver: counted('nativeRunResolver', (async () => null) as never),
     creatorRegistry: counted('creatorRegistry', {} as CreatorRegistry),
     optimizationServices: counted('optimizationServices', null)
+  };
+  const ledger = assembleRunLedger(deps);
+  const { runOrchestration } = await composeRunOrchestration({
+    app: deps.app,
+    runtime,
+    hostRuns: ledger.hostRuns
   });
+  const routing = assembleRunRouting({ ...deps, ...ledger, orchestration: runOrchestration! });
+  const assembly = { ...ledger, ...routing };
   return { assembly, decisionProviders, borrowed, records, getterCalls };
 }
 
-describe('assembleRunOrchestration', () => {
+describe('Web run orchestration assembly', () => {
   it('stays ledger-less without a database but still mounts the graph compositions', async () => {
-    const { assembly, decisionProviders, borrowed, getterCalls } = assemble({ pool: null });
+    const { assembly, decisionProviders, borrowed, getterCalls } = await assemble({ pool: null });
     expect(assembly.apiRunLedger).toBeNull();
     expect(assembly.humanDecisions).toBeNull();
     expect(assembly.apiToolApprovals).toBeNull();
@@ -109,7 +121,7 @@ describe('assembleRunOrchestration', () => {
   });
 
   it('answers runActorActive false without a database', async () => {
-    const { assembly } = assemble({ pool: null });
+    const { assembly } = await assemble({ pool: null });
     const principal = {
       tenantId: 'tenant-1',
       subject: { id: 'user-1', kind: 'user' },
@@ -121,7 +133,7 @@ describe('assembleRunOrchestration', () => {
 
   it('assembles the ledger plane but no orchestrator without an installation lifecycle', async () => {
     const { pool } = fakePool();
-    const { assembly, decisionProviders, borrowed, getterCalls } = assemble({
+    const { assembly, decisionProviders, borrowed, getterCalls } = await assemble({
       pool,
       installationLifecycle: false
     });
@@ -140,7 +152,7 @@ describe('assembleRunOrchestration', () => {
 
   it('assembles the orchestrator and routing callback with the lifecycle surface', async () => {
     const { pool } = fakePool();
-    const { assembly, decisionProviders, getterCalls } = assemble({
+    const { assembly, decisionProviders, getterCalls } = await assemble({
       pool,
       installationLifecycle: true
     });
@@ -154,7 +166,7 @@ describe('assembleRunOrchestration', () => {
 
   it('adoption is a no-op when routing is unavailable', async () => {
     const { pool, queries } = fakePool();
-    const { assembly } = assemble({ pool, installationLifecycle: false });
+    const { assembly } = await assemble({ pool, installationLifecycle: false });
     await expect(assembly.adoptRecoverableApiRuns()).resolves.toBeUndefined();
     expect(queries).toHaveLength(0);
     await assembly.graphSessionCompositions.close();
