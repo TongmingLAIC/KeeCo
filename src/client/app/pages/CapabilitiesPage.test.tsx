@@ -3818,6 +3818,39 @@ it.each([
   }
 );
 
+it.each([
+  ['agents', '添加智能体'],
+  ['skills', '添加技能'],
+  ['plugins', '添加插件']
+] as const)(
+  'links the community account from the %s add menu without leaving the page',
+  async (category, label) => {
+    const fallback = vi.mocked(pluginApiGet).getMockImplementation()!;
+    vi.mocked(pluginApiGet).mockImplementation(async (path, options) =>
+      path.endsWith('/linkee-community')
+        ? ({
+            enabled: true,
+            settingsUrl: 'https://ops.linkee.ac.cn/admin/publish/tokens',
+            credentialStorage: true,
+            authorizationRequest: null,
+            authorizationNotice: null,
+            account: null,
+            expiresAt: null,
+            authorization: { state: 'unchecked' }
+          } as never)
+        : fallback(path, options)
+    );
+    const mounted = mount('/market/' + category);
+    fireEvent.click(await screen.findByRole('button', { name: label }));
+    // Settling queries swap the open dropdown's items; clicking before they do loses the click.
+    await waitFor(() => expect(mounted.client.isFetching()).toBe(0));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '关联社区账号' }));
+    const drawer = await screen.findByRole('dialog');
+    expect(within(drawer).getByRole('button', { name: '前往社区授权' })).toBeTruthy();
+    expect(screen.getByLabelText('location').textContent).toBe('/market/' + category);
+  }
+);
+
 it.each(['A2A', 'ACP'] as const)(
   'adds a new %s agent from its configuration and opens a conversation',
   async (protocol) => {
