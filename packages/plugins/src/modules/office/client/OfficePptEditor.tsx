@@ -98,6 +98,7 @@ import { OfficePptPictureCropMenu } from './OfficePptPictureCropMenu';
 import { OfficePptTextColumnsMenu } from './OfficePptTextColumnsMenu';
 import { OfficePptTextDirectionMenu } from './OfficePptTextDirectionMenu';
 import { OfficePptPictureAdjustMenu } from './OfficePptPictureAdjustMenu';
+import { OfficePptShapePresetMenu } from './OfficePptShapePresetMenu';
 import { OfficePptTextAutoFit } from './OfficePptTextAutoFit';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
 import {
@@ -2529,6 +2530,17 @@ export function OfficePptEditor({
         locked={styleDisabled}
       />
     ) : undefined;
+  // Swapping the geometry preset keeps the frame, fill, line and text; only a
+  // top-level editable shape carries a prstGeom the kernel can rewrite.
+  const shapePresetAction =
+    element?.kind === 'shape' && !element.parentId && element.capability === 'editableVerified' ? (
+      <OfficePptShapePresetMenu
+        key={`preset-${element.elementId}`}
+        session={session}
+        element={element}
+        locked={styleDisabled}
+      />
+    ) : undefined;
   return (
     <div
       className="office-ppt-editor office-content-surface"
@@ -2553,6 +2565,7 @@ export function OfficePptEditor({
         columnsAction={columnsAction}
         directionAction={directionAction}
         pictureAdjustAction={pictureAdjustAction}
+        shapePresetAction={shapePresetAction}
         toolbarContainer={toolbarContainer}
         onPresent={onPresent}
         onPrint={session.document ? () => setPrinting(true) : undefined}

@@ -80,6 +80,8 @@ export interface OfficeElement {
   glow?: boolean;
   /** Soft-edge blur radius in points; undefined when the shape has no soft edge. */
   softEdgePt?: number;
+  /** Preset geometry name (a:prstGeom@prst) the shape currently draws with. */
+  shapePreset?: string;
   textColor?: string;
   fontSizePt?: number;
   bold?: boolean;

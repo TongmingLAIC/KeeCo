@@ -74,6 +74,7 @@ import {
   applySetTextDirection,
   applySetTransform,
   applySetPictureLum,
+  applySetShapePreset,
   tableCell,
   nativeText,
   notesPart,
@@ -168,6 +169,8 @@ export interface InspectView {
       flipV?: boolean | undefined;
       /** Picture brightness/contrast adjustment (a:lum), when set. */
       lum?: { brightness: number; contrast: number } | undefined;
+      /** A shape's OOXML preset geometry (a:prstGeom@prst), when it has one. */
+      shapePreset?: string | undefined;
       fillColor?: string | undefined;
       fillTransparency?: number | undefined;
       textColor?: string | undefined;
@@ -372,6 +375,15 @@ function textDirectionOf(
   const bodyPr = body && directChildren(body, NS.drawing, 'bodyPr')[0];
   const vert = bodyPr && attr(bodyPr, 'vert');
   return vert === 'vert' || vert === 'vert270' || vert === 'eaVert' ? vert : undefined;
+}
+
+/** A shape's a:prstGeom@prst, when it has a preset geometry (not custGeom). */
+function shapePresetOf(parts: Map<string, Uint8Array>, element: ElementModel): string | undefined {
+  if (element.kind !== 'shape') return undefined;
+  const spPr = directChildren(nativeElement(parts, element), NS.presentation, 'spPr')[0];
+  const geom = spPr && directChildren(spPr, NS.drawing, 'prstGeom')[0];
+  const preset = geom && attr(geom, 'prst');
+  return preset || undefined;
 }
 
 function loadParts(opened: { zip: ParsedZip; host: KernelHost }): Map<string, Uint8Array> {
@@ -598,6 +610,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
         const textColumns = textColumnsOf(opened.parts, element);
         const textDirection = textDirectionOf(opened.parts, element);
         const lum = pictureLumOf(opened.parts, element);
+        const shapePreset = shapePresetOf(opened.parts, element);
         return {
           elementId: element.elementId,
           kind: chart ? ('chart' as const) : cells ? ('table' as const) : element.kind,
@@ -617,6 +630,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           flipH: element.flipH,
           flipV: element.flipV,
           ...(lum ? { lum } : {}),
+          ...(shapePreset ? { shapePreset } : {}),
           fillColor: element.fillColor,
           fillTransparency: element.fillTransparency,
           lineColor: element.lineColor,
@@ -1607,6 +1621,8 @@ export function applyCommands(
       applySetTransform(parts, model, command);
     } else if (command.type === 'setPictureLum') {
       applySetPictureLum(parts, model, command);
+    } else if (command.type === 'setShapePreset') {
+      applySetShapePreset(parts, model, command);
     } else if (command.type === 'duplicateElement') {
       applyDuplicateElement(parts, model, command);
     } else if (command.type === 'insertTableRow' || command.type === 'deleteTableRow') {
@@ -2210,6 +2226,10 @@ function assertF2(
             Math.abs(lum.contrast - command.contrast) > 0.001))
       )
         return 'fail';
+    }
+    if (command.type === 'setShapePreset') {
+      const { element } = findElement(model, command.elementId);
+      if (shapePresetOf(parts, element) !== command.preset) return 'fail';
     }
     if (command.type === 'setElementStyle') {
       const element = findElement(model, command.elementId).element;
