@@ -122,6 +122,7 @@ export function OfficePptCompactTools({
   alignmentActions,
   lineSpacingAction,
   verticalAlignAction,
+  columnsAction,
   fillAction,
   fillTransparencyAction,
   outlineAction,
@@ -157,6 +158,7 @@ export function OfficePptCompactTools({
   alignmentActions?: ReactNode;
   lineSpacingAction?: ReactNode;
   verticalAlignAction?: ReactNode;
+  columnsAction?: ReactNode;
   fillAction?: ReactNode;
   fillTransparencyAction?: ReactNode;
   outlineAction?: ReactNode;
@@ -289,7 +291,9 @@ export function OfficePptCompactTools({
               verticalAlignAction={verticalAlignAction}
             />
           ) : null}
-          <OfficePendingCommand label={interfaceCopy('分栏')} icon={Columns2} compact dropdown />
+          {columnsAction ?? (
+            <OfficePendingCommand label={interfaceCopy('分栏')} icon={Columns2} compact dropdown />
+          )}
           <OfficePptDrawingTools
             fillAction={fillAction}
             fillTransparencyAction={fillTransparencyAction}

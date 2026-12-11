@@ -230,6 +230,7 @@ export function OfficePptParagraphTools({
   alignmentActions,
   lineSpacingAction,
   verticalAlignAction,
+  columnsAction,
   inline = false
 }: {
   paragraphActions?: ReactNode;
@@ -237,6 +238,8 @@ export function OfficePptParagraphTools({
   lineSpacingAction?: ReactNode;
   /** Vertical text anchor (top/center/bottom); absent keeps the placeholder. */
   verticalAlignAction?: ReactNode;
+  /** Text column layout control; absent keeps 分栏 as a roadmap item. */
+  columnsAction?: ReactNode;
   inline?: boolean;
 }) {
   useInterfaceLanguage();
@@ -284,7 +287,14 @@ export function OfficePptParagraphTools({
             reason={interfaceCopy('请先选中可编辑文字对象')}
           />
         )}
-        <OfficePendingCommand label={interfaceCopy('分栏')} icon={Columns2} compact />
+        {columnsAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('分栏')}
+            icon={Columns2}
+            compact
+            reason={interfaceCopy('请先选中可编辑文字对象')}
+          />
+        )}
       </div>
       <div>
         {alignmentActions ?? (

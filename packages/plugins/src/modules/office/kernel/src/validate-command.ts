@@ -114,6 +114,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   ],
   setElementHyperlink: ['elementId', 'url'],
   setPictureCrop: ['elementId', 'crop'],
+  setTextColumns: ['elementId', 'count', 'spacingEmu'],
   setElementStyle: [
     'elementId',
     'fillColor',
@@ -265,6 +266,7 @@ const optional = new Set([
   'lastColumn',
   'bandColumn',
   'bandRow',
+  'spacingEmu',
   ...styleFields,
   ...paragraphFields
 ]);
@@ -437,7 +439,9 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
           'columns',
           'widthEmu',
           'heightEmu',
-          'durationMs'
+          'durationMs',
+          'count',
+          'spacingEmu'
         ].includes(field)
       ) {
         if (
@@ -572,6 +576,15 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       if (command.url !== '' && !/^(https?:\/\/|mailto:)\S+$/i.test(command.url))
         invalid('url must be an http(s):// or mailto: address, or empty to remove');
       if (command.url.length > 2048) invalid('url is too long');
+    }
+    if (command.type === 'setTextColumns') {
+      if (!integer(command.count) || command.count < 1 || command.count > 16)
+        invalid('count must be an integer from 1 to 16');
+      if (
+        command.spacingEmu !== undefined &&
+        (!integer(command.spacingEmu) || command.spacingEmu < 0 || command.spacingEmu > 914400)
+      )
+        invalid('spacingEmu must be an integer from 0 to 914400');
     }
     if (command.type === 'setPictureCrop') {
       const crop = command.crop as Record<string, unknown> | undefined;
