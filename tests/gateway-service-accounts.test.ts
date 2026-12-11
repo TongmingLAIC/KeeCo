@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { DirectoryTx } from '@keeco/identity';
 import {
   CURRENT_HASH_SCHEME,
+  GatewayAccess,
+  GatewayAuthError,
   GatewayKeyError,
   GatewayKeyService,
   GovernedGatewayKeyService,
@@ -195,6 +197,46 @@ describe('governed key create (memory)', () => {
 
     expect(await stack.keys.list(TENANT)).toHaveLength(1); // only the narrowed key
     expect(stack.audit.entries).toHaveLength(1);
+  });
+
+  it('inherits grant restrictions instead of widening to unrestricted when requested scopes contain only blank strings', async () => {
+    seedGrant({ workspaceScope: ['ws-prod'] });
+    const stack = makeStack();
+    const access = new GatewayAccess(stack.keys);
+    const { key, token } = await stack.governed.create(ACTOR, {
+      serviceAccountId: ACCOUNT,
+      name: 'blank-scope-arrays',
+      scopes: ['   ', ''],
+      endpointScope: [''],
+      modelScope: ['\t'],
+      workspaceScope: ['  '],
+      ipAllowlist: [' ']
+    });
+
+    expect(key.scopes).toEqual({
+      names: ['models.read', 'models.generate'],
+      endpoints: ['/v1/chat'],
+      models: ['gpt-x'],
+      workspaces: ['ws-prod'],
+      ipAllowlist: ['10.0.0.0/8']
+    });
+
+    await expect(
+      access.checkAccess(`Bearer ${token}`, {
+        endpoint: '/v1/admin',
+        model: 'claude-opus',
+        workspace: 'ws-other'
+      })
+    ).rejects.toSatisfy(
+      (e: unknown) => e instanceof GatewayAuthError && e.code === 'gateway_scope_denied'
+    );
+
+    const principal = await access.checkAccess(`Bearer ${token}`, {
+      endpoint: '/v1/chat',
+      model: 'gpt-x',
+      workspace: 'ws-prod'
+    });
+    expect(principal.keyId).toBe(key.id);
   });
 
   it('denies actors without api.manage before any write', async () => {
