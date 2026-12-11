@@ -36,7 +36,8 @@ const postgres = {
     coalesce(nullif(t.status_code,0),e.legacy_status_code) AS http_status,
     coalesce(t.error_reason,e.legacy_error_reason,e.error_code) AS reason,
     coalesce(t.latency_ms,e.legacy_latency_ms) AS latency,
-    ${ORIGINAL_COST}::text AS cost, NULL AS micros, e.currency AS currency`
+    ${ORIGINAL_COST}::text AS cost, NULL AS micros, e.currency AS currency,
+    e.unit_usage AS unit_usage`
 };
 const sqlite = {
   provider: "coalesce(e.record->>'$.providerId','')",
@@ -55,7 +56,8 @@ const sqlite = {
     e.record->>'$.usage.cacheReadTokens' AS cache_read, e.record->>'$.usage.implicitCacheHitTokens' AS implicit_read,
     e.record->>'$.usage.explicitCacheReadTokens' AS explicit_read, e.record->>'$.usage.cacheWriteTokens' AS cache_write,
     e.record->>'$.usage.reasoningTokens' AS reasoning, e.record->>'$.costDecimal' AS cost,
-    e.record->>'$.costMicros' AS micros, e.record->>'$.currency' AS currency`
+    e.record->>'$.costMicros' AS micros, e.record->>'$.currency' AS currency,
+    e.record->>'$.measurements' AS unit_usage`
 };
 
 export async function readModelUsageHistory(
@@ -149,6 +151,7 @@ export async function readModelUsageHistory(
       cacheReadTokens: cached,
       cacheWriteTokens: count(row.cache_write),
       reasoningTokens: count(row.reasoning),
+      characters: billedCharacters(row.unit_usage),
       costDecimal:
         row.cost != null
           ? String(row.cost)
@@ -170,6 +173,34 @@ export async function readModelUsageHistory(
 
 function nullableSum(a: number | null, b: number | null) {
   return a === null && b === null ? null : (a ?? 0) + (b ?? 0);
+}
+
+/**
+ * The characters a record was metered in. Speech synthesis has no tokens; its
+ * count sits in the unit measurements, which arrive parsed or as JSON text
+ * depending on the engine.
+ */
+function billedCharacters(value: Cell | undefined): number | null {
+  if (value == null) return null;
+  let measurements: unknown = value;
+  if (typeof value === 'string') {
+    try {
+      measurements = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(measurements)) return null;
+  const characters = measurements.find(
+    (entry): entry is { unit: string; quantity: string | number } =>
+      typeof entry === 'object' &&
+      entry !== null &&
+      (entry as { unit?: unknown }).unit === 'character' &&
+      ['string', 'number'].includes(typeof (entry as { quantity?: unknown }).quantity)
+  );
+  if (!characters) return null;
+  const quantity = Number(characters.quantity);
+  return Number.isSafeInteger(quantity) && quantity >= 0 ? quantity : null;
 }
 
 function callStatus(value: Cell | undefined): ModelUsageHistoryRow['status'] {

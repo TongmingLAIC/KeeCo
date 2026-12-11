@@ -127,6 +127,46 @@ it('projects an empty ledger distinctly from missing data and sums exact receipt
     expect(history.rows).toContainEqual(
       expect.objectContaining({ currency: 'CNY', costDecimal: '0.000001000001' })
     );
+    // A speech synthesis is metered in characters and has no tokens. Its count is
+    // read back from the unit measurements; every other record reports none.
+    await ledger.record({
+      ...base,
+      id: newEntityId(),
+      requestId: newEntityId(),
+      modelId: 'doubao-seed-tts-3.0',
+      protocol: 'volcengine.tts-3.http',
+      usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+      measurements: [{ unit: 'character', quantity: '663' }],
+      costMicros: null,
+      costDecimal: null,
+      currency: null
+    });
+    const withSpeech = await stats.snapshot(
+      (v) =>
+        v.history(
+          owner.tenantId,
+          { userId: owner.userId },
+          { provider: '', model: 'doubao-seed-tts-3.0' }
+        ),
+      owner.tenantId
+    );
+    expect(withSpeech.rows).toHaveLength(1);
+    expect(withSpeech.rows[0]).toMatchObject({
+      promptTokens: 0,
+      completionTokens: 0,
+      totalTokens: 0,
+      characters: 663
+    });
+    const withoutSpeech = await stats.snapshot(
+      (v) =>
+        v.history(
+          owner.tenantId,
+          { userId: owner.userId },
+          { provider: '', model: 'storage-contract' }
+        ),
+      owner.tenantId
+    );
+    expect(withoutSpeech.rows.every((row) => row.characters === null)).toBe(true);
   } finally {
     await db?.close();
     await rm(directory, { recursive: true, force: true });

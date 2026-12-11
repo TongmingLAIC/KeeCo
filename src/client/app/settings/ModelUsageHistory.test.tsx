@@ -26,8 +26,25 @@ it('shows token components and attempt outcomes, preserving reported zero and mi
     cacheReadTokens: 62784,
     cacheWriteTokens: null,
     reasoningTokens: 0,
+    characters: null,
     costDecimal: '0.123',
     currency: 'USD'
+  };
+  const speech: ModelUsageHistoryRow = {
+    ...success,
+    id: 'speech',
+    modelLabel: 'doubao-seed-tts-3.0',
+    providerLabel: 'voice.cn-beijing.volces.com',
+    attemptIndex: null,
+    latencyMs: 663,
+    promptTokens: 0,
+    completionTokens: 0,
+    totalTokens: 0,
+    cacheReadTokens: null,
+    reasoningTokens: null,
+    characters: 663,
+    costDecimal: null,
+    currency: null
   };
   vi.mocked(usageApi.selfHistory).mockResolvedValue({
     rows: [
@@ -45,7 +62,8 @@ it('shows token components and attempt outcomes, preserving reported zero and mi
         totalTokens: null,
         cacheReadTokens: null,
         reasoningTokens: null
-      }
+      },
+      speech
     ],
     models: [],
     providers: [],
@@ -61,7 +79,7 @@ it('shows token components and attempt outcomes, preserving reported zero and mi
   expect(table.getByRole('columnheader', { name: '输入 Token' })).toBeTruthy();
   expect(table.getByRole('columnheader', { name: '输出 Token' })).toBeTruthy();
   expect(table.queryByRole('columnheader', { name: '费用' })).toBeNull();
-  const [, succeeded, failed] = table.getAllByRole('row');
+  const [, succeeded, failed, spoken] = table.getAllByRole('row');
   expect(succeeded!.textContent).toContain('65,283');
   expect(succeeded!.textContent).toContain('844');
   expect(succeeded!.textContent).toContain('66,127');
@@ -70,4 +88,15 @@ it('shows token components and attempt outcomes, preserving reported zero and mi
   expect(within(succeeded!).queryByText(/缓存写入/)).toBeNull();
   for (const text of ['失败', '请求的输出上限过高', 'HTTP 400 · 1.2 秒', '未返回 Token 用量'])
     expect(within(failed!).getByText(text)).toBeTruthy();
+  // Speech is metered in characters: the count sits in the input column, and
+  // the token columns it has no meaning for show a dash rather than a zero.
+  expect(within(spoken!).getByText('663')).toBeTruthy();
+  expect(within(spoken!).getByText('字符')).toBeTruthy();
+  expect(within(spoken!).queryByText('未返回 Token 用量')).toBeNull();
+  expect(within(spoken!).queryByText('0')).toBeNull();
+  expect(
+    Array.from(spoken!.querySelectorAll('.model-usage-output, .model-usage-total')).map((cell) =>
+      cell.textContent?.endsWith('—')
+    )
+  ).toEqual([true, true]);
 });
