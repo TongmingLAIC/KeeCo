@@ -1,4 +1,4 @@
-import { permissionControl } from '@keeco/plugins/permission-control';
+import type { ToolDecisionPolicy } from '@keeco/harness/runtime/tools';
 import { effectiveApprovalMode } from '@keeco/agent-runtime/portable';
 import { createHash } from 'node:crypto';
 import { SqlRunToolApprovalPort } from '@keeco/plugin-platform';
@@ -13,7 +13,7 @@ import type { ExternalFileApproval } from '@keeco/plugins/external-agents';
 export function createExternalResourceApproval(
   database: Pick<SqliteDriverPort, 'query' | 'transaction' | 'transact' | 'coordinate'>,
   runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>,
-  policy: typeof permissionControl = permissionControl
+  policy: ToolDecisionPolicy | undefined
 ) {
   const port = new SqlRunToolApprovalPort(sqliteEngine(database));
   return async (
@@ -28,6 +28,8 @@ export function createExternalResourceApproval(
     },
     signal: AbortSignal
   ) => {
+    // No composed policy: no card, so nothing is approved.
+    if (!policy) return false;
     const live = async () => {
       if (signal.aborted) return false;
       const current = await runs.getRun(run.id);
@@ -103,7 +105,7 @@ export function createExternalResourceApproval(
 export function createExternalFileApproval(
   database: Pick<SqliteDriverPort, 'query' | 'transaction' | 'transact' | 'coordinate'>,
   runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>,
-  policy: typeof permissionControl = permissionControl
+  policy: ToolDecisionPolicy | undefined
 ) {
   const approve = createExternalResourceApproval(database, runs, policy);
   return (run: RunRecord, request: ExternalFileApproval, signal: AbortSignal) =>

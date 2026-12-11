@@ -16,6 +16,7 @@ import {
 import { createRunToolApprovalPolicyCore } from '../../packages/execution-plane/dist/harness/approval-core.js';
 import { sqliteEngine } from '@keeco/storage';
 import { nativeToolReceiptLocator } from '@keeco/agent-runtime';
+import { permissionControl } from '@keeco/plugins/permission-control';
 
 export async function runFolderBridge({
   db,
@@ -104,7 +105,13 @@ export async function runFolderBridge({
     });
     bridge = new AgentRunBridge(generation, ledger, {
       port: new SqlRunToolApprovalPort(sqliteEngine(db)),
-      policy: createRunToolApprovalPolicyCore(store, { waiver: async () => null }, permissions)
+      policy: createRunToolApprovalPolicyCore(
+        store,
+        { waiver: async () => null },
+        permissions,
+        undefined,
+        permissionControl
+      )
     });
     const started = await bridge.start({
       ownership: { ...mapping, generationId: generation.id },

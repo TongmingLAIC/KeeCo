@@ -21,6 +21,7 @@ import {
   migrateTestSchema
 } from './helpers/bounded-test-database.js';
 import { buildApp } from '../apps/api/src/app.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'))(
   'commits approval and delegation together, preserves retries, isolates executors and enforces enterprise mandatory confirmation',
@@ -209,7 +210,8 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       const policy = createRunToolApprovalPolicy(
         { getRun: async () => run },
         { waiver: async () => null },
-        permissions
+        permissions,
+        permissionControl
       );
       const args = {
         runId,

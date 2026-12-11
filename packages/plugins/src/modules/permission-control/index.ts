@@ -1,35 +1,23 @@
 import type { Plugin } from '@keeco/cordis';
-import { permissionDisposition, toolPermissionRule, type ToolApprovalMode } from '@keeco/contracts';
-import type { PreToolDecision } from '@keeco/harness/runtime/tools';
+import { permissionDisposition, toolPermissionRule } from '@keeco/contracts';
+import type {
+  ToolDecisionFacts,
+  ToolDecisionPolicy,
+  ToolDecisionRule,
+  ToolDecisionVerdict
+} from '@keeco/harness/runtime/tools';
 
 export { permissionCommandDefinition } from './command.js';
 export * from './execution.js';
 export * from './risk.js';
 
-type Ask = Extract<PreToolDecision, { kind: 'ask' }>;
-export interface PermissionFacts {
-  mode: ToolApprovalMode;
-  revision: number;
-  sideEffect: 'none' | 'idempotent' | 'external-unknown';
-  risk: NonNullable<Ask['operationRisk']>;
-  authorization: { kind: 'granted' } | { kind: 'missing' | 'denied'; reason: string };
-  delegationKey?: string;
-  mandatoryReason?: string | undefined;
-  sessionOwned?: boolean;
-  taskCoversOperation?: boolean;
-  review?: () => Promise<{ choice: 'allow' | 'ask' | 'deny'; reason: string } | undefined>;
-}
-
-export type PermissionRule =
-  'authority' | 'delegation' | 'mandatory' | 'session-owned' | 'task-grant' | 'mode' | 'review';
-export interface PermissionVerdict {
-  rule: PermissionRule;
-  decision: PreToolDecision;
-}
+export type PermissionFacts = ToolDecisionFacts;
+export type PermissionRule = ToolDecisionRule;
+export type PermissionVerdict = ToolDecisionVerdict;
 
 /** Only host-resolved facts enter this policy. Both the journal and dispatcher consume its verdict. */
-export const permissionControl = Object.freeze({
-  async decide(facts: PermissionFacts): Promise<PermissionVerdict> {
+export const permissionControl: ToolDecisionPolicy = Object.freeze({
+  async decide(facts: ToolDecisionFacts): Promise<ToolDecisionVerdict> {
     const { authorization, mandatoryReason, mode, revision: approvalRevision } = facts;
     const rule = toolPermissionRule({
       mode,
@@ -82,7 +70,7 @@ export const permissionControl = Object.freeze({
 
 declare module '@keeco/cordis' {
   interface Context {
-    permissionControl: { available: true };
+    permissionControl: ToolDecisionPolicy & { available: true };
   }
 }
 export const permissionControlProjection = {
@@ -94,7 +82,7 @@ export const permissionControlProjection = {
 export const permissionControlPlugin: Plugin.Object = {
   name: 'keeco-permission-control',
   apply(ctx) {
-    ctx.provide('permissionControl', { available: true });
+    ctx.provide('permissionControl', { available: true, decide: permissionControl.decide });
   }
 };
 export default permissionControlPlugin;

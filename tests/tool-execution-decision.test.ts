@@ -17,6 +17,7 @@ import {
 } from '@keeco/harness/runtime/types';
 import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src/harness/approval-core.js';
 import type { ModelGenerateRequest, ModelResponse, RunRecord } from '@keeco/agent-runtime';
+import { permissionControl } from './helpers/permission-policy.js';
 
 const close: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -297,7 +298,10 @@ it.each([
     } as RunRecord;
     const policy = createRunToolApprovalPolicyCore(
       { getRun: async () => run },
-      { waiver: async () => null }
+      { waiver: async () => null },
+      undefined,
+      undefined,
+      permissionControl
     );
     const review = vi.fn(async () => ({ choice, reason: 'Reviewed exact invocation.' }));
     expect(
@@ -334,13 +338,19 @@ it('does not permit a review to waive mandatory confirmation or survive a mode c
   const review = vi.fn(async () => ({ choice: 'allow' as const, reason: 'ok' }));
   const mandatory = createRunToolApprovalPolicyCore(
     { getRun: async () => run },
-    { waiver: async () => 'confirmation-required' }
+    { waiver: async () => 'confirmation-required' },
+    undefined,
+    undefined,
+    permissionControl
   );
   expect(await mandatory({ ...input, review })).toMatchObject({ kind: 'ask' });
   expect(review).not.toHaveBeenCalled();
   const policy = createRunToolApprovalPolicyCore(
     { getRun: async () => run },
-    { waiver: async () => null }
+    { waiver: async () => null },
+    undefined,
+    undefined,
+    permissionControl
   );
   expect(
     await policy({

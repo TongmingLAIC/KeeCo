@@ -21,6 +21,7 @@ import {
   PPT_TASK_OPERATIONS,
   WORD_TASK_OPERATIONS
 } from '../packages/execution-plane/dist/office-task-permission.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 // No model adapter: these tests exercise authorization over synthetic ledger facts only.
 describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries', (format) => {
@@ -766,7 +767,8 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
     const policy = createRunToolApprovalPolicy(
       source,
       createSessionApprovalPolicy({ createdInSession: async () => false }),
-      permissions
+      permissions,
+      permissionControl
     );
     const input = {
       runId: root.id,

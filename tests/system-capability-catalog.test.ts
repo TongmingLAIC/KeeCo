@@ -14,6 +14,7 @@ import {
   createRunToolApprovalPolicy
 } from '@keeco/execution-plane';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
+import { permissionControl } from './helpers/permission-policy.js';
 
 const tool = (name: string): ToolDefinition => ({
   name,
@@ -136,7 +137,8 @@ describe('live unified system capability catalogue', () => {
           }) as never,
         offer: vi.fn(),
         allows: vi.fn()
-      }
+      },
+      permissionControl
     );
     expect(
       await policy({

@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src/harness/approval-core.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 it.each(['always_ask', 'on_demand', 'on_risk', 'full_access'] as const)(
   'refuses an unavailable authorization source before approval-mode fallback (%s)',
@@ -19,7 +20,10 @@ it.each(['always_ask', 'on_demand', 'on_risk', 'full_access'] as const)(
         waiver: vi.fn(async () => {
           throw new Error('authorization storage unavailable');
         })
-      }
+      },
+      undefined,
+      undefined,
+      permissionControl
     );
     const result = await policy({
       runId: run.id,
@@ -48,7 +52,10 @@ it('identifies a revoked waiver as an authorization refusal for the failure loop
   } as unknown as RunRecord;
   const policy = createRunToolApprovalPolicyCore(
     { getRun: async () => run },
-    { waiver: async () => 'authorization-denied' }
+    { waiver: async () => 'authorization-denied' },
+    undefined,
+    undefined,
+    permissionControl
   );
   expect(
     await policy({
@@ -76,7 +83,10 @@ it('identifies a revoked Session before offering or declaring a tool operation',
       getRun: async () => run,
       revalidateSessionRun: async () => ({ ok: false, reason: 'revoked', message: 'revoked' })
     },
-    { waiver }
+    { waiver },
+    undefined,
+    undefined,
+    permissionControl
   );
   expect(
     await policy({

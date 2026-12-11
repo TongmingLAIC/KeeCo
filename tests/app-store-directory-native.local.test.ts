@@ -17,6 +17,7 @@ import { NativeAgentTools, CapabilityPermissions } from '@keeco/execution-plane'
 import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src/harness/approval-core.js';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 // Real host, original native tools/approval/declaration authorities and SQLite ledger.
 // Dispatch is driven explicitly; no model or automatic Harness execution is claimed.
@@ -222,7 +223,9 @@ it('enforces native contact CRUD permissions and retains original contacts acros
         const approval = createRunToolApprovalPolicyCore(
           store,
           { waiver: async () => null },
-          permissions
+          permissions,
+          undefined,
+          permissionControl
         );
         expect(
           await approval({
