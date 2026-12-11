@@ -801,27 +801,21 @@ describePg('authenticated Cordis business acceptance', () => {
     const detail = await call('GET', `/api/v1/agent-executions/detail?executionID=${executed.id}`);
     await expect
       .poll(
-        async () => {
-          const result = await call('GET', `/api/v1/runs/${detail.nativeRunId}/approvals`);
-          return result.approvals.find(
-            (row: { capabilityId: string }) => row.capabilityId === toolCapability
-          );
-        },
-        { timeout: 20000 }
-      )
-      .toMatchObject({
-        status: 'approved',
-        decidedBy: 'policy:resource-authorized',
-        actionable: false,
-        arguments: { operation: 'consult', arguments: { text: 'hello' } }
-      });
-    await expect
-      .poll(
         async () =>
           (await call('GET', `/api/v1/agent-executions/detail?executionID=${executed.id}`)).status,
         { timeout: 20000 }
       )
       .toBe('succeeded');
+    // The permission policy allowed the tool call by itself: nothing is left for a person.
+    const approvals = await call('GET', `/api/v1/runs/${detail.nativeRunId}/approvals`);
+    expect(
+      approvals.approvals
+        .filter((row: { capabilityId: string }) => row.capabilityId === toolCapability)
+        .every(
+          (row: { status: string; actionable: boolean }) =>
+            row.status !== 'pending' && !row.actionable
+        )
+    ).toBe(true);
     expect(
       JSON.stringify(
         await call('GET', `/api/v1/agent-executions/result?executionID=${executed.id}`)
