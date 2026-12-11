@@ -28,17 +28,33 @@ export function sessionCapabilityRefusalText(reason: unknown): string | undefine
   }
 }
 
+function toolErrorMessage(error: unknown): string {
+  if (typeof error === 'string') return error;
+  if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string')
+    return error.message;
+  return '';
+}
+
+const applicationAuthorizationErrors = new Set([
+  'application_call_declaration_required',
+  'application_dependency_declaration_required',
+  'application_execution_subject_unavailable'
+]);
+
+export function isApplicationAuthorizationFailure(error: unknown, failureCode?: string): boolean {
+  const messageCode = toolErrorMessage(error)
+    .replace(/^Error: /, '')
+    .split(':', 1)[0]
+    ?.trim();
+  return (
+    applicationAuthorizationErrors.has(failureCode?.toLowerCase() ?? '') ||
+    applicationAuthorizationErrors.has(messageCode?.toLowerCase() ?? '')
+  );
+}
+
 /** Only known diagnostic codes become product copy; arbitrary provider errors may contain secrets. */
 export function toolFailureText(error: unknown, failureCode?: string): string | undefined {
-  const raw =
-    typeof error === 'string'
-      ? error
-      : error &&
-          typeof error === 'object' &&
-          'message' in error &&
-          typeof error.message === 'string'
-        ? error.message
-        : '';
+  const raw = toolErrorMessage(error);
   // The legacy Session Office bridge appended argument guidance to every review error.
   const message = raw.replace(/\. Supply correct parameters before retrying\.$/, '');
   const officeFailure = officeCallFailure(message, failureCode);
@@ -66,6 +82,8 @@ export function toolFailureText(error: unknown, failureCode?: string): string | 
   }
   const browserFailure = browserFailureText(message, failureCode);
   if (browserFailure) return browserFailure;
+  if (isApplicationAuthorizationFailure(message, failureCode))
+    return interfaceCopy('内部执行授权校验未通过，此操作尚未执行。');
   const code = message
     .replace(/^Error: /, '')
     .split(':', 1)[0]
@@ -87,10 +105,6 @@ export function toolFailureText(error: unknown, failureCode?: string): string | 
     case 'office_history_evidence_unverifiable':
     case 'office_preference_history_ledger_unavailable':
       return interfaceCopy('历史文档操作记录未通过校验。已保存的文档仍保留。');
-    case 'application_call_declaration_required':
-    case 'application_dependency_declaration_required':
-    case 'application_execution_subject_unavailable':
-      return interfaceCopy('内部执行授权校验未通过，此操作尚未执行。');
     case 'project_session_required':
       return interfaceCopy('这项操作需要访问项目资源。请将会话关联到对应的项目后重试。');
     case 'memory_history_envelope_unsupported':
@@ -424,25 +438,43 @@ export function modelFailureText(payload: FailurePayload): string | undefined {
   if (payload.failure?.code === 'model_unavailable') return interfaceCopy('当前模型不可用');
 }
 
-export function isToolRecoveryExhausted(payload: FailurePayload): boolean {
-  const reason = 'decision_blocked:tool_recovery_exhausted';
-  return (
-    payload.failure?.code === reason ||
-    payload.failure?.code === 'tool_recovery_exhausted' ||
-    payload.failure?.message?.includes(reason) === true
-  );
+export function toolRetryStopReason(payload: FailurePayload) {
+  const failure = payload.failure;
+  if (!failure) return undefined;
+  return (['repeated_authorization_denial', 'tool_recovery_exhausted'] as const).find((reason) => {
+    const diagnostic = 'decision_blocked:' + reason;
+    return (
+      failure.code === reason ||
+      failure.code === diagnostic ||
+      failure.message?.includes(diagnostic)
+    );
+  });
+}
+
+export function isRunRecoveryFailure(payload: FailurePayload): boolean {
+  const code = payload.failure?.code;
+  return code === 'unknown_side_effect' || code === 'recovery_unavailable';
 }
 
 export function knownFailureText(
   payload: FailurePayload,
   enterpriseProvided?: boolean
 ): string | undefined {
-  if (isToolRecoveryExhausted(payload))
+  if (isRunRecoveryFailure(payload)) {
+    if (
+      payload.failure?.code === 'unknown_side_effect' ||
+      /^(?:settlement_unavailable: )?run [\w-]+ settlement blocked \(external-unknown\); awaiting durable convergence$/.test(
+        payload.failure?.message ?? ''
+      )
+    )
+      return interfaceCopy('有一项操作的结果未确认。请先核对操作结果，再决定是否重试。');
+    return interfaceCopy('本次任务未能恢复。你可以在当前会话继续。');
+  }
+  const retryStop = toolRetryStopReason(payload);
+  if (retryStop === 'repeated_authorization_denial')
+    return interfaceCopy('这一步需要的授权仍不可用，已停止尝试。');
+  if (retryStop === 'tool_recovery_exhausted')
     return interfaceCopy('同一操作连续失败，已停止重试。已保存的内容仍可使用。');
-  if (payload.failure?.code === 'unknown_side_effect')
-    return interfaceCopy(
-      '这次任务没有记为完成：有一项操作执行后没能确认结果。请先核对这项操作，再决定是否重试。'
-    );
   const executionFailure =
     toolFailureText(payload.failure?.message) ?? toolFailureText(payload.failure?.code);
   if (executionFailure) return executionFailure;

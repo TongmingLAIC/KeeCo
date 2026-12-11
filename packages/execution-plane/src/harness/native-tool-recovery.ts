@@ -1,3 +1,4 @@
+import { currentCapabilityId } from '@keeco/contracts';
 import { toolResultContext } from '@keeco/harness/runtime/tools';
 import { nativeAssistantBoundary, nativeRecoveryCallsSettled } from './native-recovery-evidence.js';
 import { finishRecoveredTurn } from './native-turn-recovery.js';
@@ -136,8 +137,11 @@ export function nativeToolRecoveryPlan(
       const pg =
         resources?.pgAtomic &&
         call.intent?.resourceCommit === 'pg-atomic-v1' &&
-        (capability === 'project.files.write' || capability === 'memory.write');
-      const disk = resources?.diskCalls?.has(call.callId) && capability === 'project.files.write';
+        (currentCapabilityId(capability ?? '') === 'workspace.files.write' ||
+          capability === 'memory.write');
+      const disk =
+        resources?.diskCalls?.has(call.callId) &&
+        currentCapabilityId(capability ?? '') === 'workspace.files.write';
       return (
         (pg || disk || isSessionPlanWaitIntent(call.intent)) &&
         call.runId === ownership.runId &&

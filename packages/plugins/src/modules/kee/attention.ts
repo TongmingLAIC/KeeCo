@@ -1,4 +1,5 @@
 import type { TaskCommand } from '@keeco/automation/contracts';
+import { keeAttentionPrompt } from './skills/attention/index.js';
 
 const sources = [
   ['waiting', '有事在等我', 'sessions.waiting@1', true],
@@ -39,12 +40,7 @@ export function keeAttentionDefaults(
       ...target,
       idempotencyKey: `resident:${owner.id}:${key}`,
       name,
-      prompt:
-        '只使用本次提供的来源，引用来源链接。\n\n' +
-        skillInstruction('attention') +
-        (key === 'items'
-          ? '\n\n先用 items.read 核对这些事项现在的状态。现在还不需要所有者看的，用 items.reschedule 定一个再看的时间，不在回复里提它。需要所有者看的，逐件用 items.remind 写一句为什么现在要看，再在回复里汇总。'
-          : ''),
+      prompt: keeAttentionPrompt(skillInstruction('attention'), key === 'items'),
       reviewMode: 'remind' as const,
       ...(key === 'items' ? itemsReview : {}),
       enabled,

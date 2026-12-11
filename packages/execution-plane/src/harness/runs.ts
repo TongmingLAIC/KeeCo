@@ -1,3 +1,4 @@
+import { currentCapabilityId } from '@keeco/contracts';
 import {
   isOnDemandSessionTool,
   SESSION_TOOL_USE_GUIDANCE,
@@ -994,7 +995,7 @@ export class AgentRunBridge {
           ];
           if (!binding.onDemandPluginContext && catalog.some((c) => !c.file))
             requested.push('catalog.consult');
-          if (catalog.some((c) => c.file)) requested.push('project.files.read');
+          if (catalog.some((c) => c.file)) requested.push('workspace.files.read');
           if (binding.skills?.length || catalog.some((c) => c.kind === 'skill' && !c.file))
             requested.push('skill.read');
           const visible = await discoverContinuedTools(
@@ -1206,7 +1207,7 @@ export class AgentRunBridge {
                     .filter((c) => c.kind === kind)
                     .flatMap((c) => {
                       const tool = c.file
-                        ? 'project.files.read'
+                        ? 'workspace.files.read'
                         : kind === 'agent'
                           ? 'catalog.consult'
                           : 'skill.read';
@@ -1477,7 +1478,8 @@ export class AgentRunBridge {
                       calls.some(
                         (call) =>
                           !call.receipt &&
-                          call.intent?.executionPin?.capability === 'project.files.write'
+                          currentCapabilityId(call.intent?.executionPin?.capability ?? '') ===
+                            'workspace.files.write'
                       )
                         ? await this.ledger.listRecoverableResourceCalls(
                             ownership,
@@ -2776,7 +2778,8 @@ function attachDurableToolDispatch(
     const atomicResource =
       !!ledger.commitResourceResult &&
       !!hold.executionSeal &&
-      (capability === 'project.files.write' || capability === 'memory.write');
+      (currentCapabilityId(capability ?? '') === 'workspace.files.write' ||
+        capability === 'memory.write');
     // A completed call can predate the marker and carries its original
     // declaration even though receipt replay does not request permission again.
     const declaration = original?.receipt

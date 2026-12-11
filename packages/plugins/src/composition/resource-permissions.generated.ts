@@ -281,7 +281,14 @@ export const shippedResourcePermissions = {
     'projects.manage',
     'projects.read'
   ],
-  sessions: ['sessions.create', 'sessions.manage', 'sessions.read', 'sessions.send'],
+  sessions: [
+    'sessions.create',
+    'sessions.files.read',
+    'sessions.files.write',
+    'sessions.manage',
+    'sessions.read',
+    'sessions.send'
+  ],
   calendar: ['calendar.create', 'calendar.list', 'list', 'read'],
   contacts: ['contact.pick'],
   'device-actions': [
@@ -313,5 +320,6 @@ export const shippedSessionToolPermissions = {
   'meeting.transcript.wait': 'meeting.read',
   'meeting.notes.update': 'meeting.organize',
   'office.use': 'documents.read',
+  'local.paths.search': 'sessions.files.read',
   'session.attachment.read': 'files.read'
 } as const;

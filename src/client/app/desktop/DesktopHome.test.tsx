@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => ({
     selectable: boolean;
     selection: { installationId: string };
   }[],
+  agents: [] as { id: string; name: string; description: string; tags: string[] }[],
   recent: vi.fn(),
   login: vi.fn(),
   searchClose: false,
@@ -126,6 +127,8 @@ vi.mock('@tanstack/react-query', () => ({
       return { data: { packages: [], offers: mocks.catalogOffers } };
     if (options.queryKey.includes('pluginCatalog'))
       return { isSuccess: true, data: { items: mocks.installedPlugins } };
+    if (options.queryKey.includes('agentCenter')) return { isSuccess: true, data: mocks.agents };
+    if (options.queryKey.includes('session-installed-agents')) return { isSuccess: true, data: [] };
     return mocks.recent(options);
   }
 }));
@@ -183,6 +186,7 @@ beforeEach(() => {
   mocks.pluginMentions = [];
   mocks.catalogOffers = [];
   mocks.installedPlugins = [];
+  mocks.agents = [];
   mocks.compact = false;
   mocks.searchClose = false;
   mocks.sessionLayout = undefined;
@@ -287,6 +291,7 @@ it.each([false, true])(
   async (compact) => {
     mocks.compact = compact;
     currentPlugin();
+    mocks.agents = [{ id: 'agent', name: '新助手', description: '处理个人事项', tags: ['个人'] }];
     localStorage.setItem(
       recentScope!,
       JSON.stringify([
@@ -294,7 +299,8 @@ it.each([false, true])(
         { kind: 'application', id: 'memory' },
         { kind: 'plugin', packageKey: 'example', name: '示例插件' },
         { kind: 'template', id: 'report', name: '报告模板' },
-        { kind: 'agent', id: 'agent', name: '助手' }
+        { kind: 'agent', id: 'agent', name: '助手' },
+        { kind: 'agent', id: 'removed', name: '已移除' }
       ])
     );
     setup();
@@ -302,13 +308,11 @@ it.each([false, true])(
     expect(screen.getByRole('region', { name: '最近常用' }).contains(shortcuts)).toBe(true);
     expect(screen.queryByRole('region', { name: '推荐应用' })).toBeNull();
     const plugin = await within(shortcuts).findByRole('link', { name: '示例插件' });
-    expect(within(shortcuts).getAllByRole('link')).toEqual([
-      plugin,
-      within(shortcuts).getByRole('link', { name: '助手' })
-    ]);
-    expect(within(shortcuts).getByRole('link', { name: '助手' }).getAttribute('href')).toBe(
-      '/session'
-    );
+    const agent = within(shortcuts).getByRole('link', { name: /^新助手/ });
+    expect(within(shortcuts).getAllByRole('link')).toEqual([plugin, agent]);
+    expect(within(agent).getByText('处理个人事项')).toBeTruthy();
+    expect(within(agent).getByText('个人')).toBeTruthy();
+    expect(agent.getAttribute('href')).toBe('/session');
     fireEvent.click(within(shortcuts).getByRole('link', { name: '示例插件' }));
     expect(screen.getByLabelText('目标地址').textContent).toBe('/market/plugins?plugin=example');
   }

@@ -12,24 +12,19 @@ function getRule(selector: string) {
 }
 
 describe('workflow canvas theme styles', () => {
-  it('binds FlowGram canvas background to the layout theme in dark mode', () => {
-    const rule = getRule('.theme-dark .agent-workbench-design-canvas-editor-host');
-
-    expect(rule).toMatch(
-      /--g-editor-background\s*:\s*var\(\s*--keeco-color-bg-layout\s*,\s*var\(\s*--ant-color-bg-layout\s*,\s*#f2f3f5\s*\)\s*\)/
-    );
-    expect(rule).toMatch(
-      /--g-editor-background\s*:\s*color-mix\(\s*in\s+srgb\s*,\s*var\(\s*--keeco-color-bg-layout\s*,\s*var\(\s*--ant-color-bg-layout\s*,\s*#f2f3f5\s*\)\s*\)\s+78%\s*,\s*#ffffff\s+22%\s*\)/s
-    );
-  });
-
-  it('keeps the editor host fallback unchanged for light mode', () => {
+  it('uses the active layout and container colors for the FlowGram canvas', () => {
     const rule = getRule('.agent-workbench-design-canvas-editor-host');
 
     expect(rule).toMatch(
-      /background\s*:\s*var\(\s*--g-editor-background\s*,\s*var\(\s*--ant-color-bg-layout\s*\)\s*\)/
+      /--g-editor-background:\s*color-mix\(\s*in srgb,\s*var\(--keeco-color-bg-layout\) [\d.]+%,\s*var\(--keeco-color-bg-container\)\s*\)/
     );
-    expect(styles).not.toMatch(/\.theme-light\s+\.agent-workbench-design-canvas-editor-host\s*\{/);
+    expect(rule).toContain('background: var(--g-editor-background)');
+  });
+
+  it('uses the primary theme color for the FlowGram selection', () => {
+    const rule = getRule('.agent-workbench-design-canvas-editor-host');
+
+    expect(rule).toContain('--g-selection-background: var(--keeco-color-primary)');
   });
 
   it('delegates editor sizing and theme states to the shared workflow fields', () => {

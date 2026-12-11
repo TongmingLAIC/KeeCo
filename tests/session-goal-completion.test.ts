@@ -31,7 +31,7 @@ it('keeps an unavailable Git preview as observation without rejecting valid stag
   };
   const receipt = (value: object) => async () => ({
     callId: 'review',
-    tool: 'project.git.review',
+    tool: 'git.review',
     arguments: null,
     result: { encoding: 'stored-json' as const, content: JSON.stringify(value) }
   });
@@ -71,7 +71,7 @@ it('keeps an unavailable Git preview as observation without rejecting valid stag
         patchIncluded: false
       })
     )
-  ).resolves.toEqual([expect.objectContaining({ tool: 'project.git.review' })]);
+  ).resolves.toEqual([expect.objectContaining({ tool: 'git.review' })]);
 });
 
 const cleanup: (() => Promise<unknown>)[] = [];

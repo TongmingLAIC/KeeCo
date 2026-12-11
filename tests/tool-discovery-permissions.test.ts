@@ -1,4 +1,5 @@
 import { builtinCapabilityOwner } from '@keeco/plugins/catalog';
+import { localPathSearchAccess } from '@keeco/plugins/workspace-files/local-path-search';
 import { localizedText, parseConnectorCapability } from '@keeco/contracts';
 import { expect, it, vi } from 'vitest';
 import { InMemoryRunStore } from '@keeco/agent-runtime';
@@ -16,8 +17,15 @@ import {
 import type { SystemCapability } from '../packages/execution-plane/src/system-capability-catalog.js';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 import { permissionControl } from './helpers/permission-policy.js';
+import { AGENT_IDS, RELEASE_DIGESTS } from './execution-binding/fixtures.js';
 
-async function fixture(readCapability = 'project.files.read', otherReadCapability = 'files.read') {
+async function fixture(
+  readCapability = 'workspace.files.read',
+  otherReadCapability = 'files.read',
+  sourceToolDeferral?: () => Promise<string | undefined>,
+  sessionFileScope: () => Promise<'workspace' | 'desktop' | null> = async () => 'workspace',
+  canSearchLocalPaths?: ReturnType<typeof localPathSearchAccess>
+) {
   const { run } = await evidenceFixture();
   run.status = 'running';
   run.barrier = { active: false } as typeof run.barrier;
@@ -83,7 +91,13 @@ async function fixture(readCapability = 'project.files.read', otherReadCapabilit
     getRun: vi.fn()
   };
   const permissions = new CapabilityPermissions(storage, () => definitions);
-  const native = new NativeAgentTools({ store: new InMemoryRunStore(), permissions });
+  const native = new NativeAgentTools({
+    store: new InMemoryRunStore(),
+    permissions,
+    sessionFileScope,
+    canSearchLocalPaths,
+    ...(sourceToolDeferral ? { sourceToolDeferral } : {})
+  });
   const tool = agentRuntimeTools({
     store: {} as never,
     catalog: native,
@@ -118,7 +132,7 @@ it('ignores old allow and deny settings in project tool discovery and honors liv
   const f = await fixture();
   try {
     expect(await f.discover({ query: 'read files', limit: 1 })).toMatchObject({
-      loadedTools: ['project.files.read'],
+      loadedTools: ['workspace.files.read'],
       hasMore: true
     });
     expect(f.storage.identity).toHaveBeenCalledTimes(1);
@@ -131,13 +145,135 @@ it('ignores old allow and deny settings in project tool discovery and honors liv
       'Only tools currently available'
     );
     expect(await f.discover({})).toEqual({
-      tools: [{ id: 'project.files.read', version: '1.0.0' }]
+      tools: [{ id: 'workspace.files.read', version: '1.0.0' }]
     });
-    f.block('project.files.read');
+    f.block('workspace.files.read');
     expect(await f.discover({ query: 'read files' })).toMatchObject({ loadedTools: [] });
     expect(
-      await f.permissions.offer(f.run, 'project.files.read', { path: 'README.md' })
+      await f.permissions.offer(f.run, 'workspace.files.read', { path: 'README.md' })
     ).toBeNull();
+  } finally {
+    await f.native.close();
+  }
+});
+
+it('offers workspace operations only while the session has an authorized directory', async () => {
+  let scope: 'desktop' | 'workspace' | null = 'desktop';
+  const f = await fixture('workspace.files.read', 'files.read', undefined, async () => scope);
+  try {
+    const workspace = { names: ['workspace.files.read'] };
+    await expect(f.discover(workspace)).rejects.toThrow('Only tools currently available');
+    expect(await f.discover({ names: ['files.read'] })).toMatchObject({
+      loadedTools: ['files.read']
+    });
+    scope = 'workspace';
+    expect(await f.discover(workspace)).toMatchObject({ loadedTools: ['workspace.files.read'] });
+    scope = null;
+    expect(await f.discover({ query: 'read files' })).toMatchObject({
+      loadedTools: ['files.read']
+    });
+  } finally {
+    await f.native.close();
+  }
+});
+
+it('loads local name search only for the desktop owner or its resident installation in the private home session', async () => {
+  const home = { ...AGENT_IDS, ownerId: 'local-owner', ownerUserId: 'owner' };
+  const folders = { canSearchPaths: vi.fn(async () => true) };
+  const residentFor = vi.fn(async (tenant: string, session: string) =>
+    tenant === 'tenant' && session === 'session' ? home : null
+  );
+  const search = { names: ['local.paths.search'] };
+  const f = await fixture(
+    search.names[0]!,
+    'files.read',
+    undefined,
+    async () => 'desktop',
+    localPathSearchAccess(folders, residentFor)
+  );
+  try {
+    const principal = {
+      ...f.run.input.principal!,
+      source: 'trusted-local' as const,
+      localOwnerAuthentication: {
+        kind: 'local-owner' as const,
+        ownerId: home.ownerId,
+        deviceId: 'device',
+        proof: {
+          kind: 'loopback' as const,
+          channel: 'trusted-host' as const,
+          verifiedAt: new Date().toISOString()
+        }
+      }
+    };
+    f.run.input.principal = principal;
+    f.run.binding = { ...f.run.binding!, principal };
+    await expect(f.discover(search)).resolves.toMatchObject({ loadedTools: search.names });
+    const agent = {
+      ...AGENT_IDS,
+      capabilityPolicy: 'session' as const,
+      installationVersion: 1,
+      revisionDigest: RELEASE_DIGESTS.revision,
+      candidateDigest: RELEASE_DIGESTS.candidate,
+      behaviorDigest: RELEASE_DIGESTS.behavior,
+      compilerVersion: '1'
+    };
+    f.run.binding = { ...f.run.binding, agent };
+    await expect(f.discover(search)).resolves.toMatchObject({ loadedTools: search.names });
+    for (const field of ['ownerId', 'ownerUserId', 'agentId', 'installationId'] as const) {
+      residentFor.mockResolvedValueOnce({ ...home, [field]: 'other' });
+      await expect(f.discover(search)).rejects.toThrow('Only tools currently available');
+    }
+    f.run.input.sessionContext = { ...f.run.input.sessionContext!, sessionId: 'other-session' };
+    await expect(f.discover(search)).rejects.toThrow('Only tools currently available');
+    f.run.input.sessionContext = { ...f.run.input.sessionContext, sessionId: 'session' };
+    folders.canSearchPaths.mockResolvedValueOnce(false);
+    await expect(f.discover(search)).rejects.toThrow('Only tools currently available');
+    f.run.input.principal = { ...principal, source: 'automation' };
+    await expect(f.discover(search)).rejects.toThrow('Only tools currently available');
+    f.run.input.principal = principal;
+    f.run.parentRunId = 'delegating-run';
+    await expect(f.discover(search)).rejects.toThrow('Only tools currently available');
+  } finally {
+    await f.native.close();
+  }
+});
+
+it('explains deferred project reads only when otherwise available and loads them after analysis', async () => {
+  let reason: string | undefined = 'Run the selected analysis first.';
+  const f = await fixture('workspace.files.read', 'files.read', async () => reason);
+  try {
+    f.definitions[0]!.description =
+      'Read files in the project or folder authorized for this workspace.';
+    f.definitions[1]!.description = 'read remote project files';
+    const exact = { names: ['workspace.files.read'] };
+    const purpose = { query: '项目文件 读取 read project file' };
+    const deferred = { loadedTools: [], nextAction: reason };
+    expect(await f.discover(exact)).toMatchObject(deferred);
+    expect(await f.discover(purpose)).toMatchObject({
+      loadedTools: ['files.read'],
+      nextAction: reason
+    });
+    expect(await f.discover({ query: 'remote files read' })).toMatchObject({
+      loadedTools: ['files.read'],
+      nextTool: 'files.read',
+      nextAction: 'Use this loaded operation directly.'
+    });
+    expect(await f.discover({ names: ['workspace.files.read', 'files.read'] })).toMatchObject({
+      loadedTools: ['files.read'],
+      nextAction: reason
+    });
+    f.block('files.read');
+    expect(await f.discover(purpose)).toMatchObject(deferred);
+    await expect(f.discover({ names: ['files.read'] })).rejects.toThrow(
+      'Only tools currently available'
+    );
+    reason = undefined;
+    expect(await f.discover(exact)).toMatchObject({ loadedTools: ['workspace.files.read'] });
+    reason = deferred.nextAction;
+    f.block('workspace.files.read');
+    await expect(f.discover(exact)).rejects.toThrow('Only tools currently available');
+    expect((await f.discover(purpose)).nextAction).not.toBe(reason);
   } finally {
     await f.native.close();
   }
@@ -235,8 +371,10 @@ it('uses session approval for Feishu and other bound connectors independently of
 it('accepts purpose text with exact names without broadening authorization or discovery', async () => {
   const f = await fixture();
   try {
-    expect(await f.discover({ names: ['project.files.read'], query: 'read files' })).toMatchObject({
-      loadedTools: ['project.files.read'],
+    expect(
+      await f.discover({ names: ['workspace.files.read'], query: 'read files' })
+    ).toMatchObject({
+      loadedTools: ['workspace.files.read'],
       hasMore: false
     });
     f.run.binding = { ...f.run.binding!, tools: f.run.binding!.tools.slice(0, 1) };
@@ -254,11 +392,11 @@ it('continues searching after a denied best match without authorizing unrelated 
     f.definitions.reverse();
     f.block('files.read');
     expect(await f.discover({ query: 'read files', limit: 1 })).toMatchObject({
-      loadedTools: ['project.files.read'],
+      loadedTools: ['workspace.files.read'],
       hasMore: false
     });
     expect(f.storage.policies).toHaveBeenCalledWith(['files.read'], ['tenant']);
-    expect(f.storage.policies).toHaveBeenCalledWith(['project.files.read'], ['tenant']);
+    expect(f.storage.policies).toHaveBeenCalledWith(['workspace.files.read'], ['tenant']);
     expect(f.storage.settings).not.toHaveBeenCalled();
   } finally {
     await f.native.close();
@@ -270,12 +408,12 @@ it('continues searching after a denied best match without authorizing unrelated 
 it('accepts discovery limits up to 50 and refuses 51', async () => {
   const f = await fixture();
   try {
-    await expect(f.discover({ module: 'project-files', limit: 40 })).resolves.toMatchObject({
-      module: 'project-files',
-      operations: ['project.files.read']
+    await expect(f.discover({ module: 'workspace-files', limit: 40 })).resolves.toMatchObject({
+      module: 'workspace-files',
+      operations: ['workspace.files.read']
     });
-    expect(f.tool.schema.safeParse({ module: 'project-files', limit: 50 }).success).toBe(true);
-    expect(f.tool.schema.safeParse({ module: 'project-files', limit: 51 }).success).toBe(false);
+    expect(f.tool.schema.safeParse({ module: 'workspace-files', limit: 50 }).success).toBe(true);
+    expect(f.tool.schema.safeParse({ module: 'workspace-files', limit: 51 }).success).toBe(false);
   } finally {
     await f.native.close();
   }
@@ -286,23 +424,25 @@ it.each(['policy', 'contract', 'tenant'] as const)(
   async (change) => {
     const f = await fixture();
     try {
-      expect(await f.permissions.discoverable(f.run, ['project.files.read'])).toEqual(
-        new Set(['project.files.read'])
+      expect(await f.permissions.discoverable(f.run, ['workspace.files.read'])).toEqual(
+        new Set(['workspace.files.read'])
       );
-      const original = (await f.permissions.offer(f.run, 'project.files.read', {}))!;
+      const original = (await f.permissions.offer(f.run, 'workspace.files.read', {}))!;
       if (change === 'policy') f.block();
       if (change === 'contract')
         f.definitions[0]!.schema = { type: 'object', required: ['newContract'] };
       if (change === 'tenant') f.definitions[0]!.tenantId = 'other-tenant';
-      const offer = await f.permissions.offer(f.run, 'project.files.read', { path: 'README.md' });
+      const offer = await f.permissions.offer(f.run, 'workspace.files.read', { path: 'README.md' });
       if (change === 'contract') {
-        expect(await f.permissions.discoverable(f.run, ['project.files.read'])).toEqual(
-          new Set(['project.files.read'])
+        expect(await f.permissions.discoverable(f.run, ['workspace.files.read'])).toEqual(
+          new Set(['workspace.files.read'])
         );
         expect(await f.permissions.allows('owner', original, f.run)).toBe(false);
         expect(await f.permissions.allows('owner', offer!, f.run)).toBe(true);
       } else {
-        expect(await f.permissions.discoverable(f.run, ['project.files.read'])).toEqual(new Set());
+        expect(await f.permissions.discoverable(f.run, ['workspace.files.read'])).toEqual(
+          new Set()
+        );
         expect(offer).toBeNull();
       }
     } finally {
@@ -317,12 +457,17 @@ it('refuses a project file call without its application declaration even with a 
     vi.mocked(f.storage.settings).mockResolvedValue([]);
     vi.mocked(f.storage.getRun).mockResolvedValue(f.run);
     f.storage.approvedCall = async () => ({
-      tool: 'project.files.read',
+      tool: 'workspace.files.read',
       args: { path: 'README.md' },
       decidedBy: 'owner'
     });
     await expect(
-      f.permissions.assertCall(f.run, 'project.files.read', { path: 'README.md' }, 'approved-call')
+      f.permissions.assertCall(
+        f.run,
+        'workspace.files.read',
+        { path: 'README.md' },
+        'approved-call'
+      )
     ).rejects.toThrow('application_call_declaration_required');
   } finally {
     await f.native.close();
@@ -545,12 +690,12 @@ it.each(['office.capabilities', 'office.use'])(
 );
 
 it('lists and searches the currently discoverable operations by their owning module', async () => {
-  const f = await fixture('skill-hub.request_install', 'project.files.write');
+  const f = await fixture('skill-hub.request_install', 'workspace.files.write');
   try {
     expect(await f.discover({ overview: true })).toEqual({
       modules: [
-        { module: 'project-files', operations: 1 },
-        { module: 'skills', operations: 1 }
+        { module: 'skills', operations: 1 },
+        { module: 'workspace-files', operations: 1 }
       ]
     });
     expect(await f.discover({ module: 'skills' })).toEqual({
@@ -560,9 +705,9 @@ it('lists and searches the currently discoverable operations by their owning mod
     expect(await f.discover({ module: 'skills', query: 'install' })).toMatchObject({
       loadedTools: ['skill-hub.request_install']
     });
-    expect(await f.discover({ module: 'project-files' })).toEqual({
-      module: 'project-files',
-      operations: ['project.files.write']
+    expect(await f.discover({ module: 'workspace-files' })).toEqual({
+      module: 'workspace-files',
+      operations: ['workspace.files.write']
     });
     f.block();
     expect(await f.discover({ overview: true })).toEqual({ modules: [] });

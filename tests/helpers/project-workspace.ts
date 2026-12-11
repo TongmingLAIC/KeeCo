@@ -22,7 +22,7 @@ import { projectWorkspaceFacts } from '@keeco/session';
 import { buildApp } from '../../apps/api/src/app.js';
 import { mkDockerMountableDir } from './docker-mountable.js';
 import type { RunRecord } from '@keeco/agent-runtime';
-import { projectGitWorkbenchTools } from '../../packages/plugins/src/modules/projects/git-workbench-tools.js';
+import { gitWorkbenchTools } from '../../packages/plugins/src/modules/git/git-workbench-tools.js';
 
 const describePg = existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml')
   ? describe
@@ -926,7 +926,7 @@ export function projectWorkspaceTests(group: ProjectWorkspaceGroup) {
 
               // The native tools must use this same database-authoritative workspace,
               // including sync-back after branch changes and conflict resolution.
-              const gitTools = projectGitWorkbenchTools(() => gitAccess.gitWorkbench);
+              const gitTools = gitWorkbenchTools(() => gitAccess.gitWorkbench);
               const gitRun = {
                 id: 'isolated-git-run',
                 workspaceId: 'default',
@@ -940,7 +940,7 @@ export function projectWorkspaceTests(group: ProjectWorkspaceGroup) {
               } as RunRecord;
               const nativeGit = (name: string, args: Record<string, unknown>) =>
                 gitTools
-                  .find((tool) => tool.id === `project.git.${name}`)!
+                  .find((tool) => tool.id === `git.${name}`)!
                   .run(args, gitRun, undefined, { callId: `isolated-${name}` });
               const nativeCommit = async (message: string) => {
                 const index = await nativeGit('review', { view: 'index' });

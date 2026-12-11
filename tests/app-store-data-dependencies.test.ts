@@ -487,7 +487,7 @@ async function fixture(
 const projectDependency = (row: Representation) => {
   if (row.source.resource.kind !== 'keeco') throw new Error('local source required');
   return {
-    capability: 'project.files.read',
+    capability: 'workspace.files.read',
     arguments: { path: `${row.source.resource.entityId}.txt` }
   };
 };
@@ -841,7 +841,7 @@ it.each([false, true])(
       expect(plan?.sourceDigest).toBe(originalPlan?.sourceDigest);
       expect(plan?.dependencies).toEqual([
         {
-          capability: 'project.files.read',
+          capability: 'workspace.files.read',
           arguments: { path: `${pinned.source.resource.entityId}.txt` }
         }
       ]);
@@ -913,7 +913,7 @@ it('reads the supported 512-source snapshot without exceeding the SQLite request
     const plan = (await f.resolve())!;
     expect(plan.dependencies).toEqual([
       {
-        capability: 'project.files.read',
+        capability: 'workspace.files.read',
         arguments: { path: `${project.source.resource.entityId}.txt` }
       }
     ]);
@@ -1116,7 +1116,7 @@ it('declares directory enumeration even for an empty directory and fences later 
   try {
     const plan = await w.operation('data.directory.sync', {});
     expect(plan?.dependencies).toEqual([
-      { capability: 'project.files.list', arguments: { prefix: '' } }
+      { capability: 'workspace.files.list', arguments: { prefix: '' } }
     ]);
     await plan!.withRead(async () => {});
     w.directoryLists.set('', [{ name: 'unsupported.bin', kind: 'file' }]);
@@ -1140,14 +1140,14 @@ it('declares exact recursive directories and supported file paths without readin
     w.directoryLists.set('docs/empty', []);
     const shallow = await w.operation('data.directory.sync', {});
     expect(shallow?.dependencies).toEqual([
-      { capability: 'project.files.list', arguments: { prefix: '' } }
+      { capability: 'workspace.files.list', arguments: { prefix: '' } }
     ]);
     const recursive = await w.operation('data.directory.sync', { recursive: true });
     expect(recursive?.dependencies).toEqual([
-      { capability: 'project.files.list', arguments: { prefix: '' } },
-      { capability: 'project.files.list', arguments: { prefix: 'docs' } },
-      { capability: 'project.files.list', arguments: { prefix: 'docs/empty' } },
-      { capability: 'project.files.read', arguments: { path: 'docs/a.md' } }
+      { capability: 'workspace.files.list', arguments: { prefix: '' } },
+      { capability: 'workspace.files.list', arguments: { prefix: 'docs' } },
+      { capability: 'workspace.files.list', arguments: { prefix: 'docs/empty' } },
+      { capability: 'workspace.files.read', arguments: { path: 'docs/a.md' } }
     ]);
     await recursive!.withRead(async () => {});
   } finally {
@@ -1174,7 +1174,7 @@ it('fences the original directory observation without granting removed source pa
     );
     const plan = await w.operation('data.directory.sync', {});
     expect(plan?.dependencies).toEqual([
-      { capability: 'project.files.list', arguments: { prefix: '' } }
+      { capability: 'workspace.files.list', arguments: { prefix: '' } }
     ]);
     await plan!.withRead(async () => {});
     await w.db.query('UPDATE data_directories SET revision=revision+1');
@@ -1198,7 +1198,7 @@ it('denies directory enumeration before listing when the current Run permission 
 it('requires the original project list permission before enumerating a directory', async () => {
   const w = await fixture(false, false, ['data.directory.sync']);
   try {
-    w.deniedCapabilities.add('project.files.list');
+    w.deniedCapabilities.add('workspace.files.list');
     await expect(w.operation('data.directory.sync', {})).rejects.toThrow(
       'application_dependency_permission_required'
     );
@@ -1215,7 +1215,7 @@ it('rejects current project enumeration revocation after the final directory cal
     await expect(
       plan!.withRead(async () => {
         await w.db.query('SELECT 1');
-        w.deniedCapabilities.add('project.files.list');
+        w.deniedCapabilities.add('workspace.files.list');
       })
     ).rejects.toThrow('application_dependency_permission_required');
   } finally {
@@ -1251,7 +1251,7 @@ it('selects the real completed directory after its own revision advances and ret
     await expect(before!.withRead!(async () => {})).rejects.toThrow();
     const completed = await w.executingDirectory(args);
     expect(completed?.dependencies).toEqual([
-      { capability: 'project.files.list', arguments: { prefix: '' } }
+      { capability: 'workspace.files.list', arguments: { prefix: '' } }
     ]);
     await completed!.withRead!(async () => {});
     const recorded = await w.recordedDirectory(args, first.evidence);
@@ -1259,11 +1259,11 @@ it('selects the real completed directory after its own revision advances and ret
     await w.syncDirectory(args);
     await expect(completed!.withRead!(async () => {})).rejects.toThrow();
     await recorded!.withRead!(async () => {});
-    w.deniedCapabilities.add('project.files.list');
+    w.deniedCapabilities.add('workspace.files.list');
     await expect(recorded!.withRead!(async () => {})).rejects.toThrow(
       'application_dependency_permission_required'
     );
-    w.deniedCapabilities.delete('project.files.list');
+    w.deniedCapabilities.delete('workspace.files.list');
     await recorded!.withRead!(async () => {});
     await expect(w.recordedDirectory({ dryRun: true }, first.evidence)).rejects.toThrow();
   } finally {
@@ -1301,7 +1301,7 @@ it.each(['close', 'abort'] as const)(
       const completed = await w.executingDirectory(args);
       const reads = w.directoryListsRead();
       w.duringPermission(async (capability) => {
-        if (capability === 'project.files.list') {
+        if (capability === 'workspace.files.list') {
           await Promise.resolve();
           original[event]();
         }
@@ -1627,7 +1627,7 @@ it('selects original empty directory completion list dependency for a later Run'
     const selected = await h.select();
     expect(selected?.declarationBasis).toBeUndefined();
     expect(selected?.dependencies).toEqual([
-      { capability: 'project.files.list', arguments: { prefix: '' } }
+      { capability: 'workspace.files.list', arguments: { prefix: '' } }
     ]);
     expect(await selected!.withRead(async () => 'original directory')).toBe('original directory');
     h.close();
@@ -1707,12 +1707,12 @@ it('selects maintenance directory completion under current list permission with 
     );
     const selected = await h.select();
     expect(selected?.dependencies).toEqual([
-      { capability: 'project.files.list', arguments: { prefix: '' } }
+      { capability: 'workspace.files.list', arguments: { prefix: '' } }
     ]);
     expect(await selected!.withRead(async () => 'original directory')).toBe('original directory');
-    f.deniedCapabilities.add('project.files.list');
+    f.deniedCapabilities.add('workspace.files.list');
     await expect(selected!.withRead(async () => 'revoked')).rejects.toThrow();
-    f.deniedCapabilities.delete('project.files.list');
+    f.deniedCapabilities.delete('workspace.files.list');
     await selected!.withRead(async () => {});
     h.close();
     await expect(selected!.withRead(async () => {})).rejects.toThrow();
