@@ -6,6 +6,7 @@ import {
   EditorContainerView,
   TerminalContainerView
 } from './ContainerViews';
+import type { SessionTab } from './useWorkspaceTabs';
 import type {
   BrowserContainerLayout,
   EditorContainerLayout,
