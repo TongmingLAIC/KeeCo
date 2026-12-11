@@ -358,4 +358,85 @@ describe('native operation transport', () => {
       }).protocol
     ).toBe('openai.embeddings');
   });
+
+  it('observes JSON usage and SSE terminal failures case-insensitively on Content-Type', async () => {
+    const jsonBaseUrl = await serve((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'Application/JSON; charset=utf-8' });
+      res.end(
+        JSON.stringify({
+          id: 'chatcmpl-mixed',
+          choices: [{ message: { role: 'assistant', content: 'ok' } }],
+          usage: { prompt_tokens: 12, completion_tokens: 8, total_tokens: 20 }
+        })
+      );
+    });
+    const jsonReceipts: NativeReceipt[] = [];
+    const jsonResult = await executeNativeModel({
+      binding: { protocol: 'openai.chat', model: 'm', baseUrl: jsonBaseUrl, apiKey: 'test' },
+      request: { protocol: 'openai.chat', body: { messages: [{ role: 'user', content: 'hi' }] } },
+      beforeDispatch: async () => {},
+      onSettled: async (r) => {
+        jsonReceipts.push(r);
+      }
+    });
+    await new Response(jsonResult.body).text();
+    expect(jsonResult.headers['content-type']).toBe('Application/JSON; charset=utf-8');
+    expect(jsonReceipts).toHaveLength(1);
+    expect(jsonReceipts[0]).toMatchObject({
+      status: 'succeeded',
+      usage: { promptTokens: 12, completionTokens: 8, totalTokens: 20 }
+    });
+
+    const sseBaseUrl = await serve((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'Text/Event-Stream; charset=utf-8' });
+      res.end(
+        'data: {"type":"response.failed","response":{"status":"failed","usage":{"input_tokens":7,"output_tokens":3,"total_tokens":10}}}\n\n'
+      );
+    });
+    const sseReceipts: NativeReceipt[] = [];
+    const sseResult = await executeNativeModel({
+      binding: { protocol: 'openai.responses', model: 'm', baseUrl: sseBaseUrl, apiKey: 'test' },
+      request: { protocol: 'openai.responses', body: { stream: true } },
+      beforeDispatch: async () => {},
+      onSettled: async (r) => {
+        sseReceipts.push(r);
+      }
+    });
+    await new Response(sseResult.body).text();
+    expect(sseReceipts).toHaveLength(1);
+    expect(sseReceipts[0]).toMatchObject({
+      status: 'failed',
+      errorCode: 'provider_response_failed'
+    });
+    expect(sseReceipts[0]?.usage).toBeUndefined();
+  });
+
+  it('settles Anthropic SSE mid-stream error frames as failed rather than succeeded', async () => {
+    const baseUrl = await serve((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
+      res.write(
+        'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":15,"output_tokens":1}}}\n\n'
+      );
+      res.write(
+        'event: error\ndata: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}\n\n'
+      );
+      res.end();
+    });
+    const receipts: NativeReceipt[] = [];
+    const result = await executeNativeModel({
+      binding: { protocol: 'anthropic.messages', model: 'm', baseUrl, apiKey: 'test' },
+      request: { protocol: 'anthropic.messages', body: { stream: true } },
+      beforeDispatch: async () => {},
+      onSettled: async (r) => {
+        receipts.push(r);
+      }
+    });
+    await new Response(result.body).text();
+    expect(receipts).toHaveLength(1);
+    expect(receipts[0]).toMatchObject({
+      status: 'failed',
+      errorCode: 'provider_response_failed'
+    });
+    expect(receipts[0]?.usage).toBeUndefined();
+  });
 });
