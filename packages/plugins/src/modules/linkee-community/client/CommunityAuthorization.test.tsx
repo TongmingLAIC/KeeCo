@@ -88,21 +88,45 @@ it('links the same drawer body to authorize again when unpaired outside the plug
   expect(authorizeButton()).toBeTruthy();
 });
 
-it('sends an untrusted host to its identity review page and offers a retry', async () => {
-  vi.mocked(apiCommand).mockRejectedValue(
-    new ApiError(403, '社区尚未信任当前 KeeCo 身份，请联系运营方核验主机配置。', {
-      error: { code: 'community_identity_untrusted', message: '社区尚未信任当前 KeeCo 身份。' },
-      settingsUrl: 'https://ops.example.test/admin/publish/identity'
-    })
-  );
+const identityReviewError = () =>
+  new ApiError(403, '社区尚未信任当前 KeeCo 身份，请联系运营方核验主机配置。', {
+    error: { code: 'community_identity_untrusted', message: '社区尚未信任当前 KeeCo 身份。' },
+    settingsUrl: 'https://ops.example.test/admin/publish/identity'
+  });
+
+it('reports an untrusted identity with a direct review link and a retry', async () => {
+  vi.mocked(apiCommand).mockRejectedValue(identityReviewError());
+  const open = vi.spyOn(window, 'open').mockReturnValue({} as Window);
   const { reload } = mount(unpaired, true);
   fireEvent.click(authorizeButton());
-  await waitFor(() => expect(popup.navigate).toHaveBeenCalledOnce());
-  expect(popup.navigate.mock.calls[0]![0]).toBe('https://ops.example.test/admin/publish/identity');
-  await waitFor(() => expect(screen.getByRole('button', { name: '重试授权' })).toBeTruthy());
-  expect(screen.getByRole('status').textContent).toBe('网页授权中，请前往网页操作。');
+  await waitFor(() => expect(popup.cancel).toHaveBeenCalledOnce());
+  expect(popup.navigate).not.toHaveBeenCalled();
+  expect(screen.getAllByRole('status').map((s) => s.textContent)).toContain(
+    '社区尚未信任当前 KeeCo 身份，请先在社区完成实名核验。'
+  );
+  const review = screen.getByRole('button', { name: '去社区完成实名核验' });
+  expect(screen.getByRole('button', { name: '重试授权' })).toBeTruthy();
+  expect(screen.queryByText('若浏览器未打开，可复制链接继续：')).toBeNull();
+  fireEvent.click(review);
+  expect(open).toHaveBeenCalledWith(
+    'https://ops.example.test/admin/publish/identity',
+    '_blank',
+    'noopener,noreferrer'
+  );
+  expect(screen.queryByText('若浏览器未打开，可复制链接继续：')).toBeNull();
   expect(reload).not.toHaveBeenCalled();
-  expect(popup.cancel).not.toHaveBeenCalled();
+});
+
+it('falls back to a copyable review link when no in-app window can be confirmed', async () => {
+  vi.mocked(apiCommand).mockRejectedValue(identityReviewError());
+  vi.spyOn(window, 'open').mockReturnValue(null);
+  mount(unpaired, true);
+  fireEvent.click(authorizeButton());
+  const review = await screen.findByRole('button', { name: '去社区完成实名核验' });
+  fireEvent.click(review);
+  expect(screen.getByText('若浏览器未打开，可复制链接继续：')).toBeTruthy();
+  expect(screen.getByText('https://ops.example.test/admin/publish/identity')).toBeTruthy();
+  expect(screen.getByRole('button', { name: '复制核验链接' })).toBeTruthy();
 });
 
 it('cancels the reserved window and reports an authorize request that failed', async () => {

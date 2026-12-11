@@ -36,30 +36,34 @@ export function CommunityAuthorization({
   reload: () => Promise<unknown>;
 }) {
   const [manage, setManage] = useState(false);
+  const [reviewOpenFailed, setReviewOpenFailed] = useState(false);
   const phase = connectionPhase(status, now);
   const launch = useMutation({
     mutationFn: async (popup: ReturnType<typeof reserveAuthorizationWindow>) => {
       try {
         const request = await apiCommand<{ url: string }>(communityPath + '/authorize', {});
         popup.navigate(request.url);
+        return null;
       } catch (error) {
-        if (
+        const settingsUrl =
           error instanceof ApiError &&
           apiProblemCode(error) === 'community_identity_untrusted' &&
           error.body &&
           typeof error.body === 'object' &&
           'settingsUrl' in error.body &&
           typeof error.body.settingsUrl === 'string'
-        ) {
-          popup.navigate(error.body.settingsUrl);
-          return 'identity-review-required';
-        }
+            ? error.body.settingsUrl
+            : null;
         popup.cancel();
-        throw error;
+        // An untrusted identity asks for review on the site, not for a grant;
+        // report it in place instead of reusing the reserved tab.
+        if (!settingsUrl) throw error;
+        return settingsUrl;
       }
     },
-    onSuccess: (outcome) => {
-      if (outcome !== 'identity-review-required') return reload();
+    onSuccess: (settingsUrl) => {
+      setReviewOpenFailed(false);
+      if (!settingsUrl) return reload();
     }
   });
   const disconnect = useMutation({
@@ -85,11 +89,23 @@ export function CommunityAuthorization({
   const connect = () => launch.mutate(reserveAuthorizationWindow());
   const firstConnection = pluginView && phase === 'unpaired' && !request && !status.account;
   const canAuthorize = ['unpaired', 'expired', 'reconnect'].includes(phase);
-  const needsIdentityReview =
-    canAuthorize && !request && launch.data === 'identity-review-required';
+  const reviewUrl = typeof launch.data === 'string' ? launch.data : null;
+  const needsIdentityReview = canAuthorize && !request && !!reviewUrl;
   const identityStatus = copy(
-    request || needsIdentityReview ? '网页授权中，请前往网页操作。' : guidance[phase]
+    request
+      ? '网页授权中，请前往网页操作。'
+      : needsIdentityReview
+        ? '社区尚未信任当前 KeeCo 身份，请先在社区完成实名核验。'
+        : guidance[phase]
   );
+  const openReview = () => {
+    if (!reviewUrl) return;
+    // 'noopener' makes window.open return null even on success, and the desktop
+    // guard answers the same null while handing the link to the system browser.
+    // A null therefore only proves no in-app window opened, so the copyable URL
+    // stays as the recovery path rather than an error claim.
+    setReviewOpenFailed(!window.open(reviewUrl, '_blank', 'noopener,noreferrer'));
+  };
   const authorizeLabel = copy(needsIdentityReview ? '重试授权' : '前往社区授权');
   return (
     <div className="community-authorization" data-plugin-view={pluginView || undefined}>
@@ -143,6 +159,23 @@ export function CommunityAuthorization({
             )}{' '}
             <time dateTime={status.expiresAt!}>{expires.toLocaleDateString()}</time>
           </p>
+        )}
+        {needsIdentityReview && reviewUrl && (
+          <StatusNotice as="div" tone="warning" role="status" className="community-review">
+            {copy('社区尚未信任当前 KeeCo 身份，请先在社区完成实名核验。')}
+            <div className="community-actions">
+              <Button type="primary" onClick={openReview}>
+                {copy('去社区完成实名核验')} <ExternalLink size={14} />
+              </Button>
+            </div>
+            {reviewOpenFailed && (
+              <div className="community-review-fallback">
+                <p>{copy('若浏览器未打开，可复制链接继续：')}</p>
+                <p className="community-review-url">{reviewUrl}</p>
+                <CopyButton value={reviewUrl}>{copy('复制核验链接')}</CopyButton>
+              </div>
+            )}
+          </StatusNotice>
         )}
         <div className="community-actions">
           {request ? (
