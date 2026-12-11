@@ -43,9 +43,22 @@ export function WorkspaceCapabilityMenu({
     </Badge>
   );
   if (mainTabs) {
-    const button = (
+    // The expanded sidebar itemizes every entry as an icon-left + label row;
+    // the rail keeps the stacked icon button.
+    const button = expanded ? (
+      <button
+        type="button"
+        className="workspace-sidebar-entry workspace-sidebar-entry-button"
+        onClick={() => {
+          mainTabs.openMarket();
+          onOpenSession?.();
+        }}
+      >
+        {icon}
+        <span>{label}</span>
+      </button>
+    ) : (
       <SidebarRailButton
-        className={expanded ? 'workspace-sidebar-entry' : undefined}
         aria-label={label}
         onClick={() => {
           mainTabs.openMarket();
@@ -53,7 +66,6 @@ export function WorkspaceCapabilityMenu({
         }}
       >
         {icon}
-        {expanded ? <span>{label}</span> : null}
       </SidebarRailButton>
     );
     return expanded ? (

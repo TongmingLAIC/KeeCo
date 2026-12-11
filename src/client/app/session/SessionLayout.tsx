@@ -226,7 +226,11 @@ function SessionLayoutHost({
       focused.blur();
     setHistoryOpen(false);
   }, []);
-  const openHistory = useCallback(() => setHistoryOpen(true), []);
+  const openHistory = useCallback(() => {
+    historyReturnFocus.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setHistoryOpen(true);
+  }, []);
   const openNewSession = useCallback(() => {
     if (navigationGuard.current && !navigationGuard.current()) return;
     if (mobile) closeHistory();
@@ -317,7 +321,11 @@ function SessionLayoutHost({
         projectFilesOpener.current?.(id, name);
         if (mobile) closeHistory();
       },
-      refreshHistory: () => {},
+      refreshHistory: () => {
+        // The sidebar owns the reads now; it reloads on the same events its
+        // own listeners already handle.
+        window.dispatchEvent(new Event('keeco-session-metadata-changed'));
+      },
       setDraftNavigationGuard,
       reportActiveSession,
       activeSession,

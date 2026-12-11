@@ -11,6 +11,7 @@ import {
 } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import SessionLayout, { type SessionLayoutContext } from './SessionLayout';
+import { WorkspaceSidebarHistory } from '../workspace/WorkspaceSessionSidebar';
 import { ApiError } from '@keeco/shared/api';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import {
@@ -437,7 +438,22 @@ it('keeps plain K working in the unified shell while its navigation owns Ctrl+K'
   render(
     <MemoryRouter initialEntries={['/session/one']}>
       <Routes>
-        <Route element={<SessionLayout navigation={<nav aria-label="工作区导航" />} />}>
+        <Route
+          element={
+            <SessionLayout
+              // The unified host composes the whole left bar, history column
+              // included; mirror that here.
+              navigation={
+                <nav aria-label="工作区导航">
+                  <WorkspaceSidebarHistory
+                    available
+                    beforeNavigate={() => true}
+                  />
+                </nav>
+              }
+            />
+          }
+        >
           <Route
             path="/session"
             element={

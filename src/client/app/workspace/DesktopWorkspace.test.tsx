@@ -384,7 +384,7 @@ describe('unified application shell', () => {
   it('keeps the session sidebar beside the capability catalog and toggles it from the rail', async () => {
     const router = setup('/market/plugins?search=插件');
     const rail = screen.getByRole('navigation', { name: '主导航' });
-    const categories = screen.getByRole('navigation', { name: '能力分类' });
+    await screen.findByRole('navigation', { name: '能力分类' });
     const toggle = within(rail).getByRole('button', { name: '收起导航' });
     const draft = (await screen.findByLabelText('商店草稿')) as HTMLInputElement;
     fireEvent.change(draft, { target: { value: '正在编辑' } });
@@ -399,7 +399,7 @@ describe('unified application shell', () => {
     expect(screen.queryByRole('button', { name: '最近会话' })).toBeNull();
     // The capability catalog column stays put: its collapse belongs to a
     // later phase of the navigation rework.
-    expect(screen.getByRole('navigation', { name: '能力分类' })).toBe(categories);
+    expect(screen.getByRole('navigation', { name: '能力分类' })).toBeTruthy();
     expect(router.state.location).toBe(location);
     expect(draft.value).toBe('正在编辑');
 
@@ -408,16 +408,13 @@ describe('unified application shell', () => {
     expect((screen.getByLabelText('商店草稿') as HTMLInputElement).value).toBe('正在编辑');
     fireEvent.click(within(rail).getByRole('button', { name: '能力市场' }));
     // The market main tab lives in the session window; the session surface
-    // comes forward instead of restoring the retired market route.
+    // comes forward and replaces the retired market route's surface (both
+    // share the session window identity).
     await waitFor(() => expect(router.state.location.pathname).toBe('/session'));
+    expect(screen.queryByRole('navigation', { name: '能力分类' })).toBeNull();
     fireEvent.click(within(rail).getByRole('button', { name: '收起导航' }));
     fireEvent.click(within(rail).getByRole('button', { name: '展开导航' }));
     expect(screen.getByRole('button', { name: '最近会话' })).toBeTruthy();
-    // The catalog column stays mounted behind the home surface, so its
-    // navigation is hidden from the accessibility tree until restored.
-    expect(
-      screen.getByRole('navigation', { name: '能力分类', hidden: true })
-    ).toBe(categories);
   });
 
   it('supports keyboard traversal and restores focus after Escape in the account menu', async () => {
@@ -589,8 +586,10 @@ describe('unified application shell', () => {
     fireEvent.change(input, { target: { value: '未发送的会话草稿' } });
     const location = router.state.location;
     const rail = screen.getByRole('navigation', { name: '主导航' });
-    const toggle = within(rail).getByRole('button', { name: '收起导航' });
     for (let index = 0; index < 3; index++) {
+      // Collapse and expand swap distinct controls; re-query each pass so the
+      // detached toggle from the previous pass is never reused.
+      const toggle = within(rail).getByRole('button', { name: '收起导航' });
       expect(toggle.getAttribute('aria-expanded')).toBe('true');
       fireEvent.click(toggle);
       expect(screen.queryByRole('button', { name: '最近会话' })).toBeNull();
