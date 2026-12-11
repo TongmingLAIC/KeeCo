@@ -96,6 +96,7 @@ import { OfficePptLineTransparency } from './OfficePptLineTransparency';
 import { OfficePptTextInsets } from './OfficePptTextInsets';
 import { OfficePptPictureCropMenu } from './OfficePptPictureCropMenu';
 import { OfficePptTextColumnsMenu } from './OfficePptTextColumnsMenu';
+import { OfficePptTextDirectionMenu } from './OfficePptTextDirectionMenu';
 import { OfficePptTextAutoFit } from './OfficePptTextAutoFit';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
 import {
@@ -1347,6 +1348,18 @@ export function OfficePptEditor({
     if (restoreFocus) requestAnimationFrame(() => focusObject(item.elementId));
   };
 
+  const insertTextBox = (direction?: 'eaVert') =>
+    add({
+      type: 'insertTextBox',
+      slideId: slide.slideId,
+      clientRef: createClientCorrelationToken(),
+      text: '输入文字',
+      xEmu: Math.round(pageWidth * 0.1),
+      yEmu: Math.round(pageHeight * 0.4),
+      cxEmu: Math.round(pageWidth * 0.5),
+      cyEmu: Math.round(pageHeight * 0.2),
+      ...(direction ? { direction } : {})
+    });
   const textBoxAction = (
     <OfficePptTextBoxTools
       disabled={locked}
@@ -1363,6 +1376,8 @@ export function OfficePptEditor({
           ...(vert ? { vert } : {})
         })
       }
+      onInsert={() => insertTextBox()}
+      onInsertVertical={() => insertTextBox('eaVert')}
     />
   );
   const tableAction = (inline?: boolean) => (
@@ -2486,11 +2501,21 @@ export function OfficePptEditor({
         }
       />
     ) : undefined;
+  // Text direction writes a:bodyPr@vert on an editable text body.
+  const directionAction =
+    element?.kind === 'shape' && !element.parentId && element.capability === 'editableVerified' ? (
+      <OfficePptTextDirectionMenu
+        key={`direction-${element.elementId}`}
+        session={session}
+        element={element}
+        locked={styleDisabled}
+      />
+    ) : undefined;
   // Text columns write a:bodyPr@numCol on an editable text body.
   const columnsAction =
     element?.kind === 'shape' && !element.parentId && element.capability === 'editableVerified' ? (
       <OfficePptTextColumnsMenu
-        key={element.elementId}
+        key={`columns-${element.elementId}`}
         session={session}
         element={element}
         locked={styleDisabled}
@@ -2500,7 +2525,7 @@ export function OfficePptEditor({
   const cropAction =
     element?.kind === 'picture' && !element.parentId ? (
       <OfficePptPictureCropMenu
-        key={element.elementId}
+        key={`crop-${element.elementId}`}
         session={session}
         element={element}
         locked={styleDisabled}
@@ -2528,6 +2553,7 @@ export function OfficePptEditor({
         textInsetAction={textInsetAction}
         cropAction={cropAction}
         columnsAction={columnsAction}
+        directionAction={directionAction}
         toolbarContainer={toolbarContainer}
         onPresent={onPresent}
         onPrint={session.document ? () => setPrinting(true) : undefined}

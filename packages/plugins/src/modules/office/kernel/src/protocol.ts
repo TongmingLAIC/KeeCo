@@ -414,6 +414,14 @@ export interface SetTextColumnsCommand {
   spacingEmu?: number;
 }
 
+/** Set the text body direction (a:bodyPr@vert): horizontal, rotated vertical, or
+ *  East-Asian vertical. 'horz' removes the attribute (the OOXML default). */
+export interface SetTextDirectionCommand {
+  type: 'setTextDirection';
+  elementId: string;
+  direction: 'horz' | 'vert' | 'vert270' | 'eaVert';
+}
+
 /** Set the OOXML baseline shift on an exact Unicode-scalar range of shape text. */
 export interface SetTextRangeStyleCommand {
   type: 'setTextRangeStyle';
@@ -599,6 +607,8 @@ export interface InsertTextBoxCommand {
   cyEmu: number;
   /** Text direction: "vert" rotates glyphs 90° clockwise for a vertical box. */
   vert?: 'vert' | 'vert270' | 'eaVert';
+  /** Vertical text flow (a:bodyPr@vert) for a 竖排文本框; omitted keeps horizontal. */
+  direction?: 'vert' | 'vert270' | 'eaVert';
 }
 
 export interface DeleteElementCommand {
@@ -662,6 +672,7 @@ export type DocumentCommand =
   | SetElementHyperlinkCommand
   | SetPictureCropCommand
   | SetTextColumnsCommand
+  | SetTextDirectionCommand
   | SetTextRangeStyleCommand
   | SetParagraphPropsCommand
   | InsertTableCommand
@@ -816,6 +827,11 @@ export const COMMAND_REGISTRY: Record<
     edit: true,
     description:
       'Flow a shape text body into equal columns. Fields: elementId, count (1..16; 1 restores a single column), optional spacingEmu (gap between columns, 0..914400). Writes a:bodyPr@numCol/@spcCol on an editable text shape.'
+  },
+  setTextDirection: {
+    edit: true,
+    description:
+      'Set the text body direction of one editable PPT shape. Fields: elementId, direction (horz, vert, vert270 or eaVert). Writes a:bodyPr@vert; horz removes the attribute.'
   },
   setTextRangeStyle: {
     edit: true,
