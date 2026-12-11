@@ -45,6 +45,7 @@ import {
   Square,
   Ungroup,
   SunMedium,
+  Droplet,
   WandSparkles,
   type LucideIcon
 } from 'lucide-react';
@@ -371,6 +372,7 @@ export function OfficePptDrawingTools({
   cropAction,
   pictureAdjustAction,
   shapePresetAction,
+  pictureTransparencyAction,
   onAlign,
   alignDisabled = false,
   alignCount = 0,
@@ -415,6 +417,8 @@ export function OfficePptDrawingTools({
   pictureAdjustAction?: ReactNode;
   /** Shape geometry preset picker; absent keeps 更改形状 as a roadmap item. */
   shapePresetAction?: ReactNode;
+  /** Picture transparency picker; absent keeps 图片透明度 as a roadmap item. */
+  pictureTransparencyAction?: ReactNode;
   /** Align or distribute the selected objects; absent keeps 对齐 as a roadmap
    * placeholder. Distribution needs three or more objects. */
   onAlign?: (kind: PptAlignKind) => void;
@@ -605,6 +609,13 @@ export function OfficePptDrawingTools({
             label={interfaceCopy('更改形状')}
             icon={Shapes}
             reason={interfaceCopy('请先选中可编辑形状')}
+          />
+        )}
+        {pictureTransparencyAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('图片透明度')}
+            icon={Droplet}
+            reason={interfaceCopy('请先选中图片')}
           />
         )}
       </div>
