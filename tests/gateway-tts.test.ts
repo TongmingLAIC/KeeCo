@@ -316,6 +316,317 @@ describe('gateway TTS protocol binding', () => {
   });
 });
 
+// Admission, tracing and billing wrap every upstream synthesis, whichever
+// protocol speaks it. Without governance injected nothing of the sort happens.
+describe('gateway TTS governance', () => {
+  const modelId = '0196a000-0000-7000-8000-000000000004';
+  const route = {
+    id: '0196a000-0000-7000-8000-000000000005',
+    tenantId: provider.tenantId,
+    modelCatalogId: modelId,
+    providerId: provider.id,
+    upstreamModelId: 'qwen3-tts-flash',
+    priority: 100,
+    weight: 100,
+    status: 'enabled',
+    protocol: 'openai.audio.speech'
+  };
+  const model = {
+    id: modelId,
+    tenantId: provider.tenantId,
+    ownerUserId: null,
+    status: 'enabled',
+    modelId: 'volcengine:qwen3-tts-flash',
+    pricing: { inferencePricing: { 'openai.audio.speech': { unit: 'input_character' } } }
+  };
+  // A platform provider (owner null): its traffic is billed, not provider-direct.
+  const owned = {
+    ...provider,
+    ownerUserId: null,
+    rpmLimit: null,
+    tpmLimit: null,
+    spendLimitMicros: null
+  };
+  const binding = { model, route, provider: owned } as unknown as Parameters<
+    typeof gatewayTtsSynthesize
+  >[1];
+  const audio = () => new Response(new Uint8Array([0xff, 0xfb]));
+
+  function governed(
+    overrides: {
+      rpmLimit?: number | null;
+      tpmLimit?: number | null;
+      peek?: { allowed: boolean } | null;
+    } = {}
+  ) {
+    const providerWithLimits = {
+      ...owned,
+      rpmLimit: overrides.rpmLimit ?? null,
+      tpmLimit: overrides.tpmLimit ?? null
+    };
+    const traces: Record<string, unknown>[] = [];
+    const quota = {
+      enforceRequest: vi.fn(async () => ({ allowed: true })),
+      peekRequest: vi.fn(async () => overrides.peek ?? { allowed: true, retryAfterMs: 0 })
+    };
+    const meter = {
+      reconciliation: { markDispatched: vi.fn(async () => {}) },
+      reserve: vi.fn(async () => true),
+      saveRecoveryReceipt: vi.fn(async () => {}),
+      recordWithPricing: vi.fn(async () => ({
+        outcome: 'recorded',
+        costMicros: 1,
+        currency: 'CNY'
+      })),
+      recordUnbilled: vi.fn(async () => ({ outcome: 'recorded', costMicros: null, currency: null }))
+    };
+    const options = {
+      store: {
+        getProvider: async () => providerWithLimits,
+        getRoute: async () => route
+      },
+      credentials: { resolve: () => 'sk-live-secret-0123456789abcdef' },
+      principal: { tenantId: provider.tenantId, userId: 'owner' },
+      quotaGuard: quota,
+      traceSink: { write: async (record: Record<string, unknown>) => void traces.push(record) },
+      usageMeter: meter
+    } as unknown as GatewayTtsOptions;
+    return { options, traces, quota, meter };
+  }
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('writes a started and an ended trace per synthesis, with the route protocol', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => audio())
+    );
+    const { options, traces } = governed();
+    await gatewayTtsSynthesize(
+      options,
+      binding
+    )({
+      text: '你好，世界。',
+      model: 'qwen3-tts-flash',
+      voice: 'Cherry',
+      signal: new AbortController().signal
+    });
+    expect(traces).toHaveLength(2);
+    expect(traces[0]).toMatchObject({ status: 'started', protocol: 'openai.audio.speech' });
+    expect(traces[1]).toMatchObject({
+      status: 'succeeded',
+      protocol: 'openai.audio.speech',
+      modelCatalogId: modelId,
+      upstreamModel: 'qwen3-tts-flash',
+      requestSummary: { operation: 'speech-synthesis', inputChars: 6, voice: 'Cherry' },
+      responseSummary: { estimatedChars: 6 }
+    });
+    // The narration itself never reaches the trace.
+    expect(JSON.stringify(traces)).not.toContain('你好，世界');
+    expect(JSON.stringify(traces)).not.toContain('sk-live-secret');
+  });
+
+  it('bills the estimate when the protocol reports no billed count', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => audio())
+    );
+    const { options, meter } = governed();
+    await gatewayTtsSynthesize(
+      options,
+      binding
+    )({
+      text: '你好，世界。',
+      model: 'qwen3-tts-flash',
+      voice: 'Cherry',
+      signal: new AbortController().signal
+    });
+    expect(meter.reserve).toHaveBeenCalledWith(
+      expect.objectContaining({
+        estimatedMeasurements: [{ unit: 'character', quantity: '6' }],
+        pricing: model.pricing
+      })
+    );
+    expect(meter.recordWithPricing).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'succeeded',
+        measurements: [{ unit: 'character', quantity: '6' }]
+      }),
+      { pricing: model.pricing }
+    );
+  });
+
+  it('enforces the provider rpm limit once per synthesis', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => audio())
+    );
+    const { options, quota } = governed({ rpmLimit: 30 });
+    const synthesize = gatewayTtsSynthesize(options, binding);
+    const input = {
+      text: '你好',
+      model: 'qwen3-tts-flash',
+      voice: 'Cherry',
+      signal: new AbortController().signal
+    };
+    await synthesize(input);
+    await synthesize(input);
+    expect(quota.enforceRequest).toHaveBeenCalledTimes(2);
+    expect(quota.enforceRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ subject: `provider:${provider.id}:rpm`, limit: 30 })
+    );
+  });
+
+  it('does not enforce rpm when the provider sets no limit', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => audio())
+    );
+    const { options, quota } = governed();
+    await gatewayTtsSynthesize(
+      options,
+      binding
+    )({
+      text: '你好',
+      model: 'qwen3-tts-flash',
+      voice: 'Cherry',
+      signal: new AbortController().signal
+    });
+    expect(quota.enforceRequest).not.toHaveBeenCalled();
+    expect(quota.peekRequest).not.toHaveBeenCalled();
+  });
+
+  it('refuses before the upstream when a window is over, and never bills it', async () => {
+    const fetchMock = vi.fn(async () => audio());
+    vi.stubGlobal('fetch', fetchMock);
+    const { options, traces, meter, quota } = governed({
+      tpmLimit: 1000,
+      peek: { allowed: false }
+    });
+    const error = await gatewayTtsSynthesize(
+      options,
+      binding
+    )({
+      text: '你好',
+      model: 'qwen3-tts-flash',
+      voice: 'Cherry',
+      signal: new AbortController().signal
+    }).catch((cause: unknown) => cause);
+    expect((error as Error).name).toBe('QuotaExceededError');
+    expect(quota.peekRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ subject: `provider:${provider.id}:tpm`, limit: 1000 })
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(traces).toHaveLength(1);
+    expect(traces[0]).toMatchObject({ status: 'failed', errorReason: 'quota_exceeded' });
+    expect(meter.recordWithPricing).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'failed',
+        measurements: [{ unit: 'character', quantity: '0' }]
+      }),
+      { pricing: model.pricing }
+    );
+  });
+
+  it('records a refused synthesis as failed and releases its hold', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('{"error":{"message":"no"}}', { status: 400 }))
+    );
+    const { options, traces, meter } = governed();
+    await gatewayTtsSynthesize(
+      options,
+      binding
+    )({
+      text: '你好',
+      model: 'qwen3-tts-flash',
+      voice: 'Cherry',
+      signal: new AbortController().signal
+    }).catch(() => undefined);
+    expect(traces).toHaveLength(2);
+    expect(traces[1]).toMatchObject({
+      status: 'failed',
+      errorReason: 'app_host_speech_upstream_rejected_400'
+    });
+    expect(meter.recordWithPricing).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'failed',
+        measurements: [{ unit: 'character', quantity: '0' }]
+      }),
+      { pricing: model.pricing }
+    );
+  });
+
+  it('does none of it when no governance is injected', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => audio())
+    );
+    const options = {
+      store: { getProvider: async () => owned, getRoute: async () => route },
+      credentials: { resolve: () => 'sk-live-secret-0123456789abcdef' },
+      principal: { tenantId: provider.tenantId, userId: 'owner' }
+    } as unknown as GatewayTtsOptions;
+    const result = await gatewayTtsSynthesize(
+      options,
+      binding
+    )({
+      text: '你好',
+      model: 'qwen3-tts-flash',
+      voice: 'Cherry',
+      signal: new AbortController().signal
+    });
+    expect(Array.from(result)).toEqual([0xff, 0xfb]);
+  });
+
+  it('traces without billing when only a trace sink is injected', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => audio())
+    );
+    const traces: unknown[] = [];
+    const options = {
+      store: { getProvider: async () => owned, getRoute: async () => route },
+      credentials: { resolve: () => 'sk-live-secret-0123456789abcdef' },
+      principal: { tenantId: provider.tenantId, userId: 'owner' },
+      traceSink: { write: async (record: unknown) => void traces.push(record) }
+    } as unknown as GatewayTtsOptions;
+    await gatewayTtsSynthesize(
+      options,
+      binding
+    )({
+      text: '你好',
+      model: 'qwen3-tts-flash',
+      voice: 'Cherry',
+      signal: new AbortController().signal
+    });
+    expect(traces).toHaveLength(2);
+  });
+
+  it('records, but never bills, a provider the person connected themselves', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => audio())
+    );
+    const { options, meter } = governed();
+    // The person's own connection: metered, but the platform does not price it.
+    options.store.getProvider = async () => ({ ...owned, ownerUserId: 'owner' }) as never;
+    await gatewayTtsSynthesize(
+      options,
+      binding
+    )({
+      text: '你好',
+      model: 'qwen3-tts-flash',
+      voice: 'Cherry',
+      signal: new AbortController().signal
+    });
+    expect(meter.reserve).not.toHaveBeenCalled();
+    expect(meter.recordWithPricing).not.toHaveBeenCalled();
+    expect(meter.recordUnbilled).toHaveBeenCalledWith(
+      expect.objectContaining({ measurements: [{ unit: 'character', quantity: '2' }] })
+    );
+  });
+});
+
 // The fields the host writes to `plugin host port failed` in backend.log.
 describe('plugin host log fields', () => {
   it('carries the classified detail for an error the speech port annotated', () => {

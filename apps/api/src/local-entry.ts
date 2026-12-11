@@ -580,6 +580,16 @@ import {
   type HostVideoRenderResult
 } from './host-video-render.js';
 
+/**
+ * Admission, tracing and billing for narration, from the same governance the
+ * other local model ports use. Only the three narration needs are taken: the
+ * provider transport stays the synthesizer's own.
+ */
+async function narrationGovernance(db: SqliteDatabase) {
+  const { quotaGuard, traceSink, usageMeter } = await localModelGovernance(db);
+  return { quotaGuard, traceSink, usageMeter };
+}
+
 function renderHostVideoInput(value: unknown): HostVideoRenderInput {
   const parsed = value as Partial<HostVideoRenderInput>;
   return {
@@ -3898,7 +3908,8 @@ export async function startPersonalLocal(
                       {
                         store: catalogServices.get()!.catalog,
                         credentials: new ProviderCredentialResolver(await secrets.box()),
-                        principal: { tenantId: owner.tenantId, userId: owner.userId }
+                        principal: { tenantId: owner.tenantId, userId: owner.userId },
+                        ...(await narrationGovernance(database))
                       },
                       ttsModel
                     );
@@ -3906,7 +3917,8 @@ export async function startPersonalLocal(
                       const ttsOptions = {
                         store: catalogServices.get()!.catalog,
                         credentials: new ProviderCredentialResolver(await secrets.box()),
-                        principal: { tenantId: owner.tenantId, userId: owner.userId }
+                        principal: { tenantId: owner.tenantId, userId: owner.userId },
+                        ...(await narrationGovernance(database))
                       };
                       const voice = {
                         modelId: resolved.binding.route.upstreamModelId,
@@ -4354,7 +4366,8 @@ export async function startPersonalLocal(
           {
             store: catalogServices.get()!.catalog,
             credentials: new ProviderCredentialResolver(await secrets.box()),
-            principal: { tenantId: actor.tenantId, userId: actor.userId }
+            principal: { tenantId: actor.tenantId, userId: actor.userId },
+            ...(await narrationGovernance(database))
           },
           modelId
         );
@@ -4362,7 +4375,8 @@ export async function startPersonalLocal(
         const ttsOptions = {
           store: catalogServices.get()!.catalog,
           credentials: new ProviderCredentialResolver(await secrets.box()),
-          principal: { tenantId: actor.tenantId, userId: actor.userId }
+          principal: { tenantId: actor.tenantId, userId: actor.userId },
+          ...(await narrationGovernance(database))
         };
         // Prove the voice through whichever synthesizer the protocol declared.
         const prove =
