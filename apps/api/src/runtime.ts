@@ -127,12 +127,12 @@ async function startPlatformRuntime(start: PlatformRuntimeStart): Promise<Platfo
       }
     };
     foundation.session = { plugin: { ...foundation } };
-    // Permission control is the one platform module a composition may leave disabled.
+    // Permission control is the one platform module a deployment may leave disabled.
     // Nothing asks for confirmation without it; a call that would need any is refused.
-    const permissionControl = profile.entries.find(
-      (entry) => entry.id === 'keeco-permission-control'
-    );
-    const permissionControlEnabled = !!permissionControl && !permissionControl.disabled;
+    // The platform mounts it itself, so only a deployment patch turns it off: a profile's
+    // own row does not.
+    const permissionControlEnabled =
+      start.patches.findLast((patch) => patch.id === 'keeco-permission-control')?.disabled !== true;
     const fibers = await composition.mountAll([
       { name: '@keeco/foundation', plugin: foundation },
       ...(permissionControlEnabled
