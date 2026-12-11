@@ -1994,6 +1994,66 @@ describe('XLSX read computation', () => {
     );
   });
 
+  test('preserves iterative calculation settings when editing formulas', () => {
+    const engine = new XlsxFormatEngine();
+    const original = new OoxmlPackage(fixture()).replace(
+      'xl/workbook.xml',
+      bytes(
+        `<workbook xmlns="${SHEET}" xmlns:r="${REL}"><sheets><sheet name="Data" sheetId="5" r:id="rId8"/></sheets><calcPr calcId="191029" calcMode="auto" iterate="1"><iterate iterateCount="100" iterateDelta="0.001"/></calcPr></workbook>`
+      )
+    );
+    const edited = engine.apply(original, [
+      { type: 'setCellFormula', sheetId: 's5', cell: 'C2', formula: '=A2*2' }
+    ]);
+    const workbook = new TextDecoder().decode(
+      new OoxmlPackage(edited.document).part('xl/workbook.xml')
+    );
+    expect(workbook).toContain(
+      '<calcPr calcId="191029" calcMode="auto" iterate="1" fullCalcOnLoad="1" forceFullCalc="1"><iterate iterateCount="100" iterateDelta="0.001"/></calcPr>'
+    );
+  });
+
+  test('preserves iterative calculation settings when deleting a worksheet', () => {
+    const engine = new XlsxFormatEngine();
+    const added = engine.apply(fixture(), [{ type: 'addSheet', name: 'Keep' }]);
+    const archive = new OoxmlPackage(added.document);
+    const withIterate = archive.replace(
+      'xl/workbook.xml',
+      bytes(
+        new TextDecoder()
+          .decode(archive.part('xl/workbook.xml'))
+          .replace(
+            '</workbook>',
+            '<calcPr calcId="191029" calcMode="manual" iterate="1">\n  <iterate iterateCount="50" iterateDelta="0.01"/>\n</calcPr></workbook>'
+          )
+      )
+    );
+    const deleted = engine.apply(withIterate, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    expect(deleted.metadata).toMatchObject({
+      statistics: { sheets: 1 },
+      sheets: [{ sheetId: 's6', name: 'Keep' }]
+    });
+    const workbook = new TextDecoder().decode(
+      new OoxmlPackage(deleted.document).part('xl/workbook.xml')
+    );
+    expect(workbook).toContain(
+      '<calcPr calcId="191029" calcMode="auto" iterate="1" fullCalcOnLoad="1" forceFullCalc="1">\n  <iterate iterateCount="50" iterateDelta="0.01"/>\n</calcPr>'
+    );
+  });
+
+  test('still rejects unsupported calcPr child elements', () => {
+    const engine = new XlsxFormatEngine();
+    const original = new OoxmlPackage(fixture()).replace(
+      'xl/workbook.xml',
+      bytes(
+        `<workbook xmlns="${SHEET}" xmlns:r="${REL}"><sheets><sheet name="Data" sheetId="5" r:id="rId8"/></sheets><calcPr calcId="191029"><extLst><ext/></extLst></calcPr></workbook>`
+      )
+    );
+    expect(() =>
+      engine.apply(original, [{ type: 'setTableCell', sheetId: 's5', cell: 'A2', number: 4 }])
+    ).toThrow('Workbook calculation settings are complex.');
+  });
+
   test('applies a rectangular paste with nulls, booleans and optional formulas in one sheet rewrite', () => {
     const engine = new XlsxFormatEngine();
     const original = fixture();
@@ -4378,7 +4438,7 @@ describe('XLSX worksheet structure edits', () => {
     const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
     const archive = new OoxmlPackage(result.document);
     const control = new TextDecoder().decode(archive.part('xl/ctrlProps/ctrlProp2.xml'));
-    expect(control).toContain('fmlaLink="#REF!$A$9"');
+    expect(control).toContain('fmlaLink="#REF!"');
     expect(control).toContain('objectType="Checkbox"');
     expectPackageConsistent(archive);
   });
