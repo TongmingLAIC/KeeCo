@@ -46,6 +46,7 @@ import {
   Ungroup,
   SunMedium,
   Droplet,
+  CircleSlash,
   WandSparkles,
   type LucideIcon
 } from 'lucide-react';
@@ -373,6 +374,7 @@ export function OfficePptDrawingTools({
   pictureAdjustAction,
   shapePresetAction,
   pictureTransparencyAction,
+  pictureGrayscaleAction,
   onAlign,
   alignDisabled = false,
   alignCount = 0,
@@ -419,6 +421,8 @@ export function OfficePptDrawingTools({
   shapePresetAction?: ReactNode;
   /** Picture transparency picker; absent keeps 图片透明度 as a roadmap item. */
   pictureTransparencyAction?: ReactNode;
+  /** Picture grayscale toggle; absent keeps 图片灰度 as a roadmap item. */
+  pictureGrayscaleAction?: ReactNode;
   /** Align or distribute the selected objects; absent keeps 对齐 as a roadmap
    * placeholder. Distribution needs three or more objects. */
   onAlign?: (kind: PptAlignKind) => void;
@@ -615,6 +619,13 @@ export function OfficePptDrawingTools({
           <OfficePendingCommand
             label={interfaceCopy('图片透明度')}
             icon={Droplet}
+            reason={interfaceCopy('请先选中图片')}
+          />
+        )}
+        {pictureGrayscaleAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('图片灰度')}
+            icon={CircleSlash}
             reason={interfaceCopy('请先选中图片')}
           />
         )}
