@@ -21,7 +21,9 @@ const NUMBER_FIELDS = new Set([
   'fontSizePt',
   'lineSpacingPercent',
   'spaceBeforePt',
-  'spaceAfterPt'
+  'spaceAfterPt',
+  'brightness',
+  'contrast'
 ]);
 const BOOLEAN_FIELDS = new Set([
   'bold',

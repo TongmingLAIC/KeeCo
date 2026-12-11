@@ -56,6 +56,9 @@ export interface OfficeElement {
   flipH?: boolean;
   /** Mirrored vertically. */
   flipV?: boolean;
+  /** Picture brightness/contrast adjustment (a:lum) as percent offsets in
+   *  -100..100, when the image carries one. */
+  lum?: { brightness: number; contrast: number };
   fillColor?: string;
   /** Solid fill transparency in percent; undefined when opaque or absent. */
   fillTransparency?: number;

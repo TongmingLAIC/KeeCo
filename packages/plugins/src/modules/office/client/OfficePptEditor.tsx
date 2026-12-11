@@ -97,6 +97,7 @@ import { OfficePptTextInsets } from './OfficePptTextInsets';
 import { OfficePptPictureCropMenu } from './OfficePptPictureCropMenu';
 import { OfficePptTextColumnsMenu } from './OfficePptTextColumnsMenu';
 import { OfficePptTextDirectionMenu } from './OfficePptTextDirectionMenu';
+import { OfficePptPictureAdjustMenu } from './OfficePptPictureAdjustMenu';
 import { OfficePptTextAutoFit } from './OfficePptTextAutoFit';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
 import {
@@ -2531,6 +2532,16 @@ export function OfficePptEditor({
         locked={styleDisabled}
       />
     ) : undefined;
+  // Brightness/contrast adjustment applies to a selected picture.
+  const pictureAdjustAction =
+    element?.kind === 'picture' && !element.parentId ? (
+      <OfficePptPictureAdjustMenu
+        key={element.elementId}
+        session={session}
+        element={element}
+        locked={styleDisabled}
+      />
+    ) : undefined;
   return (
     <div
       className="office-ppt-editor office-content-surface"
@@ -2554,6 +2565,7 @@ export function OfficePptEditor({
         cropAction={cropAction}
         columnsAction={columnsAction}
         directionAction={directionAction}
+        pictureAdjustAction={pictureAdjustAction}
         toolbarContainer={toolbarContainer}
         onPresent={onPresent}
         onPrint={session.document ? () => setPrinting(true) : undefined}

@@ -92,6 +92,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'series'
   ],
   setTransform: ['elementId', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu', 'rotationDeg', 'flipH', 'flipV'],
+  setPictureLum: ['elementId', 'brightness', 'contrast'],
   duplicateElement: ['elementId', 'clientRef', 'name', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu'],
   insertTableRow: ['elementId', 'row', 'sourceRow'],
   deleteTableRow: ['elementId', 'row'],
@@ -416,6 +417,11 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       if (paragraphFields.includes(field)) continue;
       // setTransform orientation fields are typed and range-checked below.
       if (field === 'rotationDeg' || field === 'flipH' || field === 'flipV') continue;
+      // setPictureLum brightness/contrast are finite decimals checked below.
+      if (field === 'brightness' || field === 'contrast') {
+        if (!finite(item)) invalid();
+        continue;
+      }
       // Boolean opt-out; the literal-true requirement is checked above.
       if (field === 'allowOverflow') continue;
       if (field === 'hidden') {
@@ -879,6 +885,11 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         )
       )
         invalid();
+    }
+    if (command.type === 'setPictureLum') {
+      for (const key of ['brightness', 'contrast'] as const) {
+        if (!finite(command[key]) || command[key] < -100 || command[key] > 100) invalid();
+      }
     }
     if (command.type === 'setTableColumnWidth' && command.widthEmu <= 0) invalid();
     if (command.type === 'setTableRowHeight' && command.heightEmu <= 0) invalid();
