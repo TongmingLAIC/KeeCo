@@ -4,6 +4,7 @@ import { newEntityId } from '@keeco/ids';
 import {
   admitMedia,
   defaultMediaLimits,
+  imageDimensions,
   type OwnedAttachmentPort
 } from '@keeco/interaction-runtime';
 
@@ -256,5 +257,54 @@ describe('WP04 media admission', () => {
       asSubjectId: OWNER_A
     });
     expect(unknown).toEqual({ refused: 'not-found' });
+  });
+
+  it('parses exact VP8 lossy WebP dimensions, skips JPEG fill bytes, and refuses zero-dimension headers', async () => {
+    // VP8 lossy keyframe: 14-bit width/height are exact (not +1) after 0x9d 0x01 0x2a sync code.
+    const vp8 = Buffer.alloc(30);
+    vp8.write('RIFF', 0, 'ascii');
+    vp8.writeUInt32LE(22, 4);
+    vp8.write('WEBP', 8, 'ascii');
+    vp8.write('VP8 ', 12, 'ascii');
+    vp8.writeUInt32LE(10, 16);
+    vp8[23] = 0x9d;
+    vp8[24] = 0x01;
+    vp8[25] = 0x2a;
+    vp8.writeUInt16LE(320, 26);
+    vp8.writeUInt16LE(200, 28);
+    expect(imageDimensions('image/webp', vp8)).toEqual({ width: 320, height: 200 });
+
+    // Valid JPEG with 0xFF fill bytes before SOF0.
+    const jpegWithFill = Buffer.from([
+      0xff,
+      0xd8, // SOI
+      0xff,
+      0xff,
+      0xc0, // fill byte + SOF0
+      0x00,
+      0x0b, // length = 11
+      0x08, // precision
+      0x00,
+      0xc8, // height = 200
+      0x01,
+      0x40, // width = 320
+      0x01,
+      0x01,
+      0x11,
+      0x00
+    ]);
+    expect(imageDimensions('image/jpeg', jpegWithFill)).toEqual({ width: 320, height: 200 });
+
+    // Zero-dimension PNG must be refused as unreadable.
+    const attachments = memoryAttachments();
+    const zeroPng = await admitMedia({
+      ownerSubjectId: OWNER_A,
+      runId: RUN_ID,
+      mimeType: 'image/png',
+      base64: pngBytes(0, 200).toString('base64'),
+      attachments
+    });
+    expect(zeroPng.outcome).toBe('refused');
+    expect(attachments.writes).toBe(0);
   });
 });
