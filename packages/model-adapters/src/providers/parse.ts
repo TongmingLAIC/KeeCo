@@ -193,13 +193,18 @@ export function usageFromUnknown(
 export function mergeUsage(left?: ProviderUsage, right?: ProviderUsage): ProviderUsage | undefined {
   if (!left) return right;
   if (!right) return left;
+  const promptTokens = right.promptTokens || left.promptTokens;
+  const completionTokens = right.completionTokens || left.completionTokens;
   return {
     ...left,
     ...right,
-    promptTokens: right.promptTokens || left.promptTokens,
-    completionTokens: right.completionTokens || left.completionTokens,
-    totalTokens:
-      right.totalTokens || left.totalTokens || right.promptTokens + right.completionTokens
+    promptTokens,
+    completionTokens,
+    totalTokens: Math.max(
+      right.totalTokens || 0,
+      left.totalTokens || 0,
+      promptTokens + completionTokens
+    )
   };
 }
 
