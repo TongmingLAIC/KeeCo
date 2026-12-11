@@ -47,6 +47,7 @@ import {
   type WriterClaim
 } from '@keeco/harness';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
+import { unknownSideEffectFailure } from './unknown-effect.js';
 
 /**
  * The run ledger the agent bridge persists through.
@@ -1906,10 +1907,12 @@ export class SqlRunLedger implements RunLedgerPort {
 
   /**
    * The terminal projection: settles a bridge-served run from its
-   * durable receipts. Any unsettled intent blocks every outcome, because a
-   * successful earlier receipt proves nothing about a call that crashed
-   * after its external effect. Only after every intent is completed does
-   * the last recorded receipt decide. With `writerFence` the settling hold
+   * durable receipts. Settlement waits while any dispatch has not finished:
+   * an `in-flight` intent, or an `external-unknown` intent without a receipt,
+   * may still be running or may have crashed with its effect unobserved. Once
+   * every call has finished the last recorded receipt decides, except that a
+   * recorded unknown outcome keeps the run from success: it settles as failed
+   * `unknown_side_effect`. With `writerFence` the settling hold
    * must still be live, so a fenced-out holder never projects a terminal
    * status over the new owner.
    */
@@ -1946,7 +1949,8 @@ export class SqlRunLedger implements RunLedgerPort {
         await tx.query(
           `SELECT dispatch_state FROM agent_call_correlations
             WHERE run_id = ? AND provider_or_tool <> 'bridge-settlement'
-              AND dispatch_state IN ('in-flight', 'external-unknown')
+              AND (dispatch_state = 'in-flight'
+                   OR (dispatch_state = 'external-unknown' AND receipt IS NULL))
             ORDER BY CASE WHEN dispatch_state = 'in-flight' THEN 0 ELSE 1 END LIMIT 1`,
           [runId]
         )
@@ -1971,6 +1975,26 @@ export class SqlRunLedger implements RunLedgerPort {
       const failedAttempt = fallback.forceFailure === true && fallback.writerFence !== undefined;
       if (pendingInputs.rows.length && !abandoning && !failedAttempt)
         return { settled: false, outcome: 'failed', blocked: 'input-pending' };
+      // Execution has finished, so nothing more will arrive for a recorded
+      // unknown outcome. It keeps the run from success.
+      const unknown = (
+        await tx.query(
+          `SELECT call_id, provider_or_tool, receipt FROM agent_call_correlations
+            WHERE run_id = ? AND receipt IS NOT NULL AND receipt_outcome = 'external-unknown'
+              AND provider_or_tool <> 'bridge-settlement'
+            ORDER BY receipt_recorded_at DESC, call_id DESC LIMIT 1`,
+          [runId]
+        )
+      ).rows[0];
+      const unknownFailure =
+        unknown && fallback.forceFailure !== true
+          ? unknownSideEffectFailure({
+              runId,
+              callId: String(unknown['call_id']),
+              providerOrTool: String(unknown['provider_or_tool']),
+              receipt: unknown['receipt']
+            })
+          : undefined;
       const last = (
         await tx.query(
           `SELECT kind, intent, receipt FROM agent_call_correlations
@@ -1997,6 +2021,7 @@ export class SqlRunLedger implements RunLedgerPort {
         : null;
       const failed =
         fallback.forceFailure === true ||
+        !!unknownFailure ||
         !receipt ||
         receipt.outcome !== 'succeeded' ||
         receipt.result?.finish?.kind === 'max-tokens' ||
@@ -2018,9 +2043,12 @@ export class SqlRunLedger implements RunLedgerPort {
               code:
                 !fallback.forceFailure && finalization?.status === 'blocked'
                   ? 'task_blocked'
-                  : (fallback.failureCode ?? 'bridge_receipt_failed'),
+                  : (unknownFailure?.code ?? fallback.failureCode ?? 'bridge_receipt_failed'),
+              // The unknown effect names the failure only when it is the reason the run failed.
               message:
-                fallback.failureMessage ??
+                (unknownFailure && finalization?.status !== 'blocked'
+                  ? unknownFailure.message
+                  : fallback.failureMessage) ??
                 (finalization?.status === 'blocked' ? finalization.summary : undefined) ??
                 receipt?.reason ??
                 'Execution ended without a successful receipt',

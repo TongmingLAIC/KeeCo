@@ -12008,5 +12008,6 @@
   "文件列表读取失败": "Could not load the file list.",
   "本机会话": "Sessions on this device",
   "其他会话": "Other sessions",
-  "更多文件": "More files"
+  "更多文件": "More files",
+  "这次任务没有记为完成：有一项操作执行后没能确认结果。请先核对这项操作，再决定是否重试。": "This task was not marked complete: one operation finished without a confirmed result. Check that operation before deciding whether to retry."
 }

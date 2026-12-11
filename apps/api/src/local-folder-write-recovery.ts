@@ -196,6 +196,7 @@ export class LocalFolderRunLedger extends LocalRunLedger {
         };
         return this.db.withCommitGuard([current], async () => {
           await this.db.query('SELECT 1');
+          let settledReceipt = receipt;
           if (receipt.outcome === 'succeeded') {
             const result = receipt.result as
               { isError?: boolean; value?: { file?: unknown } } | undefined;
@@ -210,10 +211,14 @@ export class LocalFolderRunLedger extends LocalRunLedger {
               throw new Error('project_write_outcome_unconfirmed');
           } else {
             discardLocalWriteStage(String(row.evidence));
-            if (receipt.outcome !== 'external-unknown')
-              throw new Error('project_write_outcome_unconfirmed');
+            // A write that had begun never settles as a plain failure: without a
+            // recorded file result its effect stays unknown.
+            settledReceipt =
+              receipt.outcome === 'external-unknown'
+                ? receipt
+                : { ...receipt, outcome: 'external-unknown' as const };
           }
-          return super.recordReceipt(record, receipt);
+          return super.recordReceipt(record, settledReceipt);
         });
       }
     }

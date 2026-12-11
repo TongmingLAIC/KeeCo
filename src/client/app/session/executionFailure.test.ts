@@ -75,6 +75,16 @@ it('explains exhausted recovery without offering a blind replay', () => {
     knownFailureText({ failure: { message: 'decision_blocked:tool_recovery_exhausted' } })
   ).toBe('同一操作连续失败，已停止重试。已保存的内容仍可使用。');
 });
+it('reports an operation whose result could not be confirmed', () => {
+  expect(
+    knownFailureText({
+      failure: {
+        code: 'unknown_side_effect',
+        message: 'run r1 ended with an unconfirmed external effect: test.effect call tool:1'
+      }
+    })
+  ).toBe('这次任务没有记为完成：有一项操作执行后没能确认结果。请先核对这项操作，再决定是否重试。');
+});
 
 it('uses the typed Office receipt even if the model-facing wording changes', () => {
   expect(toolFailureText('another provider message', 'office.not_found')).toContain('未找到文档');

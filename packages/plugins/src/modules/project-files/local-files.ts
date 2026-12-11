@@ -1,4 +1,4 @@
-import { ProjectFilePreconditionError } from '@keeco/session/portable';
+import { ProjectFilePreconditionError, unconfirmedEffect } from '@keeco/session/portable';
 import { initializeCodingRoots } from '../projects/session-folders.js';
 import type { ProjectApplicationPermission } from '../projects/application-policy.js';
 import {
@@ -51,6 +51,22 @@ const denied = () =>
 const conflict = () =>
   new ProjectError('project_file_version_conflict', '文件已被其他操作修改，请重新读取后再编辑。');
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
+const treeFailure = (reason: unknown): unknown => {
+  if (reason instanceof ProjectError) return reason;
+  const code = (reason as NodeJS.ErrnoException).code;
+  if (code === 'ENOENT')
+    return new ProjectError('project_file_not_found', '文件或目标文件夹不存在，请刷新后重试。');
+  if (code === 'EEXIST')
+    return new ProjectError('project_file_exists', '目标位置已存在同名文件或文件夹。');
+  if (code === 'ENOTEMPTY')
+    return new ProjectError(
+      'project_file_version_conflict',
+      '文件夹中出现了其他内容，剩余文件已保留，请刷新后核对。'
+    );
+  if (code === 'EACCES' || code === 'EPERM')
+    return new ProjectError('project_denied', '系统拒绝了文件操作，请检查文件权限或占用状态。');
+  return reason;
+};
 const textOf = (bytes: Buffer) => {
   try {
     return bytes.includes(0) ? null : new TextDecoder('utf-8', { fatal: true }).decode(bytes);
@@ -241,16 +257,17 @@ export class LocalCodeFiles implements ProjectFileStore {
       lifecycle
     };
   }
-  private treeOperation<T>(
+  private async treeOperation<T>(
     actor: ProjectActor,
     id: string,
     permission: ProjectApplicationPermission,
     operation: (tree: LocalCodeTree) => Promise<T>
   ) {
-    return this.folders.withApplicationPermission(actor, permission, () =>
-      this.withDirectory(actor, id, permission, async (access) => {
-        return operation(
-          new LocalCodeTree(access, {
+    let tree: LocalCodeTree | undefined;
+    try {
+      return await this.folders.withApplicationPermission(actor, permission, () =>
+        this.withDirectory(actor, id, permission, async (access) => {
+          tree = new LocalCodeTree(access, {
             path: (owner, path, parents) => this.path(owner, path, parents),
             allowed: allowedCodePath,
             bytes: (owner, path) => this.bytes(owner, path),
@@ -275,31 +292,16 @@ export class LocalCodeFiles implements ProjectFileStore {
               for (const node of nodes)
                 if (node.kind === 'file') await this.observe(id, node.path, null);
             }
-          })
-        ).catch((reason: unknown) => {
-          if (reason instanceof ProjectError) throw reason;
-          const code = (reason as NodeJS.ErrnoException).code;
-          if (code === 'ENOENT')
-            throw new ProjectError(
-              'project_file_not_found',
-              '文件或目标文件夹不存在，请刷新后重试。'
-            );
-          if (code === 'EEXIST')
-            throw new ProjectError('project_file_exists', '目标位置已存在同名文件或文件夹。');
-          if (code === 'ENOTEMPTY')
-            throw new ProjectError(
-              'project_file_version_conflict',
-              '文件夹中出现了其他内容，剩余文件已保留，请刷新后核对。'
-            );
-          if (code === 'EACCES' || code === 'EPERM')
-            throw new ProjectError(
-              'project_denied',
-              '系统拒绝了文件操作，请检查文件权限或占用状态。'
-            );
-          throw reason;
-        });
-      })
-    );
+          });
+          return operation(tree);
+        })
+      );
+    } catch (reason) {
+      if (!tree) throw reason;
+      const failure = treeFailure(reason);
+      // A failure after the filesystem changed is never a clean refusal.
+      throw tree.applied ? unconfirmedEffect(failure) : failure;
+    }
   }
   observeNode(actor: ProjectActor, id: string, path: string) {
     return this.treeOperation(actor, id, 'projects.files.read', (tree) => tree.observe(path));
@@ -705,27 +707,37 @@ export class LocalCodeFiles implements ProjectFileStore {
           )
             throw conflict();
           await access.validate();
-          if (next === null) await rm(absolute);
-          else if (!found) {
-            try {
-              await link(temporary!, absolute);
-            } catch (error) {
-              if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw conflict();
-              throw error;
+          let applied = false;
+          try {
+            if (next === null) {
+              await rm(absolute);
+              applied = true;
+            } else if (!found) {
+              try {
+                await link(temporary!, absolute);
+              } catch (error) {
+                if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw conflict();
+                throw error;
+              }
+              applied = true;
+              await rm(temporary!);
+              temporary = undefined;
+            } else {
+              await rename(temporary!, absolute);
+              applied = true;
+              temporary = undefined;
             }
-            await rm(temporary!);
-            temporary = undefined;
-          } else {
-            await rename(temporary!, absolute);
-            temporary = undefined;
+            const verified = await this.bytes(access, path);
+            if ((verified?.bytes.toString('utf8') ?? null) !== next) throw conflict();
+            const lines = lineChangeStat(text, next);
+            return {
+              ...(await this.observe(id, path, verified?.bytes ?? null)),
+              ...(lines ? { changes: lines } : {})
+            };
+          } catch (error) {
+            // The file has changed on disk, so a failure past this point is not a clean refusal.
+            throw applied ? unconfirmedEffect(error) : error;
           }
-          const verified = await this.bytes(access, path);
-          if ((verified?.bytes.toString('utf8') ?? null) !== next) throw conflict();
-          const lines = lineChangeStat(text, next);
-          return {
-            ...(await this.observe(id, path, verified?.bytes ?? null)),
-            ...(lines ? { changes: lines } : {})
-          };
         } finally {
           if (temporary) await rm(temporary, { force: true });
         }

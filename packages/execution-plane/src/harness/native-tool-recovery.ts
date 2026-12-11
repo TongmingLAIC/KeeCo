@@ -244,12 +244,17 @@ export function nativeToolRecoveryPlan(
         requestDigest: model.modelInput.requestDigest
       };
       if (committed) {
+        if (committed.type !== 'tool/result' || !event || !committed.data.message.isError) return;
+        // Two results prove the body never ran. A recovery-written one carries its
+        // own proof; the live harness writes ABORTED_BEFORE_DISPATCH when a disposal
+        // stops the batch, and the absent dispatch intent is the proof here.
+        const code = committed.data.error?.code;
+        const provenNoEffect =
+          code === 'TOOL_NOT_STARTED'
+            ? digest(committed.data.notDispatched) === digest(proof)
+            : code === 'ABORTED_BEFORE_DISPATCH' && committed.data.notDispatched === undefined;
         if (
-          committed.type !== 'tool/result' ||
-          !event ||
-          !committed.data.message.isError ||
-          committed.data.error?.code !== 'TOOL_NOT_STARTED' ||
-          digest(committed.data.notDispatched) !== digest(proof) ||
+          !provenNoEffect ||
           digest(committed.sourceEventSeqs) !== digest([event.seq]) ||
           committed.data.continuation?.version !== 'native-tool-consumption-v1' ||
           committed.data.continuation.concludesTurn ||

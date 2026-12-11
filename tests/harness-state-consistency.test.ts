@@ -7,8 +7,9 @@ import { SqliteDatabase } from '@keeco/storage';
 import { SqliteRunStore } from '@keeco/agent-runtime';
 import { AgentRunBridge, AgentRunOrchestrator, HarnessBootstrap } from '@keeco/execution-plane';
 import type { RunSettlementCallback } from '@keeco/execution-plane';
-import { createUserMessage, ToolCallId } from '@keeco/harness/runtime/types';
+import { createUserMessage, HarnessError, ToolCallId } from '@keeco/harness/runtime/types';
 import { foldInputProcessing } from '@keeco/harness';
+import { nativeToolRecoveryPlan } from '../packages/execution-plane/src/harness/native-tool-recovery.js';
 import {
   createSessionPersistencePlugin,
   exclusiveFileSessionPersistence
@@ -89,7 +90,7 @@ async function loopFixture(callback?: RunSettlementCallback) {
   };
 }
 
-it('unknown side effect with a durable receipt must block successful settlement', async () => {
+it('unknown side effect with a durable receipt never settles as success: the run fails as unknown_side_effect', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-state-audit-'));
   const db = await SqliteDatabase.open(join(directory, 'isolated.db'));
   try {
@@ -173,13 +174,16 @@ it('unknown side effect with a durable receipt must block successful settlement'
       output: null,
       writerFence: ownership.writerFence
     });
-    expect((await store.getRun(runId))?.status).toBe('running');
+    expect(verdict).toEqual({ settled: true, outcome: 'failed' });
+    expect(await store.getRun(runId)).toMatchObject({
+      status: 'failed',
+      failure: { code: 'unknown_side_effect' }
+    });
     expect(
       (await ledger.loadCorrelations(runId)).filter(
         (c) => c.receipt?.outcome === 'external-unknown'
       )
     ).toHaveLength(1);
-    expect(verdict).toMatchObject({ settled: false, blocked: 'external-unknown' });
   } finally {
     await db.close();
     await rm(directory, { recursive: true, force: true });
@@ -391,6 +395,162 @@ it('cancellation routed through another owner must eventually abort the held nat
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+it.each([
+  {
+    kind: 'a failure the tool reported itself',
+    fail: () => new Error('model fixture-image not found'),
+    callState: 'completed',
+    callOutcome: 'failed',
+    status: 'succeeded',
+    failure: undefined
+  },
+  {
+    kind: 'a declared unknown effect',
+    fail: () => new HarnessError('connection lost after effect', 'EXTERNAL_UNKNOWN'),
+    callState: 'external-unknown',
+    callOutcome: 'external-unknown',
+    status: 'failed',
+    failure: 'unknown_side_effect'
+  }
+])(
+  'settles a bridged run once after $kind, without waiting or retrying',
+  async ({ fail, callState, callOutcome, status, failure }) => {
+    const directory = await mkdtemp(join(tmpdir(), 'keeco-outcome-audit-'));
+    const db = await SqliteDatabase.open(join(directory, 'isolated.db'));
+    const bootstrap = new HarnessBootstrap({
+      role: 'worker',
+      ownerId: 'holder',
+      sessionPersistence: createSessionPersistencePlugin(exclusiveFileSessionPersistence(db))
+    });
+    const ledger = localRunLedger(db);
+    const owner = new AgentRunOrchestrator({ bootstrap, ledger });
+    const client = new GatedGovernedClient([]);
+    try {
+      const store = await SqliteRunStore.open(db);
+      await db.query(
+        'CREATE TABLE session_aliases (session_id TEXT NOT NULL, source_kind TEXT NOT NULL)'
+      );
+      const runId = newEntityId(),
+        runtimeSessionId = newEntityId(),
+        tenantId = newEntityId(),
+        publicationId = newEntityId();
+      const generation = await bootstrap.mount({
+        role: 'worker',
+        ownerId: 'holder',
+        publicationId,
+        entries: [],
+        moduleResolver: fixtureResolver(new Map())
+      });
+      bootstrap.registerGovernedRoutes({
+        routes: { governed: { name: 'isolated effect request' } },
+        clientFor: () => client,
+        resolveInvocation: async (input) => {
+          const bound = await ledger.resolveRunForSession(input.sessionId ?? '');
+          return bound ? invocationFor(bound, input.callId) : null;
+        }
+      });
+      expect(
+        (
+          await store.submitRun({
+            runId,
+            taskId: newEntityId(),
+            tenantId,
+            workspaceId: newEntityId(),
+            authority: 'local',
+            idempotencyKey: 'outcome-audit',
+            idempotencyDigest: 'outcome-audit',
+            prompt: 'work',
+            tools: [],
+            budget: { maxCalls: 10, maxAttemptsPerCall: 3, runDeadlineMs: 60000 },
+            binding: null,
+            principal: null,
+            history: null,
+            now: new Date()
+          })
+        ).outcome
+      ).toBe('created');
+      const callId = newEntityId();
+      const model = vi.spyOn(client, 'generate').mockResolvedValueOnce({
+        content: '',
+        toolCalls: [{ id: callId, name: 'test.effect', arguments: '{}' }]
+      });
+      let effects = 0;
+      const context = generation.internalContext();
+      context.provide('approval', {
+        check: async (execution) =>
+          execution.name === 'test.effect'
+            ? { kind: 'allow' as const }
+            : { kind: 'deny' as const, reason: 'outside outcome fixture grant' },
+        request: async () => {
+          throw new Error('No approval interaction expected');
+        }
+      });
+      context.tools.register({
+        name: 'test.effect',
+        description: 'Test effect',
+        sideEffect: 'external-unknown',
+        parameters: { type: 'object', properties: {}, additionalProperties: false },
+        output: { schema: { type: 'null' }, render: () => [] },
+        execute: async () => {
+          effects++;
+          throw fail();
+        }
+      });
+      const verdicts: Awaited<ReturnType<ReturnType<typeof localRunLedger>['settleBridgedRun']>>[] =
+        [];
+      const settled = vi.fn(async (id: string, held: { writerFence: string }) => {
+        const result = await ledger.settleBridgedRun(id, {
+          output: null,
+          failureCode: 'bridge_settled_failed',
+          writerFence: held.writerFence
+        });
+        verdicts.push(result);
+        if (!result.settled && result.blocked !== 'run-not-running') throw Error(result.blocked);
+      });
+      const selected = await owner.selectOrCreate(
+        {
+          ownership: {
+            tenantId,
+            conversationId: newEntityId(),
+            runId,
+            runtimeSessionId,
+            publicationId,
+            generationId: generation.id,
+            createdAt: new Date().toISOString()
+          },
+          agentOptions: { provider: 'governed', model: 'audit' },
+          resume: false
+        },
+        settled
+      );
+      if (selected.path !== 'bridge') throw Error('bridge required');
+      await owner.deliver(runId, newEntityId(), 'perform an effect');
+      await until(() => client.inFlight);
+      client.release();
+      await selected.run.whenIdle();
+      await until(() => owner.bridgedRunIds().length === 0, 3000);
+      expect(settled).toHaveBeenCalledTimes(1);
+      expect(verdicts).toEqual([{ settled: true, outcome: status }]);
+      expect(await store.getRun(runId)).toMatchObject(
+        failure ? { status, failure: { code: failure } } : { status }
+      );
+      expect(
+        (await ledger.loadCorrelations(runId)).find((row) => row.providerOrTool === 'test.effect')
+      ).toMatchObject({ dispatchState: callState, receipt: { outcome: callOutcome } });
+      expect(effects).toBe(1);
+      expect(model).toHaveBeenCalledTimes(2); // The tool request, then the final answer.
+      expect(owner.settlementDiagnostics().size).toBe(0);
+      expect(await ledger.renewWriter(selected.run.ownership)).toBe(false);
+    } finally {
+      client.release();
+      await owner.dispose();
+      await bootstrap.close();
+      await db.close();
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+);
 
 it('latches followup at the final turn microtask and whenIdle follows the next turn exactly once', async () => {
   const h = await loopFixture();
@@ -822,5 +982,192 @@ it('concurrent and repeated run disposal share a single writer release', async (
   } finally {
     release.mockRestore();
     await h.close();
+  }
+});
+
+it('recovers a batch whose later call was aborted before dispatch and never reached the ledger', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-unstarted-audit-'));
+  const db = await SqliteDatabase.open(join(directory, 'isolated.db'));
+  const bootstrap = new HarnessBootstrap({
+    role: 'worker',
+    ownerId: 'holder',
+    sessionPersistence: createSessionPersistencePlugin(exclusiveFileSessionPersistence(db))
+  });
+  const ledger = localRunLedger(db);
+  const owner = new AgentRunOrchestrator({ bootstrap, ledger });
+  const client = new GatedGovernedClient([]);
+  const firstId = newEntityId();
+  const secondId = newEntityId();
+  const model = vi.spyOn(client, 'generate').mockResolvedValueOnce({
+    content: '',
+    toolCalls: [
+      { id: firstId, name: 'test.first', arguments: '{}' },
+      { id: secondId, name: 'test.second', arguments: '{}' }
+    ]
+  });
+  try {
+    const store = await SqliteRunStore.open(db);
+    await db.query(
+      'CREATE TABLE session_aliases (session_id TEXT NOT NULL, source_kind TEXT NOT NULL)'
+    );
+    const runId = newEntityId(),
+      runtimeSessionId = newEntityId(),
+      tenantId = newEntityId(),
+      publicationId = newEntityId();
+    const generation = await bootstrap.mount({
+      role: 'worker',
+      ownerId: 'holder',
+      publicationId,
+      entries: [],
+      moduleResolver: fixtureResolver(new Map())
+    });
+    bootstrap.registerGovernedRoutes({
+      routes: { governed: { name: 'isolated unstarted request' } },
+      clientFor: () => client,
+      resolveInvocation: async (input) => {
+        const bound = await ledger.resolveRunForSession(input.sessionId ?? '');
+        return bound ? invocationFor(bound, input.callId) : null;
+      }
+    });
+    await store.submitRun({
+      runId,
+      taskId: newEntityId(),
+      tenantId,
+      workspaceId: newEntityId(),
+      authority: 'local',
+      idempotencyKey: 'unstarted-audit',
+      idempotencyDigest: 'unstarted-audit',
+      prompt: 'work',
+      tools: [],
+      budget: { maxCalls: 10, maxAttemptsPerCall: 3, runDeadlineMs: 60000 },
+      binding: null,
+      principal: null,
+      history: null,
+      now: new Date()
+    });
+    const ctx = generation.internalContext();
+    ctx.provide('approval', {
+      check: async () => ({ kind: 'allow' as const }),
+      request: async () => {
+        throw new Error('No approval interaction expected');
+      }
+    });
+    for (const name of ['test.first', 'test.second'])
+      ctx.tools.register({
+        name,
+        description: 'Test read',
+        sideEffect: 'none',
+        parameters: { type: 'object', properties: {}, additionalProperties: false },
+        output: { schema: { type: 'null' }, render: () => [] },
+        execute: async () => null
+      });
+    const selected = await owner.selectOrCreate({
+      ownership: {
+        tenantId,
+        conversationId: newEntityId(),
+        runId,
+        runtimeSessionId,
+        publicationId,
+        generationId: generation.id,
+        createdAt: new Date().toISOString()
+      },
+      agentOptions: { provider: 'governed', model: 'audit' },
+      resume: false
+    });
+    if (selected.path !== 'bridge') throw Error('bridge required');
+    await owner.deliver(runId, newEntityId(), 'read two things');
+    await until(() => client.inFlight);
+    client.release();
+    await selected.run.whenIdle();
+    const events = selected.run.agent.session.workingEvents();
+    const rows = await ledger.loadCorrelations(runId);
+    const ownership = (await ledger.resolveRunForSession(runtimeSessionId))!;
+    const inputs = (await ledger.loadRunInputs(runId)).map(
+      ({ processedAt: _at, ...input }) => input
+    );
+    expect(
+      events.some((event) => event.type === 'tool/call' && event.data.callId === secondId)
+    ).toBe(true);
+    // The durable state a host disposal leaves behind: every call keeps its result,
+    // the later one says its body never ran, no dispatch intent was written for it,
+    // and the turn ends as a disposal rather than a completion.
+    const lastResult = Math.max(
+      ...[firstId, secondId].map((id) =>
+        events.findIndex(
+          (event) => event.type === 'tool/result' && event.data.message.source.callId === id
+        )
+      )
+    );
+    const batch = events.slice(0, lastResult + 1);
+    const turn = batch.findLast((event) => event.type === 'step/start');
+    if (turn?.type !== 'step/start') throw Error('step expected');
+    const disposed = [
+      ...batch.map((event) =>
+        event.type === 'tool/result' && event.data.message.source.callId === secondId
+          ? {
+              ...event,
+              data: {
+                ...event.data,
+                message: {
+                  ...event.data.message,
+                  isError: true,
+                  content: [
+                    { type: 'text' as const, text: 'Error: tool call aborted before dispatch' }
+                  ]
+                },
+                error: { name: 'AbortError', code: 'ABORTED_BEFORE_DISPATCH' }
+              }
+            }
+          : event
+      ),
+      {
+        type: 'step/end' as const,
+        seq: batch.length,
+        time: batch[batch.length - 1]!.time,
+        data: { turn: turn.data.turn, step: turn.data.step }
+      },
+      {
+        type: 'turn/end' as const,
+        seq: batch.length + 1,
+        time: batch[batch.length - 1]!.time,
+        data: {
+          turn: turn.data.turn,
+          reason: { kind: 'aborted' as const, reason: { kind: 'disposed' as const } }
+        }
+      }
+    ] as unknown as typeof events;
+    // The disposal happened inside the batch: the later call has no dispatch intent,
+    // and the loop never reached its next model request.
+    const assistantSeq = events.find(
+      (event) =>
+        event.type === 'assistant/message' &&
+        event.data.message.content.some(
+          (block) => block.type === 'tool-call' && block.id === secondId
+        )
+    )?.seq;
+    const withoutSecond = rows.filter(
+      (row) =>
+        row.callId !== `tool:${secondId}` &&
+        !(
+          row.kind === 'model' &&
+          Number((row.modelInput?.request.boundary as { seq?: number } | undefined)?.seq) >=
+            Number(assistantSeq)
+        )
+    );
+    expect(foldInputProcessing(disposed).unresolved.size).toBe(inputs.length);
+    const plan = nativeToolRecoveryPlan(ownership, disposed, inputs, withoutSecond, true);
+    expect(plan).toBeDefined();
+    // The aborted call already has a durable no-effect result: nothing is re-dispatched.
+    expect(
+      plan?.pending.some((item) => 'event' in item && item.event.data.callId === secondId)
+    ).toBe(false);
+    expect(plan?.restored.size).toBe(inputs.length);
+  } finally {
+    model.mockRestore();
+    client.release();
+    await owner.dispose();
+    await bootstrap.close();
+    await db.close();
+    await rm(directory, { recursive: true, force: true });
   }
 });

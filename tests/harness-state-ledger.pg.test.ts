@@ -238,8 +238,7 @@ describe.skipIf(!existsSync(configPath))(
       }
     });
 
-    it('blocks success on an unknown receipt and refuses to redispatch it after takeover', async () => {
-      const ownership = await claimedRun();
+    async function recordedEffects(ownership: Awaited<ReturnType<typeof claimedRun>>) {
       let unknownCall = '';
       for (const outcome of ['succeeded', 'external-unknown'] as const) {
         const callId = newEntityId(),
@@ -267,15 +266,46 @@ describe.skipIf(!existsSync(configPath))(
             intent,
             writerFence: ownership.writerFence
           },
-          { outcome, result: { text: outcome } }
+          {
+            outcome,
+            result: { text: outcome },
+            ...(outcome === 'external-unknown' ? { reason: 'connection lost after effect' } : {})
+          }
         );
       }
+      return unknownCall;
+    }
+
+    it('never settles a run as success with an unknown receipt: the run fails as unknown_side_effect and the call stays unknown', async () => {
+      const ownership = await claimedRun();
+      const unknownCall = await recordedEffects(ownership);
       expect(
         await ledger.settleBridgedRun(ownership.runId, {
           output: null,
           writerFence: ownership.writerFence
         })
-      ).toMatchObject({ settled: false, blocked: 'external-unknown' });
+      ).toEqual({ settled: true, outcome: 'failed' });
+      expect(await store.getRun(ownership.runId)).toMatchObject({
+        status: 'failed',
+        failure: {
+          code: 'unknown_side_effect',
+          message: expect.stringContaining(
+            `unconfirmed external effect: test.effect call ${unknownCall} (connection lost after effect)`
+          )
+        }
+      });
+      const unknown = (await ledger.loadCorrelations(ownership.runId)).filter(
+        (call) => call.receipt?.outcome === 'external-unknown'
+      );
+      expect(unknown).toHaveLength(1);
+      expect(unknown[0]).toMatchObject({ dispatchState: 'external-unknown' });
+      await ledger.releaseWriter(ownership);
+    });
+
+    it('refuses to redispatch an unknown call after takeover, then settles the run as unknown_side_effect', async () => {
+      const ownership = await claimedRun();
+      const unknownCall = await recordedEffects(ownership);
+      // The holder died before settlement: the run is still running.
       await ledger.releaseWriter(ownership);
       const claim = await ledger.claimQueuedRun(ownership);
       if (!claim.claimed) throw Error('Takeover failed');
@@ -294,9 +324,12 @@ describe.skipIf(!existsSync(configPath))(
       ).toBe('external-unknown');
       expect(
         await ledger.settleBridgedRun(ownership.runId, { output: null, writerFence: claim.fence })
-      ).toMatchObject({ settled: false, blocked: 'external-unknown' });
-      expect((await store.getRun(ownership.runId))?.status).toBe('running');
-      expect(await ledger.loadCorrelations(ownership.runId)).toHaveLength(2);
+      ).toEqual({ settled: true, outcome: 'failed' });
+      expect(await store.getRun(ownership.runId)).toMatchObject({
+        status: 'failed',
+        failure: { code: 'unknown_side_effect' }
+      });
+      expect(await ledger.loadCorrelations(ownership.runId)).toHaveLength(3); // Two effects and one settlement receipt.
       await ledger.releaseWriter(next);
     });
 

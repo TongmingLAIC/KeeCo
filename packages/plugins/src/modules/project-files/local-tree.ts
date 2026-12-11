@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { lstat, mkdir, open, readdir, rename, rm, rmdir } from 'node:fs/promises';
 import { dirname, sep } from 'node:path';
 import type { ProjectFileMoveResult, ProjectFileNodeObservation } from '@keeco/contracts';
+import { ProjectEffectUnconfirmedError } from '@keeco/session/portable';
 import { validateProjectTreeTransfer, type ProjectTreeTransfer } from '../sessions/index.js';
 import { ProjectError } from '../sessions/index.js';
 
@@ -35,6 +36,8 @@ const absent = (reason: unknown) => (reason as NodeJS.ErrnoException).code === '
 
 /** Filesystem operations run under the same per-project coordinator as editor writes. */
 export class LocalCodeTree {
+  /** True once an operation has changed the filesystem, so a later failure is not a clean refusal. */
+  applied = false;
   constructor(
     private readonly access: LocalTreeAccess,
     private readonly port: TreePort
@@ -119,6 +122,7 @@ export class LocalCodeTree {
       if ((reason as NodeJS.ErrnoException).code === 'EEXIST') throw occupied();
       throw reason;
     }
+    this.applied = true;
     return this.observe(input.path);
   }
   async move(input: {
@@ -150,6 +154,7 @@ export class LocalCodeTree {
     await this.requireAbsent(target);
     await this.access.validate();
     await rename(source, target);
+    this.applied = true;
     return result;
   }
   async remove(input: { path: string; expectedRevision: string }) {
@@ -169,6 +174,7 @@ export class LocalCodeTree {
       if (node.kind === 'directory') {
         await rmdir(absolute);
       } else await rm(absolute);
+      this.applied = true;
       await this.port.removed([node]);
     }
     return { path: input.path, kind: captured.observation.kind };
@@ -260,12 +266,14 @@ export class LocalCodeTree {
         if (node.kind === 'directory') {
           await mkdir(absolute);
           started = true;
+          this.applied = true;
           directories.set(absolute, await lstat(absolute));
         } else {
           // Exclusive creation never replaces an existing destination. The open
           // handle owns writes even if another process later replaces the path.
           const handle = await open(absolute, 'wx', node.mode);
           started = true;
+          this.applied = true;
           try {
             await handle.writeFile(contents.get(node.path)!);
             await handle.chmod(node.mode);
@@ -309,7 +317,7 @@ export class LocalCodeTree {
       // Do not recursively erase a destination that another process may have
       // edited during copying. The caller must inspect any retained partial tree.
       if (started)
-        throw new ProjectError(
+        throw new ProjectEffectUnconfirmedError(
           'project_conflict',
           '复制未完成，目标位置中已创建的内容已保留；请检查后再操作。原文件未被移动或删除。'
         );
