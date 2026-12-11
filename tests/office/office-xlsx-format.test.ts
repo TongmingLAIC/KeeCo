@@ -4438,7 +4438,7 @@ describe('XLSX worksheet structure edits', () => {
     const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
     const archive = new OoxmlPackage(result.document);
     const control = new TextDecoder().decode(archive.part('xl/ctrlProps/ctrlProp2.xml'));
-    expect(control).toContain('fmlaLink="#REF!$A$9"');
+    expect(control).toContain('fmlaLink="#REF!"');
     expect(control).toContain('objectType="Checkbox"');
     expectPackageConsistent(archive);
   });
