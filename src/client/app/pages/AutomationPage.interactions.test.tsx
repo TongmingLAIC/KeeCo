@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import AutomationPage from './AutomationPage';
 import { AutomationEditorPage } from '@keeco/plugins/automation/client/AutomationEditorPage';
-import { keeAttentionPrompt } from '../../../../packages/plugins/src/modules/kee/attention';
+import { keeAttentionPrompt } from '@keeco/plugins/kee/skills/attention';
 import attentionSkill from '../../../../packages/plugins/src/modules/kee/skills/attention/SKILL.md?raw';
 import { fromAutomationTaskWire } from '@keeco/plugins/automation/client/automationTaskModel';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
