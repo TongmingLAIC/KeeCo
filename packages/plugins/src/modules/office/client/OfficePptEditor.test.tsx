@@ -3044,6 +3044,27 @@ it('groups the multi-selection into one object from the 绘图 tools', async () 
   );
 });
 
+it('swaps the selected shape preset from the 绘图 tools', async () => {
+  render(workspace());
+  fireEvent.click(object());
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片绘图工具' });
+  fireEvent.click(within(panel).getByRole('button', { name: '更改形状' }));
+  fireEvent.click(await screen.findByRole('button', { name: '椭圆' }));
+  expect(session.apply).toHaveBeenLastCalledWith('preset:shape-0:ellipse', [
+    { type: 'setShapePreset', elementId: 'shape-0', preset: 'ellipse' }
+  ]);
+});
+
+it('keeps 更改形状 inert until a single shape is selected', async () => {
+  render(workspace());
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片绘图工具' });
+  expect(
+    (within(panel).getByRole('button', { name: '更改形状' }) as HTMLButtonElement).disabled
+  ).toBe(true);
+});
+
 it('offers 取消组合 only for a selected group', async () => {
   const group = {
     ...elements[0]!,

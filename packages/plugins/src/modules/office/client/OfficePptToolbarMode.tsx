@@ -138,6 +138,7 @@ export function OfficePptCompactTools({
   textInsetAction,
   pictureAdjustAction,
   backgroundAction,
+  shapePresetAction,
   slideSize,
   onSlideSize,
   locked = false,
@@ -177,6 +178,7 @@ export function OfficePptCompactTools({
   textInsetAction?: ReactNode;
   pictureAdjustAction?: ReactNode;
   backgroundAction?: ReactNode;
+  shapePresetAction?: ReactNode;
   slideSize?: 'standard' | 'widescreen';
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
   locked?: boolean;
@@ -322,6 +324,7 @@ export function OfficePptCompactTools({
             lineTransparencyAction={lineTransparencyAction}
             textInsetAction={textInsetAction}
             pictureAdjustAction={pictureAdjustAction}
+            shapePresetAction={shapePresetAction}
             onOrder={onOrder}
             orderDisabled={orderDisabled}
             layersAction={layersAction}

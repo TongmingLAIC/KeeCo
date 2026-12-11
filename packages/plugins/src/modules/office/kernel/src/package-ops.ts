@@ -49,6 +49,7 @@ import {
   type SetTableCellFillCommand,
   type SetTableStyleCommand,
   type SetPictureLumCommand,
+  type SetShapePresetCommand,
   type SetTransformCommand
 } from './protocol.js';
 import {
@@ -1399,6 +1400,36 @@ export function applySetPictureLum(
     element.partName,
     applyBytePatches(bytes, [{ start: at, end: at, bytes: utf8Encode(markup) }])
   );
+  return parts;
+}
+
+/** Swap a shape's a:prstGeom@prst. The frame, fill, line and text body stay; the
+ *  old adjustments (avLst) are dropped because they are shape-specific. A shape
+ *  drawn from a custom geometry (a:custGeom) is rejected: it has no preset. */
+export function applySetShapePreset(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetShapePresetCommand
+): PartMap {
+  const { element } = findElement(model, command.elementId);
+  if (element.kind !== 'shape')
+    throw new OfficeError('targetMissing', 'Only shapes accept a preset change.');
+  const node = nativeElement(parts, element);
+  const spPr = directChildren(node, NS.presentation, 'spPr')[0];
+  const prstGeom = spPr && directChildren(spPr, NS.drawing, 'prstGeom')[0];
+  if (!prstGeom) throw new OfficeError('unsupportedFeature', 'Shape has no preset geometry.');
+  const bytes = requirePart(parts, element.partName);
+  let patched = patchElementAttributes(bytes, prstGeom, { prst: command.preset });
+  // Re-parse so the avLst offsets are relative to the patched bytes.
+  const fresh = directChildren(parseXml(patched), NS.presentation, 'spPr')[0];
+  const freshGeom = fresh && directChildren(fresh, NS.drawing, 'prstGeom')[0];
+  const avLst = freshGeom && directChildren(freshGeom, NS.drawing, 'avLst')[0];
+  if (avLst) {
+    patched = applyBytePatches(patched, [
+      { start: avLst.start, end: avLst.end, bytes: utf8Encode('<a:avLst/>') }
+    ]);
+  }
+  parts.set(element.partName, patched);
   return parts;
 }
 
