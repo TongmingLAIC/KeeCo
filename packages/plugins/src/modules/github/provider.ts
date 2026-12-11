@@ -85,6 +85,8 @@ export function githubProviderDefinition(
         const now = Date.now();
         const expiresAt = now + Number(expiresIn) * 1000;
         const refreshExpiresAt = now + Number(refreshExpiresIn) * 1000;
+        const expiresDate = new Date(expiresAt);
+        const refreshExpiresDate = new Date(refreshExpiresAt);
         if (
           typeof expiresIn !== 'number' ||
           !Number.isFinite(expiresIn) ||
@@ -92,8 +94,8 @@ export function githubProviderDefinition(
           typeof refreshExpiresIn !== 'number' ||
           !Number.isFinite(refreshExpiresIn) ||
           refreshExpiresIn <= 0 ||
-          !Number.isFinite(expiresAt) ||
-          !Number.isFinite(refreshExpiresAt)
+          Number.isNaN(expiresDate.getTime()) ||
+          Number.isNaN(refreshExpiresDate.getTime())
         )
           throw new Error('GitHub token refresh unavailable');
         return {
@@ -108,7 +110,7 @@ export function githubProviderDefinition(
             typeof body['scope'] === 'string'
               ? body['scope'].split(/[ ,]+/).filter(Boolean)
               : [...grantedScopes],
-          expiresAt: new Date(expiresAt).toISOString()
+          expiresAt: expiresDate.toISOString()
         };
       },
       async accountInfo(fetch) {

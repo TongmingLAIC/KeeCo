@@ -26,9 +26,6 @@
   "tests/coding-skills-harness.test.ts": [
     "binds coding skills, enforces task modes and offloads recoverable output during a real project run"
   ],
-  "tests/connections-github-refresh.test.ts": [
-    "rejects a lifetime that cannot be represented as a timestamp"
-  ],
   "tests/connections-remote-routes.test.ts": [
     "connections remote routes (§7.5) POST /api/v1/connections/attempts auth-method failures maps a rejected auth method to an actionable 400 with its stable code"
   ],
