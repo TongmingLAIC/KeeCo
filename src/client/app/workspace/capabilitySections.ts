@@ -1,8 +1,8 @@
 export const capabilitySections = [
+  { key: 'skills', label: '技能' },
+  { key: 'plugins', label: '插件' },
   { key: 'agents', label: '智能体' },
   { key: 'workflows', label: '工作流' },
-  { key: 'plugins', label: '插件' },
-  { key: 'skills', label: '技能' },
   { key: 'mcp', label: 'MCP' },
   { key: 'creator', label: '创作者中心' }
 ] as const;

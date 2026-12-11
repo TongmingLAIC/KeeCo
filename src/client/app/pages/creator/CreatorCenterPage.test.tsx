@@ -287,10 +287,10 @@ it('sits last in the capabilities sidebar and lists only what the user developed
     '/market/creator'
   );
   expect(sidebar.getAllByRole('link').map((link) => link.textContent)).toEqual([
+    '技能',
+    '插件',
     '智能体',
     '工作流',
-    '插件',
-    '技能',
     'MCP',
     '创作者中心'
   ]);
