@@ -1364,19 +1364,6 @@ export function OfficePptEditor({
   const textBoxAction = (
     <OfficePptTextBoxTools
       disabled={locked}
-      onInsert={(vert) =>
-        add({
-          type: 'insertTextBox',
-          slideId: slide.slideId,
-          clientRef: createClientCorrelationToken(),
-          text: '输入文字',
-          xEmu: Math.round(pageWidth * 0.1),
-          yEmu: Math.round(pageHeight * 0.4),
-          cxEmu: Math.round(pageWidth * 0.5),
-          cyEmu: Math.round(pageHeight * 0.2),
-          ...(vert ? { vert } : {})
-        })
-      }
       onInsert={() => insertTextBox()}
       onInsertVertical={() => insertTextBox('eaVert')}
     />

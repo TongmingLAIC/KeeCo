@@ -11,7 +11,6 @@ export function OfficePptTextBoxTools({
   onInsertVertical
 }: {
   disabled: boolean;
-  onInsert: (vert?: 'vert') => void;
   onInsert: () => void;
   /** Insert a 竖排文本框; absent keeps it as a roadmap item. */
   onInsertVertical?: () => void;
@@ -52,17 +51,6 @@ export function OfficePptTextBoxTools({
             >
               <Type size={15} aria-hidden />
               {interfaceCopy('横排文本框')}
-            </Button>
-            <Button
-              type="text"
-              disabled={disabled}
-              onClick={() => {
-                onInsert('vert');
-                setOpen(false);
-              }}
-            >
-              <ArrowDownAZ size={15} aria-hidden />
-              {interfaceCopy('竖排文本框')}
             </Button>
             {onInsertVertical ? (
               <Button

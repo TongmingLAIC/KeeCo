@@ -137,6 +137,7 @@ export function OfficePptCompactTools({
   lineTransparencyAction,
   textInsetAction,
   pictureAdjustAction,
+  backgroundAction,
   slideSize,
   onSlideSize,
   locked = false,
@@ -175,6 +176,7 @@ export function OfficePptCompactTools({
   lineTransparencyAction?: ReactNode;
   textInsetAction?: ReactNode;
   pictureAdjustAction?: ReactNode;
+  backgroundAction?: ReactNode;
   slideSize?: 'standard' | 'widescreen';
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
   locked?: boolean;
@@ -336,6 +338,7 @@ export function OfficePptCompactTools({
             slideSize={slideSize}
             onSlideSize={onSlideSize}
             disabled={locked}
+            backgroundAction={backgroundAction}
           />
         </div>
       </OfficeToolbarPopover>
