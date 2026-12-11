@@ -5,7 +5,8 @@ import {
   G0_CAPABILITIES,
   OfficeError,
   type FeatureCapability,
-  type FeatureState
+  type FeatureState,
+  type SlideTransitionEffect
 } from './protocol.js';
 import { attr, directChildren, elementsByNs, NS, type XmlElement } from './xml.js';
 
@@ -112,6 +113,7 @@ export interface SlideModel {
   elements: ElementModel[];
   hidden: boolean;
   backgroundColor?: string | undefined;
+  transition?: { effect: SlideTransitionEffect; durationMs?: number } | undefined;
 }
 
 export interface DocumentModel {
@@ -727,7 +729,35 @@ export function projectSlide(
     hidden: ['0', 'false'].includes(attr(root, 'show') ?? ''),
     // Slides without their own background inherit the master background.
     backgroundColor:
-      solidColor(elementsByNs(root, NS.presentation, 'bgPr')[0], scheme) ?? inheritedBackground
+      solidColor(elementsByNs(root, NS.presentation, 'bgPr')[0], scheme) ?? inheritedBackground,
+    transition: transitionOf(root)
+  };
+}
+
+const TRANSITION_EFFECTS = new Set(['fade', 'push', 'wipe', 'cover', 'zoom', 'flip', 'cut']);
+
+/** Read the slide's p:transition effect child and duration. */
+function transitionOf(
+  root: XmlElement
+): { effect: SlideTransitionEffect; durationMs?: number } | undefined {
+  const node = directChildren(root, NS.presentation, 'transition')[0];
+  if (!node) return undefined;
+  const effectNode = node.children.find(
+    (child): child is XmlElement =>
+      child.kind === 'element' &&
+      child.ns === NS.presentation &&
+      TRANSITION_EFFECTS.has(child.localName)
+  );
+  if (!effectNode) return undefined;
+  const sldTransition = directChildren(node, NS.presentation, 'sldTransition')[0];
+  const durValue = sldTransition ? attr(sldTransition, 'dur') : undefined;
+  const spdValue = attr(node, 'spd');
+  const legacy =
+    spdValue === 'slow' ? 2000 : spdValue === 'fast' ? 500 : spdValue === 'med' ? 1000 : undefined;
+  const duration = durValue !== undefined ? Number(durValue) : legacy;
+  return {
+    effect: effectNode.localName as SlideTransitionEffect,
+    ...(duration !== undefined && Number.isFinite(duration) ? { durationMs: duration } : {})
   };
 }
 

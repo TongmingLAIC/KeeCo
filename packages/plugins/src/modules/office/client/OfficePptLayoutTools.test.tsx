@@ -427,3 +427,50 @@ it('restyles a table from the style gallery and banding toggles', () => {
     { type: 'setTableStyle', elementId: 'table-1', firstRow: false }
   ]);
 });
+
+it('applies a transition to the current slide and to the whole deck from the 切换 tab', () => {
+  const apply = vi.fn();
+  const slides = [
+    { slideId: 'slide-1', elements: [], layout: 'cover' },
+    { slideId: 'slide-2', elements: [], layout: 'bullets' }
+  ];
+  render(
+    <OfficePptAdvancedTools
+      session={
+        {
+          apply,
+          values: {},
+          document: {
+            result: {
+              inspect: { layouts: ['cover', 'bullets'], slides }
+            }
+          }
+        } as unknown as OfficeSession
+      }
+      slide={{
+        slideId: 'slide-1',
+        elements: [],
+        layout: 'cover',
+        transition: { effect: 'fade', durationMs: 1000 }
+      }}
+      pageWidth={9144000}
+      pageHeight={5143500}
+    />
+  );
+  fireEvent.click(screen.getByRole('tab', { name: '切换' }));
+  const gallery = screen.getByRole('group', { name: '切换效果' });
+  // The current transition is pressed; picking another sends setSlideTransition.
+  expect(
+    within(gallery).getByRole('button', { name: '淡出淡入' }).getAttribute('aria-pressed')
+  ).toBe('true');
+  fireEvent.click(within(gallery).getByRole('button', { name: '推入' }));
+  expect(apply).toHaveBeenLastCalledWith('transition:slide-1:push:', [
+    { type: 'setSlideTransition', slideId: 'slide-1', effect: 'push' }
+  ]);
+  // 应用到全部 writes the current transition onto every slide.
+  fireEvent.click(screen.getByRole('button', { name: '应用到全部' }));
+  expect(apply).toHaveBeenLastCalledWith('transition:all:fade:', [
+    { type: 'setSlideTransition', slideId: 'slide-1', effect: 'fade' },
+    { type: 'setSlideTransition', slideId: 'slide-2', effect: 'fade' }
+  ]);
+});

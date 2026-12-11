@@ -124,7 +124,13 @@ export interface OfficeSlide {
   hidden?: boolean;
   /** Effective background (#rrggbb) from this slide's override, layout or master. */
   backgroundColor?: string;
+  /** Show transition (`p:transition`); absent when the slide advances instantly. */
+  transition?: { effect: OfficeSlideTransition; durationMs?: number };
 }
+
+/** Built-in slide-show transitions the engine can write. */
+export type OfficeSlideTransition =
+  'none' | 'fade' | 'push' | 'wipe' | 'cover' | 'zoom' | 'flip' | 'cut';
 
 /** Word underline line styles, matching the OOXML `w:u w:val` values Word
  *  writes. `false` means no underline and `undefined` means inherited, so

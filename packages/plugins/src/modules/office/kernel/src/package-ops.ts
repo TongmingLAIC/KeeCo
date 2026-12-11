@@ -37,6 +37,7 @@ import {
   type SetNotesCommand,
   type SetSlideHiddenCommand,
   type SetSlideBackgroundCommand,
+  type SetSlideTransitionCommand,
   type SetTableCellCommand,
   type SetTableCellAnchorCommand,
   type SetTableColumnWidthCommand,
@@ -615,6 +616,71 @@ export function applySetSlideBackground(
     applyBytePatches(data, [
       { start: cSld.openEnd, end: cSld.openEnd, bytes: utf8Encode(fragment) }
     ])
+  );
+  return parts;
+}
+
+/** Effect child markup. push/wipe/cover carry a direction; the rest are empty. */
+const TRANSITION_MARKUP: Record<Exclude<SetSlideTransitionCommand['effect'], 'none'>, string> = {
+  fade: 'fade',
+  push: 'push dir="u"',
+  wipe: 'wipe dir="u"',
+  cover: 'cover dir="u"',
+  zoom: 'zoom',
+  flip: 'flip',
+  cut: 'cut'
+};
+
+/** Set or remove one slide's show transition. The transition is a direct child
+ *  of p:sld that sits after p:cSld/p:clrMapOverride and before p:timing/p:extLst,
+ *  so it is placed by that schema order rather than appended blindly. */
+export function applySetSlideTransition(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetSlideTransitionCommand
+): PartMap {
+  const target = slide(model, command.slideId);
+  const data = requirePart(parts, target.partName);
+  const root = parseXml(data);
+  const existing = directChildren(root, NS.presentation, 'transition')[0];
+  if (command.effect === 'none') {
+    if (!existing) return parts;
+    parts.set(
+      target.partName,
+      applyBytePatches(data, [
+        { start: existing.start, end: existing.end, bytes: new Uint8Array() }
+      ])
+    );
+    return parts;
+  }
+  const prefix = root.prefix ? root.prefix + ':' : '';
+  const effect = TRANSITION_MARKUP[command.effect];
+  const dur =
+    command.durationMs !== undefined
+      ? `<${prefix}sldTransition dur="${Math.round(command.durationMs)}"/>`
+      : '';
+  const markup = `<${prefix}transition>${dur}<${prefix}${effect}/></${prefix}transition>`;
+  if (existing) {
+    parts.set(
+      target.partName,
+      applyBytePatches(data, [
+        { start: existing.start, end: existing.end, bytes: utf8Encode(markup) }
+      ])
+    );
+    return parts;
+  }
+  // Insert before the first following sibling (p:timing / p:extLst); otherwise
+  // just before the slide's close tag.
+  const following = root.children.find(
+    (child) =>
+      child.kind === 'element' &&
+      child.ns === NS.presentation &&
+      ['timing', 'extLst'].includes(child.localName)
+  );
+  const at = following ? following.start : root.closeStart;
+  parts.set(
+    target.partName,
+    applyBytePatches(data, [{ start: at, end: at, bytes: utf8Encode(markup) }])
   );
   return parts;
 }

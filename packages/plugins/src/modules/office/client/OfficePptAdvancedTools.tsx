@@ -54,7 +54,11 @@ import {
 } from './OfficePptStartMenus';
 import { useState, type ReactNode } from 'react';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
-import type { OfficeElement, OfficeSlide } from '@keeco/shared/api/types/office';
+import type {
+  OfficeElement,
+  OfficeSlide,
+  OfficeSlideTransition
+} from '@keeco/shared/api/types/office';
 import type { OfficeSession } from './useOfficeSession';
 
 /** The two table styles the package can render: the built-in "Medium Style 2 -
@@ -353,6 +357,27 @@ export function OfficePptAdvancedTools({
       }
     />
   );
+  const transition = slide.transition?.effect ?? 'none';
+  const applyTransition = (effect: OfficeSlideTransition, durationMs?: number) =>
+    session.apply(`transition:${slide.slideId}:${effect}:${durationMs ?? ''}`, [
+      {
+        type: 'setSlideTransition',
+        slideId: slide.slideId,
+        effect,
+        ...(durationMs !== undefined ? { durationMs } : {})
+      }
+    ]);
+  const applyTransitionAll = (effect: OfficeSlideTransition, durationMs?: number) => {
+    const slides = session.document?.result?.inspect?.slides ?? [];
+    session.apply(`transition:all:${effect}:${durationMs ?? ''}`, [
+      ...slides.map((item) => ({
+        type: 'setSlideTransition' as const,
+        slideId: item.slideId,
+        effect,
+        ...(durationMs !== undefined ? { durationMs } : {})
+      }))
+    ]);
+  };
   const insertContent = (
     <div className="office-ppt-insert-menu">
       {insertBlankSlide(true)}
@@ -529,6 +554,10 @@ export function OfficePptAdvancedTools({
                 onToggleGuides={onToggleGuides}
                 grid={grid}
                 onToggleGrid={onToggleGrid}
+                transition={transition}
+                transitionDurationMs={slide.transition?.durationMs}
+                onTransition={applyTransition}
+                onTransitionAll={applyTransitionAll}
               />
             ) : null}
           </OfficeToolbarTabs>

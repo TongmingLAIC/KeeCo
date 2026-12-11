@@ -29,18 +29,18 @@ import { OfficePptTableMenu, OfficePptChartMenu } from './OfficePptInsertMenus';
 import { OfficeShapeGallery } from './OfficeShapeGallery';
 import { OfficePendingCommand } from './OfficeToolbarChrome';
 import { OfficePptSlideSizeMenu } from './OfficePptStartMenus';
+import type { OfficeSlideTransition } from '@keeco/shared/api/types/office';
 
-const transitions = [
-  '无切换',
-  '淡出淡入',
-  '推入',
-  '切换',
-  '切入',
-  '揭开',
-  '覆盖',
-  '缩放',
-  '翻转',
-  '库'
+/** Built-in transitions the engine writes, paired with the gallery label. */
+const TRANSITION_EFFECTS: ReadonlyArray<[OfficeSlideTransition, string]> = [
+  ['none', '无切换'],
+  ['fade', '淡出淡入'],
+  ['push', '推入'],
+  ['wipe', '擦除'],
+  ['cover', '覆盖'],
+  ['zoom', '缩放'],
+  ['flip', '翻转'],
+  ['cut', '切入']
 ];
 const animations = {
   进入: ['出现', '百叶窗', '棋盘', '向内溶解', '飞入'],
@@ -100,6 +100,41 @@ function PendingCheck({ label }: { label: string }) {
   );
 }
 
+/** Real transition gallery: pressing an effect writes it to the current slide. */
+function TransitionGallery({
+  value,
+  onPick,
+  disabled
+}: {
+  value: OfficeSlideTransition;
+  onPick: (effect: OfficeSlideTransition) => void;
+  disabled: boolean;
+}) {
+  useInterfaceLanguage();
+  return (
+    <div
+      className="office-ppt-transition-gallery"
+      role="group"
+      aria-label={interfaceCopy('切换效果')}
+    >
+      {TRANSITION_EFFECTS.map(([effect, label]) => (
+        <Button
+          key={effect}
+          type="text"
+          size="small"
+          aria-label={interfaceCopy(label)}
+          aria-pressed={value === effect}
+          disabled={disabled}
+          onClick={() => onPick(effect)}
+        >
+          <ArrowRightLeft size={13} aria-hidden />
+          <span>{interfaceCopy(label)}</span>
+        </Button>
+      ))}
+    </div>
+  );
+}
+
 export function OfficePptRibbonPanels({
   active,
   textBoxAction,
@@ -127,7 +162,11 @@ export function OfficePptRibbonPanels({
   guides,
   onToggleGuides,
   grid,
-  onToggleGrid
+  onToggleGrid,
+  transition,
+  transitionDurationMs,
+  onTransition,
+  onTransitionAll
 }: {
   active: string;
   textBoxAction?: ReactNode;
@@ -162,6 +201,14 @@ export function OfficePptRibbonPanels({
   /** Whether the drawing grid overlays the slide; toggling is view-only. */
   grid?: boolean;
   onToggleGrid?: () => void;
+  /** The current slide's show transition effect; undefined means none. */
+  transition?: OfficeSlideTransition;
+  /** The current slide's transition duration in milliseconds, when set. */
+  transitionDurationMs?: number;
+  /** Apply a transition (and optional duration) to the current slide. */
+  onTransition?: (effect: OfficeSlideTransition, durationMs?: number) => void;
+  /** Apply a transition to every slide in the deck. */
+  onTransitionAll?: (effect: OfficeSlideTransition, durationMs?: number) => void;
 }) {
   useInterfaceLanguage();
   return (
@@ -268,10 +315,54 @@ export function OfficePptRibbonPanels({
       {active === '切换' ? (
         <>
           <OfficePendingCommand label={interfaceCopy('预览效果')} icon={Play} />
-          <EffectGallery label={interfaceCopy('切换')} items={transitions} />
+          {onTransition ? (
+            <TransitionGallery
+              value={transition ?? 'none'}
+              onPick={(effect) => onTransition(effect)}
+              disabled={false}
+            />
+          ) : (
+            <EffectGallery
+              label={interfaceCopy('切换')}
+              items={TRANSITION_EFFECTS.map(([, label]) => label)}
+            />
+          )}
           <OfficePendingCommand label={interfaceCopy('效果选项')} icon={WandSparkles} />
-          <OfficePendingCommand label={interfaceCopy('持续时间')} icon={Timer} />
-          <OfficePendingCommand label={interfaceCopy('应用到全部')} icon={Layers} />
+          {onTransition ? (
+            <label className="office-ppt-transition-duration">
+              <Timer size={14} aria-hidden />
+              <span>{interfaceCopy('持续时间')}</span>
+              <input
+                type="number"
+                min={0}
+                max={60000}
+                step={100}
+                aria-label={interfaceCopy('切换持续时间（毫秒）')}
+                defaultValue={transitionDurationMs ?? ''}
+                onBlur={(event) => {
+                  const value = Number(event.target.value);
+                  if (!Number.isFinite(value) || value < 0 || value > 60000) return;
+                  onTransition(transition ?? 'none', Math.round(value));
+                }}
+              />
+              <span>{interfaceCopy('毫秒')}</span>
+            </label>
+          ) : (
+            <OfficePendingCommand label={interfaceCopy('持续时间')} icon={Timer} />
+          )}
+          {onTransitionAll ? (
+            <Button
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('应用到全部')}
+              onClick={() => onTransitionAll(transition ?? 'none')}
+            >
+              <Layers size={14} aria-hidden />
+              <span>{interfaceCopy('应用到全部')}</span>
+            </Button>
+          ) : (
+            <OfficePendingCommand label={interfaceCopy('应用到全部')} icon={Layers} />
+          )}
         </>
       ) : null}
       {active === '动画' ? (
