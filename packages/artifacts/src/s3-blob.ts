@@ -596,8 +596,11 @@ async function confirmS3Result(
     throw new Error(`S3 ${operation} failed: ${parseS3ErrorCode(text)}`);
   if (
     root?.localName !== expectedRoot ||
-    !Array.from(root.children).some(
-      (child) => child.localName === 'ETag' && child.textContent?.trim()
+    !Array.from(root.childNodes).some(
+      (child) =>
+        child.nodeType === 1 &&
+        (child as Element).localName === 'ETag' &&
+        (child.textContent ?? '').trim()
     )
   )
     throw new Error(`S3 returned an invalid ${expectedRoot}`);
