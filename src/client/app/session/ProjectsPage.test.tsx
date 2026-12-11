@@ -23,7 +23,10 @@ const api = vi.hoisted(() => ({
   sessions: vi.fn(),
   memory: vi.fn(),
   materials: vi.fn(),
-  todos: vi.fn()
+  todos: vi.fn(),
+  choose: vi.fn(),
+  create: vi.fn(),
+  createFolder: vi.fn()
 }));
 vi.mock('@keeco/shared/auth/useSignedIn', () => ({ useSignedIn: () => true }));
 vi.mock('@keeco/shared/auth', () => ({
@@ -39,7 +42,10 @@ vi.mock('@keeco/plugins/projects/client/projectApi', async (original) => ({
   listProjects: api.list,
   getProject: api.get,
   listProjectMaterials: api.materials,
-  listProjectSessions: api.sessions
+  listProjectSessions: api.sessions,
+  chooseProjectFolder: api.choose,
+  createProject: api.create,
+  createFolderProject: api.createFolder
 }));
 vi.mock('@keeco/plugins/projects/client/api/projectMemory', () => ({
   projectMemoryApi: { read: api.memory }
@@ -436,4 +442,41 @@ it('rechecks access when opening a reference from the mobile sheet and keeps the
   expect(await screen.findByRole('dialog', { name: '项目参考' })).toBeTruthy();
   expect(await screen.findByText('尚未添加项目参考')).toBeTruthy();
   expect(screen.queryByText('需求.md')).toBeNull();
+it('lands a plain new project in its conversation composer without a files intent', async () => {
+  api.create.mockResolvedValue({ project: { id: 'plain-project', name: '纯分组' } });
+  mount('/projects');
+  fireEvent.click(await screen.findByRole('button', { name: '新建项目' }));
+  fireEvent.change(await screen.findByRole('textbox', { name: '项目名称' }), {
+    target: { value: '纯分组' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '创建项目' }));
+  await waitFor(() =>
+    expect(screen.getByRole('status', { name: '地址' }).textContent).toBe(
+      '/session?project=plain-project&compose=1'
+    )
+  );
+});
+
+it('lands a folder-bound new project in its conversation with the files intent', async () => {
+  api.list.mockResolvedValue({
+    available: true,
+    localFoldersAvailable: true,
+    projects
+  });
+  api.choose.mockResolvedValue({
+    selection: { token: 'host-selection', path: '/code/project', name: 'project' }
+  });
+  api.createFolder.mockResolvedValue({
+    project: { id: 'server-project', name: 'project', localFolder: { path: '/code/project' } }
+  });
+  mount('/projects');
+  fireEvent.click(await screen.findByRole('button', { name: '新建项目' }));
+  fireEvent.click(await screen.findByRole('button', { name: '添加文件夹' }));
+  await screen.findByText('/code/project');
+  fireEvent.click(screen.getByRole('button', { name: '创建项目' }));
+  await waitFor(() =>
+    expect(screen.getByRole('status', { name: '地址' }).textContent).toBe(
+      '/session?project=server-project&compose=1&files=1'
+    )
+  );
 });
