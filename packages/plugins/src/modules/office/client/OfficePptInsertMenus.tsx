@@ -4,6 +4,7 @@ import { Button, Popover, Tooltip } from '@keeco/components/basic';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import { ChartColumn, ChevronDown, LayoutTemplate, Table2, Type, ArrowDownAZ } from 'lucide-react';
 import { OfficeChartComposer, type OfficeChartDraft } from './OfficeChartComposer';
+import { OfficePendingCommand } from './OfficeToolbarChrome';
 
 export function OfficePptTextBoxTools({
   disabled,
