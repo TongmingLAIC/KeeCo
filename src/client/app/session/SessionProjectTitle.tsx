@@ -6,7 +6,7 @@ import type { ProjectView } from '@keeco/contracts';
 import { ProjectMark } from './ProjectAppearance';
 import { ProjectFolderSummary } from './ProjectFolderSummary';
 import { getProject, projectManagementHref } from '@keeco/plugins/projects/client/projectApi';
-import { useToolPanel } from '../workspace/ToolPanel';
+import { useWorkspaceMainTabs } from '../workspace/WorkspaceMainTabs';
 
 export function SessionConversationTitle({
   projectId,
@@ -42,7 +42,7 @@ function SessionProjectTitle({
   showFolders: boolean;
 }) {
   useInterfaceLanguage();
-  const panel = useToolPanel();
+  const panel = useWorkspaceMainTabs();
   const [project, setProject] = useState<ProjectView>();
   const [revision, setRevision] = useState(0);
   const name = project?.name ?? interfaceCopy('项目');
@@ -70,11 +70,11 @@ function SessionProjectTitle({
       to={projectManagementHref(projectId)}
       title={name}
       onClick={(event) => {
-        // The unified workspace opens the dock panel in place; other hosts
-        // keep the projects window deep link in the href.
+        // The unified workspace opens the project details main tab in place;
+        // other hosts keep the projects window deep link in the href.
         if (!panel) return;
         event.preventDefault();
-        panel.openProjects(projectId);
+        panel.openProject(projectId);
       }}
     >
       <ProjectMark appearance={project?.appearance} size={16} />

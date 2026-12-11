@@ -68,6 +68,10 @@ import {
   TerminalContainerView
 } from '../workspace/ContainerViews';
 import {
+  WorkspaceMainTabView,
+  useWorkspaceMainTabHost
+} from '../workspace/WorkspaceMainTabs';
+import {
   browserContainerKey,
   containerSubTabs,
   editorContainerKey,
@@ -543,6 +547,9 @@ function SessionPageContent({
   }, [tabs.active, hasActiveDocument, office.cancelPendingOfficeOpen]);
   const latestTabs = useRef(tabs);
   latestTabs.current = tabs;
+  // The session window fulfills the workspace's main-tab open requests (rail
+  // capability market, retired /projects and /market deep links) as its own tabs.
+  useWorkspaceMainTabHost(tabs);
   // Draft tabs move with the accepted conversation. Bind them to its real host ID.
   const boundInteractions = useMemo(() => new Set<string>(), [workspaceScope]);
   const [bindingError, setBindingError] = useState('');
@@ -1799,6 +1806,23 @@ function SessionPageContent({
       );
     if (tab.kind === 'project-files')
       return <ProjectFilesHome key={tab.projectId} projectId={tab.projectId} />;
+    if (tab.kind === 'market' || tab.kind === 'project-details')
+      return (
+        <WorkspaceMainTabView
+          tab={tab}
+          onCategoryChange={(category) =>
+            tabs.patchTab(tab.key, (item) =>
+              item.kind === 'market' ? { ...item, category } : item
+            )
+          }
+          onDetailsTabChange={(next) =>
+            tabs.patchTab(tab.key, (item) =>
+              item.kind === 'project-details' ? { ...item, tab: next } : item
+            )
+          }
+          onUnavailable={() => latestTabs.current.close(tab.key)}
+        />
+      );
     if (tab.kind === 'project-reference')
       return (
         <ProjectReferencePreview

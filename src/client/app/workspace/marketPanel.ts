@@ -2,9 +2,9 @@ import { entityIdSchema } from '@keeco/contracts/interaction/identity';
 import { capabilitySections } from './capabilitySections';
 
 /**
- * The market surface retired into the session window's dock tool panel
+ * The market surface retired into the session window's market main tab
  * (2026-12 三栏布局三期): these two helpers translate between legacy /market
- * deep links and the panel address, the way /projects did in phase two.
+ * deep links and the session address, the way /projects did in phase two.
  */
 
 /** Where a legacy /market link lands: the session route carrying ?market=. */
@@ -31,7 +31,7 @@ export function marketPanelHref(pathname: string, search: string): string {
   return '/session?' + next.toString();
 }
 
-/** A market deep link the dock panel can honor in place. */
+/** A market deep link the session window's market main tab honors in place. */
 export function marketPanelRequest(search: string): { category: string; seed: string } | null {
   const params = new URLSearchParams(search);
   const category = params.get('market');

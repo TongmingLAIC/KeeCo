@@ -47,7 +47,9 @@ import {
   Users,
   ListTree,
   PanelRightClose,
-  TerminalSquare
+  TerminalSquare,
+  Store,
+  FolderKanban
 } from 'lucide-react';
 import type { OfficePreviewResize } from '@keeco/plugins/documents/client/OfficePreview';
 import { type SessionTab, type SessionTool } from './useWorkspaceTabs';
@@ -315,15 +317,19 @@ export function WorkspaceTabs({
                             ? Package
                             : tab.kind === 'project-files'
                               ? FolderTree
-                              : tab.kind === 'start'
-                                ? Plus
-                                : tab.kind === 'editor-container'
-                                  ? FolderTree
-                                  : tab.kind === 'browser-container'
-                                    ? Globe
-                                    : tab.kind === 'terminal-container'
-                                      ? TerminalSquare
-                                      : FileText;
+                              : tab.kind === 'market'
+                                ? Store
+                                : tab.kind === 'project-details'
+                                  ? FolderKanban
+                                  : tab.kind === 'start'
+                                    ? Plus
+                                    : tab.kind === 'editor-container'
+                                      ? FolderTree
+                                      : tab.kind === 'browser-container'
+                                        ? Globe
+                                        : tab.kind === 'terminal-container'
+                                          ? TerminalSquare
+                                          : FileText;
             return (
               <EditorTabMenu
                 key={tab.key}

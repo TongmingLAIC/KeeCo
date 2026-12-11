@@ -25,7 +25,7 @@ import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { CapabilitiesWorkspace, CapabilityCatalogHeader } from '../workspace/CapabilitiesWorkspace';
 import { capabilitySection } from '../workspace/capabilitySections';
 import { marketPanelHref } from '../workspace/marketPanel';
-import { useToolPanel } from '../workspace/ToolPanel';
+import { useWorkspaceMainTabs } from '../workspace/WorkspaceMainTabs';
 import { capabilityHref, capabilityMarketPath } from './capabilities/capabilityNavigation';
 import { PluginAuthorizationList } from './PluginAuthorizationList';
 import { PluginLibraryPage } from './PluginLibraryPage';
@@ -60,7 +60,7 @@ function CapabilityPageContent() {
   const mobile = useMobileForm() || native;
   const location = useLocation();
   const [params] = useSearchParams();
-  const panel = useToolPanel();
+  const panel = useWorkspaceMainTabs();
   const owner = authSubjectId(user);
   if (status === 'unauthenticated')
     return <GuestAccessEmpty description={t('auth.catalogAfterLogin')} />;

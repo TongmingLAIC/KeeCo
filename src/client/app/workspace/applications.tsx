@@ -112,7 +112,7 @@ export function applicationForLocation(
   // Legacy purpose and asset-conversion links redirect into the session surface.
   // Give them the same window identity so the redirect leaves no empty window.
   else if (pathname.startsWith('/aaas/launch') || pathname.startsWith('/workspace')) id = 'agents';
-  // /market retired into the session surface's dock panel (2026-12 三栏布局三期);
+  // /market retired into the session surface's market main tab (2026-12 三栏布局三期);
   // its routes redirect, so no window identity remains for them either.
   return desktopApplications.find((item) => item.id === id)!;
 }
