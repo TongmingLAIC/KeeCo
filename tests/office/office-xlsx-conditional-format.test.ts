@@ -340,3 +340,31 @@ test('rejects an unknown preset', () => {
     ])
   ).toThrow();
 });
+
+test('writes an expression rule with the escaped formula', () => {
+  const saved = engine.apply(fixture(), [
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'A1:C3',
+      rule: { expression: '$B2>100', fill: '#FFEB3B' }
+    }
+  ]);
+  const sheet = sheetXml(saved.document);
+  expect(sheet).toContain('<cfRule type="expression" dxfId="0" priority="1">');
+  // `>` is escaped inside the formula element so the sheet stays well-formed.
+  expect(sheet).toContain('<formula>$B2&gt;100</formula>');
+});
+
+test('rejects an empty expression rule', () => {
+  expect(() =>
+    engine.apply(fixture(), [
+      {
+        type: 'setConditionalFormat',
+        sheetId: 's1',
+        range: 'A1',
+        rule: { expression: '', fill: '#FF0000' }
+      }
+    ])
+  ).toThrow();
+});
