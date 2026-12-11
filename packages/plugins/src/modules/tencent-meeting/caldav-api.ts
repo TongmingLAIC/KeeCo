@@ -1,4 +1,4 @@
-import { DOMParser } from '@xmldom/xmldom';
+import { DOMParser, type Element } from '@xmldom/xmldom';
 import { ConnectorInvokeError } from '@keeco/connections';
 import { z } from 'zod';
 
