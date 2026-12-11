@@ -17,7 +17,8 @@ import {
   ScanSearch,
   X,
   Trash2,
-  Printer
+  Printer,
+  FilePlus2
 } from 'lucide-react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -982,6 +983,24 @@ export default function OfficePdfEditor({
               <span className="office-pdf-command-label">{interfaceCopy('旋转')}</span>
             </TextButton>
           </span>
+        ) : null}
+        {inspect?.editable !== false && inspect?.pageStructureEditable ? (
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
+            aria-label={interfaceCopy('插入页面')}
+            title={interfaceCopy('在当前页后插入空白页')}
+            disabled={locked || session.dirty}
+            onClick={() =>
+              void session.run('transact', {
+                commands: [{ type: 'insertPdfPage', page: currentPage }]
+              })
+            }
+            type="text"
+          >
+            <FilePlus2 size={14} />
+            <span className="office-pdf-command-label">{interfaceCopy('插入页面')}</span>
+          </TextButton>
         ) : null}
         {inspect?.editable !== false && count > 1 && inspect?.pageStructureEditable ? (
           <ConfirmActionButton

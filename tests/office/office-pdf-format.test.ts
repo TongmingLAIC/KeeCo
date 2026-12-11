@@ -140,7 +140,8 @@ describe('PDF format groundwork', () => {
       'setPdfNote',
       'removePdfNote',
       'rotatePdfPage',
-      'deletePdfPage'
+      'deletePdfPage',
+      'insertPdfPage'
     ]) {
       for (const operation of ['transact', 'propose'])
         expect(scopesAuthorize([scope], 'pdf', operation, [{ type, page: 2 }])).toBe(false);
@@ -337,7 +338,7 @@ describe('PDF format groundwork', () => {
     const engine = new PdfFormatEngine(),
       source = pdfFixture(2);
     const deleted = await engine.apply(source, [{ type: 'deletePdfPage', page: 1 }]);
-    expect(deleted.metadata).toMatchObject({ pageCount: 1, pageStructureEditable: false });
+    expect(deleted.metadata).toMatchObject({ pageCount: 1, pageStructureEditable: true });
     expect((deleted.metadata['pages'] as unknown[]).length).toBe(1);
     // The surviving page is the former second page; its content stream is untouched.
     expect(deleted.metadata['text']).toContain('Secret page');
@@ -348,6 +349,28 @@ describe('PDF format groundwork', () => {
       engine.apply(deleted.document, [{ type: 'deletePdfPage', page: 1 }])
     ).rejects.toMatchObject({ code: 'operationUnsupported' });
     await expect(engine.apply(source, [{ type: 'deletePdfPage', page: 3 }])).rejects.toMatchObject({
+      code: 'targetMissing'
+    });
+  });
+
+  test('inserts a blank page after the referenced page at the same size while leaving existing pages intact', async () => {
+    const engine = new PdfFormatEngine(),
+      source = pdfFixture(2);
+    const inserted = await engine.apply(source, [{ type: 'insertPdfPage', page: 1 }]);
+    expect(inserted.metadata).toMatchObject({ pageCount: 3, pageStructureEditable: true });
+    const pages = inserted.metadata['pages'] as {
+      page: number;
+      widthPt: number;
+      heightPt: number;
+    }[];
+    expect(pages.map((page) => page.page)).toEqual([1, 2, 3]);
+    // The blank page inherits the anchor page's crop size (200×100 pt in the fixture).
+    expect(pages[1]).toMatchObject({ widthPt: 200, heightPt: 100 });
+    const native = await PDFDocument.load(inserted.document, { updateMetadata: false });
+    expect(native.getPageCount()).toBe(3);
+    // The original first page's content survives; the new blank page has no text.
+    expect(inserted.metadata['text']).toContain('Hello PDF');
+    await expect(engine.apply(source, [{ type: 'insertPdfPage', page: 3 }])).rejects.toMatchObject({
       code: 'targetMissing'
     });
   });
@@ -440,7 +463,14 @@ describe('PDF format groundwork', () => {
     });
     expect(engine.capabilities()).toMatchObject({
       editable: true,
-      commands: ['addPdfNote', 'setPdfNote', 'removePdfNote', 'rotatePdfPage', 'deletePdfPage']
+      commands: [
+        'addPdfNote',
+        'setPdfNote',
+        'removePdfNote',
+        'rotatePdfPage',
+        'deletePdfPage',
+        'insertPdfPage'
+      ]
     });
   });
 
