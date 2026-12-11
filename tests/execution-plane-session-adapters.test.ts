@@ -420,7 +420,7 @@ describe('DocumentStoreRevisionSource', () => {
       digest: hex('f'),
       recordedAt: new Date(0),
       contentLength: 1,
-      format: 'docx',
+      format: 'docx' as const,
       sourceName: 'notes.docx'
     };
     const store = {
@@ -428,7 +428,7 @@ describe('DocumentStoreRevisionSource', () => {
       readDocument: async () => ({
         content: new Uint8Array([1]),
         digest: hex('f'),
-        format: 'docx',
+        format: 'docx' as const,
         sourceName: 'notes.docx'
       })
     };

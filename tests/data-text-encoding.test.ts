@@ -62,16 +62,16 @@ function makeProjectFileOwner(bytes: Buffer, path = 'reports/sample.csv') {
           fileId,
           bytes,
           file: {
-            id: fileId,
             path,
             version: 1,
             digest,
             sizeBytes: bytes.byteLength,
-            modifiedAt: new Date().toISOString()
+            updatedAt: new Date().toISOString(),
+            lifecycle: 'alive' as const
           }
         }),
         sourcePath: async () => path,
-        list: async () => []
+        list: async () => ({ prefix: '', entries: [], truncated: false })
       },
       target: async () => ({ projectId }),
       extract: async () => {

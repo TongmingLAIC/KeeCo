@@ -486,6 +486,7 @@ export function OfficeWordTools({
             label: (layout?.mirrorMargins ? '✓ ' : '') + interfaceCopy('镜像页边距'),
             disabled: locked
           },
+          {
             key: 'different-first-page',
             label: (layout?.differentFirstPage ? '✓ ' : '') + interfaceCopy('首页不同'),
             icon: PanelTop,
@@ -727,6 +728,7 @@ export function OfficeWordTools({
           ]
         });
         return;
+      }
       const [kind, value] = key.split(':');
       if (kind === 'background') {
         void session.run('transact', {
@@ -864,6 +866,7 @@ export function OfficeWordTools({
           label: (layout?.mirrorMargins ? '✓ ' : '') + interfaceCopy('镜像页边距'),
           disabled: locked
         },
+        {
           key: 'different-first-page',
           label: (layout?.differentFirstPage ? '✓ ' : '') + interfaceCopy('首页不同'),
           icon: PanelTop,

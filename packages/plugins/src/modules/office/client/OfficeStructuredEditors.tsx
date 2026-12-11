@@ -847,12 +847,6 @@ export function OfficeTextEditor({
     selectedBlock?.type === 'cell' && selectedBlock.table
       ? blocks.find((block) => block.blockId === selectedBlock.table && block.type === 'table')
       : undefined;
-  const selectedCell = selectedTable?.cells?.find(
-    (cell) =>
-      cell.row === selectedBlock?.row &&
-      cell.column === selectedBlock?.column &&
-      !cell.mergedInto
-  );
   const selectedCell =
     selectedTable && selectedBlock
       ? selectedTable.cells?.find(
@@ -869,21 +863,11 @@ export function OfficeTextEditor({
         verticalAlign?: 'top' | 'middle' | 'bottom';
         cellMarginPt?: number;
         textDirection?: 'lrTb' | 'tbRl' | 'btLr';
-      }
-    | undefined = selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
-    | {
-        background?: string;
-        verticalAlign?: 'top' | 'middle' | 'bottom';
         hideMark?: boolean;
-      }
-    | {
-        background?: string;
-        verticalAlign?: 'top' | 'middle' | 'bottom';
         fitText?: boolean;
+        widthPt?: number;
+        noWrap?: boolean;
       }
-    | undefined = selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
-    | { background?: string; verticalAlign?: 'top' | 'middle' | 'bottom'; widthPt?: number }
-    | { background?: string; verticalAlign?: 'top' | 'middle' | 'bottom'; noWrap?: boolean }
     | undefined = selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
   const imageBlock = blocks.find((block) => block.blockId === imageTarget?.blockId);
   const selectedImage = imageBlock?.images?.find(
@@ -1922,6 +1906,7 @@ export function OfficeTextEditor({
     session.stage(`table-autofit:${selectedBlock.blockId}`, [
       { type: 'setTableAutofit', blockId: selectedBlock.blockId, autofit }
     ]);
+  };
   const setTableLayout = (change: { align?: 'left' | 'center' | 'right'; indentPt?: number }) => {
     if (formatLocked || selectedBlock?.type !== 'cell') return;
     session.stage(`table-layout:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
@@ -1933,6 +1918,7 @@ export function OfficeTextEditor({
     session.stage(`row-style:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
       { type: 'setTableRowStyle', blockId: selectedBlock.blockId, ...change }
     ]);
+  };
   // A list applies to whole paragraphs; stage one command per selected block.
   const setList = (format: WordListFormat | 'none') => {
     if (formatLocked) return;
@@ -3412,7 +3398,11 @@ export function OfficeTextEditor({
             </TextButton>
           ))}
         </div>
-        <div className="office-word-alignment-buttons" role="group" aria-label={interfaceCopy('制表位')}>
+        <div
+          className="office-word-alignment-buttons"
+          role="group"
+          aria-label={interfaceCopy('制表位')}
+        >
           <TextButton
             type="text"
             aria-label={interfaceCopy('制表位')}
@@ -3501,6 +3491,8 @@ export function OfficeTextEditor({
               onClick={() => setCellStyle({ fitText: !selectedCellStyle?.fitText })}
             >
               <Minimize2 size={14} />
+            </TextButton>
+            <AntSelect
               size={toolbarView.expanded ? 'small' : undefined}
               variant={toolbarView.expanded ? 'borderless' : undefined}
               aria-label={interfaceCopy('单元格宽度')}
@@ -3553,6 +3545,7 @@ export function OfficeTextEditor({
             >
               {interfaceCopy('自动调整')}
             </TextButton>
+            <AntSelect
               size={toolbarView.expanded ? 'small' : undefined}
               variant={toolbarView.expanded ? 'borderless' : undefined}
               aria-label={interfaceCopy('表格对齐')}
