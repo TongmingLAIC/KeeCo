@@ -456,6 +456,30 @@ describe('asr service', () => {
     expect((await service.getPreferenceView(ids.tenantId, ids.userId)).mode).toBe('stream');
   });
 
+  it('updatePreference rejects incompatible WebSocket addresses and non-string config values', async () => {
+    const { service, ids } = make();
+    for (const baseUrl of ['https://example.test', 'wss://user:secret@example.test', 'not-a-url']) {
+      await expect(
+        service.updatePreference(ids.tenantId, ids.userId, {
+          mode: 'stream',
+          provider: 'openai_compatible',
+          providerConfig: { baseUrl, apiKey: 'sk-personal' }
+        })
+      ).rejects.toMatchObject({
+        code: 'asr_invalid',
+        message: '服务地址须使用 ws:// 或 wss:// 且不能包含用户名或密码。'
+      });
+    }
+    await expect(
+      service.updatePreference(ids.tenantId, ids.userId, {
+        mode: 'stream',
+        provider: 'openai_compatible',
+        providerConfig: { baseUrl: 123 as unknown as string, apiKey: 'sk-personal' }
+      })
+    ).rejects.toMatchObject({ code: 'asr_invalid' });
+    expect((await service.getPreferenceView(ids.tenantId, ids.userId)).provider).toBe('');
+  });
+
   it('openStream resolves personal-over-tenant, falls back, and fails unconfigured', async () => {
     const { service, ids } = make();
     const stubClient: AsrStreamClient = {
