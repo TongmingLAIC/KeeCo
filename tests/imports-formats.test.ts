@@ -237,6 +237,73 @@ describe('ecosystem format parsing (P11 batch 1)', () => {
     expect(loaded?.report.findings).toEqual([]);
   });
 
+  it('preserves the first frontmatter field on CRLF SKILL.md and handles fence edge cases', () => {
+    const encoder = new TextEncoder();
+
+    // First key is `compatibility` under CRLF: must not drop leading 'c' and bypass review gate.
+    const { report: compatReport } = mustInspect({
+      market: 'url',
+      slug: 'crlf-host-bound',
+      version: '1.0.0',
+      files: [
+        {
+          path: 'SKILL.md',
+          content: encoder.encode(
+            '---\r\ncompatibility:\r\n  os: linux\r\nname: CRLF Host Bound\r\n---\r\n\r\n# CRLF Host Bound\r\n'
+          )
+        }
+      ]
+    });
+    expect(compatReport.verdict).toBe('partial');
+    expect(compatReport.findings?.some((f) => f.code === 'compatibility_not_verified')).toBe(true);
+
+    // First key is `operations` under CRLF: must preserve declared operations and license.
+    const { report: opsReport } = mustInspect({
+      market: 'skillhub',
+      owner: 'acme',
+      slug: 'crlf-ops',
+      version: '1.0.0',
+      files: [
+        {
+          path: 'SKILL.md',
+          content: encoder.encode(
+            '---\r\noperations:\r\n  - deploy\r\n  - rollback\r\nlicense: MIT\r\n---\r\n\r\n# Usage\r\n'
+          )
+        }
+      ]
+    });
+    expect(opsReport.verdict).toBe('importable');
+    expect(opsReport.capabilities.map((c) => c.id)).toEqual([
+      'skill.crlf-ops.deploy',
+      'skill.crlf-ops.rollback'
+    ]);
+    expect(opsReport.ecosystem?.license).toBe('MIT');
+
+    // Empty frontmatter with LF or CRLF should parse cleanly and infer operations from body.
+    for (const content of ['---\n---\n# Deploy\n', '---\r\n---\r\n# Deploy\r\n']) {
+      const { report: emptyFm } = mustInspect({
+        market: 'skillhub',
+        owner: 'acme',
+        slug: 'empty-fm',
+        version: '1.0.0',
+        files: [{ path: 'SKILL.md', content: encoder.encode(content) }]
+      });
+      expect(emptyFm.verdict).toBe('importable');
+      expect(emptyFm.capabilities.map((c) => c.id)).toEqual(['skill.empty-fm.deploy']);
+    }
+
+    // Inline trailing `---` on a YAML value line is not a closing fence.
+    const unterminated = parseEcosystemBundle({
+      market: 'skillhub',
+      owner: 'acme',
+      slug: 'unterminated',
+      version: '1.0.0',
+      files: [{ path: 'SKILL.md', content: encoder.encode('---\nname: foo---') }]
+    });
+    expect(unterminated.ok).toBe(false);
+    expect(unterminated.findings.some((f) => f.code === 'unterminated_frontmatter')).toBe(true);
+  });
+
   it('fails closed on a bundle whose parser cannot classify anything', () => {
     const result = parseEcosystemBundle({ market: 'dsh', files: [] });
     expect(result.ok).toBe(false);
