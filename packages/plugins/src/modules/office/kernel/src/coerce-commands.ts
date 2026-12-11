@@ -23,7 +23,8 @@ const NUMBER_FIELDS = new Set([
   'spaceBeforePt',
   'spaceAfterPt',
   'brightness',
-  'contrast'
+  'contrast',
+  'transparency'
 ]);
 const BOOLEAN_FIELDS = new Set([
   'bold',

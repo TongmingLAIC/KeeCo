@@ -243,6 +243,15 @@ export interface SetPictureLumCommand {
   contrast: number;
 }
 
+/** Fade a picture through a:blip/a:alphaModFix@amt. Transparency is a percent
+ *  in 0..100 (0 opaque, 100 invisible); 0 removes the node. */
+export interface SetPictureTransparencyCommand {
+  type: 'setPictureTransparency';
+  elementId: string;
+  /** Percent opacity to remove: 0 keeps the image opaque, 100 hides it. */
+  transparency: number;
+}
+
 export interface DuplicateElementCommand {
   type: 'duplicateElement';
   elementId: string;
@@ -693,6 +702,7 @@ export type DocumentCommand =
   | SetTransformCommand
   | SetPictureLumCommand
   | SetShapePresetCommand
+  | SetPictureTransparencyCommand
   | DuplicateElementCommand
   | TableRowCommand
   | TableColumnCommand
@@ -808,6 +818,11 @@ export const COMMAND_REGISTRY: Record<
     edit: true,
     description:
       'Swap one shape’s geometry preset (a:prstGeom@prst) while keeping its frame, fill, line and text. Fields: elementId, preset as an OOXML preset geometry name the editor can draw (e.g. "ellipse", "roundRect", "star5"). Only ungrouped shapes are accepted.'
+  },
+  setPictureTransparency: {
+    edit: true,
+    description:
+      'Fade one picture through a:blip/a:alphaModFix@amt. Fields: elementId, transparency as a percent in 0..100 (0 opaque, 100 invisible); 0 removes the fade. Only pictures are accepted.'
   },
   insertTableRow: {
     edit: true,
