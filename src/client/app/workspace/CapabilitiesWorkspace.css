@@ -9,6 +9,26 @@
   color: var(--keeco-color-text-body);
   background: var(--keeco-color-bg-container);
 }
+/* Dock-panel mode: no sidebar column, the categories run as a tab row. */
+.capabilities-workspace[data-embedded] {
+  display: flex;
+  flex-direction: column;
+}
+.capabilities-workspace[data-embedded] .capabilities-panel-nav {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2, 8px);
+  padding: var(--keeco-space-2) var(--keeco-space-3);
+  border-bottom: 1px solid var(--sess-border, var(--keeco-color-border));
+  overflow-x: auto;
+}
+.capabilities-workspace[data-embedded] .capabilities-panel-nav .keeco-view-tabs {
+  min-width: 0;
+}
+.capabilities-workspace[data-embedded] .capabilities-content {
+  padding: var(--keeco-space-3) var(--keeco-space-3) var(--keeco-space-8);
+}
 .capabilities-workspace[data-sidebar-collapsed] {
   grid-template-columns: minmax(0, 1fr);
 }

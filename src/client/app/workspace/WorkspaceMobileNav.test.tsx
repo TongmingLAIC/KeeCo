@@ -95,7 +95,7 @@ it('keeps native navigation aligned with the shared application groups', () => {
   show();
   expect(screen.getByRole('link', { name: '主页' })).toBeTruthy();
   expect(screen.getByRole('link', { name: '设置' })).toBeTruthy();
-  for (const name of ['资料', '能力', '自动化']) {
+  for (const name of ['资料', '能力市场', '自动化']) {
     expect(screen.getAllByRole('link', { name })).toHaveLength(1);
   }
   for (const name of ['应用商店', '考拉', '授权']) {
@@ -149,7 +149,7 @@ it('opens the requested destination when no matching surface is retained', () =>
 
 it('restores the matching plugin surface through the host', () => {
   show();
-  fireEvent.click(screen.getByRole('link', { name: '能力' }));
+  fireEvent.click(screen.getByRole('link', { name: '能力市场' }));
   expect(state.activate).toHaveBeenCalledWith('market', '/market/plugins');
 });
 it('opens native settings directly and gives guests the real login action', () => {

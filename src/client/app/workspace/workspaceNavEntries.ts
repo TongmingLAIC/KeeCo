@@ -54,10 +54,10 @@ export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
   {
     key: 'capabilities',
     get label() {
-      return interfaceCopy('能力');
+      return interfaceCopy('能力市场');
     },
     get title() {
-      return interfaceCopy('能力');
+      return interfaceCopy('能力市场');
     },
     href: marketPluginsPath,
     icon: 'capabilities',

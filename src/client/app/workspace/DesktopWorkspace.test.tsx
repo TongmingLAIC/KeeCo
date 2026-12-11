@@ -73,6 +73,9 @@ vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
   }),
   listProjects: async () => ({ available: state.emptyHistory, projects: [] })
 }));
+// The dock panel's market tab carries the real catalog; these tests only need
+// its hosting behavior, so the content stays a stub.
+vi.mock('../pages/CapabilitiesPage', () => ({ default: () => <div>能力市场面板</div> }));
 vi.mock('../session/sessionApi', () => ({
   listSessions: async () => {
     await state.historyStartup;
@@ -259,10 +262,10 @@ it('keeps one startup skeleton until the first home and visible history reads bo
 it('retires the projects rail entry into the session surface and mounts the tool panel', async () => {
   setup();
   const rail = await screen.findByRole('navigation', { name: '主导航' });
-  const entries = rail.querySelectorAll('.workspace-rail-primary > a');
+  const entries = rail.querySelectorAll('.workspace-rail-primary > a, .workspace-rail-primary > button');
   expect(
     Array.from(entries).map((entry) => entry.getAttribute('aria-label'))
-  ).toEqual(['主页', '资料', '能力', '自动化任务']);
+  ).toEqual(['主页', '资料', '能力市场', '自动化任务']);
   expect(within(rail).queryByRole('link', { name: '项目' })).toBeNull();
   expect(
     applicationForLocation({ pathname: '/projects', search: '?project=a&tab=memory' }).id
@@ -350,13 +353,13 @@ describe('unified application shell', () => {
     expect(shell?.querySelector('.sess-main .unified-surface-content')?.contains(home)).toBe(true);
   });
 
-  it('opens capability management directly from the rail', async () => {
+  it('opens the market tab of the dock panel from the rail without leaving the surface', async () => {
     const router = setup();
     const rail = screen.getByRole('navigation', { name: '主导航' });
     expect(
-      Array.from(rail.querySelectorAll('.workspace-rail-primary > a')).map((link) =>
-        link.getAttribute('aria-label')
-      )
+      Array.from(
+        rail.querySelectorAll('.workspace-rail-primary > a, .workspace-rail-primary > button')
+      ).map((link) => link.getAttribute('aria-label'))
     ).toEqual([
       '主页',
       ...workspaceNavEntries.filter(({ key }) => key !== 'home').map(({ title }) => title)
@@ -364,18 +367,18 @@ describe('unified application shell', () => {
     const home = within(rail).getByRole('link', { name: '主页' });
     expect(home.textContent).toBe('');
     expect(home.querySelector('[data-icon="home"]')?.hasAttribute('data-active')).toBe(true);
-    const capability = within(rail).getByRole('link', { name: '能力' });
+    const capability = within(rail).getByRole('button', { name: '能力市场' });
     fireEvent.click(capability);
-    await waitFor(() => expect(router.state.location.pathname).toBe('/market/plugins'));
-    expect(
-      capability.querySelector('[data-icon="capabilities"]')?.hasAttribute('data-active')
-    ).toBe(true);
+    // The market tab opens beside the current surface; the route stays put.
+    expect(await screen.findByText('能力市场面板')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '能力市场' }).getAttribute('aria-selected')).toBe('true');
+    expect(router.state.location.pathname).toBe('/');
     expect(
       within(rail)
         .getByRole('link', { name: '主页' })
         .querySelector('[data-icon="home"]')
         ?.hasAttribute('data-active')
-    ).toBe(false);
+    ).toBe(true);
     expect(screen.queryByRole('menu', { name: '能力分类' })).toBeNull();
     for (const name of ['记忆', '智能体中心', '系统设置', '授权'])
       expect(within(rail).queryByRole('link', { name })).toBeNull();
@@ -394,6 +397,10 @@ describe('unified application shell', () => {
 
   it('keeps the session sidebar beside the capability catalog and toggles it from the rail', async () => {
     const router = setup('/market/plugins?search=插件');
+    console.log(
+      'NOTICE_AT_SETUP:',
+      JSON.stringify(screen.queryAllByRole('alert').map((alert) => alert.textContent).join('|'))
+    );
     const rail = screen.getByRole('navigation', { name: '主导航' });
     const categories = screen.getByRole('navigation', { name: '能力分类' });
     const history = screen.getByRole('navigation', { name: '会话历史' });
@@ -419,13 +426,19 @@ describe('unified application shell', () => {
     expect(await screen.findByLabelText('首页草稿')).toBeTruthy();
     expect(within(rail).getByRole('button', { name: '展开会话侧栏' })).toBe(toggle);
     expect((screen.getByLabelText('商店草稿') as HTMLInputElement).value).toBe('正在编辑');
-    fireEvent.click(within(rail).getByRole('link', { name: '能力' }));
-    expect(await screen.findByLabelText('商店草稿')).toBeTruthy();
-    expect(router.state.location.search).toBe(location.search);
+    fireEvent.click(within(rail).getByRole('button', { name: '能力市场' }));
+    expect(await screen.findByText('能力市场面板')).toBeTruthy();
+    // The rail opens the panel's market tab in place; the retired market
+    // surface is no longer restored as a route.
+    expect(router.state.location.pathname).toBe('/');
     fireEvent.click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByRole('navigation', { name: '会话历史' })).toBe(history);
-    expect(screen.getByRole('navigation', { name: '能力分类' })).toBe(categories);
+    // The catalog column stays mounted behind the home surface, so its
+    // navigation is hidden from the accessibility tree until restored.
+    expect(
+      screen.getByRole('navigation', { name: '能力分类', hidden: true })
+    ).toBe(categories);
   });
 
   it('supports keyboard traversal and restores focus after Escape in the account menu', async () => {

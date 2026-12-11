@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useToolPanel } from '../workspace/ToolPanel';
+import { marketPanelRequest } from '../workspace/marketPanel';
 
 export function projectManagementRedirect(search: string): string | null {
   const params = new URLSearchParams(search);
@@ -31,10 +32,17 @@ export function ProjectSessionEntry({ children }: { children: ReactNode }) {
   // would re-run this effect on every panel state change (openProjects sets
   // state, so a value-dependent dependency loops forever).
   const openProjects = useToolPanel()?.openProjects;
+  const openMarket = useToolPanel()?.openMarket;
   const request = projectPanelRequest(location.search);
   useEffect(() => {
     if (openProjects && request) openProjects(request.projectId, request.tab);
   }, [openProjects, request?.projectId, request?.tab]);
+  // The retired /market surface lands here with ?market=<category> plus its
+  // original query; the dock panel's market tab takes over from there.
+  const marketRequest = marketPanelRequest(location.search);
+  useEffect(() => {
+    if (openMarket && marketRequest) openMarket(marketRequest.category, marketRequest.seed);
+  }, [openMarket, marketRequest?.category, marketRequest?.seed]);
   // Without the panel host (standalone windows) the legacy /projects redirect
   // still carries the project reference to the management page.
   const redirect = openProjects ? null : projectManagementRedirect(location.search);

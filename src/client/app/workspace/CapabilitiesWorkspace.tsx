@@ -1,9 +1,10 @@
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useId, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
 import { Badge } from '@keeco/components/basic';
 import { ContentLoadingIsolation } from '@keeco/components/basic/ContentLoadingBoundary';
+import { ViewTabs } from '@keeco/components/basic/ViewTabs';
 import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { capabilitySection, capabilitySections } from './capabilitySections';
@@ -37,11 +38,20 @@ export function CapabilitySidebarContent({ children }: { children: ReactNode }) 
   const slot = useContext(SidebarSlot);
   return slot ? createPortal(children, slot) : null;
 }
-export function CapabilitiesWorkspace({ children }: { children: ReactNode }) {
+export function CapabilitiesWorkspace({
+  children,
+  embedded = false
+}: {
+  children: ReactNode;
+  /** Dock-panel mode: category navigation becomes a horizontal tab row. */
+  embedded?: boolean;
+}) {
   const [heading, setHeading] = useState<HTMLDivElement | null>(null);
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const tabsId = useId();
   useInterfaceLanguage();
   const location = useLocation();
+  const navigate = useNavigate();
   const compact = useCompactViewport();
   const sidebar = useWorkspaceSidebar('capabilities');
   const sidebarCollapsed = !compact && sidebar?.open === false;
@@ -60,6 +70,41 @@ export function CapabilitiesWorkspace({ children }: { children: ReactNode }) {
       aria-hidden
     />
   );
+  if (embedded)
+    return (
+      <div className="capabilities-workspace" data-embedded>
+        <div className="capabilities-main">
+          <nav className="capabilities-panel-nav" aria-label={interfaceCopy('能力分类')}>
+            <ViewTabs
+              id={tabsId}
+              label={interfaceCopy('能力分类')}
+              value={selected?.key ?? 'plugins'}
+              onChange={(key) => navigate(`/market/${key}`)}
+              items={capabilitySections.map(({ key, label }) => ({
+                key,
+                label:
+                  key === 'plugins' ? (
+                    <>
+                      {interfaceCopy(label)}
+                      {updateBadge}
+                    </>
+                  ) : (
+                    interfaceCopy(label)
+                  )
+              }))}
+            />
+          </nav>
+          <div ref={setHeading} />
+          <div className="capabilities-content">
+            <ContentLoadingIsolation>
+              <HeadingSlot.Provider value={heading}>
+                <SidebarSlot.Provider value={slot}>{children}</SidebarSlot.Provider>
+              </HeadingSlot.Provider>
+            </ContentLoadingIsolation>
+          </div>
+        </div>
+      </div>
+    );
   return (
     <div className="capabilities-workspace" data-sidebar-collapsed={sidebarCollapsed || undefined}>
       {compact ? (

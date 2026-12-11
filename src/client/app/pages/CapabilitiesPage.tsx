@@ -10,6 +10,8 @@ import { ConfigProvider, ContentState } from '@keeco/components/basic';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { CapabilitiesWorkspace } from '../workspace/CapabilitiesWorkspace';
 import { capabilitySection } from '../workspace/capabilitySections';
+import { marketPanelHref } from '../workspace/marketPanel';
+import { useToolPanel } from '../workspace/ToolPanel';
 import { capabilityHref, capabilityMarketPath } from './capabilities/capabilityNavigation';
 import { PluginAuthorizationList } from './PluginAuthorizationList';
 import { PluginLibraryPage } from './PluginLibraryPage';
@@ -26,20 +28,34 @@ const CreatorCenterPage = lazy(() =>
 
 const overlayPresentation = { classNames: { root: 'capability-overlay keeco-sectioned-overlay' } };
 
-export default function CapabilitiesPage() {
+/** Dock-panel mode: the market renders inside a tool panel tab. */
+export default function CapabilitiesPage({ embedded = false }: { embedded?: boolean }) {
   return (
     <ConfigProvider modal={overlayPresentation} drawer={overlayPresentation}>
-      <CapabilityPageContent />
+      <CapabilityPageContent embedded={embedded} />
     </ConfigProvider>
   );
 }
 
-function CapabilityPageContent() {
+function CapabilityPageContent({ embedded = false }: { embedded?: boolean }) {
   useInterfaceLanguage();
   const { user, status } = useAuth();
   const location = useLocation();
   const [params] = useSearchParams();
+  const panel = useToolPanel();
   const owner = user?.kind === 'local-owner' ? user.ownerId : user?.accountId;
+  const management = location.pathname.startsWith('/settings/capabilities/');
+  // The market surface retired into the session window's dock panel: a legacy
+  // /market link hands its category and query to the panel, and hosts without
+  // the dock keep rendering the page themselves.
+  if (!embedded && !management && panel)
+    return (
+      <Navigate
+        replace
+        to={marketPanelHref(location.pathname, location.search)}
+        state={location.state}
+      />
+    );
   if (status !== 'authenticated' || !owner)
     return <ContentState layout="fill" title={copy('正在确认身份')} busy />;
 
@@ -57,16 +73,16 @@ function CapabilityPageContent() {
     if (!session || entityIdSchema.safeParse(session).success)
       return <Navigate replace to={`/session${session ? '/' + session : ''}?${query}`} />;
   }
-  const management = location.pathname.startsWith('/settings/capabilities/');
   const pluginPage =
     !management && (memoryMarketRoute(location, params) ?? officeMarketRoute(location, params));
-  if (pluginPage) return <CapabilitiesWorkspace>{pluginPage}</CapabilitiesWorkspace>;
+  if (pluginPage)
+    return <CapabilitiesWorkspace embedded={embedded}>{pluginPage}</CapabilitiesWorkspace>;
   const category = capabilitySection(capabilityMarketPath(location.pathname))?.key;
   if (category === 'creator') {
     // The creator center is a workspace of its own and has no management view.
     if (management) return <Navigate replace to="/market/creator" />;
     return (
-      <CapabilitiesWorkspace>
+      <CapabilitiesWorkspace embedded={embedded}>
         <Suspense fallback={<ContentState layout="fill" busy title={copy('正在读取目录')} />}>
           <CreatorCenterPage key={JSON.stringify([owner, user?.tenantId])} />
         </Suspense>
@@ -87,7 +103,7 @@ function CapabilityPageContent() {
         />
       );
     return (
-      <CapabilitiesWorkspace>
+      <CapabilitiesWorkspace embedded={embedded}>
         <HostFeatureBoundary feature="workflowCatalog">
           <Suspense fallback={<ContentState layout="fill" busy title={copy('正在读取工作流')} />}>
             <WorkflowLibraryPage key={JSON.stringify([owner, user?.tenantId])} />
@@ -118,5 +134,5 @@ function CapabilityPageContent() {
       management={management}
     />
   );
-  return management ? page : <CapabilitiesWorkspace>{page}</CapabilitiesWorkspace>;
+  return management ? page : <CapabilitiesWorkspace embedded={embedded}>{page}</CapabilitiesWorkspace>;
 }

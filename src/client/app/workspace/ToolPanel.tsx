@@ -11,13 +11,18 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useId,
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type ReactNode
 } from 'react';
+import { MemoryRouter, UNSAFE_LocationContext, useLocation, useNavigate } from 'react-router-dom';
 import { ProjectDetails } from '../session/ProjectViews';
+import CapabilitiesPage from '../pages/CapabilitiesPage';
+import { capabilitySection, capabilitySections } from './capabilitySections';
 import './ToolPanel.css';
 
 export type ToolPanelTabKind = 'projects' | 'market';
@@ -39,6 +44,13 @@ interface ToolPanelTabs {
   active: ToolPanelTabKind | null;
   projectId?: string;
   projectTab: string;
+  marketCategory: string;
+}
+
+const MARKET_CATEGORY_DEFAULT = 'plugins';
+
+function isMarketCategory(value: unknown): value is string {
+  return capabilitySections.some((item) => item.key === value);
 }
 
 function storedWidth() {
@@ -74,7 +86,8 @@ function storedOpen() {
 function storedTabs(): ToolPanelTabs {
   try {
     const raw = localStorage.getItem(TOOL_PANEL_TABS_KEY);
-    if (!raw) return { tabs: [], active: null, projectTab: 'sessions' };
+    if (!raw)
+      return { tabs: [], active: null, projectTab: 'sessions', marketCategory: MARKET_CATEGORY_DEFAULT };
     const parsed = JSON.parse(raw) as Partial<ToolPanelTabs>;
     const tabs = (Array.isArray(parsed.tabs) ? parsed.tabs : []).filter((tab): tab is ToolPanelTabKind => tab === 'projects' || tab === 'market');
     return {
@@ -86,10 +99,13 @@ function storedTabs(): ToolPanelTabs {
       projectTab:
         typeof parsed.projectTab === 'string' && parsed.projectTab
           ? parsed.projectTab
-          : 'sessions'
+          : 'sessions',
+      marketCategory: isMarketCategory(parsed.marketCategory)
+        ? parsed.marketCategory
+        : MARKET_CATEGORY_DEFAULT
     };
   } catch {
-    return { tabs: [], active: null, projectTab: 'sessions' };
+    return { tabs: [], active: null, projectTab: 'sessions', marketCategory: MARKET_CATEGORY_DEFAULT };
   }
 }
 
@@ -104,6 +120,8 @@ function persist(key: string, value: string) {
 export interface ToolPanelApi extends ToolPanelTabs {
   open: boolean;
   width: number;
+  /** Ephemeral market deep-link seed; empty unless a ?market= link opened the tab. */
+  marketSeed: string;
   setOpen: (open: boolean) => void;
   setWidth: (width: number) => void;
   /** Return to the viewport ratio and forget the stored drag override. */
@@ -111,8 +129,10 @@ export interface ToolPanelApi extends ToolPanelTabs {
   selectTab: (kind: ToolPanelTabKind) => void;
   closeTab: (kind: ToolPanelTabKind) => void;
   openProjects: (projectId?: string, tab?: string) => void;
-  openMarket: () => void;
+  /** The seed query carries a legacy market deep link's sub-state (view, plugin…). */
+  openMarket: (category?: string, seed?: string) => void;
   setProjectTab: (tab: string) => void;
+  setMarketCategory: (category: string) => void;
 }
 
 const ToolPanelContext = createContext<ToolPanelApi | undefined>(undefined);
@@ -152,6 +172,7 @@ export function ToolPanelProvider({ children }: { children: ReactNode }) {
   const openProjects = useCallback(
     (projectId?: string, tab?: string) => {
       setPanelTabs((current) => ({
+        ...current,
         tabs: current.tabs.includes('projects')
           ? current.tabs
           : [...current.tabs, 'projects'],
@@ -163,14 +184,28 @@ export function ToolPanelProvider({ children }: { children: ReactNode }) {
     },
     [setOpen]
   );
-  const openMarket = useCallback(() => {
-    setPanelTabs((current) => ({
-      ...current,
-      tabs: current.tabs.includes('market') ? current.tabs : [...current.tabs, 'market'],
-      active: 'market'
-    }));
-    setOpen(true);
-  }, [setOpen]);
+  const [marketSeed, setMarketSeed] = useState('');
+  const openMarket = useCallback(
+    (category?: string, seed?: string) => {
+      setPanelTabs((current) => ({
+        ...current,
+        tabs: current.tabs.includes('market') ? current.tabs : [...current.tabs, 'market'],
+        active: 'market',
+        marketCategory:
+          category && isMarketCategory(category) ? category : current.marketCategory
+      }));
+      setMarketSeed(seed ?? '');
+      setOpen(true);
+    },
+    [setOpen]
+  );
+  const setMarketCategory = useCallback((category: string) => {
+    setPanelTabs((current) =>
+      isMarketCategory(category) && category !== current.marketCategory
+        ? { ...current, marketCategory: category }
+        : current
+    );
+  }, []);
   const selectTab = useCallback((kind: ToolPanelTabKind) => {
     setPanelTabs((current) => ({ ...current, active: kind }));
   }, []);
@@ -195,6 +230,7 @@ export function ToolPanelProvider({ children }: { children: ReactNode }) {
       ...panelTabs,
       open,
       width,
+      marketSeed,
       setOpen,
       setWidth,
       resetWidth,
@@ -202,9 +238,10 @@ export function ToolPanelProvider({ children }: { children: ReactNode }) {
       closeTab,
       openProjects,
       openMarket,
-      setProjectTab
+      setProjectTab,
+      setMarketCategory
     }),
-    [panelTabs, open, width, setOpen, setWidth, resetWidth, selectTab, closeTab, openProjects, openMarket, setProjectTab]
+    [panelTabs, open, width, marketSeed, setOpen, setWidth, resetWidth, selectTab, closeTab, openProjects, openMarket, setProjectTab, setMarketCategory]
   );
   return <ToolPanelContext.Provider value={value}>{children}</ToolPanelContext.Provider>;
 }
@@ -220,6 +257,11 @@ function ToolPanelProjectDetails({
   onTabChange: (tab: string) => void;
 }) {
   const { user } = useAuth();
+  const closeProjects = useToolPanel()?.closeTab;
+  const onUnavailable = useMemo(
+    () => (closeProjects ? () => closeProjects('projects') : undefined),
+    [closeProjects]
+  );
   const contribution = useMeetingAgendaProject(projectId, authSubjectId(user));
   return (
     <ProjectDetails
@@ -228,8 +270,74 @@ function ToolPanelProjectDetails({
       tab={tab}
       onTabChange={onTabChange}
       contribution={contribution}
+      onUnavailable={onUnavailable}
     />
   );
+}
+
+/**
+ * The market catalog runs on its own private router: /market links inside the
+ * tab stay in the tab instead of steering the conversation route. The seed
+ * (from a ?market= deep link) is the only external remount trigger.
+ *
+ * React Router forbids a <Router> inside another <Router>; the guard reads
+ * only UNSAFE_LocationContext (useInRouterContext), so nulling that one
+ * context for this subtree composes the private router. Re-check on
+ * react-router upgrades (pinned 7.18.2).
+ */
+/** The router guard only tests context presence (`!= null`), not its value. */
+const OUTSIDE_ROUTER = null as unknown as ComponentProps<
+  typeof UNSAFE_LocationContext
+>['value'];
+
+function ToolPanelMarket({
+  category,
+  seed,
+  onCategoryChange
+}: {
+  category: string;
+  seed: string;
+  onCategoryChange: (category: string) => void;
+}) {
+  return (
+    <UNSAFE_LocationContext.Provider value={OUTSIDE_ROUTER}>
+      <MemoryRouter key={seed} initialEntries={[`/market/${category}${seed ? '?' + seed : ''}`]}>
+        <CapabilitiesPage embedded />
+        <MarketCategorySync category={category} onCategoryChange={onCategoryChange} />
+      </MemoryRouter>
+    </UNSAFE_LocationContext.Provider>
+  );
+}
+
+/** Keeps the panel's category state and the tab's private router in step. */
+function MarketCategorySync({
+  category,
+  onCategoryChange
+}: {
+  category: string;
+  onCategoryChange: (category: string) => void;
+}) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const current = capabilitySection(location.pathname)?.key;
+  const reported = useRef<string | undefined>(current);
+  const external = useRef<string | undefined>(current);
+  useEffect(() => {
+    if (current && current !== reported.current) {
+      reported.current = current;
+      onCategoryChange(current);
+    }
+  }, [current, onCategoryChange]);
+  // The category prop lags one render behind the tab's own navigation; only a
+  // category the panel itself never navigated to may steer the router, or the
+  // stale prop would navigate the tab back and forth forever.
+  useEffect(() => {
+    if (current && current !== category && category !== external.current) {
+      external.current = category;
+      navigate(`/market/${category}`, { replace: true });
+    }
+  }, [category, current, navigate]);
+  return null;
 }
 
 /**
@@ -276,13 +384,11 @@ export function ToolPanel() {
     />
   );
   const marketBody = (
-    <section data-placeholder aria-label={interfaceCopy('能力市场')}>
-      <ContentState
-        layout="fill"
-        title={interfaceCopy('能力市场')}
-        description={interfaceCopy('能力市场即将进入工具面板。')}
-      />
-    </section>
+    <ToolPanelMarket
+      category={panel.marketCategory}
+      seed={panel.marketSeed}
+      onCategoryChange={panel.setMarketCategory}
+    />
   );
   const body =
     shown === 'projects' ? projectBody : shown === 'market' ? marketBody : null;
