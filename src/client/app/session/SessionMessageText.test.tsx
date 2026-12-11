@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '../../shared/i18n';
 import SessionMessageText from './SessionMessageText';
+import { automationSignalSourceLabels } from '@keeco/contracts';
 
 afterEach(() => {
   cleanup();
@@ -37,6 +38,22 @@ function expectStreamingParity(
 }
 
 describe('session answer formatting', () => {
+  it('displays registered signal names only in scheduled prose and keeps link targets and code intact', () => {
+    const id = 'sessions.waiting@1';
+    const url = '/session/fixture?source=' + id;
+    const text = `来源为 **${id}**、sessions.waiting@11。[查看会话](${url})（\`items.due@1\`）。\n\n\`const source = "${id}"\``;
+    const view = render(<SessionMessageText text={text} attentionSources />);
+    expect(view.container.querySelector('strong')?.textContent).toBe(
+      automationSignalSourceLabels[id]
+    );
+    expect(view.container.textContent).toContain('sessions.waiting@11');
+    expect(view.container.textContent).toContain(automationSignalSourceLabels['items.due@1']);
+    expect(view.container.querySelector('code')?.textContent).toContain(id);
+    expect(screen.getByRole('link', { name: '查看会话' }).getAttribute('href')).toBe(url);
+    view.rerender(<SessionMessageText text={text} />);
+    expect(view.container.querySelector('strong')?.textContent).toBe(id);
+  });
+
   it('waits for a completed Mermaid fence and preserves access to its source', () => {
     const text = '```mermaid\nflowchart LR\nA-->B\n```';
     const view = render(<SessionMessageText text={text} streaming />);

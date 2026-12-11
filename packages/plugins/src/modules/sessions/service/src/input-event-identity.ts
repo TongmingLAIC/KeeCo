@@ -1,4 +1,29 @@
 import { answerContinuationOf, type SessionInputRecord } from './admission.js';
+import type { AppendEventInput } from './ports.js';
+import type { SessionQuestionRecord } from './delegation.js';
+
+export type QuestionSource = Pick<
+  SessionQuestionRecord,
+  'questionId' | 'askedByRun' | 'sourceInputSeq'
+>;
+
+export function questionFollowUpRefusal(
+  { questionId, askedByRun, sourceInputSeq }: QuestionSource,
+  reason: string,
+  message: string,
+  occurredAt: Date
+): AppendEventInput {
+  const eventId = `question:${questionId}:follow-up-refused`;
+  return {
+    eventId,
+    type: 'question.follow_up_refused',
+    source: { kind: 'question', id: questionId, eventId },
+    actor: { type: 'service', id: 'delegation' },
+    itemId: `question:${questionId}`,
+    payload: { questionId, askedByRun, sourceInputSeq, reason, message },
+    occurredAt
+  };
+}
 
 /** Updates retain the same semantic seat as input.accepted. In particular,
  * an internal question continuation must never become a second human turn. */

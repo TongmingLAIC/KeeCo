@@ -1,6 +1,6 @@
 import { useId, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { storedBuiltinPackageName } from '@keeco/contracts';
+import { localizedAssetTags, storedBuiltinPackageName } from '@keeco/contracts';
 import { AtSign, type LucideIcon } from 'lucide-react';
 import appweaveIcon from '@keeco/plugins/appweave/icon.svg';
 import dataIcon from '@keeco/plugins/data/icon.svg';
@@ -38,6 +38,7 @@ import {
   type PluginPackage
 } from '../pages/pluginLibraryPresentation';
 import { loadStandardPluginPackages } from '../pages/standardPluginPackages';
+import { isLegacyCreatorSelection } from '../plugins/catalog/authoringIdentity';
 import {
   agentMentionNavigationState,
   type AgentMentionNavigationState
@@ -48,6 +49,8 @@ import {
   type SessionPluginMention
 } from '../plugins/catalog/useSessionPlugins';
 import type { SessionComposerSurface } from '../session/SessionComposerAdapter';
+import { useInstalledSessionAgents } from '../session/useSessionSkills';
+import { useAgentCatalog } from '@keeco/plugins/agents/client/hooks/catalog';
 import { HomePanels } from './HomePanels';
 import './HomeWelcome.css';
 import { hostCapability } from '@keeco/shared/host/hostCapabilities';
@@ -58,6 +61,10 @@ const recommendedPlugins = [
   { packageKey: '@keeco/plugins/appweave', icon: appweaveIcon },
   { packageKey: linkeeMemConnection.serverName, icon: memoryIcon }
 ] as const;
+
+function isSessionAgent(entry: HomeRecentEntry) {
+  return entry.kind === 'agent' && !entry.entry && !entry.id.startsWith('external:');
+}
 
 function isMemoryWorkspace(entry: HomeRecentEntry) {
   return (
@@ -101,6 +108,11 @@ export function HomeWelcome({
   const hasRecentMemory = recent.some(isMemoryWorkspace);
   const memoryWorkspaceStatus = useLinkeeMemWorkspaceStatus();
   const executionCatalog = useSessionPluginCatalog(active && hasRecentSessionPlugins);
+  const hasRecentSessionAgents = recent.some(isSessionAgent);
+  const agentCatalog = useAgentCatalog(undefined, { enabled: active && hasRecentSessionAgents });
+  const installedAgents = useInstalledSessionAgents(
+    active && hasRecentSessionAgents && hostCapability('hostProcesses')
+  );
   const directory = useQuery({
     queryKey: ['plugin-installations', subjectId, user?.tenantId, 'home-packages'],
     queryFn: ({ signal }) => loadStandardPluginPackages(signal),
@@ -127,6 +139,7 @@ export function HomeWelcome({
     (status === 'loading' ||
       (hasRecentPlugins && directory.isLoading) ||
       (hasRecentSessionPlugins && executionCatalog.isLoading) ||
+      (hasRecentSessionAgents && (agentCatalog.isLoading || installedAgents.isLoading)) ||
       (hasRecentMemory && memoryWorkspaceStatus === 'loading'));
   function mentionsFor(packageKey: string, installationId?: string) {
     const options = pluginMentions?.options ?? [];
@@ -137,10 +150,33 @@ export function HomeWelcome({
     );
     return [...new Map(matches.map((option) => [option.id, option])).values()];
   }
+  // The stored name is a snapshot from the last use; the live catalog owns the display.
+  function liveAgent(entry: Extract<HomeRecentEntry, { kind: 'agent' }>) {
+    if (!isSessionAgent(entry)) return undefined;
+    if (entry.installationId) {
+      if (!installedAgents.isSuccess) return undefined;
+      const agent = installedAgents.data.find(
+        (item) => item.id === entry.id && item.installationId === entry.installationId
+      );
+      return agent ? { name: agent.name, description: agent.description, tags: [] } : null;
+    }
+    if (!agentCatalog.isSuccess) return undefined;
+    const agent = agentCatalog.data.find((item) => item.id === entry.id);
+    return agent
+      ? {
+          name: agent.name,
+          description: agent.description,
+          tags: localizedAssetTags(agent, language).map((tag) => tag.label)
+        }
+      : null;
+  }
   function recentShortcut(entry: HomeRecentEntry) {
     const key = homeRecentKey(entry);
     switch (entry.kind) {
       case 'agent': {
+        const live = liveAgent(entry);
+        if (live === null) return null;
+        const name = live?.name || entry.name;
         const href =
           entry.entry === 'workspace'
             ? '/workspace?' + new URLSearchParams({ installation: entry.id })
@@ -151,7 +187,7 @@ export function HomeWelcome({
           ? undefined
           : agentMentionNavigationState({
               id: entry.id,
-              name: entry.name,
+              name,
               ...(entry.installationId ? { installationId: entry.installationId } : {}),
               ...(entry.installationRevisionId
                 ? { installationRevisionId: entry.installationRevisionId }
@@ -160,10 +196,16 @@ export function HomeWelcome({
         return (
           <HomeCapabilityCard
             key={key}
-            name={entry.name}
+            name={name}
             href={href}
             state={state}
             glyph={spectrumIcons.agent}
+            description={live?.description || undefined}
+            meta={
+              live?.tags.length ? (
+                <GlobalTagList labels={live.tags} max={3} size="small" />
+              ) : undefined
+            }
           />
         );
       }
@@ -181,15 +223,16 @@ export function HomeWelcome({
             />
           );
         }
-        const packageKey = storedBuiltinPackageName(pkg?.packageKey ?? entry.packageKey);
+        const packageKey = storedBuiltinPackageName(entry.packageKey);
         const current = availablePlugins.find(
           ({ identity }) =>
-            identity.packageKey === packageKey &&
+            (identity.packageKey === packageKey ||
+              (pkg && packages.get(identity.packageKey) === pkg)) &&
             (!entry.installationId || identity.installationId === entry.installationId)
         );
-        if (!current) return null;
+        if (!current || isLegacyCreatorSelection(current.item.selection)) return null;
         const item = display(current.item);
-        const mentions = mentionsFor(packageKey, entry.installationId);
+        const mentions = mentionsFor(current.identity.packageKey, entry.installationId);
         const copy = pluginCardCopy(pkg, language);
         return (
           <HomeCapabilityCard

@@ -35,7 +35,7 @@ import {
  * a pinned bug page served from the project's own materialized workspace →
  * browser verification under fixed conditions (same URL, same predicate,
  * fresh observation) → the code fix through the session-domain project code
- * tools (project.files.edit per-path CAS) → the workspace's git diff as the
+ * tools (workspace.files.edit per-path CAS) → the workspace's git diff as the
  * change evidence → a same-conditions retest that now passes.
  *
  * "相同条件验证，差异与证据关联" is locked structurally: every check uses the
@@ -101,7 +101,7 @@ function changedLines(diffText: string, marker: '-' | '+'): string[] {
 }
 
 describePg('A22 development loop: bug page → project code fix → same-condition retest', () => {
-  it('chains browser verification, project.files.edit and the workspace git diff into one evidence record', async () => {
+  it('chains browser verification, workspace.files.edit and the workspace git diff into one evidence record', async () => {
     const config = await loadConfig('.local/test-database.yaml');
     if (!config.database) throw Error('Dedicated test database required');
     const schema = 'devloop_' + randomBytes(8).toString('hex');
@@ -320,7 +320,7 @@ describePg('A22 development loop: bug page → project code fix → same-conditi
         controlRetest: { pass: false },
         fix: {
           path: 'site/index.html',
-          via: 'project.files.edit',
+          via: 'workspace.files.edit',
           replacements: fixed.replacements,
           version: fixed.file.version
         },

@@ -1,6 +1,6 @@
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
-import { todoWallTime } from '@keeco/contracts';
+import { automationSignalSourceLabel, todoWallTime } from '@keeco/contracts';
 import { defaultScheduleTimezone } from './automationTimezones';
 import type {
   AutomationPermission,
@@ -257,8 +257,15 @@ export function formatFrequency(frequency: AutomationFrequency): string {
   return formatScheduleCondition(frequency, true);
 }
 
+export function changeSourceLabel(source?: string): string {
+  return interfaceCopy(automationSignalSourceLabel(source ?? ''));
+}
+
 export function formatScheduleCondition(frequency: AutomationFrequency, compact = false): string {
-  if (frequency.kind === 'change') return interfaceCopy('记忆变化时');
+  if (frequency.kind === 'change')
+    return frequency.source === 'memory.document@1'
+      ? interfaceCopy('记忆变化时')
+      : interfaceCopy('{{source}}有更新时', { source: changeSourceLabel(frequency.source) });
   const time = frequency.time || '09:00';
   if (frequency.kind === 'once') {
     let at = interfaceCopy('待设置');

@@ -2178,6 +2178,7 @@ async function composeExecutionWorkerWithPool(
   const service = agentRunHost.runs;
   // Same Session/Run owners as the API, independent of who holds the lease.
   const nativeSessionStore = pgSessionStore(pool);
+  const projectTools = createProjectToolsAccess(pool, documentHost.store);
   const nativeDelegationStore = new PgSessionDelegationStore(pool);
   const nativeSessionAdmission = new PgSessionAdmission(pool);
   const officeAttachmentOwner =
@@ -2472,7 +2473,8 @@ async function composeExecutionWorkerWithPool(
     ),
     // Phase 2 material tools share the API's document authority, so a
     // worker-dispatched run reads the same pinned versions.
-    projects: createProjectToolsAccess(pool, documentHost.store),
+    projects: projectTools,
+    readProjectMaterial: projectTools.readMaterial,
     management: new WorkManagement({
       pool,
       permissions: new CapabilityPermissions(pool, options.capabilityCatalog),
@@ -2493,7 +2495,7 @@ async function composeExecutionWorkerWithPool(
     ...(projectWorkspace
       ? {
           projectProcess: createProjectProcessToolsAccess(projectWorkspace),
-          projectGit: createProjectGitToolsAccess(projectWorkspace)
+          git: createProjectGitToolsAccess(projectWorkspace)
         }
       : {}),
     delegations: nativeDelegations,

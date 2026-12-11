@@ -40,7 +40,7 @@ const step = (
       }
     }
   }) as CallCorrelationRecord;
-const reads = { tools: ['project.files.read'] };
+const reads = { tools: ['workspace.files.read'] };
 
 describe('progress reminder', () => {
   it('stays quiet while the task is short', () => {

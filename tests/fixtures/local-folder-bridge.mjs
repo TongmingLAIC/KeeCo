@@ -34,7 +34,7 @@ export async function runFolderBridge({
 }) {
   const run = await store.getRun(mapping.runId);
   assert.ok(run?.binding);
-  const capability = 'project.files.write';
+  const capability = 'workspace.files.write';
   const bootstrap = new HarnessBootstrap({
     role: 'worker',
     ownerId: 'isolated-folder',
@@ -52,9 +52,9 @@ export async function runFolderBridge({
     const [tool] = defineNativeToolDefinitions({
       specs: native.toolSpecs().filter((spec) => spec.id === capability),
       runFor: createLedgerNativeRunResolver(sqliteEngine(db), store),
-      invoke: (id, input, current, signal, dispatch) => {
+      invoke: async (id, input, current, signal, dispatch) => {
         assert.ok(dispatch?.native);
-        onDispatch?.(dispatch.native);
+        await onDispatch?.(dispatch.native, current);
         return native.invokeTool(id, input, current, signal, dispatch);
       }
     });

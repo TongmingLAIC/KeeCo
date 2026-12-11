@@ -342,6 +342,7 @@ export async function runCodingAcceptance(
       )
     );
     const requirements = [
+      { domain: 'sessions', ids: ['sessions.files.read', 'sessions.files.write'] },
       {
         domain: 'projects',
         ids: ['projects.files.read', 'projects.files.write', 'projects.execute']
@@ -660,14 +661,14 @@ export async function runCodingAcceptance(
     check(
       'real file read, versioned edit and diff receipts',
       scenario.mutablePaths.every((path) =>
-        ['project.files.read', 'project.files.edit', 'project.git.diff'].every((name) =>
+        ['workspace.files.read', 'workspace.files.edit', 'git.diff'].every((name) =>
           correlations.some(
             (row) =>
               row.kind === 'tool' &&
               row.providerOrTool === name &&
               row.receipt?.outcome === 'succeeded' &&
               (row.intent?.arguments.path === path ||
-                (name === 'project.git.diff' && row.intent?.arguments.path === undefined))
+                (name === 'git.diff' && row.intent?.arguments.path === undefined))
           )
         )
       )
@@ -685,7 +686,7 @@ export async function runCodingAcceptance(
         `model inspected the complete final diff for ${path}`,
         Boolean(expectedPatch) &&
           correlations.some((row) => {
-            if (row.providerOrTool !== 'project.git.diff' || row.receipt?.outcome !== 'succeeded')
+            if (row.providerOrTool !== 'git.diff' || row.receipt?.outcome !== 'succeeded')
               return false;
             const value = (
               row.receipt.result as

@@ -4,6 +4,7 @@ import { History } from 'lucide-react';
 import { Button } from '@keeco/components/basic';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { KeeBadge, KeeDisclosure, KeeLoadFailure } from './KeeCard';
+import { KeeMarkdown } from './KeeMarkdown';
 import { ReminderFeedback } from './KeeReminder';
 import type { KeeActivityPage } from './workspace';
 
@@ -121,14 +122,26 @@ export function KeeActivity({
                     </Link>
                     {replies.length > 0 && (
                       <>
-                        <p className="kee-receipt-preview">{replies[0]!.text}</p>
-                        {reminder(replies[0]!) && (
-                          <ReminderFeedback item={replies[0]!} onSave={refresh} />
-                        )}
-                        <KeeDisclosure className="kee-receipt" expandLabel={copy('查看回执')}>
+                        <KeeMarkdown
+                          className="kee-receipt-preview"
+                          attentionSources={reminder(replies[0]!)}
+                        >
+                          {replies[0]!.text}
+                        </KeeMarkdown>
+                        <KeeDisclosure
+                          className="kee-receipt"
+                          expandLabel={copy('查看回执')}
+                          actions={
+                            reminder(replies[0]!) && (
+                              <ReminderFeedback item={replies[0]!} onSave={refresh} />
+                            )
+                          }
+                        >
                           {replies.map((item, index) => (
                             <div className="kee-receipt-content" key={item.id}>
-                              <p>{item.text}</p>
+                              <KeeMarkdown attentionSources={reminder(item)}>
+                                {item.text}
+                              </KeeMarkdown>
                               {index > 0 && reminder(item) && (
                                 <ReminderFeedback item={item} onSave={refresh} />
                               )}

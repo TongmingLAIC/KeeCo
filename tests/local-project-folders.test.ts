@@ -263,6 +263,31 @@ it('binds ordinary sessions to a shared directory without creating a project or 
   ).toBe(409);
 });
 
+it('can read a session-selected workspace while the Projects application is disabled', async () => {
+  const { sessionId } = (
+    await post('/api/v1/sessions', { title: 'Folder', commandKey: newEntityId() })
+  ).json();
+  const projects = await hostPluginBinding(runtime, 'projects');
+  try {
+    await setHostPluginEnabled(runtime, projects.installationId, false);
+    nextPath = directory;
+    const selected = await post('/api/v1/session-folders/choose', {});
+    expect(selected.statusCode, selected.body).toBe(200);
+    const bound = await post('/api/v1/sessions/' + sessionId + '/coding-folder', {
+      selectionToken: selected.json().selection.token
+    });
+    expect(bound.statusCode, bound.body).toBe(200);
+    const folder = bound.json().folder;
+    const workspace = runtime.runtime.context.workspaceFiles;
+    expect(await workspace.read(localOwner, folder.id, 'hello.txt')).toMatchObject({
+      text: 'after\n'
+    });
+    expect((await post('/api/v1/projects/local-folder/choose', {})).statusCode).toBe(409);
+  } finally {
+    await setHostPluginEnabled(runtime, projects.installationId, true);
+  }
+});
+
 it('reports a recoverable chooser timeout without allocating a project and permits retry', async () => {
   chooserFailure = Object.assign(new Error('host control timeout'), {
     code: 'host_control_timeout'

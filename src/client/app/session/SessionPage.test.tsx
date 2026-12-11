@@ -313,18 +313,18 @@ it('pauses a snapshot source jump when history fails and resumes after a success
 });
 
 it.each([
-  { tool: 'project.files.edit', entries: [' M src/index.ts'], tab: '项目变更', staged: false },
-  { tool: 'project.files.write', entries: ['M  src/index.ts'], tab: '项目变更', staged: true },
+  { tool: 'workspace.files.edit', entries: [' M src/index.ts'], tab: '项目变更', staged: false },
+  { tool: 'workspace.files.write', entries: ['M  src/index.ts'], tab: '项目变更', staged: true },
   {
-    tool: 'project.files.remove_node',
+    tool: 'workspace.files.remove_node',
     entries: [' D src/index.ts'],
     kind: 'file',
     tab: '项目变更',
     staged: false
   },
-  { tool: 'project.files.remove_node', entries: [], kind: 'directory', tab: null },
-  { tool: 'project.files.edit', entries: [], tab: 'index.ts' },
-  { tool: 'project.files.read', entries: [' M src/index.ts'], tab: 'index.ts' }
+  { tool: 'workspace.files.remove_node', entries: [], kind: 'directory', tab: null },
+  { tool: 'workspace.files.edit', entries: [], tab: 'index.ts' },
+  { tool: 'workspace.files.read', entries: [' M src/index.ts'], tab: 'index.ts' }
 ])(
   'opens the appropriate view from a $tool row with Git entries $entries',
   async ({ tool, entries, tab, staged, kind }) => {
@@ -348,7 +348,7 @@ it.each([
             isError: false,
             value: kind
               ? { path, kind }
-              : tool === 'project.files.read'
+              : tool === 'workspace.files.read'
                 ? { path, text: 'Recorded file contents from this run' }
                 : { file: { path } }
           }
@@ -368,7 +368,7 @@ it.each([
     });
     open();
     fireEvent.click(
-      screen.getByRole('button', { name: tool === 'project.files.read' ? path : 'index.ts' })
+      screen.getByRole('button', { name: tool === 'workspace.files.read' ? path : 'index.ts' })
     );
     if (!tab) {
       expect(screen.queryByRole('tab', { name: 'index.ts' })).toBeNull();
@@ -379,7 +379,7 @@ it.each([
     expect((await screen.findByRole('tab', { name: tab })).getAttribute('aria-selected')).toBe(
       'true'
     );
-    if (tool === 'project.files.read') {
+    if (tool === 'workspace.files.read') {
       expect(screen.queryByRole('tab', { name: '项目变更' })).toBeNull();
       expect(mocks.getProjectWorkspace).not.toHaveBeenCalled();
     } else {

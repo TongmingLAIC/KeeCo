@@ -58,7 +58,7 @@ const invocation = {
   approvalRevision: 1,
   facts: {
     task: 'Continue compiling this project',
-    tool: 'project.files.glob',
+    tool: 'workspace.files.glob',
     arguments: { pattern: '**/*Controller.java' }
   }
 };
@@ -284,7 +284,7 @@ it.each(['tool failures', 'identical retries', 'scheduler fault'] as const)(
 );
 
 it.each([
-  ['project.files.delete', 'idempotent', 'allow'],
+  ['workspace.files.remove', 'external-unknown', 'allow'],
   ['shell.run', 'external-unknown', 'ask']
 ] as const)(
   'uses the actual review for %s instead of its operation label',

@@ -6,6 +6,7 @@ import { ChevronRight, Clock3, History } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { PrimaryActionButton } from '@keeco/components/basic/Controls';
 import {
+  changeSourceLabel,
   formatFrequency,
   runStatusLabels,
   type AutomationRunRecord,
@@ -28,7 +29,9 @@ export function nextOccurrenceText(task: AutomationTask) {
   if (!task.enabled) return '—';
   if (task.frequency.kind === 'change') {
     if (task.observation?.status === 'unavailable') return interfaceCopy('来源不可用');
-    return interfaceCopy(task.observation?.status === 'waiting' ? '等待记忆变化' : '检查来源中');
+    return task.observation?.status === 'waiting'
+      ? interfaceCopy('等待{{source}}更新', { source: changeSourceLabel(task.frequency.source) })
+      : interfaceCopy('检查来源中');
   }
   if (task.nextDueAt) return occurrenceTime(task.nextDueAt);
   if (

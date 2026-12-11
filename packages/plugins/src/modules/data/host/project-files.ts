@@ -17,19 +17,41 @@ export class ProjectFileRevisionChanged extends Error {
 }
 
 export interface DataProjectFilesPort {
-  /** Owner-scoped session membership metadata only; does not read or authorize project files. */
+  /** Owner-scoped workspace membership metadata only. */
   hasProject?(actor: { tenantId: string; userId: string }, sessionId: string): Promise<boolean>;
   files: Pick<LocalCodeFiles, 'readBytes' | 'sourcePath' | 'list'>;
+  withWorkspaceRead?<T>(
+    actor: { tenantId: string; userId: string },
+    sessionId: string,
+    projectId: string | undefined,
+    task: () => Promise<T>
+  ): Promise<T>;
   withCachedExtraction?: OfficeHost['withCachedFileText'];
   target(
     actor: { tenantId: string; userId: string },
     sessionId: string
-  ): Promise<{ projectId: string }>;
+  ): Promise<{ projectId: string; revision?: number }>;
   extract(
     name: string,
     content: Uint8Array,
     signal?: AbortSignal
   ): Promise<AttachmentTextExtraction>;
+}
+
+export function sessionSourceFiles(
+  port: DataProjectFilesPort,
+  sessionId: string
+): DataProjectFilesPort['files'] {
+  const read = port.withWorkspaceRead;
+  if (!read) return port.files;
+  return {
+    readBytes: (actor, id, ...args) =>
+      read(actor, sessionId, id, () => port.files.readBytes(actor, id, ...args)),
+    sourcePath: (actor, id, fileId) =>
+      read(actor, sessionId, id, () => port.files.sourcePath(actor, id, fileId)),
+    list: (actor, id, ...args) =>
+      read(actor, sessionId, id, () => port.files.list(actor, id, ...args))
+  };
 }
 
 export function extractedFileText(path: string, digest: string, parsed: AttachmentTextExtraction) {
@@ -66,12 +88,19 @@ export function localDataProjectFiles(options: {
   signal: AbortSignal;
   authorize(path: string, operation?: 'read' | 'list'): Promise<void>;
 }) {
+  const files = sessionSourceFiles(options.port, options.sessionId);
   const target = () => options.port.target(options.actor, options.sessionId);
-  const readAtProject = async (path: string, resolvedProjectId?: string) => {
+  const assertTarget = async (expected: Awaited<ReturnType<typeof target>>) => {
+    const current = await target();
+    if (current.projectId !== expected.projectId || current.revision !== expected.revision)
+      throw new Error('data_project_changed');
+  };
+  const readAtProject = async (path: string, original?: Awaited<ReturnType<typeof target>>) => {
     options.signal.throwIfAborted();
     await options.authorize(path);
-    const projectId = resolvedProjectId ?? (await target()).projectId;
-    const file = await options.port.files.readBytes(options.actor, projectId, path);
+    const root = original ?? (await target());
+    const { projectId } = root;
+    const file = await files.readBytes(options.actor, projectId, path);
     const source: VersionRef = {
       resource: { kind: 'keeco', owner: 'project-file', entityId: file.fileId },
       revision: String(file.file.version),
@@ -89,30 +118,26 @@ export function localDataProjectFiles(options: {
       text = new TextDecoder('utf-8', { fatal: true }).decode(file.bytes);
     }
     await options.authorize(path);
-    if ((await target()).projectId !== projectId) throw new Error('data_project_changed');
+    await assertTarget(root);
     // Parsing may outlive a filesystem edit or folder rebind; verify the actual bytes again.
-    const current = await options.port.files.readBytes(
-      options.actor,
-      projectId,
-      path,
-      file.file.version
-    );
+    const current = await files.readBytes(options.actor, projectId, path, file.file.version);
     if (current.fileId !== file.fileId || current.file.digest !== file.file.digest)
       throw new Error('data_source_changed');
     // The final file read can outlive the original grant or session binding.
     await options.authorize(path);
-    if ((await target()).projectId !== projectId) throw new Error('data_project_changed');
+    await assertTarget(root);
     options.signal.throwIfAborted();
     return { name: path, text, source };
   };
   const read = (path: string) => readAtProject(path);
   const fromSource = async (source: VersionRef) => {
     const fileId = projectSourceId(source);
-    const { projectId } = await target();
-    const path = await options.port.files.sourcePath(options.actor, projectId, fileId);
+    const root = await target();
+    const { projectId } = root;
+    const path = await files.sourcePath(options.actor, projectId, fileId);
     // Resolve and consume the original project's path as one identity. A session
     // rebind must not redirect this source to the same path in a different project.
-    const current = await readAtProject(path, projectId);
+    const current = await readAtProject(path, root);
     if (
       current.source.resource.kind === 'keeco' &&
       current.source.resource.entityId === fileId &&
@@ -140,16 +165,17 @@ export function localDataProjectFiles(options: {
     async authorizeRead(inv, source) {
       validateScope(inv);
       const fileId = projectSourceId(source);
-      const { projectId } = await target();
-      const path = await options.port.files.sourcePath(options.actor, projectId, fileId);
+      const root = await target();
+      const { projectId } = root;
+      const path = await files.sourcePath(options.actor, projectId, fileId);
       await options.authorize(path);
       // Frozen representations retain old bytes, but never permission to a
       // missing/replaced file or a different project's identically named path.
-      const current = await options.port.files.readBytes(options.actor, projectId, path);
+      const current = await files.readBytes(options.actor, projectId, path);
       if (current.fileId !== fileId) throw new Error('data_source_changed');
       await options.authorize(path);
-      if ((await target()).projectId !== projectId) throw new Error('data_project_changed');
-      if ((await options.port.files.sourcePath(options.actor, projectId, fileId)) !== path)
+      await assertTarget(root);
+      if ((await files.sourcePath(options.actor, projectId, fileId)) !== path)
         throw new Error('data_source_changed');
       validateScope(inv);
     },
@@ -157,14 +183,15 @@ export function localDataProjectFiles(options: {
       validateScope(inv);
       const fileId = projectSourceId(source);
       if (source.extraction && options.port.withCachedExtraction) {
-        const { projectId } = await target();
-        const path = await options.port.files.sourcePath(options.actor, projectId, fileId);
+        const root = await target();
+        const { projectId } = root;
+        const path = await files.sourcePath(options.actor, projectId, fileId);
         if (/\.(pdf|docx|xlsx|pptx)$/i.test(path)) {
           await options.authorize(path);
           const matched = await options.port.withCachedExtraction(async (lookup) => {
             await options.authorize(path);
-            if ((await target()).projectId !== projectId) throw new Error('data_project_changed');
-            const current = await options.port.files.readBytes(options.actor, projectId, path);
+            await assertTarget(root);
+            const current = await files.readBytes(options.actor, projectId, path);
             if (
               current.fileId !== fileId ||
               String(current.file.version) !== source.revision ||
@@ -182,7 +209,7 @@ export function localDataProjectFiles(options: {
             )
               throw new Error('data_source_changed');
             await options.authorize(path);
-            if ((await target()).projectId !== projectId) throw new Error('data_project_changed');
+            await assertTarget(root);
             validateScope(inv);
             return true;
           });
@@ -202,8 +229,10 @@ export function localDataProjectFiles(options: {
   const visible = async (source: VersionRef) => {
     if (source.resource.kind !== 'keeco' || source.resource.owner !== 'project-file') return false;
     try {
-      const { projectId } = await target();
-      await options.port.files.sourcePath(options.actor, projectId, source.resource.entityId);
+      const root = await target();
+      const { projectId } = root;
+      await files.sourcePath(options.actor, projectId, source.resource.entityId);
+      await assertTarget(root);
       return true;
     } catch (error) {
       if (
@@ -224,10 +253,11 @@ export function localDataProjectFiles(options: {
     target,
     list: async (path: string) => {
       await options.authorize(path, 'list');
-      const { projectId } = await target();
-      const listing = await options.port.files.list(options.actor, projectId, path);
+      const root = await target();
+      const { projectId } = root;
+      const listing = await files.list(options.actor, projectId, path);
       await options.authorize(path, 'list');
-      if ((await target()).projectId !== projectId) throw new Error('data_project_changed');
+      await assertTarget(root);
       return listing;
     }
   };

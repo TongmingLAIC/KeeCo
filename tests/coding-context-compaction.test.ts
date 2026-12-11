@@ -40,7 +40,7 @@ async function fixture(strategy = 'auto', maxCharacters?: number) {
     const content = JSON.stringify(value);
     const source: RunToolEvidence = {
       callId: `ledger-${i}`,
-      tool: 'project.files.read',
+      tool: 'workspace.files.read',
       arguments: { content: args, encoding: 'stored-json' },
       result: { content, encoding: 'stored-json' }
     };
@@ -171,7 +171,7 @@ describe('automatic recoverable Coding context', () => {
     }
   );
 
-  it.each(['project.files.read', 'catalog.search'])(
+  it.each(['workspace.files.read', 'catalog.search'])(
     'budgets the first oversized %s result on the next model request, even with ample context',
     async (tool) => {
       const f = await fixture('auto', 1_000_000);
@@ -398,7 +398,7 @@ describe('automatic recoverable Coding context', () => {
     f.transcript.push({
       role: 'assistant',
       content: '',
-      toolCalls: [{ id: 'pending', name: 'project.files.read', arguments: '{}' }]
+      toolCalls: [{ id: 'pending', name: 'workspace.files.read', arguments: '{}' }]
     });
     expect((await f.composer.projectHistory(f.request)).compactedEntryCount).toBe(0);
   });
