@@ -244,7 +244,7 @@ it('keeps the home draft editable while history loads independently', async () =
   expect(screen.getByRole('link', { name: '已有会话' })).toBeTruthy();
 });
 
-it('opens project management as its own retained surface', async () => {
+it('retires the projects rail entry into the session surface and mounts the tool panel', async () => {
   setup();
   const rail = await screen.findByRole('navigation', { name: '主导航' });
   const entries = rail.querySelectorAll('.workspace-rail-primary > a');
@@ -252,15 +252,20 @@ it('opens project management as its own retained surface', async () => {
     Array.from(entries)
       .slice(0, 5)
       .map((entry) => entry.getAttribute('aria-label'))
-  ).toEqual(['主页', 'KeeBot', '项目', '文件', '知识']);
-  fireEvent.click(within(rail).getByRole('link', { name: '项目' }));
-  await screen.findByLabelText('项目草稿');
+  ).toEqual(['主页', 'KeeBot', '文件', '知识']);
+  fireEvent.click(within(rail).getByRole('link', { name: '文件' }));
+  await screen.findByLabelText('文件草稿');
   expect(
     applicationForLocation({ pathname: '/projects', search: '?project=a&tab=memory' }).id
-  ).toBe('projects');
-  expect(within(rail).getByRole('link', { name: '项目' }).getAttribute('aria-current')).toBe(
-    'page'
-  );
+  ).toBe('session');
+  // The dock tool panel starts collapsed; the conversation surface stays mounted.
+  const strip = screen.getByRole('button', { name: '展开工具面板' });
+  expect(strip.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(strip);
+  const panel = screen.getByRole('complementary', { name: '工具面板' });
+  expect(panel.getAttribute('data-open')).toBe('true');
+  expect(screen.getByRole('button', { name: '收起工具面板' })).toBeTruthy();
+  expect(screen.getByLabelText('首页内容')).toBeTruthy();
 });
 
 it('opens KeeBot from the rail and retains its selected view across session navigation', async () => {

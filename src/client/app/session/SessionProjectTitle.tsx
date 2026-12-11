@@ -6,6 +6,7 @@ import type { ProjectView } from '@keeco/contracts';
 import { ProjectMark } from './ProjectAppearance';
 import { ProjectFolderSummary } from './ProjectFolderSummary';
 import { getProject, projectManagementHref } from '@keeco/plugins/projects/client/projectApi';
+import { useToolPanel } from '../workspace/ToolPanel';
 
 export function SessionConversationTitle({
   projectId,
@@ -41,6 +42,7 @@ function SessionProjectTitle({
   showFolders: boolean;
 }) {
   useInterfaceLanguage();
+  const panel = useToolPanel();
   const [project, setProject] = useState<ProjectView>();
   const [revision, setRevision] = useState(0);
   const name = project?.name ?? interfaceCopy('项目');
@@ -62,12 +64,21 @@ function SessionProjectTitle({
     };
   }, [projectId, revision]);
   return (
-    <>
-      <Link className="sess-project-title" to={projectManagementHref(projectId)} title={name}>
-        <ProjectMark appearance={project?.appearance} size={16} />
-        <span>{name}</span>
-      </Link>
-      {showFolders && project && <ProjectFolderSummary project={project} compact />}
-    </>
+    <Link
+      className="sess-project-title"
+      to={projectManagementHref(projectId)}
+      title={name}
+      onClick={(event) => {
+        // The unified workspace opens the dock panel in place; other hosts
+        // keep the projects window deep link in the href.
+        if (!panel) return;
+        event.preventDefault();
+        panel.openProjects(projectId);
+      }}
+    >
+      <ProjectMark appearance={project?.appearance} size={16} />
+      <span>{name}</span>
+    </Link>
+    {showFolders && project && <ProjectFolderSummary project={project} compact />}
   );
 }
