@@ -264,18 +264,6 @@ export async function composeSessionPlugins(d: AgentRuntimeScope) {
       })
       .catch((error: unknown) => app.log.warn({ err: error }, 'System plugin restore failed'));
   void memoryServer?.resumeHosted();
-  async function composeLocalPluginsLazy(
-    principal: Parameters<typeof resolveSessionPluginComposition>[2],
-    selections: readonly SessionPluginSelection[]
-  ) {
-    return composeLocalPlugins(principal, selections);
-  }
-  Object.defineProperty(d, 'composeLocalPluginsLazy', {
-    value: composeLocalPluginsLazy,
-    enumerable: true,
-    configurable: true,
-    writable: true
-  });
   const composeLocalPlugins = async (
     principal: Parameters<typeof resolveSessionPluginComposition>[2],
     selections: readonly SessionPluginSelection[],
@@ -480,7 +468,6 @@ export async function composeSessionPlugins(d: AgentRuntimeScope) {
     sessionSkills,
     localDelegates,
     localCatalog,
-    composeLocalPluginsLazy,
     composeLocalPlugins,
     get bridge() {
       return bridge;

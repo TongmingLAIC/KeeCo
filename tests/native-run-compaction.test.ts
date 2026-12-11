@@ -116,7 +116,7 @@ async function fixture(
             {
               type: 'tool-call',
               id: callId,
-              name: options.toolNames?.[step] ?? 'project.files.read',
+              name: options.toolNames?.[step] ?? 'workspace.files.read',
               arguments: '{"path":"source.ts"}'
             }
           ]
@@ -128,7 +128,7 @@ async function fixture(
       turn: 1,
       step,
       callId,
-      name: options.toolNames?.[step] ?? 'project.files.read',
+      name: options.toolNames?.[step] ?? 'workspace.files.read',
       arguments: '{"path":"source.ts"}'
     });
     session.append(
@@ -231,7 +231,7 @@ describe('native run compaction', () => {
       if (!message) return null;
       return {
         callId: `tool:${id}`,
-        tool: 'project.files.read',
+        tool: 'workspace.files.read',
         arguments: { content: '{"path":"source.ts"}', encoding: 'stored-json' as const },
         result: { content: (message.content[0] as { text: string }).text, encoding: 'stored-json' }
       };
@@ -249,7 +249,7 @@ describe('native run compaction', () => {
         if (mode === 'missing') return null;
         const value = (await actual(run, id))!;
         return mode === 'wrong-tool'
-          ? { ...value, tool: 'project.files.edit' }
+          ? { ...value, tool: 'workspace.files.edit' }
           : { ...value, result: { content: '{}', encoding: 'stored-json' as const } };
       });
       expect(
@@ -356,7 +356,7 @@ describe('native run compaction', () => {
                 message.toolCallId,
                 {
                   callId: `tool:${message.toolCallId}`,
-                  tool: 'project.files.read',
+                  tool: 'workspace.files.read',
                   arguments: { content: '{"path":"source.ts"}', encoding: 'stored-json' as const },
                   result: {
                     content: (message.content[0] as { text: string }).text,
@@ -580,7 +580,7 @@ describe('native run compaction', () => {
     async (part) => {
       const page = {
         callId: 'tool:original',
-        tool: 'project.files.read',
+        tool: 'workspace.files.read',
         part,
         ...(part === 'failure' ? { outcome: 'failed' } : {}),
         contentDigest: historyContentDigest('original source'),
@@ -674,7 +674,7 @@ describe('native run compaction', () => {
       ...f.runs,
       readNativeToolFailure: vi.fn(async () => ({
         callId: 'tool:call-1',
-        tool: 'project.files.read',
+        tool: 'workspace.files.read',
         arguments: null,
         result: { content: text, encoding: 'text' as const }
       }))
@@ -700,7 +700,7 @@ describe('native run compaction', () => {
     const before = structuredClone(f.session.workingEvents());
     const failure: RunToolEvidence = {
       callId: 'tool:call-1',
-      tool: 'project.files.read',
+      tool: 'workspace.files.read',
       arguments: { content: '{"path":"source.ts"}', encoding: 'stored-json' },
       result: { content: text, encoding: 'text' }
     };
@@ -776,7 +776,7 @@ describe('native run compaction', () => {
       const before = structuredClone(f.session.workingEvents());
       const failure: RunToolEvidence = {
         callId: 'tool:call-1',
-        tool: 'project.files.read',
+        tool: 'workspace.files.read',
         arguments: null,
         result: { content: mode === 'mismatch' ? 'different' : text, encoding: 'text' }
       };

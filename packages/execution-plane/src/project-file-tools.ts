@@ -8,7 +8,7 @@ import type {
   ProjectApplicationPermission
 } from '@keeco/plugins/projects';
 import type { NativeToolDispatchReference, ProjectFileView } from '@keeco/contracts';
-import type { ProjectFileToolsPort, ProjectFileCall } from '@keeco/plugins/project-files';
+import type { ProjectFileToolsPort, ProjectFileCall } from '@keeco/plugins/workspace-files';
 import {
   listProjectFilePaths,
   ProjectError,
@@ -18,14 +18,11 @@ import {
 
 type FileActor = ProjectFileCall['actor'];
 
-/**
- * The workspace lives inside the project, not beside it: session → owned
- * project → file tree, resolved per call. Shared-session participants keep
- * their own identities and resolve nothing here.
- */
+/** Resolve the session owner's selected folder or project for each operation. */
 export interface ProjectFileToolStorage {
   files: Omit<ProjectFileStore, 'exportTree' | 'importTree'>;
   target(actor: FileActor, sessionId: string): Promise<SessionProjectFileTarget>;
+  sessionFolder?(actor: FileActor, sessionId: string): Promise<{ id: string } | null>;
   /** Resolve the active project inside the dispatch owner's commit boundary. */
   writeBound?(
     input: Parameters<ProjectFileToolsPort['write']>[0] & { native: NativeToolDispatchReference },
@@ -69,10 +66,10 @@ export function createProjectFileToolsAccess(
       throw error;
     }
   }
-  const access: ProjectFileToolsPort = {
+  const operations = (resolve: typeof target): ProjectFileToolsPort => ({
     async list(input) {
       input.signal?.throwIfAborted();
-      const { projectId } = await target(input.actor, input.sessionId, input.signal);
+      const { projectId } = await resolve(input.actor, input.sessionId, input.signal);
       const result = await call(() => files.list(input.actor, projectId, input.prefix));
       return {
         projectId,
@@ -82,7 +79,7 @@ export function createProjectFileToolsAccess(
     },
     async read(input) {
       input.signal?.throwIfAborted();
-      const { projectId } = await target(input.actor, input.sessionId, input.signal);
+      const { projectId } = await resolve(input.actor, input.sessionId, input.signal);
       return call(() =>
         files.read(
           input.actor,
@@ -96,7 +93,7 @@ export function createProjectFileToolsAccess(
     },
     async glob(input) {
       input.signal?.throwIfAborted();
-      const { projectId } = await target(input.actor, input.sessionId, input.signal);
+      const { projectId } = await resolve(input.actor, input.sessionId, input.signal);
       const { pattern, limit } = input;
       const result = await call(() =>
         listProjectFilePaths(files, input.actor, projectId, input.signal, { pattern, limit })
@@ -105,7 +102,7 @@ export function createProjectFileToolsAccess(
     },
     async search(input) {
       input.signal?.throwIfAborted();
-      const { projectId } = await target(input.actor, input.sessionId, input.signal);
+      const { projectId } = await resolve(input.actor, input.sessionId, input.signal);
       const result = await call(() =>
         files.search(input.actor, projectId, {
           query: input.query,
@@ -116,13 +113,13 @@ export function createProjectFileToolsAccess(
       return {
         projectId,
         ...result,
-        note: '结果按文件分组、按行定位；编辑前用 project.files.read 核对原文与版本。'
+        note: '结果按文件分组、按行定位；编辑前用 workspace.files.read 核对原文与版本。'
       };
     },
     async write(input) {
       const resolveProject = async () => {
         input.signal?.throwIfAborted();
-        const { projectId, lifecycle } = await target(input.actor, input.sessionId, input.signal);
+        const { projectId, lifecycle } = await resolve(input.actor, input.sessionId, input.signal);
         if (lifecycle !== 'active')
           throw new Error('project_archived: 项目已归档，恢复后才能修改文件。');
         return projectId;
@@ -145,7 +142,7 @@ export function createProjectFileToolsAccess(
     },
     async edit(input) {
       input.signal?.throwIfAborted();
-      const { projectId, lifecycle } = await target(input.actor, input.sessionId, input.signal);
+      const { projectId, lifecycle } = await resolve(input.actor, input.sessionId, input.signal);
       if (lifecycle !== 'active')
         throw new Error('project_archived: 项目已归档，恢复后才能修改文件。');
       return call(() =>
@@ -160,7 +157,7 @@ export function createProjectFileToolsAccess(
     },
     async remove(input) {
       input.signal?.throwIfAborted();
-      const { projectId } = await target(input.actor, input.sessionId, input.signal);
+      const { projectId } = await resolve(input.actor, input.sessionId, input.signal);
       return call(() =>
         files.remove(input.actor, projectId, {
           path: input.path,
@@ -170,19 +167,19 @@ export function createProjectFileToolsAccess(
     },
     async observe(input) {
       input.signal?.throwIfAborted();
-      const { projectId } = await target(input.actor, input.sessionId, input.signal);
+      const { projectId } = await resolve(input.actor, input.sessionId, input.signal);
       return call(() => files.observeNode(input.actor, projectId, input.path));
     },
     async mkdir(input) {
       input.signal?.throwIfAborted();
-      const { projectId, lifecycle } = await target(input.actor, input.sessionId, input.signal);
+      const { projectId, lifecycle } = await resolve(input.actor, input.sessionId, input.signal);
       if (lifecycle !== 'active')
         throw new Error('project_archived: 项目已归档，恢复后才能修改文件。');
       return call(() => files.createDirectory(input.actor, projectId, { path: input.path }));
     },
     async move(input) {
       input.signal?.throwIfAborted();
-      const { projectId, lifecycle } = await target(input.actor, input.sessionId, input.signal);
+      const { projectId, lifecycle } = await resolve(input.actor, input.sessionId, input.signal);
       if (lifecycle !== 'active')
         throw new Error('project_archived: 项目已归档，恢复后才能修改文件。');
       return call(() =>
@@ -195,7 +192,7 @@ export function createProjectFileToolsAccess(
     },
     async copy(input) {
       input.signal?.throwIfAborted();
-      const { projectId, lifecycle } = await target(input.actor, input.sessionId, input.signal);
+      const { projectId, lifecycle } = await resolve(input.actor, input.sessionId, input.signal);
       if (lifecycle !== 'active')
         throw new Error('project_archived: 项目已归档，恢复后才能修改文件。');
       return call(() =>
@@ -208,7 +205,7 @@ export function createProjectFileToolsAccess(
     },
     async remove_node(input) {
       input.signal?.throwIfAborted();
-      const { projectId, lifecycle } = await target(input.actor, input.sessionId, input.signal);
+      const { projectId, lifecycle } = await resolve(input.actor, input.sessionId, input.signal);
       if (lifecycle !== 'active')
         throw new Error('project_archived: 项目已归档，恢复后才能修改文件。');
       return call(() =>
@@ -218,27 +215,37 @@ export function createProjectFileToolsAccess(
         })
       );
     }
-  };
+  });
+  const access = operations(target);
   if (!application) return access;
+  const folderAccess = operations(async (actor, sessionId, signal) => {
+    const root = await storage.sessionFolder?.(actor, sessionId);
+    signal?.throwIfAborted();
+    if (!root) throw new Error('workspace_folder_changed');
+    return { projectId: root.id, lifecycle: 'active' as const };
+  });
   const protect =
-    <I extends { actor: FileActor }, T>(
+    <I extends ProjectFileCall, T>(
       permission: ProjectApplicationPermission,
-      work: (input: I) => Promise<T>
+      work: (input: I) => Promise<T>,
+      folder: (input: I) => Promise<T>
     ) =>
-    (input: I) =>
-      application.withPermissions(input.actor, [permission], () => work(input));
+    async (input: I) => {
+      if (await storage.sessionFolder?.(input.actor, input.sessionId)) return folder(input);
+      return application.withPermissions(input.actor, [permission], () => work(input));
+    };
   return {
-    list: protect('projects.files.read', access.list),
-    read: protect('projects.files.read', access.read),
-    glob: protect('projects.files.read', access.glob),
-    search: protect('projects.files.read', access.search),
-    observe: protect('projects.files.read', access.observe),
-    write: protect('projects.files.write', access.write),
-    edit: protect('projects.files.write', access.edit),
-    remove: protect('projects.files.write', access.remove),
-    mkdir: protect('projects.files.write', access.mkdir),
-    move: protect('projects.files.write', access.move),
-    copy: protect('projects.files.write', access.copy),
-    remove_node: protect('projects.files.write', access.remove_node)
+    list: protect('projects.files.read', access.list, folderAccess.list),
+    read: protect('projects.files.read', access.read, folderAccess.read),
+    glob: protect('projects.files.read', access.glob, folderAccess.glob),
+    search: protect('projects.files.read', access.search, folderAccess.search),
+    observe: protect('projects.files.read', access.observe, folderAccess.observe),
+    write: protect('projects.files.write', access.write, folderAccess.write),
+    edit: protect('projects.files.write', access.edit, folderAccess.edit),
+    remove: protect('projects.files.write', access.remove, folderAccess.remove),
+    mkdir: protect('projects.files.write', access.mkdir, folderAccess.mkdir),
+    move: protect('projects.files.write', access.move, folderAccess.move),
+    copy: protect('projects.files.write', access.copy, folderAccess.copy),
+    remove_node: protect('projects.files.write', access.remove_node, folderAccess.remove_node)
   };
 }

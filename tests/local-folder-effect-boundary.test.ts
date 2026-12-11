@@ -51,8 +51,15 @@ async function localStore() {
     }
   };
   const folders = {
-    withApplicationPermission: (_actor: unknown, _permission: string, work: () => unknown) =>
-      work(),
+    withFolderPermission: (
+      _actor: unknown,
+      id: string,
+      _permission: string,
+      work: () => unknown
+    ) => {
+      expect(id).toBe('project');
+      return work();
+    },
     access: async () => ({ path: root, validate: async () => {} })
   };
   const files = new LocalCodeFiles(db as never, folders as never);
@@ -239,13 +246,13 @@ it('never leaves a begun local write without a receipt: a reported failure is ke
     runId,
     callId: 'tool:write',
     attemptId: 'tool:write',
-    providerOrTool: 'project.files.write',
+    providerOrTool: 'workspace.files.write',
     kind: 'tool' as const,
     intent: {
       arguments: { path: 'a.txt' },
       schemaDigest: `sha256:${'b'.repeat(64)}`,
       sideEffect: 'external-unknown' as const,
-      executionPin: { capability: 'project.files.write' }
+      executionPin: { capability: 'workspace.files.write' }
     },
     writerFence: ownership.writerFence
   };

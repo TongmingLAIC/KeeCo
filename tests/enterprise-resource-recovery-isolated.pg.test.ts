@@ -50,7 +50,7 @@ it('withdraws the enterprise membership from a bound Run across restart while th
     await w.pool.query(
       `INSERT INTO capability_enterprise_policies
          (tenant_id,capability,allow_use,allow_delegation,allow_persistent,require_confirmation,updated_by)
-       VALUES($1,'project.files.write',true,true,false,true,$2),($1,'memory.write',true,true,false,true,$2)`,
+       VALUES($1,'workspace.files.write',true,true,false,true,$2),($1,'memory.write',true,true,false,true,$2)`,
       [member.tenantId, member.userId]
     );
     const projects = pgProjects(w.pool);
@@ -65,16 +65,16 @@ it('withdraws the enterprise membership from a bound Run across restart while th
       commandKey: 'own'
     });
     const org = await bindResourceRun(w, member, account, orgProject.id, [
-      'project.files.write',
+      'workspace.files.write',
       'memory.write'
     ]);
     const own = await bindResourceRun(w, personal, account, ownProject.id, [
-      'project.files.write',
+      'workspace.files.write',
       'memory.write'
     ]);
     const write = (resource: typeof org, expectedVersion: number, content: string) =>
       resource.dispatch(
-        'project.files.write',
+        'workspace.files.write',
         { path: 'report.txt', expectedVersion, content },
         true
       );
@@ -304,7 +304,7 @@ it('keeps removed team Runs revoked after the same member rejoins, including Run
       description: '',
       commandKey: 'team'
     });
-    const bind = () => bindResourceRun(w, member, proof, project.id, ['project.files.write']);
+    const bind = () => bindResourceRun(w, member, proof, project.id, ['workspace.files.write']);
     const sealed = await bind();
     const historical = await bind();
     await w.pool.query("UPDATE agent_runs SET input=input-'enterpriseMembership' WHERE id=$1", [

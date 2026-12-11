@@ -95,7 +95,7 @@ const currentProtocolSequence = (): ProtocolSequence =>
       ? [{ name: 'data.methods.search', args: {} }]
       : ingestOnlyArgs
         ? [
-            ...(ingestOnlyArgs.projectPath ? [{ name: 'project.files.list', args: {} }] : []),
+            ...(ingestOnlyArgs.projectPath ? [{ name: 'workspace.files.list', args: {} }] : []),
             { name: 'data.ingest', args: ingestOnlyArgs },
             ...(ingestOnlyArgs.projectPath
               ? [{ name: 'data.query', args: { question: '首开的PPT主要内容有哪些？' } }]
@@ -1049,8 +1049,8 @@ it('does not discover uploaded files from another chat merely by guessing their 
     const result = parseProtocolResult(lastTool);
     expect(result.status).toBe('needs_input');
     expect(result.files).toBeUndefined();
-    expect(result.message).toContain('没有可用的关联项目');
-    expect(result.message).not.toContain('请先调用 project.files.list');
+    expect(result.message).toContain('没有可用的工作区');
+    expect(result.message).not.toContain('请先调用 workspace.files.list');
   } finally {
     ingestOnlyArgs = null;
   }
@@ -1084,7 +1084,7 @@ it('ingests a real project PPTX without attachments and includes project context
     expect(run.status, JSON.stringify({ failure: run.failure, receipts })).toBe('succeeded');
     const messages = lastProtocolRequest()!.messages as ProtocolMessage[];
     expect(JSON.stringify(messages)).toContain('keeco.project-context.v1');
-    expect(JSON.stringify(messages)).toContain('project.files.list');
+    expect(JSON.stringify(messages)).toContain('workspace.files.list');
     const toolMessages = messages.filter((m) => m.role === 'tool');
     expect(
       toolMessages.filter((m) => typeof m.content === 'string' && m.content.startsWith('Error:'))
@@ -1177,6 +1177,91 @@ it('consumes the declared project source page through the native Session and ori
     statusOnly = prior;
   }
 }, 90000);
+
+it('binds Data ingestion and its declared reads to the selected session folder', async () => {
+  const path = 'chosen-workspace.txt';
+  const missing = 'only-in-linked-project.txt';
+  const project = projectFolder;
+  const selected = await realpath(await mkdtemp(join(tmpdir(), 'keeco-data-chosen-')));
+  await writeFile(join(selected, path), 'Selected session content.');
+  await writeFile(join(project, path), 'Linked project content.');
+  await writeFile(join(project, missing), 'Project fallback must stay private.');
+  const pick = await chooseProjectFolder();
+  const created = await post('/api/v1/projects/local-folder/create', {
+    name: 'Workspace precedence',
+    commandKey: 'workspace-data-precedence',
+    selectionToken: pick.token
+  });
+  expect(created.statusCode, created.body).toBe(200);
+  const session = await runtime.runtime.context.personalLocalSessions.store.createSession({
+    sessionId: newEntityId(),
+    tenantId,
+    workspaceId: 'default',
+    ownerType: 'human',
+    ownerId: userId,
+    title: 'Selected Data folder',
+    now: new Date(),
+    management: { commandKey: 'workspace-data-session', projectId: created.json().project.id }
+  });
+  const prior = statusOnly;
+  try {
+    projectFolder = selected;
+    const choice = await post('/api/v1/session-folders/choose', {});
+    expect(choice.statusCode, choice.body).toBe(200);
+    const bound = await post('/api/v1/sessions/' + session.id + '/coding-folder', {
+      selectionToken: choice.json().selection.token
+    });
+    expect(bound.statusCode, bound.body).toBe(200);
+    projectFolder = project;
+    await setHostPluginEnabled(runtime, projectsItemId, false);
+    statusOnly = true;
+    projectReadSequence = [
+      { name: 'data.ingest', args: { projectPath: path } },
+      { name: 'data.sources', args: { limit: 1 } },
+      { name: 'data.ingest', args: { projectPath: missing } }
+    ];
+    const run = await turn(true, session.id, 90000);
+    const receipts = await runtime.runs!.store.listNativeToolResults!(run.id);
+    expect(run.status, JSON.stringify(run.failure)).toBe('succeeded');
+    const ready = receipts.filter((row) => row.tool === 'data.ingest');
+    expect(
+      ready.map((row) => row.arguments.projectPath),
+      JSON.stringify(protocolErrors())
+    ).toEqual([path]);
+    const declarations = await runtime.runtime.context.sqliteDatabase.query(
+      'SELECT record_json FROM capability_call_declarations WHERE run_id=? AND call_id IN (?,?)',
+      [run.id, ready[0]!.callId, receipts.find((row) => row.tool === 'data.sources')!.callId]
+    );
+    expect(declarations.rows).toHaveLength(2);
+    for (const row of declarations.rows)
+      expect(JSON.parse(String(row.record_json)).dependencies).toEqual([
+        expect.objectContaining({
+          capability: 'workspace.files.read',
+          scope: expect.objectContaining({
+            workspace: { rootId: bound.json().folder.id, revision: 1 }
+          })
+        })
+      ]);
+    const sources = await originalToolResult(run.id, 'data.sources');
+    expect(sources.items).toEqual([expect.objectContaining({ name: path })]);
+    const content = await runtime.runtime.context.sqliteDatabase.query(
+      'SELECT text FROM data_generation_content WHERE generation_id=?',
+      [(ready[0]!.value as { files: { generationId: string }[] }).files[0]!.generationId]
+    );
+    expect(content.rows[0]?.text).toBe('Selected session content.');
+    const last = (lastProtocolRequest()?.messages as ProtocolMessage[])
+      .filter((message) => message.role === 'tool')
+      .at(-1);
+    expect(last?.tool_call_id).toBe(`data-call-${protocolTurn}-2-execute`);
+    expect(last?.content).toContain('Error: 文件不存在。');
+  } finally {
+    projectFolder = project;
+    statusOnly = prior;
+    projectReadSequence = null;
+    await setHostPluginEnabled(runtime, projectsItemId, true);
+    await rm(selected, { recursive: true, force: true });
+  }
+}, 120000);
 
 it('preserves project build receipts across native prepare freeze and publish', async () => {
   const path = 'build-source.txt';
@@ -1684,7 +1769,7 @@ it('previews an actual project directory through the native Session with directo
     expect(declaration.dependencySourceDigest).toEqual(expect.any(String));
     expect(
       declaration.dependencies.map((dependency: { capability: string }) => dependency.capability)
-    ).toEqual(['project.files.list', 'project.files.list', 'project.files.read']);
+    ).toEqual(['workspace.files.list', 'workspace.files.list', 'workspace.files.read']);
     expect(protocolErrors()).toEqual([]);
   } finally {
     projectReadSequence = null;
@@ -1763,7 +1848,7 @@ it('retains directory receipts across successive native directory revisions', as
       expect(declaration.dependencySourceDigest).toEqual(expect.any(String));
       expect(
         declaration.dependencies.map((dependency: { capability: string }) => dependency.capability)
-      ).toEqual(['project.files.list', 'project.files.list', 'project.files.read']);
+      ).toEqual(['workspace.files.list', 'workspace.files.list', 'workspace.files.read']);
     }
     expect(protocolErrors()).toEqual([]);
   } finally {

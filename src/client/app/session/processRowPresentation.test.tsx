@@ -29,7 +29,7 @@ const conversation = (payload: unknown, descendants: readonly SessionItemView[] 
   <RunTree executionRelation item={item(payload)} descendants={descendants} />
 );
 const edit = {
-  tool: 'project.files.edit',
+  tool: 'workspace.files.edit',
   status: 'succeeded',
   receipt: {
     parameters: { path: 'src/app/a.tsx', oldString: 'a', newString: 'b', expectedVersion: 3 },
@@ -44,22 +44,22 @@ describe('row verbs', () => {
   it('reads a call in progress while running and in the past once done', () => {
     expect(verb({ tool: 'files.read', status: 'running' })).toBe('正在读取');
     expect(verb({ tool: 'files.read', status: 'succeeded' })).toBe('已读取');
-    expect(verb({ tool: 'project.files.read', status: 'succeeded' })).toBe('已读取');
-    expect(verb({ tool: 'project.files.edit', status: 'running' })).toBe('正在编辑');
+    expect(verb({ tool: 'workspace.files.read', status: 'succeeded' })).toBe('已读取');
+    expect(verb({ tool: 'workspace.files.edit', status: 'running' })).toBe('正在编辑');
     expect(verb({ tool: 'apply_patch', status: 'succeeded' })).toBe('已编辑');
-    expect(verb({ tool: 'project.files.write', status: 'succeeded' })).toBe('已写入');
-    expect(verb({ tool: 'project.files.remove', status: 'succeeded' })).toBe('已删除');
+    expect(verb({ tool: 'workspace.files.write', status: 'succeeded' })).toBe('已写入');
+    expect(verb({ tool: 'workspace.files.remove', status: 'succeeded' })).toBe('已删除');
     expect(verb({ tool: 'exec_command', status: 'succeeded' })).toBe('已执行');
     expect(verb({ tool: 'project.process.run', status: 'running' })).toBe('正在执行');
-    expect(verb({ tool: 'project.files.search', status: 'succeeded' })).toBe('已搜索');
+    expect(verb({ tool: 'workspace.files.search', status: 'succeeded' })).toBe('已搜索');
     expect(verb({ tool: 'web.fetch', status: 'succeeded' })).toBe('网页抓取');
   });
 
   it('keeps the conversation label for other tools, for browsing a folder, and for calls that did not finish', () => {
-    expect(verb({ tool: 'project.files.list', status: 'succeeded' })).toBe('浏览项目文件');
+    expect(verb({ tool: 'workspace.files.list', status: 'succeeded' })).toBe('浏览工作区文件');
     expect(verb({ tool: 'memory.read', status: 'succeeded' })).toBe('读取记忆');
     expect(verb({ tool: 'files.read', status: 'failed' })).toBe('读取文件');
-    expect(verb({ tool: 'project.files.edit', status: 'failed' })).toBe('修改项目文件');
+    expect(verb({ tool: 'workspace.files.edit', status: 'failed' })).toBe('修改工作区文件');
   });
 
   it('agrees with the counted clause of a call before and after its session activity arrives', () => {
@@ -69,7 +69,7 @@ describe('row verbs', () => {
       activity: {
         version: 1,
         action: 'fileWrite',
-        identity: 'project.files.edit',
+        identity: 'workspace.files.edit',
         source: 'call'
       }
     });
@@ -112,12 +112,12 @@ describe('row anatomy', () => {
   it('keeps the path and the lines a read returned on the row, and in the hover title', () => {
     render(
       conversation({
-        tool: 'project.files.read',
+        tool: 'workspace.files.read',
         status: 'succeeded',
         activity: {
           version: 1,
           action: 'fileRead',
-          identity: 'project.files.read',
+          identity: 'workspace.files.read',
           source: 'call',
           target: 'src/app/a.tsx'
         },
@@ -218,7 +218,7 @@ describe('row anatomy', () => {
           executionRelation
           projectId="project"
           item={item({
-            tool: 'project.files.read',
+            tool: 'workspace.files.read',
             status: 'succeeded',
             receipt: { parameters: { path: 'notes.md' } }
           })}
@@ -241,7 +241,7 @@ describe('row anatomy', () => {
   it('reveals the recorded content inline for a file without a project destination', () => {
     render(
       conversation({
-        tool: 'project.files.write',
+        tool: 'workspace.files.write',
         status: 'succeeded',
         receipt: { parameters: { path: 'notes.md', content: 'Saved text' } }
       })
@@ -333,7 +333,7 @@ describe('the plugin that ran a call', () => {
     render(
       conversation(
         {
-          tool: 'project.files.list',
+          tool: 'workspace.files.list',
           status: 'succeeded',
           toolDisplay: { provider: '项目文件与执行环境', operation: '浏览项目文件' }
         },

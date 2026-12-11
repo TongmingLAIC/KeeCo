@@ -36,8 +36,8 @@ it('lets read-only work finish without a runner and verifies workspace changes a
         JSON.stringify({ arguments: { path } }),
         JSON.stringify({ outcome: 'succeeded' })
       ]);
-    await record('project.files.read', 'index.ts');
-    await record('project.files.edit', 'README.md');
+    await record('workspace.files.read', 'index.ts');
+    await record('workspace.files.edit', 'README.md');
     await expect(verify()).resolves.toBeUndefined();
     await db.query('CREATE TABLE shell_executions(run_id,status,result)');
     await db.query("INSERT INTO shell_executions VALUES(?,'running',NULL)", [run]);
@@ -53,7 +53,7 @@ it('lets read-only work finish without a runner and verifies workspace changes a
     await verify(true);
     expect(verifyTestedSource).toHaveBeenCalledWith(actor, root, session, run, true);
     await db.query('DELETE FROM shell_executions');
-    await record('project.files.write', 'index.ts');
+    await record('workspace.files.write', 'index.ts');
     await expect(verify()).rejects.toThrow('unavailable');
     verifyTestedSource.mockResolvedValue(false);
     await expect(verify(true)).rejects.toThrow('No passing test receipt');

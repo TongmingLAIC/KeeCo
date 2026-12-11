@@ -1,4 +1,4 @@
-import type { RunSubmit } from '@keeco/contracts';
+import type { RunSubmit, ScheduledTaskHandoff } from '@keeco/contracts';
 import { truncateText } from '@keeco/contracts/utf8';
 import type { ExecutionBinding, RunRecord, RunStore } from '@keeco/agent-runtime';
 import type {
@@ -10,6 +10,8 @@ import type {
 
 export interface BoundSessionEntryInput {
   title?: string;
+  /** Marks this input as a scheduled task's handoff note. */
+  scheduledTask?: ScheduledTaskHandoff;
   projectId?: string;
   targetSessionId?: string;
   sourceId: string;
@@ -271,7 +273,10 @@ export class BoundSessionEntry {
         sessionId,
         submissionToken: input.submission.idempotencyKey,
         kind: 'advance',
-        content: { text: input.submission.prompt },
+        content: {
+          text: input.submission.prompt,
+          ...(input.scheduledTask ? { scheduledTask: input.scheduledTask } : {})
+        },
         executionOptions: {
           ...(input.submission.approvalMode ? { approvalMode: input.submission.approvalMode } : {})
         }

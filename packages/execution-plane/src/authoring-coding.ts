@@ -17,7 +17,7 @@ const pathSchema = z
   .refine((path) => path.split('/').every((part) => part !== '..' && part !== '.' && part !== ''));
 const definitions = [
   {
-    id: 'project.files.write',
+    id: 'workspace.files.write',
     // Same id as the session surface but an isolated sandbox; content is the
     // session-surface parameter name, text stays accepted for saved examples.
     description:
@@ -33,7 +33,7 @@ const definitions = [
     )
   },
   {
-    id: 'project.files.read',
+    id: 'workspace.files.read',
     description: '读取本样例临时目录中的输入文件。',
     schema: z.strictObject({ path: pathSchema })
   },
@@ -110,7 +110,7 @@ export function createAuthoringCodingExecution(options: {
           signal.throwIfAborted();
           await validate(input.actor, input.policy);
           if (!input.policy.tools.includes(tool)) throw new Error('authoring_tool_not_authorized');
-          if (tool === 'project.files.write') {
+          if (tool === 'workspace.files.write') {
             const value = definitions[0]!.schema.parse(args) as {
               path: string;
               content?: string;
@@ -124,7 +124,7 @@ export function createAuthoringCodingExecution(options: {
             await writeFile(path, content, { signal });
             return { ok: true, path: value.path, bytes: Buffer.byteLength(content) };
           }
-          if (tool === 'project.files.read') {
+          if (tool === 'workspace.files.read') {
             const value = definitions[1]!.schema.parse(args) as { path: string };
             return {
               ok: true,

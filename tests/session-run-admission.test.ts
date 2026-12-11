@@ -32,9 +32,9 @@ const request = {
 };
 const hostTools = [
   'tools.load',
-  'project.files.read',
-  'project.git.diff',
-  'project.files.edit',
+  'workspace.files.read',
+  'git.diff',
+  'workspace.files.edit',
   'project.process.run',
   'browser.open',
   'session.delegate'
@@ -140,7 +140,7 @@ async function legacyReviewBinding(port: ReturnType<typeof host>['port']) {
   const accepted = await port.preflight(request);
   if (!accepted.ok) throw new Error(accepted.reason);
   const binding = accepted.executionBinding as ExecutionBinding;
-  const initialTools = ['project.files.read', 'project.git.diff'];
+  const initialTools = ['workspace.files.read', 'git.diff'];
   return reseal(binding, {
     tools: binding.tools.filter(
       (tool) => tool.capability === 'tools.load' || initialTools.includes(tool.capability)

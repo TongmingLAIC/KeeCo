@@ -49,7 +49,9 @@ it('retains permission changes and refuses to project a different or unproven ba
     { ...args, arguments: { ...args.arguments, documentId: 'other' } }
   ])
     expect(documentDeclarationScope('office.use', input, declared, updated)).toEqual(updated);
-  expect(documentDeclarationScope('project.files.edit', args, declared, updated)).toEqual(updated);
+  expect(documentDeclarationScope('workspace.files.edit', args, declared, updated)).toEqual(
+    updated
+  );
   const other = {
     ...updated,
     officeTask: {

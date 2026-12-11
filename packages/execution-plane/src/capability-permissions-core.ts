@@ -18,6 +18,8 @@ import {
   applicationDomain,
   rememberApplicationDeclaration,
   isApplicationPermission,
+  workspaceProjectPermission,
+  type ApplicationWorkspaceTarget,
   isApplicationDispatch,
   type ApplicationPermissionPort
 } from './application-permission-port.js';
@@ -259,16 +261,16 @@ export const capabilityDefinitions = [
   ...knowledgeCapabilityDefinitions,
   ...directoryCapabilityDefinitions,
   {
-    id: 'project.files.write',
-    title: '保存项目文件',
-    description: '在任务绑定的项目中创建或保存文件，遵守文件访问权限与版本检查。',
+    id: 'workspace.files.write',
+    title: '保存工作区文件',
+    description: '在任务绑定的工作区中创建或保存文件，遵守文件访问权限与版本检查。',
     domain: '文件',
     delegated: false
   },
   {
-    id: 'project.files.edit',
-    title: '修改项目文件',
-    description: '修改任务绑定的项目文件，遵守文件访问权限与版本检查。',
+    id: 'workspace.files.edit',
+    title: '修改工作区文件',
+    description: '修改任务绑定的工作区文件，遵守文件访问权限与版本检查。',
     domain: '文件',
     delegated: false
   },
@@ -691,6 +693,7 @@ export class CapabilityPermissions {
       : capability;
   }
   private isApplicationCapability(capability: string) {
+    if (workspaceProjectPermission(capability)) return true;
     return (
       isApplicationPermission(capability) &&
       (!['documents', 'meeting', 'sessions', 'computer'].includes(
@@ -2686,7 +2689,8 @@ export class CapabilityPermissions {
     capability: string,
     args: Record<string, unknown>,
     callId?: string,
-    trustedResult?: Record<string, unknown>
+    trustedResult?: Record<string, unknown>,
+    workspace?: ApplicationWorkspaceTarget
   ) {
     const currentRun = this.storage
       ? await this.storage.getRun(run.id)
@@ -2713,9 +2717,11 @@ export class CapabilityPermissions {
               capability,
               args,
               offer,
-              callId.startsWith('tool:') ? callId : `tool:${callId}`
+              callId.startsWith('tool:') ? callId : `tool:${callId}`,
+              workspace
             )
-          : this.managedPool &&
+          : !workspace &&
+            this.managedPool &&
             (await this.managed?.webApplicationCall?.(this.managedPool, {
               run: currentRun,
               capability,

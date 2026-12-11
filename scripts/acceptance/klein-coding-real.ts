@@ -222,7 +222,7 @@ try {
   await api(route + '/resume', {});
 
   // Only this fixture and these capabilities exist in the isolated host.
-  const allowed = /^(klein\.|project\.files\.|plugin\.native-|tools\.load|session\.resource\.)/;
+  const allowed = /^(klein\.|workspace\.files\.|plugin\.native-|tools\.load|session\.resource\.)/;
   async function turn(request: string, plugins: SessionPluginSelection[]) {
     const previous = (await session()).session.mainRunId;
     const draft = await api<{ submissionToken: string }>('/api/v1/session-drafts', {}, 201);
@@ -292,7 +292,7 @@ try {
   for (const operation of ['klein.draft', 'klein.validate', 'klein.compile', 'klein.install'])
     assert(authored.includes(operation), 'the model did not use ' + operation);
   assert(
-    authored.includes('project.files.write') || authored.includes('project.files.edit'),
+    authored.includes('workspace.files.write') || authored.includes('workspace.files.edit'),
     'the model did not write the task with project files'
   );
   for (const directory of await readdir(join(repository, 'klein')).catch(() => []))

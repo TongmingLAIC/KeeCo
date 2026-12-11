@@ -241,13 +241,13 @@ it.each([
           const next = receipt.executionContext.nextReads.find(
             (read: { arguments: { staged: boolean } }) => !read.arguments.staged
           );
-          expect(next.tool).toBe('project.git.diff');
+          expect(next.tool).toBe('git.diff');
           nextPatchRead = next.arguments;
         }
         if (mode === 'review-then-diff' && step === 5) {
           if (!requestedReview) {
             requestedReview = true;
-            emitPrelude(['project.git.review', { view: 'index' }]);
+            emitPrelude(['git.review', { view: 'index' }]);
             return;
           }
           const review = JSON.parse(withoutToolReceipt(last.content));
@@ -256,7 +256,7 @@ it.each([
           const next = review.nextReads.find(
             (read: { arguments: { staged: boolean } }) => !read.arguments.staged
           );
-          expect(next.tool).toBe('project.git.diff');
+          expect(next.tool).toBe('git.diff');
           nextPatchRead = next.arguments;
         }
         if (step >= 2 && step < 2 + paths.length)
@@ -268,7 +268,7 @@ it.each([
                 entry.goalEvidenceEligible &&
                 [
                   'project.process.run',
-                  mode === 'metadata-only' ? 'project.git.review' : 'project.git.diff'
+                  mode === 'metadata-only' ? 'git.review' : 'git.diff'
                 ].includes(entry.tool)
             )
             .map((entry: { callId: string }) => entry.callId);
@@ -293,23 +293,23 @@ it.each([
             'tools.load',
             {
               names: [
-                'project.files.read',
-                'project.files.edit',
+                'workspace.files.read',
+                'workspace.files.edit',
                 'project.process.run',
-                'project.git.diff',
-                'project.git.review',
+                'git.diff',
+                'git.review',
                 'agent.result',
                 'agent.plan',
                 'agent.finish'
               ]
             }
           ],
-          ...paths.map((path) => ['project.files.read', { path }] as const),
+          ...paths.map((path) => ['workspace.files.read', { path }] as const),
           ['project.process.run', { command: scenario.testCommand, timeoutMs: 10000 }],
           ...paths.map(
             (path) =>
               [
-                'project.files.edit',
+                'workspace.files.edit',
                 {
                   path,
                   expectedVersion: versions[path],
@@ -321,8 +321,8 @@ it.each([
           ['project.process.run', { command: scenario.testCommand, timeoutMs: 10000 }],
           ...paths.map((path) =>
             mode === 'metadata-only'
-              ? (['project.git.review', { view: 'index' }] as const)
-              : (['project.git.diff', nextPatchRead ?? { path }] as const)
+              ? (['git.review', { view: 'index' }] as const)
+              : (['git.diff', nextPatchRead ?? { path }] as const)
           ),
           ['agent.result', { part: 'index' }],
           ['agent.plan', { steps: [{ text: '交付已验收结果', status: 'in_progress' }] }],
