@@ -70,18 +70,18 @@ describe('volcengine endpoint and request', () => {
     expect(volcengineTtsEndpoint('https://openspeech.bytedance.com/api/v3/').toString()).toBe(
       ENDPOINT
     );
-    expect(
-      volcengineTtsEndpoint('https://gateway.example.test/speech/api/v3').toString()
-    ).toBe('https://gateway.example.test/speech/api/v3/tts/unidirectional');
+    expect(volcengineTtsEndpoint('https://gateway.example.test/speech/api/v3').toString()).toBe(
+      'https://gateway.example.test/speech/api/v3/tts/unidirectional'
+    );
   });
 
   it('accepts plain http like every other connection, but not a websocket scheme', () => {
     expect(volcengineTtsEndpoint('http://openspeech.bytedance.com/api/v3').toString()).toBe(
       'http://openspeech.bytedance.com/api/v3/tts/unidirectional'
     );
-    expect(() =>
-      volcengineTtsEndpoint('wss://openspeech.bytedance.com/api/v3')
-    ).toThrow('app_host_speech_endpoint_invalid');
+    expect(() => volcengineTtsEndpoint('wss://openspeech.bytedance.com/api/v3')).toThrow(
+      'app_host_speech_endpoint_invalid'
+    );
   });
 
   it('does not fix the version: any version segment the person names is kept', () => {
@@ -91,16 +91,18 @@ describe('volcengine endpoint and request', () => {
     expect(volcengineTtsEndpoint('https://example.test/v1').toString()).toBe(
       'https://example.test/v1/tts/unidirectional'
     );
-    expect(
-      volcengineTtsEndpoint('https://openspeech.bytedance.com/api/v3beta1').toString()
-    ).toBe('https://openspeech.bytedance.com/api/v3beta1/tts/unidirectional');
+    expect(volcengineTtsEndpoint('https://openspeech.bytedance.com/api/v3beta1').toString()).toBe(
+      'https://openspeech.bytedance.com/api/v3beta1/tts/unidirectional'
+    );
   });
 
   it('accepts the full operation URL typed out, and leaves it untouched', () => {
     expect(volcengineTtsEndpoint(ENDPOINT).toString()).toBe(ENDPOINT);
     expect(volcengineTtsEndpoint(ENDPOINT + '/').toString()).toBe(ENDPOINT);
     expect(
-      volcengineTtsEndpoint('https://gateway.example.test/speech/api/v3/tts/unidirectional').toString()
+      volcengineTtsEndpoint(
+        'https://gateway.example.test/speech/api/v3/tts/unidirectional'
+      ).toString()
     ).toBe('https://gateway.example.test/speech/api/v3/tts/unidirectional');
     expect(
       volcengineTtsEndpoint('https://openspeech.bytedance.com/api/v1/tts/unidirectional').toString()
@@ -150,6 +152,8 @@ describe('volcengine endpoint and request', () => {
     const request = volcengineTtsRequest(input(), SECRET);
     expect(request.headers['X-Api-Key']).toBe(SECRET);
     expect(request.headers['X-Api-Resource-Id']).toBe('seed-tts-2.0');
+    // Asks for the upstream's own billed-character count, which settles the bill.
+    expect(request.headers['X-Control-Require-Usage-Tokens-Return']).toBe('*');
     expect(request.headers['X-Api-Request-Id']).toMatch(/^[0-9a-f-]{36}$/);
     expect(request.headers['Authorization']).toBeUndefined();
   });
@@ -183,6 +187,32 @@ describe('volcengine frame parsing', () => {
 });
 
 describe('volcengine synthesis', () => {
+  it('reports the upstream billed-character count from the closing frame', async () => {
+    respond(
+      audioFrame([1]).concat('\n'),
+      JSON.stringify({ code: 20000000, message: 'ok', data: null, usage: { text_words: 7 } }),
+      '\n'
+    );
+    const result = await synthesizeVolcengineTts(input(), options);
+    expect(result.billedChars).toBe(7);
+  });
+
+  it('reports no billed count when the closing frame carries none', async () => {
+    respond(audioFrame([1]).concat('\n'), FINISH, '\n');
+    const result = await synthesizeVolcengineTts(input(), options);
+    expect(result.billedChars).toBeUndefined();
+  });
+
+  it('ignores a billed count that is not a count', async () => {
+    respond(
+      audioFrame([1]).concat('\n'),
+      JSON.stringify({ code: 20000000, message: 'ok', data: null, usage: { text_words: -3 } }),
+      '\n'
+    );
+    const result = await synthesizeVolcengineTts(input(), options);
+    expect(result.billedChars).toBeUndefined();
+  });
+
   it('assembles the audio frames of a chunked stream and collects the words', async () => {
     respond(
       audioFrame([1, 2]).concat('\n'),

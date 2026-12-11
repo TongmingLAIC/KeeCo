@@ -150,5 +150,9 @@ export async function synthesizeVolcengineTts3(
     body: request.body,
     read: readEvent
   });
-  return { audio: Buffer.concat(state.audio), words: state.words };
+  return {
+    audio: Buffer.concat(state.audio),
+    words: state.words,
+    ...(state.billedChars !== undefined ? { billedChars: state.billedChars } : {})
+  };
 }

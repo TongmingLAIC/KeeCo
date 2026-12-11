@@ -136,6 +136,8 @@ export function volcengineErrorMessage(body: string): string {
 export interface VolcengineStreamState {
   audio: Uint8Array[];
   words: TimedWord[];
+  /** The upstream's own billed-character count, when its protocol reports one. */
+  billedChars?: number;
 }
 
 /**

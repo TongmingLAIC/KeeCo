@@ -799,7 +799,8 @@ export async function composeHostServices(d: IdentityScope) {
         const gateway = async () => ({
           store: catalogServices.get()!.catalog,
           credentials: new ProviderCredentialResolver(await secrets.box()),
-          principal: { tenantId: actor.tenantId, userId: actor.userId }
+          principal: { tenantId: actor.tenantId, userId: actor.userId },
+          ...(await localModelGovernance(d.database))
         });
         const resolved = await resolveGatewayTts(await gateway(), modelId);
         if (!resolved) return { ok: false, reason: '所选语音模型不可用，请重新选择。' };

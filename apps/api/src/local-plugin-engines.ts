@@ -46,6 +46,16 @@ import {
 } from './plugin-host-capabilities.js';
 import type { createLocalPlatformRuntime } from './runtime.js';
 
+/**
+ * Admission, tracing and billing for narration, from the same governance the
+ * other local model ports use. Only the three narration needs are taken: the
+ * provider transport stays the synthesizer's own.
+ */
+async function narrationGovernance(db: SqliteDatabase) {
+  const { quotaGuard, traceSink, usageMeter } = await localModelGovernance(db);
+  return { quotaGuard, traceSink, usageMeter };
+}
+
 function renderHostVideoInput(value: unknown): HostVideoRenderInput {
   const parsed = value as Partial<HostVideoRenderInput>;
   return {
@@ -372,7 +382,8 @@ export function createLocalPluginEngines(host: LocalPluginEngineHost): PluginEng
                 {
                   store: host.catalogServices.get()!.catalog,
                   credentials: new ProviderCredentialResolver(await host.secrets.box()),
-                  principal: { tenantId: owner.tenantId, userId: owner.userId }
+                  principal: { tenantId: owner.tenantId, userId: owner.userId },
+                  ...(await narrationGovernance(database))
                 },
                 ttsModel
               );
@@ -380,7 +391,8 @@ export function createLocalPluginEngines(host: LocalPluginEngineHost): PluginEng
                 const ttsOptions = {
                   store: host.catalogServices.get()!.catalog,
                   credentials: new ProviderCredentialResolver(await host.secrets.box()),
-                  principal: { tenantId: owner.tenantId, userId: owner.userId }
+                  principal: { tenantId: owner.tenantId, userId: owner.userId },
+                  ...(await narrationGovernance(database))
                 };
                 const voice = {
                   modelId: resolved.binding.route.upstreamModelId,

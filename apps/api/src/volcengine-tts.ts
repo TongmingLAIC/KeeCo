@@ -46,6 +46,8 @@ export interface VolcengineTtsResult {
   audio: Uint8Array;
   /** Word boundaries relative to the start of `audio`, in seconds. */
   words: TimedWord[];
+  /** The upstream's billed-character count; absent when the protocol reports none. */
+  billedChars?: number;
 }
 
 export type VolcengineTtsResource = (typeof VOLCENGINE_TTS_RESOURCES)[number];
@@ -81,7 +83,10 @@ export function volcengineTtsRequest(
   return {
     headers: {
       ...volcengineHeaders(apiKey, 'X-Api-Request-Id'),
-      'X-Api-Resource-Id': input.resource
+      'X-Api-Resource-Id': input.resource,
+      // Asks the upstream to state its own billed-character count in the closing
+      // frame: that count, not our estimate, is what the person is charged for.
+      'X-Control-Require-Usage-Tokens-Return': '*'
     },
     body: JSON.stringify({
       req_params: {
@@ -109,7 +114,12 @@ function readFrame(line: Record<string, unknown>, state: VolcengineStreamState):
   const code = line['code'];
   if (typeof code !== 'number' || !Number.isInteger(code))
     throw new Error('app_host_speech_upstream_invalid');
-  if (code === SESSION_FINISH) return 'finish';
+  if (code === SESSION_FINISH) {
+    const textWords = (line['usage'] as { text_words?: unknown } | undefined)?.text_words;
+    if (typeof textWords === 'number' && Number.isSafeInteger(textWords) && textWords >= 0)
+      state.billedChars = textWords;
+    return 'finish';
+  }
   if (code !== 0)
     throw new UpstreamRejected(
       String(code),
@@ -150,5 +160,9 @@ export async function synthesizeVolcengineTts(
     body: request.body,
     read: readFrame
   });
-  return { audio: Buffer.concat(state.audio), words: state.words };
+  return {
+    audio: Buffer.concat(state.audio),
+    words: state.words,
+    ...(state.billedChars !== undefined ? { billedChars: state.billedChars } : {})
+  };
 }
