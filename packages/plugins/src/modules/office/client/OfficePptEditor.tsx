@@ -95,6 +95,7 @@ import { OfficePptRotateMenu } from './OfficePptRotateMenu';
 import { OfficePptLineTransparency } from './OfficePptLineTransparency';
 import { OfficePptTextInsets } from './OfficePptTextInsets';
 import { OfficePptPictureCropMenu } from './OfficePptPictureCropMenu';
+import { OfficePptTextColumnsMenu } from './OfficePptTextColumnsMenu';
 import { OfficePptTextAutoFit } from './OfficePptTextAutoFit';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
 import {
@@ -2485,6 +2486,16 @@ export function OfficePptEditor({
         }
       />
     ) : undefined;
+  // Text columns write a:bodyPr@numCol on an editable text body.
+  const columnsAction =
+    element?.kind === 'shape' && !element.parentId && element.capability === 'editableVerified' ? (
+      <OfficePptTextColumnsMenu
+        key={element.elementId}
+        session={session}
+        element={element}
+        locked={styleDisabled}
+      />
+    ) : undefined;
   // Picture cropping writes a:srcRect; only a selected picture can be trimmed.
   const cropAction =
     element?.kind === 'picture' && !element.parentId ? (
@@ -2516,6 +2527,7 @@ export function OfficePptEditor({
         rotateAction={rotateAction}
         textInsetAction={textInsetAction}
         cropAction={cropAction}
+        columnsAction={columnsAction}
         toolbarContainer={toolbarContainer}
         onPresent={onPresent}
         onPrint={session.document ? () => setPrinting(true) : undefined}

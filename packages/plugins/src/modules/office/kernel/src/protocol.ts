@@ -403,6 +403,17 @@ export interface SetPictureCropCommand {
   crop: { left: number; top: number; right: number; bottom: number };
 }
 
+/** Flow a shape's text body into N equal columns (a:bodyPr@numCol). Count 1
+ *  restores a single column. */
+export interface SetTextColumnsCommand {
+  type: 'setTextColumns';
+  elementId: string;
+  /** Number of text columns, 1..16. */
+  count: number;
+  /** Gap between columns in EMU, 0..914400; absent keeps the stored spacing. */
+  spacingEmu?: number;
+}
+
 /** Set the OOXML baseline shift on an exact Unicode-scalar range of shape text. */
 export interface SetTextRangeStyleCommand {
   type: 'setTextRangeStyle';
@@ -650,6 +661,7 @@ export type DocumentCommand =
   | SetElementStyleCommand
   | SetElementHyperlinkCommand
   | SetPictureCropCommand
+  | SetTextColumnsCommand
   | SetTextRangeStyleCommand
   | SetParagraphPropsCommand
   | InsertTableCommand
@@ -799,6 +811,11 @@ export const COMMAND_REGISTRY: Record<
     edit: true,
     description:
       'Crop a picture to a sub-rectangle of its source. Fields: elementId, crop {left,top,right,bottom} as percent insets (0..99 each; the four must leave at least 1 percent visible). The visible frame keeps the picture geometry; the source is trimmed with a:srcRect. All-zero insets remove the crop.'
+  },
+  setTextColumns: {
+    edit: true,
+    description:
+      'Flow a shape text body into equal columns. Fields: elementId, count (1..16; 1 restores a single column), optional spacingEmu (gap between columns, 0..914400). Writes a:bodyPr@numCol/@spcCol on an editable text shape.'
   },
   setTextRangeStyle: {
     edit: true,

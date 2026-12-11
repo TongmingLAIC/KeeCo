@@ -10,6 +10,8 @@ export interface OfficeElement {
   hyperlink?: string;
   /** Picture crop as percent insets, when the image is cropped. */
   crop?: { left: number; top: number; right: number; bottom: number };
+  /** Text column count (a:bodyPr@numCol), when the body flows into >1 column. */
+  textColumns?: number;
   paragraphs: {
     paragraphId: string;
     text: string;

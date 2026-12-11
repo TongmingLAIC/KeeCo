@@ -191,6 +191,7 @@ export function OfficePptAdvancedTools({
   alignmentActions,
   lineSpacingAction,
   verticalAlignAction,
+  columnsAction,
   fillAction,
   fillTransparencyAction,
   outlineAction,
@@ -248,6 +249,7 @@ export function OfficePptAdvancedTools({
   alignmentActions?: ReactNode;
   lineSpacingAction?: ReactNode;
   verticalAlignAction?: ReactNode;
+  columnsAction?: ReactNode;
   fillAction?: ReactNode;
   fillTransparencyAction?: ReactNode;
   outlineAction?: ReactNode;
@@ -415,6 +417,7 @@ export function OfficePptAdvancedTools({
             alignmentActions={alignmentActions}
             lineSpacingAction={lineSpacingAction}
             verticalAlignAction={verticalAlignAction}
+            columnsAction={columnsAction}
             fillAction={fillAction}
             fillTransparencyAction={fillTransparencyAction}
             outlineAction={outlineAction}
@@ -484,6 +487,7 @@ export function OfficePptAdvancedTools({
                     alignmentActions={alignmentActions}
                     lineSpacingAction={lineSpacingAction}
                     verticalAlignAction={verticalAlignAction}
+                    columnsAction={columnsAction}
                   />
                 ) : null}
                 {!toolbarHidden ? (

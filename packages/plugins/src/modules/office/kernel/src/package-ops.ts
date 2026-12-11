@@ -40,6 +40,7 @@ import {
   type SetSlideTransitionCommand,
   type SetElementHyperlinkCommand,
   type SetPictureCropCommand,
+  type SetTextColumnsCommand,
   type SetTableCellCommand,
   type SetTableCellAnchorCommand,
   type SetTableColumnWidthCommand,
@@ -1414,6 +1415,62 @@ export function applySetPictureCrop(
     applyBytePatches(bytes, [{ start: at, end: at, bytes: utf8Encode(markup) }])
   );
   return parts;
+}
+/** Flow a shape's text into N columns via a:bodyPr@numCol/@spcCol. numCol="1"
+ *  is the OOXML default single column; spcCol is only meaningful with >1. */
+export function applySetTextColumns(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetTextColumnsCommand
+): PartMap {
+  const { element } = findElement(model, command.elementId);
+  if (element.kind !== 'shape' || element.parentId)
+    throw new OfficeError('unsupportedFeature', 'Column layout requires an ungrouped shape.');
+  const node = nativeElement(parts, element);
+  const body = elementsByNs(node, NS.presentation, 'txBody')[0];
+  const bodyPr = body && directChildren(body, NS.drawing, 'bodyPr')[0];
+  if (!body || !bodyPr)
+    throw new OfficeError('unsupportedFeature', 'This shape has no editable text body.');
+  const values: Record<string, string> = { numCol: String(command.count) };
+  if (command.count > 1 && command.spacingEmu !== undefined)
+    values.spcCol = String(command.spacingEmu);
+  parts.set(
+    element.partName,
+    patchElementAttributes(requirePart(parts, element.partName), bodyPr, values)
+  );
+  return parts;
+}
+/** Patch attributes on an already-parsed element without re-parsing the part. */
+function patchElementAttributes(
+  bytes: Uint8Array,
+  node: XmlElement,
+  values: Record<string, string>
+): Uint8Array {
+  const opening = utf8Decode(bytes.slice(node.start, node.openEnd));
+  const patches = Object.entries(values).map(([key, value]) => {
+    const existing = node.attrs.find(
+      (item) => !item.rawName.includes(':') && item.localName === key
+    );
+    return existing
+      ? { start: existing.valueStart, end: existing.valueEnd, bytes: utf8Encode(value) }
+      : {
+          start: node.openEnd - (opening.endsWith('/>') ? 2 : 1),
+          end: node.openEnd - (opening.endsWith('/>') ? 2 : 1),
+          bytes: utf8Encode(` ${key}="${value}"`)
+        };
+  });
+  const merged = new Map<string, (typeof patches)[number]>();
+  for (const patch of patches) {
+    const key = `${patch.start}:${patch.end}`;
+    const prior = merged.get(key);
+    merged.set(
+      key,
+      prior
+        ? { ...patch, bytes: utf8Encode(utf8Decode(prior.bytes) + utf8Decode(patch.bytes)) }
+        : patch
+    );
+  }
+  return applyBytePatches(bytes, [...merged.values()]);
 }
 export function tableCell(
   parts: PartMap,
