@@ -84,8 +84,20 @@ export class AcpAdmissionAuthority {
 
   constructor(options: AcpAdmissionAuthorityOptions = {}) {
     this.now = options.now ?? (() => new Date());
-    this.defaultTtlMs = options.defaultTtlMs ?? DEFAULT_TTL_MS;
-    this.maxLiveGrants = options.maxLiveGrants ?? DEFAULT_MAX_LIVE;
+    const defaultTtlMs = options.defaultTtlMs ?? DEFAULT_TTL_MS;
+    if (!Number.isFinite(defaultTtlMs) || defaultTtlMs <= 0)
+      throw new Error('acp admission: defaultTtlMs must be a positive finite number');
+    const maxLiveGrants = options.maxLiveGrants ?? DEFAULT_MAX_LIVE;
+    if (!Number.isInteger(maxLiveGrants) || maxLiveGrants < 1)
+      throw new Error('acp admission: maxLiveGrants must be a positive integer');
+    this.defaultTtlMs = defaultTtlMs;
+    this.maxLiveGrants = maxLiveGrants;
+  }
+
+  private isExpired(expiresAt: Date): boolean {
+    const nowMs = this.now().getTime();
+    const expiresAtMs = expiresAt.getTime();
+    return !Number.isFinite(nowMs) || !Number.isFinite(expiresAtMs) || nowMs >= expiresAtMs;
   }
 
   /** Mints a fresh single-claim handle for a subject (host-side only). */
@@ -103,11 +115,15 @@ export class AcpAdmissionAuthority {
     const ttlMs = input.ttlMs ?? this.defaultTtlMs;
     if (!Number.isFinite(ttlMs) || ttlMs <= 0)
       throw new Error('acp admission: ttlMs must be a positive finite number');
+    const issuedAt = this.now();
+    const expiresAt = new Date(issuedAt.getTime() + ttlMs);
+    if (!Number.isFinite(issuedAt.getTime()) || !Number.isFinite(expiresAt.getTime()))
+      throw new Error('acp admission: ttlMs produces an invalid expiration timestamp');
+    if (this.grants.size >= this.maxLiveGrants) this.sweep();
     if (this.grants.size >= this.maxLiveGrants)
       throw new Error(
         `acp admission: live grant bound reached (${this.maxLiveGrants}); revoke or let expire before minting`
       );
-    const issuedAt = this.now();
     const grant: AcpAdmissionGrant = Object.freeze({
       handle: randomBytes(32).toString('base64url'),
       subject: Object.freeze({
@@ -118,7 +134,7 @@ export class AcpAdmissionAuthority {
         ...(input.subject.sessionRef !== undefined ? { sessionRef: input.subject.sessionRef } : {})
       }),
       issuedAt,
-      expiresAt: new Date(issuedAt.getTime() + ttlMs)
+      expiresAt
     });
     this.grants.set(grant.handle, {
       grant,
@@ -139,8 +155,7 @@ export class AcpAdmissionAuthority {
     const live = this.grants.get(handle);
     if (!live || live.revoked) return { ok: false, reason: live ? 'revoked' : 'unknown-handle' };
     if (live.claimed) return { ok: false, reason: 'already-claimed' };
-    if (this.now().getTime() >= live.grant.expiresAt.getTime())
-      return { ok: false, reason: 'expired' };
+    if (this.isExpired(live.grant.expiresAt)) return { ok: false, reason: 'expired' };
     live.claimed = true;
     return { ok: true, grant: live.grant };
   }
@@ -151,8 +166,7 @@ export class AcpAdmissionAuthority {
     if (!live || live.revoked) return { ok: false, reason: live ? 'revoked' : 'unknown-handle' };
     if (!live.claimed) return { ok: false, reason: 'connection-mismatch' };
     if (live.boundConnectionId !== null) return { ok: false, reason: 'connection-mismatch' };
-    if (this.now().getTime() >= live.grant.expiresAt.getTime())
-      return { ok: false, reason: 'expired' };
+    if (this.isExpired(live.grant.expiresAt)) return { ok: false, reason: 'expired' };
     live.boundConnectionId = connectionId;
     return { ok: true, grant: live.grant };
   }
@@ -163,8 +177,7 @@ export class AcpAdmissionAuthority {
     if (!live || live.revoked) return { ok: false, reason: live ? 'revoked' : 'unknown-handle' };
     if (live.boundConnectionId !== connectionId || live.boundConnectionId === null)
       return { ok: false, reason: 'connection-mismatch' };
-    if (this.now().getTime() >= live.grant.expiresAt.getTime())
-      return { ok: false, reason: 'expired' };
+    if (this.isExpired(live.grant.expiresAt)) return { ok: false, reason: 'expired' };
     return { ok: true, grant: live.grant };
   }
 
@@ -180,9 +193,11 @@ export class AcpAdmissionAuthority {
   /** Drops expired entries (cheap sweep; revocation always removes eagerly). */
   sweep(): number {
     const at = this.now().getTime();
+    if (!Number.isFinite(at)) return 0;
     let removed = 0;
     for (const [handle, live] of this.grants) {
-      if (at >= live.grant.expiresAt.getTime()) {
+      const expiresAtMs = live.grant.expiresAt.getTime();
+      if (!Number.isFinite(expiresAtMs) || at >= expiresAtMs) {
         this.grants.delete(handle);
         removed += 1;
       }
