@@ -79,9 +79,22 @@ export async function authorizeContexts(
   }
   const revalidate = async () => {
     signal?.throwIfAborted();
-    await permissions.assertCall(run, capability, args, callId);
+    const latestOffer = await permissions.assertCall(run, capability, args, callId);
+    if (latestOffer.scope.kind !== 'resources') throw new Error('permission_scope_invalid');
+    const latestIds = latestOffer.scope.contextIds;
     const latest = await permissions.contexts(source, capability);
-    if (contexts.some((context) => !latest.contexts.some((next) => next.id === context.id)))
+    if (
+      contexts.some((context) => {
+        if (!latestIds.includes(context.id)) return true;
+        const next = latest.contexts.find((entry) => entry.id === context.id);
+        return (
+          !next ||
+          next.tenantId !== context.tenantId ||
+          !(request.acceptsContext?.(next) ?? true) ||
+          (shared && next.kind === 'personal')
+        );
+      })
+    )
       throw new Error('permission_scope_changed');
     if (sessionId) {
       const recipients = await pool.query<{ principal_id: string }>(
