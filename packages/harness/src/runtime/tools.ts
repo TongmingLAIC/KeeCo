@@ -3456,6 +3456,8 @@ type Projector = (
 export interface ToolDecisionFacts {
   mode: ToolApprovalMode;
   revision: number;
+  /** The host's own registration id; absent for a tool the host did not register under that name. */
+  tool?: string | undefined;
   sideEffect: 'none' | 'idempotent' | 'external-unknown';
   risk: NonNullable<Extract<PreToolDecision, { kind: 'ask' }>['operationRisk']>;
   authorization: { kind: 'granted' } | { kind: 'missing' | 'denied'; reason: string };
