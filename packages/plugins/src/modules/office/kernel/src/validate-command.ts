@@ -158,7 +158,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   ],
   applyTheme: ['theme'],
   insertDrawing: ['slideId', 'layers'],
-  insertTextBox: ['slideId', 'clientRef', 'text', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu'],
+  insertTextBox: ['slideId', 'clientRef', 'text', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu', 'vert'],
   deleteElement: ['elementId'],
   setElementOrder: ['elementId', 'order'],
   setThemeColors: ['colors'],
@@ -241,6 +241,7 @@ const optional = new Set([
   'rotationDeg',
   'flipH',
   'flipV',
+  'vert',
   ...styleFields,
   ...paragraphFields
 ]);
@@ -346,6 +347,11 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       }
       if (field === 'showLegend') {
         if (typeof item !== 'boolean') invalid('showLegend must be a boolean');
+        continue;
+      }
+      if (field === 'vert') {
+        if (!['vert', 'vert270', 'eaVert'].includes(item as string))
+          invalid('vert must be vert, vert270 or eaVert');
         continue;
       }
       if (
@@ -605,9 +611,16 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       )
         invalid();
       if (
-        ['bold', 'italic', 'underline', 'strike', 'shadow', 'lineStartArrow', 'lineEndArrow', 'glow'].some(
-          (key) => command[key] !== undefined && typeof command[key] !== 'boolean'
-        )
+        [
+          'bold',
+          'italic',
+          'underline',
+          'strike',
+          'shadow',
+          'lineStartArrow',
+          'lineEndArrow',
+          'glow'
+        ].some((key) => command[key] !== undefined && typeof command[key] !== 'boolean')
       )
         invalid();
       if (command.align !== undefined && !['left', 'center', 'right'].includes(command.align))

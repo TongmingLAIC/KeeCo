@@ -548,16 +548,49 @@ export function renderSvg(list: DisplayList): string {
         ? `<path d="${item.shapePath}" transform="translate(${item.x},${item.y})" ${paint.attribute}${stroke}${arrowStart}${arrowEnd}${effect.attribute}/>`
         : `<rect x="${item.x}" y="${item.y}" width="${item.width}" height="${item.height}" ${paint.attribute}${stroke}${effect.attribute}/>`;
       if (item.paragraphs?.length && item.body) {
-        body += renderText(
-          item.paragraphs,
-          item.x + item.body.insetL,
-          item.y + item.body.insetT,
-          Math.max(4, item.width - item.body.insetL - item.body.insetR),
-          Math.max(4, item.height - item.body.insetT - item.body.insetB),
-          item.body.anchor,
-          item.body.autofitScale,
-          list.fonts
-        );
+        const innerW = Math.max(4, item.width - item.body.insetL - item.body.insetR);
+        const innerH = Math.max(4, item.height - item.body.insetT - item.body.insetB);
+        const left = item.x + item.body.insetL;
+        const top = item.y + item.body.insetT;
+        if (item.body.vert === 'vert' || item.body.vert === 'eaVert') {
+          // Vertical text rotates glyphs 90° clockwise. Lay the text out in a
+          // swapped box at the origin, then rotate it into the vertical frame:
+          // rotate(90) maps (px,py) -> (-py,px), so translate by (left+innerW, top)
+          // to land it exactly inside the box.
+          body += `<g transform="translate(${(left + innerW).toFixed(2)} ${top.toFixed(2)}) rotate(90)">${renderText(
+            item.paragraphs,
+            0,
+            0,
+            innerH,
+            innerW,
+            item.body.anchor,
+            item.body.autofitScale,
+            list.fonts
+          )}</g>`;
+        } else if (item.body.vert === 'vert270') {
+          // Counter-clockwise vertical text: rotate(-90) maps (px,py) -> (py,-px).
+          body += `<g transform="translate(${left.toFixed(2)} ${(top + innerH).toFixed(2)}) rotate(-90)">${renderText(
+            item.paragraphs,
+            0,
+            0,
+            innerH,
+            innerW,
+            item.body.anchor,
+            item.body.autofitScale,
+            list.fonts
+          )}</g>`;
+        } else {
+          body += renderText(
+            item.paragraphs,
+            left,
+            top,
+            innerW,
+            innerH,
+            item.body.anchor,
+            item.body.autofitScale,
+            list.fonts
+          );
+        }
       }
       return `${open}${body}</g>`;
     })

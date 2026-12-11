@@ -530,6 +530,8 @@ export interface InsertTextBoxCommand {
   yEmu: number;
   cxEmu: number;
   cyEmu: number;
+  /** Text direction: "vert" rotates glyphs 90° clockwise for a vertical box. */
+  vert?: 'vert' | 'vert270' | 'eaVert';
 }
 
 export interface DeleteElementCommand {

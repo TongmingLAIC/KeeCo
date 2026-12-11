@@ -92,6 +92,8 @@ export interface ElementModel {
   fontEa?: string | undefined;
   textInsetsEmu?: { left: number; right: number; top: number; bottom: number } | undefined;
   textAnchor?: 'top' | 'center' | 'bottom' | undefined;
+  /** bodyPr@vert text direction; undefined for horizontal text. */
+  textDirection?: 'vert' | 'vert270' | 'eaVert' | undefined;
   autoFit?: 'none' | 'shrinkText' | 'resizeShape' | undefined;
   /** Clockwise rotation in degrees; undefined when unrotated. */
   rotationDeg?: number | undefined;
@@ -352,12 +354,14 @@ function primaryRunProperties(txBody: XmlElement): XmlElement | undefined {
 function paragraphBullet(
   pPr: XmlElement,
   scheme?: Record<string, string>
-): {
-  kind: 'none' | 'char' | 'number';
-  char?: string;
-  color?: string;
-  numberType?: string;
-} | undefined {
+):
+  | {
+      kind: 'none' | 'char' | 'number';
+      char?: string;
+      color?: string;
+      numberType?: string;
+    }
+  | undefined {
   if (directChildren(pPr, NS.drawing, 'buNone')[0]) return { kind: 'none' };
   // buClr is a colour container holding srgbClr/schemeClr directly (no
   // solidFill wrapper), so it cannot reuse solidColor.
@@ -677,6 +681,10 @@ export function projectSlide(
           ? ({ t: 'top', ctr: 'center', b: 'bottom', just: 'center', dist: 'center' } as const)[
               attr(bodyProperties, 'anchor') as 't'
             ]
+          : undefined,
+      textDirection:
+        bodyProperties && ['vert', 'vert270', 'eaVert'].includes(attr(bodyProperties, 'vert') ?? '')
+          ? (attr(bodyProperties, 'vert') as 'vert' | 'vert270' | 'eaVert')
           : undefined,
       autoFit: bodyProperties
         ? directChildren(bodyProperties, NS.drawing, 'normAutofit')[0]
