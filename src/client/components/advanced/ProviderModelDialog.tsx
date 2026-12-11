@@ -195,7 +195,19 @@ export function ProviderModelDialog({
     setModalities([...updated]);
   };
   const query = search.trim().toLowerCase();
-  const visible = discovered.filter((row) =>
+  // A provider's model list carries no protocol. Speech synthesis is inferred from the
+  // declared audio output or an upstream id that names speech, the words that also keep a
+  // model out of the chat candidates. Matches only move to the front: searching still
+  // covers every model, so a speech model the provider did not label stays reachable.
+  const speechSynthesis = kind === 'openai.audio.speech';
+  const matchesSpeechSynthesis = (row: DiscoveredProviderModel) =>
+    row.providerCapabilities?.includes('audio-output') === true || /tts|speech|audio/i.test(row.id);
+  const matching = speechSynthesis ? discovered.filter(matchesSpeechSynthesis) : [];
+  const visible = (
+    matching.length
+      ? [...matching, ...discovered.filter((row) => !matchesSpeechSynthesis(row))]
+      : discovered
+  ).filter((row) =>
     [row.id, row.displayName, row.ownedBy].some((value) => value?.toLowerCase().includes(query))
   );
   const changeSource = (nextKind: ModelProtocol | 'chat', nextProtocol?: LanguageProtocol) => {

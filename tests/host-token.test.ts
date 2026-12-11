@@ -452,4 +452,48 @@ describe('issueInvocation with a document store', () => {
       )
     ).rejects.toThrow(DocumentError);
   });
+
+  it('rejects redo without an explicit targetVersion and pins readVersion when provided', async () => {
+    const { store, documentId, digest } = await storeWithDocument();
+    const v2 = Buffer.from('hello v2', 'utf8');
+    await store.commitBatch(actor, documentId, {
+      expectedVersion: 1,
+      revision: {
+        id: documentId,
+        version: 2,
+        content: v2,
+        digest: documentDigest(v2),
+        format: 'markdown',
+        sourceName: ''
+      },
+      proposals: [],
+      receipt: { key: 'seed-redo-2', digest: documentDigest(v2), response: { ok: true } }
+    });
+    const signer = new HostTokenSigner(KEY, 60_000, { store });
+
+    await expect(
+      signer.issueInvocation(
+        baseRequest({ operation: 'redo', arguments: JSON.stringify({ documentId }) })
+      )
+    ).rejects.toMatchObject({ code: 'document_invalid' });
+
+    await expect(
+      signer.issueInvocation(
+        baseRequest({
+          operation: 'redo',
+          arguments: JSON.stringify({ documentId, targetVersion: null })
+        })
+      )
+    ).rejects.toMatchObject({ code: 'document_invalid' });
+
+    const redo = await signer.issueInvocation(
+      baseRequest({
+        operation: 'redo',
+        arguments: JSON.stringify({ documentId, targetVersion: 1 })
+      })
+    );
+    const redoClaims = signer.resolveHostToken(redo);
+    expect(redoClaims.invocation.readVersion).toBe(1);
+    expect(redoClaims.invocation.readDigest).toBe(digest);
+  });
 });

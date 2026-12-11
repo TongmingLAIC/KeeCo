@@ -297,4 +297,38 @@ describe('data: personal local secrets interruption (I10)', () => {
     expect(box.activeKeyId).toMatch(/^[0-9a-f]{16}$/);
     expect(box.activeKeyId).not.toContain(keyB64(active));
   });
+
+  it('rebuilds the cached keyring when retiredKeyIds changes under the same active key', async () => {
+    const oldKey = material();
+    const activeKey = material();
+    const legacy = new SecretsBox({ masterKey: keyB64(oldKey) });
+    const oldCiphertext = legacy.encrypt('retired-secret');
+    const provider = new FakeProvider('available', activeKey, [oldKey]);
+    provider.retiredIds = [oldKey.keyId];
+    const access = new SecretsAccess(provider);
+
+    expect(await access.unseal(oldCiphertext)).toBe('retired-secret');
+
+    // Host retires the old key after migration finishes while activeKey stays unchanged.
+    provider.retiredIds = [];
+    await expect(access.unseal(oldCiphertext)).rejects.toMatchObject({
+      code: 'secret_decrypt_failed'
+    });
+  });
+
+  it('deduplicates duplicate retiredKeyIds before calling provider.historical()', async () => {
+    const oldKey = material();
+    const activeKey = material();
+    const provider = new FakeProvider('available', activeKey, [oldKey]);
+    provider.retiredIds = [oldKey.keyId, oldKey.keyId, activeKey.keyId];
+    let historicalCalls = 0;
+    const origHistorical = provider.historical.bind(provider);
+    provider.historical = async (keyId: string) => {
+      historicalCalls += 1;
+      return origHistorical(keyId);
+    };
+    const access = new SecretsAccess(provider);
+    await access.box();
+    expect(historicalCalls).toBe(1);
+  });
 });

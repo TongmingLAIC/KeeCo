@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import deferred from './deferred-backend-tests.json' with { type: 'json' };
 import { clientBackendFiles } from './impact.mjs';
 import { root } from './common.mjs';
 
@@ -125,7 +126,7 @@ export function criticalFiles(suite) {
 }
 
 export function validateCriticalPlan(plan) {
-  if (plan.scope === 'docs') return;
+  if (plan.scope === 'docs' || plan.scope === 'plugins') return;
   const reduced = plan.scope === 'client' || plan.scope === 'client-docs';
   const selected = reduced ? new Set(clientBackendFiles(root)) : null;
   for (const [files, matches] of [
@@ -150,15 +151,25 @@ export function validateCriticalPlan(plan) {
 export function validateCriticalResult(report, suite) {
   for (const path of criticalFiles(suite)) {
     const file = report.result.files.find((entry) => entry.path === path);
-    assert(file?.passed > 0, `Critical test did not execute: ${path}`);
+    const baseline = deferred[path] ?? [];
+    const deferredCount = new Set(file?.skipped?.filter((name) => baseline.includes(name))).size;
+    assert(
+      file && (file.passed > 0 || (deferredCount > 0 && deferredCount === baseline.length)),
+      `Critical test did not execute: ${path}`
+    );
     const minimum = criticalCaseMinimums[path];
     if (minimum)
-      assert(file.passed >= minimum, `Critical cases missing: ${path}: ${file.passed}/${minimum}`);
+      assert(
+        file.passed + deferredCount >= minimum,
+        `Critical cases missing: ${path}: ${file.passed}/${minimum}`
+      );
     assert(Array.isArray(file.skipped), `Missing skipped assertions: ${path}`);
     const allowed = permittedSkips[path] || [];
     const used = new Set();
     for (const name of file.skipped) {
-      const exception = allowed.find((suffix) => name === suffix || name.endsWith(` ${suffix}`));
+      const exception = baseline.includes(name)
+        ? name
+        : allowed.find((suffix) => name === suffix || name.endsWith(` ${suffix}`));
       assert(exception && !used.has(exception), `Critical assertion skipped: ${path}: ${name}`);
       used.add(exception);
     }

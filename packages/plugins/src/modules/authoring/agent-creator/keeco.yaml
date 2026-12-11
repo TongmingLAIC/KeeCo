@@ -27,11 +27,11 @@ kind: Skill
 metadata:
   name: agent-creator
   title: 智能体创建
-  description: 指导 KeeCo 在会话里创建智能体：澄清需求，组合技能和已授权的资源，运行测试，再提交发布确认。
+  description: KeeCo 在会话里创建智能体时遵循的流程。它先按用途确定名称、指令、个人模型和需要的能力，再查询当前账号实际可用的技能与工具：合适的技能直接复用，缺少的由技能创建一并生成；模型和资源只使用真实存在且已授权的，不编造 ID。草稿保存后按依赖顺序运行测试，结果以实际执行回执为准。你只要草稿时到保存为止；需要发布时，由会话里的确认卡交给你决定。
   i18n:
     en:
       title: Agent creation
-      description: 'Guides KeeCo through creating an agent in a conversation: clarify the requirements, combine skills and authorized resources, run tests, then ask for publication confirmation.'
+      description: 'The workflow KeeCo follows to create an agent in a conversation. It settles the name, instructions, personal model and required capabilities from the purpose, then looks up the skills and tools the current account can actually use: a suitable skill is reused, and a missing one is created by the skill creator along the way. Only models and resources that exist and are authorized are used; no ID is invented. After the draft is saved, tests run in dependency order and results rest on actual execution receipts. If you only want a draft, the work stops there; when it comes to publication, the confirmation card in the conversation leaves the decision to you.'
   tags:
     zh-CN:
       - 能力创建

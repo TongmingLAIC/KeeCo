@@ -1514,7 +1514,9 @@ it.each(['form', 'chat', 'custom source'])(
               'knowledge.config.get',
               'knowledge.config.save',
               'knowledge.speech.get',
-              'knowledge.speech.save'
+              'knowledge.speech.save',
+              'knowledge.speech.verify',
+              'knowledge.speech.voice.remove'
             ]
           }
         ]
@@ -1608,7 +1610,9 @@ it.each(['form', 'chat', 'custom source'])(
             'knowledge.config.get',
             'knowledge.config.save',
             'knowledge.speech.get',
-            'knowledge.speech.save'
+            'knowledge.speech.save',
+            'knowledge.speech.verify',
+            'knowledge.speech.voice.remove'
           ]
         }
       ]
@@ -4030,3 +4034,370 @@ it.each([
     expect(screen.queryByText('unexpected runtime')).toBeNull();
   }
 );
+
+it('offers saved voices with their proof, verifies the chosen one and forgets a voice', async () => {
+  const pkg = {
+    packageId: id(33),
+    packageKey: '@keeco/plugins/knowledge-subscription',
+    hostKey: 'knowledge-subscription',
+    name: '知识订阅',
+    summary: '知识订阅助手按你选择的新闻来源和关注点生成简报，并附上原文链接。',
+    digest: 'shipped',
+    originalVersion: '0.5.0',
+    components: []
+  };
+  const modelId = id(35);
+  const speechPath = '/api/v1/knowledge-subscription/speech-prefs';
+  let prefs = {
+    provider: 'gateway-tts',
+    modelId,
+    voice: 'Cherry',
+    verified: false,
+    voices: [
+      { voice: 'Cherry', verified: false },
+      { voice: 'Nova', verified: true }
+    ]
+  };
+  vi.mocked(pluginApiGet).mockImplementation(async (path) => {
+    if (path === '/api/v1/knowledge-subscription/plans')
+      return { sources: ['量子位'], plans: [], videoAvailable: true } as never;
+    if (path === '/api/v1/knowledge-subscription/speech-defaults')
+      return { provider: 'gateway-tts', modelId, voice: '', macSupported: false } as never;
+    if (path === '/api/v1/knowledge-subscription/tts-models')
+      return {
+        models: [{ modelId, name: 'qwen-tts', source: 'Example', upstreamModelId: 'qwen-tts' }]
+      } as never;
+    if (path.endsWith('/packages')) return { packages: [pkg] } as never;
+    if (path === '/api/v1/standard-plugins/installations')
+      return [
+        {
+          installation: {
+            id: id(32),
+            observedState: 'active',
+            controlVersion: 1
+          },
+          revision: pkg,
+          control: { phase: 'idle', acquisitions: [] }
+        }
+      ] as never;
+    if (path.endsWith('/capabilities')) return { import: true, catalog: true } as never;
+    if (path === speechPath) return prefs as never;
+    return [] as never;
+  });
+  vi.mocked(pluginApiCommand).mockImplementation(async (path, body) => {
+    if (path === speechPath) prefs = { ...prefs, voice: String((body as { voice: string }).voice) };
+    if (path === '/api/v1/knowledge-subscription/speech-verify')
+      prefs = {
+        ...prefs,
+        verified: true,
+        voices: prefs.voices.map((row) =>
+          row.voice === prefs.voice ? { ...row, verified: true } : row
+        )
+      };
+    if (path === '/api/v1/knowledge-subscription/speech-voices/remove')
+      prefs = {
+        ...prefs,
+        voices: prefs.voices.filter((row) => row.voice !== (body as { voice: string }).voice)
+      };
+    return {} as never;
+  });
+  mount('/market/plugins?q=知识订阅助手');
+  const link = await within(await screen.findByLabelText('插件库')).findByRole('link', {
+    name: /知识订阅/
+  });
+  fireEvent.click(link);
+  const narration = await screen.findByRole('region', { name: '视频配音' });
+  await within(narration).findByText('未验证，验证通过后才能生成视频');
+
+  // The voice list shows each saved voice with whether it is proven.
+  fireEvent.mouseDown(within(narration).getByRole('combobox', { name: '音色' }));
+  await waitFor(() => expect(document.querySelectorAll('.knowledge-voice-option')).toHaveLength(2));
+  const option = (voice: string) =>
+    [...document.querySelectorAll<HTMLElement>('.knowledge-voice-option')].find(
+      (node) => node.querySelector('.knowledge-voice-option-name')?.textContent === voice
+    )!;
+  expect(option('Cherry').dataset.verified).toBe('false');
+  expect(option('Nova').dataset.verified).toBe('true');
+
+  // Verifying proves the chosen voice, then the page says it can be used.
+  fireEvent.click(within(narration).getByRole('button', { name: '验证配音' }));
+  await waitFor(() =>
+    expect(pluginApiCommand).toHaveBeenCalledWith('/api/v1/knowledge-subscription/speech-verify', {
+      modelId,
+      voice: 'Cherry'
+    })
+  );
+  expect(await within(narration).findByText('已验证，可以生成视频')).toBeTruthy();
+  const notice = await within(narration).findByText('配音可用，可以生成视频了。');
+  // The result can be dismissed.
+  fireEvent.click(within(notice.closest('.ant-alert')!).getByRole('button'));
+  await waitFor(() => expect(screen.queryByText('配音可用，可以生成视频了。')).toBeNull());
+
+  // Forgetting a voice removes it from the list.
+  fireEvent.click(screen.getByRole('button', { name: '删除音色 Nova' }));
+  await waitFor(() =>
+    expect(pluginApiCommand).toHaveBeenCalledWith(
+      '/api/v1/knowledge-subscription/speech-voices/remove',
+      { modelId, voice: 'Nova' }
+    )
+  );
+  fireEvent.mouseDown(within(narration).getByRole('combobox', { name: '音色' }));
+  await waitFor(() => expect(screen.queryByText('Nova')).toBeNull());
+  // The remaining voice is still offered in the list.
+  await waitFor(() =>
+    expect(
+      document.querySelectorAll('.knowledge-voice-option .knowledge-voice-option-name')
+    ).toHaveLength(1)
+  );
+  expect(
+    document.querySelector('.knowledge-voice-option .knowledge-voice-option-name')?.textContent
+  ).toBe('Cherry');
+});
+
+// A model with no voice yet must still take a typed one, and switching models must
+// carry the new model's own voice instead of leaving the choice empty.
+
+function mountNarrationWith(
+  prefs: Record<string, unknown>,
+  voicesByModel: Record<string, { voice: string; verified: boolean; lastUsedAt?: number }[]>,
+  models: { modelId: string; name: string }[]
+) {
+  const pkg = {
+    packageId: id(36),
+    packageKey: '@keeco/plugins/knowledge-subscription',
+    hostKey: 'knowledge-subscription',
+    name: '知识订阅',
+    summary: '知识订阅助手按你选择的新闻来源和关注点生成简报，并附上原文链接。',
+    digest: 'shipped',
+    originalVersion: '0.5.0',
+    components: []
+  };
+  const speechPath = '/api/v1/knowledge-subscription/speech-prefs';
+  const voicesPath = '/api/v1/knowledge-subscription/speech-voices';
+  let current = prefs;
+  let clock = 1000;
+  // A save moves the current model and voice and marks the chosen voice as the one
+  // used last, the way the server does, so a later read sees what was saved.
+  vi.mocked(pluginApiCommand).mockImplementation(async (path, body) => {
+    if (path !== speechPath) return {} as never;
+    const next = body as { modelId: string; voice: string };
+    if (next.voice)
+      for (const row of voicesByModel[next.modelId] ?? [])
+        row.lastUsedAt = row.voice === next.voice ? ++clock : 0;
+    current = {
+      provider: 'gateway-tts',
+      modelId: next.modelId,
+      voice: next.voice,
+      verified:
+        voicesByModel[next.modelId]?.find((row) => row.voice === next.voice)?.verified ?? false,
+      voices: voicesByModel[next.modelId] ?? []
+    };
+    return {} as never;
+  });
+  vi.mocked(pluginApiGet).mockImplementation(async (path, options) => {
+    // The real apiURL refuses a query embedded in the path; the mock holds callers
+    // to the same rule so a hand-joined '?key=' cannot pass here and fail live.
+    if (path.includes('?')) throw new Error(`embedded query in path: ${path}`);
+    const query = (options as { query?: Record<string, unknown> } | undefined)?.query ?? {};
+    if (path === '/api/v1/knowledge-subscription/plans')
+      return { sources: ['量子位'], plans: [], videoAvailable: true } as never;
+    if (path === '/api/v1/knowledge-subscription/speech-defaults')
+      return {
+        provider: 'gateway-tts',
+        modelId: models[0]!.modelId,
+        voice: '',
+        macSupported: false
+      } as never;
+    if (path === '/api/v1/knowledge-subscription/tts-models')
+      return {
+        models: models.map((model) => ({
+          ...model,
+          source: 'Example',
+          upstreamModelId: model.name
+        }))
+      } as never;
+    if (path === voicesPath)
+      return {
+        modelName: models.find((model) => model.modelId === query.modelId)?.name,
+        voices: voicesByModel[String(query.modelId)] ?? [],
+        currentVoice: '',
+        currentVoiceVerified: false
+      } as never;
+    if (path.endsWith('/packages')) return { packages: [pkg] } as never;
+    if (path === '/api/v1/standard-plugins/installations')
+      return [
+        {
+          installation: { id: id(32), observedState: 'active', controlVersion: 1 },
+          revision: pkg,
+          control: { phase: 'idle', acquisitions: [] }
+        }
+      ] as never;
+    if (path.endsWith('/capabilities')) return { import: true, catalog: true } as never;
+    if (path === speechPath) return current as never;
+    return [] as never;
+  });
+  return speechPath;
+}
+
+async function openNarration() {
+  mount('/market/plugins?q=知识订阅助手');
+  const link = await within(await screen.findByLabelText('插件库')).findByRole('link', {
+    name: /知识订阅/
+  });
+  fireEvent.click(link);
+  return screen.findByRole('region', { name: '视频配音' });
+}
+
+it('takes a typed voice for a model that has no saved voice yet', async () => {
+  const modelId = id(37);
+  const speechPath = mountNarrationWith(
+    { provider: 'gateway-tts', modelId, voice: '', verified: false, voices: [] },
+    {},
+    [{ modelId, name: 'qwen-tts' }]
+  );
+  vi.mocked(pluginApiCommand).mockResolvedValue({} as never);
+  const narration = await openNarration();
+  // The narration controls stay disabled until the saved preferences have loaded.
+  const box = await within(narration).findByRole('combobox', { name: '音色' }, { timeout: 8000 });
+  await waitFor(() => expect(box.getAttribute('disabled')).toBeNull());
+  // Nothing to offer, so typing is the only way in, and it has to work.
+  fireEvent.change(box, { target: { value: 'Brand-new' } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+  await waitFor(() =>
+    expect(pluginApiCommand).toHaveBeenCalledWith(speechPath, {
+      provider: 'gateway-tts',
+      modelId,
+      voice: 'Brand-new'
+    })
+  );
+});
+
+it('carries the new model’s own voice when switching models on the page', async () => {
+  const first = id(38);
+  const second = id(39);
+  const speechPath = mountNarrationWith(
+    {
+      provider: 'gateway-tts',
+      modelId: first,
+      voice: 'Cherry',
+      verified: false,
+      voices: [{ voice: 'Cherry', verified: false }]
+    },
+    {
+      // The voice used last wins, even though it is unproven and a proven one exists.
+      [second]: [
+        { voice: 'Proven', verified: true, lastUsedAt: 0 },
+        { voice: 'Saved-only', verified: false, lastUsedAt: 0 },
+        { voice: 'Used-last', verified: false, lastUsedAt: 1700000000 }
+      ]
+    },
+    [
+      { modelId: first, name: 'first-model' },
+      { modelId: second, name: 'second-model' }
+    ]
+  );
+  vi.mocked(pluginApiCommand).mockResolvedValue({} as never);
+  const narration = await openNarration();
+  await within(narration).findByRole('combobox', { name: '音色' });
+  fireEvent.mouseDown(within(narration).getByRole('combobox', { name: '语音模型' }));
+  fireEvent.click(await screen.findByText('second-model · Example'));
+  await waitFor(() =>
+    expect(pluginApiCommand).toHaveBeenCalledWith(speechPath, {
+      provider: 'gateway-tts',
+      modelId: second,
+      voice: 'Used-last'
+    })
+  );
+});
+
+it('falls back to a proven voice, then any saved one, when none was used last', async () => {
+  const first = id(40);
+  const second = id(41);
+  const third = id(42);
+  const speechPath = mountNarrationWith(
+    {
+      provider: 'gateway-tts',
+      modelId: first,
+      voice: 'Cherry',
+      verified: false,
+      voices: [{ voice: 'Cherry', verified: false }]
+    },
+    {
+      // No last-used voice: the proven one is preferred over one merely saved.
+      [second]: [
+        { voice: 'Saved-only', verified: false, lastUsedAt: 0 },
+        { voice: 'Proven', verified: true, lastUsedAt: 0 }
+      ],
+      // Nothing proven either: the first saved voice is taken.
+      [third]: [{ voice: 'Only-one', verified: false, lastUsedAt: 0 }]
+    },
+    [
+      { modelId: first, name: 'first-model' },
+      { modelId: second, name: 'second-model' },
+      { modelId: third, name: 'third-model' }
+    ]
+  );
+  vi.mocked(pluginApiCommand).mockResolvedValue({} as never);
+  const narration = await openNarration();
+  await within(narration).findByRole('combobox', { name: '音色' });
+  fireEvent.mouseDown(within(narration).getByRole('combobox', { name: '语音模型' }));
+  fireEvent.click(await screen.findByText('third-model · Example'));
+  await waitFor(() =>
+    expect(pluginApiCommand).toHaveBeenCalledWith(speechPath, {
+      provider: 'gateway-tts',
+      modelId: third,
+      voice: 'Only-one'
+    })
+  );
+  fireEvent.mouseDown(within(narration).getByRole('combobox', { name: '语音模型' }));
+  fireEvent.click(await screen.findByText('second-model · Example'));
+  await waitFor(() =>
+    expect(pluginApiCommand).toHaveBeenCalledWith(speechPath, {
+      provider: 'gateway-tts',
+      modelId: second,
+      voice: 'Proven'
+    })
+  );
+});
+
+it('returns to the voice a person had chosen after switching away and back', async () => {
+  const first = id(43);
+  const second = id(44);
+  // Real state, not a stub: each save moves the current model and voice, and marks
+  // the chosen voice as the one used last, the way the server does.
+  const voicesByModel: Record<string, { voice: string; verified: boolean; lastUsedAt: number }[]> =
+    {
+      // The person chose "Chosen-later" on the first model earlier, so it carries
+      // the time it was last used; "First-saved" was only ever added.
+      [first]: [
+        { voice: 'First-saved', verified: true, lastUsedAt: 0 },
+        { voice: 'Chosen-later', verified: true, lastUsedAt: 900 }
+      ],
+      [second]: [{ voice: 'On-second', verified: true, lastUsedAt: 0 }]
+    };
+  const current = {
+    provider: 'gateway-tts',
+    modelId: first,
+    voice: 'Chosen-later',
+    verified: true,
+    voices: voicesByModel[first]
+  };
+  mountNarrationWith(current, voicesByModel, [
+    { modelId: first, name: 'first-model' },
+    { modelId: second, name: 'second-model' }
+  ]);
+  const narration = await openNarration();
+  const box = await within(narration).findByRole('combobox', { name: '音色' });
+  await waitFor(() => expect((box as HTMLInputElement).value).toBe('Chosen-later'));
+
+  // Away to the other model, then back.
+  fireEvent.mouseDown(within(narration).getByRole('combobox', { name: '语音模型' }));
+  fireEvent.click(await screen.findByText('second-model · Example'));
+  await waitFor(() => expect((box as HTMLInputElement).value).toBe('On-second'));
+  fireEvent.mouseDown(within(narration).getByRole('combobox', { name: '语音模型' }));
+  fireEvent.click(await screen.findByText('first-model · Example'));
+
+  // The voice the person had chosen on this model comes back with it.
+  await waitFor(() => expect((box as HTMLInputElement).value).toBe('Chosen-later'));
+  expect(current).toMatchObject({ modelId: first, voice: 'Chosen-later' });
+});

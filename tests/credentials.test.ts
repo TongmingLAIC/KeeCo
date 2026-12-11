@@ -169,4 +169,56 @@ describe('ctx.credentials records', () => {
       await ctx.fiber.dispose();
     }
   });
+
+  it('isolates stored payloads from caller mutations and failed or no-op modifyRecord callbacks', async () => {
+    const store = new InMemoryCredentialStore();
+    const key = credentialKey('feishu', 'isolated');
+    await store.modifyRecord('tenant-a', key, () => ({ token: 'initial', nested: { count: 1 } }));
+
+    const read = (await store.readRecord('tenant-a', key)) as {
+      token: string;
+      nested: { count: number };
+    };
+    read.token = 'tampered';
+    read.nested.count = 99;
+    expect(await store.readRecord('tenant-a', key)).toEqual({
+      token: 'initial',
+      nested: { count: 1 }
+    });
+
+    const sole = await store.readSole(key);
+    (sole!.payload as { token: string }).token = 'tampered-sole';
+    expect(await store.readRecord('tenant-a', key)).toEqual({
+      token: 'initial',
+      nested: { count: 1 }
+    });
+
+    await store.modifyRecord('tenant-a', key, (current) => {
+      (current as { token: string }).token = 'aborted';
+      return undefined;
+    });
+    expect(await store.readRecord('tenant-a', key)).toEqual({
+      token: 'initial',
+      nested: { count: 1 }
+    });
+
+    await expect(
+      store.modifyRecord('tenant-a', key, (current) => {
+        (current as { token: string }).token = 'thrown';
+        throw new Error('boom');
+      })
+    ).rejects.toThrow('boom');
+    expect(await store.readRecord('tenant-a', key)).toEqual({
+      token: 'initial',
+      nested: { count: 1 }
+    });
+  });
+
+  it('rejects objects whose toJSON returns undefined with CredentialError', async () => {
+    const store = new InMemoryCredentialStore();
+    const key = credentialKey('feishu', 'tojson');
+    await expect(
+      store.modifyRecord('tenant-a', key, () => ({ toJSON: () => undefined }))
+    ).rejects.toMatchObject({ code: 'credential_invalid_payload' });
+  });
 });

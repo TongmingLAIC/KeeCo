@@ -27,10 +27,20 @@ export type WordMenuItem = {
   key: string;
   label: ReactNode;
   disabled?: boolean;
+  /** Why the entry cannot run now. A disabled entry without one reports that it is not wired up yet. */
+  disabledReason?: string;
   icon?: LucideIcon;
   groupStart?: boolean;
   children?: WordMenuItem[];
 };
+
+/** The hover text a disabled menu entry shows; reachable where the entry itself is not clickable. */
+export function wordMenuDisabledReason(item: WordMenuItem): string | undefined {
+  if (!item.disabled) return undefined;
+  const label = typeof item.label === 'string' ? interfaceCopy(item.label) : '';
+  const reason = item.disabledReason ?? interfaceCopy('此功能暂未接入');
+  return label ? interfaceCopy('{{v0}} · {{v1}}', { v0: label, v1: reason }) : reason;
+}
 
 export function wordDropdownItems(items: WordMenuItem[], parent = ''): MenuProps['items'] {
   return items.flatMap((item) => [
@@ -39,7 +49,7 @@ export function wordDropdownItems(items: WordMenuItem[], parent = ''): MenuProps
       key: parent + item.key,
       label:
         typeof item.label === 'string' ? (
-          <span title={item.disabled ? interfaceCopy('此功能暂未接入') : undefined}>
+          <span title={wordMenuDisabledReason(item)}>
             {typeof item.label === 'string' ? interfaceCopy(item.label) : item.label}
           </span>
         ) : (
@@ -127,8 +137,13 @@ export function wordBreakItems(
     sectionBreakTool?: Partial<
       Record<'nextPage' | 'continuous' | 'evenPage' | 'oddPage', ReactNode>
     >;
+    /** Why every break entry is unavailable; set when the caret cannot host a break. */
+    breakUnavailableReason?: string;
   } = {}
 ): WordMenuItem[] {
+  // A bound tool that is disabled is still rendered (its own control shows the
+  // state), so the reason has to come from the caller rather than "not wired up".
+  const reason = tools.breakUnavailableReason;
   const section = (
     key: string,
     label: string,
@@ -140,6 +155,7 @@ export function wordBreakItems(
       key,
       label: tool ?? interfaceCopy(label),
       disabled: !tool,
+      ...(tool && reason ? { disabledReason: reason } : {}),
       ...(groupStart ? { groupStart: true } : {})
     };
   };
@@ -147,12 +163,14 @@ export function wordBreakItems(
     {
       key: 'page-break',
       label: tools.pageBreakTool ?? interfaceCopy('分页符'),
-      disabled: !tools.pageBreakTool
+      disabled: !tools.pageBreakTool,
+      ...(tools.pageBreakTool && reason ? { disabledReason: reason } : {})
     },
     {
       key: 'column-break',
       label: tools.columnBreakTool ?? interfaceCopy('分栏符'),
-      disabled: !tools.columnBreakTool
+      disabled: !tools.columnBreakTool,
+      ...(tools.columnBreakTool && reason ? { disabledReason: reason } : {})
     },
     section('next-section', '下一页分节符', 'nextPage', true),
     section('continuous-section', '连续分节符', 'continuous'),
@@ -174,6 +192,7 @@ export function wordInsertItems({
   pageBreakTool,
   columnBreakTool,
   sectionBreakTool,
+  breakUnavailableReason,
   dividerTool,
   tocTool,
   captionTool,
@@ -200,6 +219,7 @@ export function wordInsertItems({
   pageBreakTool?: ReactNode;
   columnBreakTool?: ReactNode;
   sectionBreakTool?: Partial<Record<'nextPage' | 'continuous' | 'evenPage' | 'oddPage', ReactNode>>;
+  breakUnavailableReason?: string;
   dividerTool?: ReactNode;
   tocTool?: ReactNode;
   captionTool?: ReactNode;
@@ -271,7 +291,12 @@ export function wordInsertItems({
       key: 'breaks',
       label: interfaceCopy('分隔符'),
       icon: SeparatorHorizontal,
-      children: wordBreakItems({ pageBreakTool, columnBreakTool, sectionBreakTool })
+      children: wordBreakItems({
+        pageBreakTool,
+        columnBreakTool,
+        sectionBreakTool,
+        breakUnavailableReason
+      })
     },
     {
       key: 'toc',

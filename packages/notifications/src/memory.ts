@@ -35,7 +35,14 @@ interface StoredNotification {
 }
 
 const toNotification = (stored: StoredNotification): Notification => ({
-  ...stored,
+  id: stored.id,
+  tenantId: stored.tenantId,
+  userId: stored.userId,
+  title: stored.title,
+  body: stored.body,
+  level: stored.level,
+  actionLabel: stored.actionLabel,
+  actionRoute: stored.actionRoute,
   readAt: stored.readAt === null ? null : new Date(stored.readAt.getTime()),
   createdAt: new Date(stored.createdAt.getTime()),
   updatedAt: new Date(stored.updatedAt.getTime())

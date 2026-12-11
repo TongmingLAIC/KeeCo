@@ -20,8 +20,8 @@ const DEEPSEEK_THINKING_MODELS = new Set([
 ]);
 
 /** Compatible servers may use the same field for replay-only data. Trust the actual endpoint. */
-export function publishesChatReasoning(url: URL, model: string): boolean {
-  if (url.username || url.password) return false;
+export function publishesChatReasoning(url: URL, model?: string): boolean {
+  if (!model || url.username || url.password) return false;
   const id = model.toLowerCase();
   const endpoint = url.origin + url.pathname;
   if (endpoint === 'https://api.deepseek.com/v1/chat/completions')

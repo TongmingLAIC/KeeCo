@@ -1,6 +1,7 @@
 // Select the roots checked by the system CI. TypeScript still follows imports
 // from those roots, including any plugin implementation used by the shipped app.
 import { execFileSync } from 'node:child_process';
+import { lstatSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -128,15 +129,17 @@ switch (process.argv[2]) {
     typecheck(client, 'tsconfig.json');
     break;
   case 'format': {
+    // Prettier takes files, not directory aliases. Their targets are already in sources.
+    const files = sources.filter((file) => !lstatSync(join(root, file)).isSymbolicLink());
     const cli = join(require.resolve('prettier/package.json'), '../bin/prettier.cjs');
     // Keep each argument vector well below the runner's exec limit.
-    for (let start = 0; start < sources.length; start += 900) {
+    for (let start = 0; start < files.length; start += 900) {
       run(process.execPath, [
         cli,
         '--check',
         '--ignore-unknown',
         '--',
-        ...sources.slice(start, start + 900)
+        ...files.slice(start, start + 900)
       ]);
     }
     break;

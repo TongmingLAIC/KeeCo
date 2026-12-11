@@ -55,6 +55,13 @@ export function verifyReports(plan, planDigest, reports, context, attempt) {
     assert(report, `Missing test report: ${name}`);
     validateResult(report, suite);
   }
+  for (const group of ['backend-unit', 'backend-serial']) {
+    if (!plan.groups[group]) continue;
+    assert(
+      [...latest.values()].some((r) => plan.suites[r.suite].group === group && r.result.passed > 0),
+      `No assertions executed in ${group}`
+    );
+  }
   return [...latest.values()];
 }
 

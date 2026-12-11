@@ -260,6 +260,39 @@ function contractSuite(label: string, make: () => Promise<Stores>): void {
       expect(due.map((row) => row.lastFailureCode)).toEqual(['sender_unavailable']);
       expect(due[0]!.state).toBe('delivering'); // reclaimed for the next pass
     });
+
+    it('continues delivering remaining claimed messages when persisting one outcome fails', async () => {
+      const { outbound } = await make();
+      const service = new OutboundService(outbound, stubCipher);
+      const first = enqueueRequest({ runId: `batch-1-${RUN}-${testSeq}`, text: 'first' });
+      const second = enqueueRequest({ runId: `batch-2-${RUN}-${testSeq}`, text: 'second' });
+      await service.enqueue(first);
+      await service.enqueue(second);
+
+      let markSentCalls = 0;
+      const wrappedStore: OutboundStore = {
+        enqueue: (message) => outbound.enqueue(message),
+        claimDue: (now, batchSize, staleBefore) => outbound.claimDue(now, batchSize, staleBefore),
+        markSent: async (id, sentAt, attemptCount, receipt) => {
+          markSentCalls += 1;
+          if (markSentCalls === 1) throw new Error('transient_mark_sent_failure');
+          return outbound.markSent(id, sentAt, attemptCount, receipt);
+        },
+        markFailed: (id, code, retryAt, dead, attemptCount) =>
+          outbound.markFailed(id, code, retryAt, dead, attemptCount)
+      };
+
+      const sender = new SenderSpy();
+      const dispatcher = new OutboundDispatcher(
+        wrappedStore,
+        stubCipher,
+        new Map([['feishu', sender]]),
+        { batchSize: 50 }
+      );
+
+      await expect(dispatcher.dispatchDue()).rejects.toThrow('transient_mark_sent_failure');
+      expect(sender.deliveries.map((d) => d.text)).toEqual(['first', 'second']);
+    });
   });
 
   describe(`run completion routes (${label})`, () => {

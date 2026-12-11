@@ -647,7 +647,7 @@ describe('S3ArtifactBlobStore', () => {
         uploadIdMarker: 'up&1'
       });
     } finally {
-      fake.listUploadsResponse = undefined;
+      delete fake.listUploadsResponse;
     }
   });
 });

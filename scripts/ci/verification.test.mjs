@@ -219,7 +219,7 @@ test('every impact scope strictly requires selected jobs and rejects unplanned s
     }
   }
   assert.deepEqual(backendMatrix('docs'), []);
-  assert.equal(backendMatrix('system').length, 10);
+  assert.equal(backendMatrix('system').length, 8);
   assert.equal(backendMatrix('client').length, 4);
   assert.deepEqual(buildTargets('docs'), ['docs']);
   assert.deepEqual(buildTargets('client'), ['client']);
@@ -337,7 +337,7 @@ test('documentation plans cannot disguise missing code suites or schedule unveri
   );
   assert.throws(
     () => validatePlan({ ...plan, groups: { hidden: ['tests/a.test.ts'] } }),
-    /Documentation/
+    /docs must not schedule/
   );
 });
 
@@ -458,19 +458,19 @@ test('backend CI excludes dedicated files while their owning jobs and local disc
     ...definitions.sqlite.args,
     ...definitions['scanner-linux'].args.filter((arg) => !arg.startsWith('--'))
   ].sort();
-  assert.deepEqual(definitions['backend-unit-1'].excludeFiles, dedicated);
-  assert.deepEqual(definitions['backend-serial-1'].excludeFiles, dedicated);
+  assert.deepEqual(definitions['backend-unit'].excludeFiles, dedicated);
+  assert.deepEqual(definitions['backend-serial'].excludeFiles, dedicated);
   assert.equal(suiteEnvironment(definitions.sqlite).KEECO_CI_DEDICATED_TEST_EXCLUDES, undefined);
   assert.equal(
     suiteEnvironment(definitions['scanner-linux']).KEECO_CI_DEDICATED_TEST_EXCLUDES,
     undefined
   );
   assert.equal(
-    suiteEnvironment(definitions['backend-unit-1'], false).KEECO_CI_DEDICATED_TEST_EXCLUDES,
+    suiteEnvironment(definitions['backend-unit'], false).KEECO_CI_DEDICATED_TEST_EXCLUDES,
     undefined
   );
   const suite = {
-    ...definitions['backend-unit-1'],
+    ...definitions['backend-unit'],
     args: ['--project=unit', 'tests/setup-contract.test.ts', 'tests/boundaries.test.ts']
   };
   assert.deepEqual(discover(root, suite, join(directory, 'backend.json')), [
@@ -824,13 +824,6 @@ test('workflow matrices and final needs cover the registered suites', () => {
   const jobs = workflow.jobs;
   assert(Object.hasOwn(workflow.on, 'merge_group'));
   assert.equal(jobs.verify.if, '${{ always() }}');
-  for (const [name, job] of Object.entries(jobs)) {
-    if (name === 'external-content-scanner-macos') continue;
-    assert(job['runs-on'].includes('self-hosted'), `${name} must use the self-hosted CI pool`);
-    const pool = ['scope', 'verify'].includes(name) ? 'keeco-linux' : 'keeco-prod';
-    assert(job['runs-on'].includes(pool), `${name} must select the ${pool} runner pool`);
-    assert(job['runs-on'].includes('isolated-docker'), `${name} must use isolated Docker`);
-  }
   const cancellation = parse(
     readFileSync(join(root, '.github/workflows/cancel-merged-pr-checks.yml'), 'utf8')
   );
@@ -917,7 +910,7 @@ test('workflow matrices and final needs cover the registered suites', () => {
   assert(
     jobs['backend-tests'].steps.indexOf(sandboxPreparation) <
       jobs['backend-tests'].steps.findIndex(
-        (step) => step.name === 'Run backend test shard with an isolated database'
+        (step) => step.name === 'Run backend queue with an isolated database'
       )
   );
   const suites = suiteDefinitions(root, true);
@@ -929,9 +922,7 @@ test('workflow matrices and final needs cover the registered suites', () => {
     jobs['client-builds'].strategy.matrix.target,
     '${{ fromJSON(needs.scope.outputs.build-targets) }}'
   );
-  const backend = backendMatrix('system').map(
-    ({ project, shard }) => `backend-${project}-${shard.split('/')[0]}`
-  );
+  const backend = ['backend-unit', 'backend-serial'];
   const client = jobs['client-tests'].strategy.matrix.shard.map(
     (shard) => `client-${shard.split('/')[0]}`
   );

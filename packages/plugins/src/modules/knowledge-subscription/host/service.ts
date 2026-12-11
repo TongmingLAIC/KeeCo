@@ -478,6 +478,8 @@ const operationLabels = {
   'knowledge.plans.remove': '删除订阅方案',
   'knowledge.speech.get': '查看配音设置',
   'knowledge.speech.save': '保存配音设置',
+  'knowledge.speech.verify': '验证配音',
+  'knowledge.speech.voice.remove': '删除音色',
   'knowledge.config.get': '查看本机运行配置',
   'knowledge.config.save': '保存本机运行配置'
 } as const;
@@ -505,6 +507,8 @@ export function knowledgeTools(
             'knowledge.sources.remove',
             'knowledge.speech.get',
             'knowledge.speech.save',
+            'knowledge.speech.verify',
+            'knowledge.speech.voice.remove',
             'knowledge.config.get',
             'knowledge.config.save'
           ]),

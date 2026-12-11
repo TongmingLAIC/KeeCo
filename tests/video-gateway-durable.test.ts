@@ -359,10 +359,10 @@ describe('native durable video gateway', () => {
       errorCode: 'video_poll_retry'
     });
     await f.restart();
-    f.advance(30_000);
+    f.advance(29_999);
     await f.gateway.tick();
     expect(polls).toBe(1);
-    f.advance(30_000);
+    f.advance(1);
     await f.gateway.tick();
     expect((await f.gateway.get(f.actor, job.id)).status).toBe('succeeded');
     expect(f.requests.filter((r) => r.method === 'POST')).toHaveLength(1);

@@ -619,9 +619,20 @@ export function presentationEntries(
         questions.has(node.key) &&
         record(node.item.payload)?.blocking === 'run'
     );
+    // A stop ends the questions its runs asked. The fence is the session's stop
+    // epoch, so a question the record still calls open cannot outlive the stop.
+    const stoppedEpoch = state.session?.stopEpoch ?? 0;
+    const endedByStop = (node: ConversationNode) => {
+      const payload = record(node.item?.payload);
+      const epoch = payload?.stopEpoch;
+      return typeof epoch === 'number' && epoch < stoppedEpoch;
+    };
     const waiting = blockerNodes.findLast(
       (node) =>
-        isActive(node) && node.process.status === 'waiting' && node.process.kind !== 'question'
+        isActive(node) &&
+        node.process.status === 'waiting' &&
+        node.process.kind !== 'question' &&
+        !endedByStop(node)
     );
     const operationSettled =
       runIds.length === 0 && nodes.every((node) => TERMINAL.includes(node.process.status));

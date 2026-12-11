@@ -235,6 +235,41 @@ describe('list and reader projection', () => {
     expect(byType.items.map((entry) => entry.label)).toEqual(['Gamma']);
   });
 
+  it('matches multi-character search queries against label, description, and i18n translations', async () => {
+    const service = new TagsService(
+      makeFixture([
+        tag('aaaaaaaaaaaa', 'Alpha Vision', {
+          description: 'Fast multimodal reasoning',
+          i18n: { defaultLocale: 'en', translations: { 'zh-CN': { label: '视觉能力' } } }
+        }),
+        tag('bbbbbbbbbbbb', 'Beta Audio', {
+          description: 'Speech transcription'
+        })
+      ]).deps()
+    );
+    const baseQuery = {
+      page: 1,
+      pageSize: 10,
+      offset: 0,
+      type: '',
+      status: '',
+      sort: 'sort_order' as const,
+      order: 'asc' as const
+    };
+
+    const byLabel = await service.list(ACTOR, { ...baseQuery, search: 'vision' });
+    expect(byLabel.items.map((entry) => entry.id)).toEqual(['aaaaaaaaaaaa']);
+
+    const byDescription = await service.list(ACTOR, { ...baseQuery, search: 'reasoning' });
+    expect(byDescription.items.map((entry) => entry.id)).toEqual(['aaaaaaaaaaaa']);
+
+    const byTranslation = await service.list(ACTOR, { ...baseQuery, search: '视觉' });
+    expect(byTranslation.items.map((entry) => entry.id)).toEqual(['aaaaaaaaaaaa']);
+
+    const spacedFalsePositive = await service.list(ACTOR, { ...baseQuery, search: 'a l p' });
+    expect(spacedFalsePositive.items).toEqual([]);
+  });
+
   it('listByIds returns active tags only, deduplicated case-insensitively', async () => {
     const service = new TagsService(makeFixture(seeds).deps());
     const found = await service.listByIds([
@@ -607,5 +642,67 @@ describe('command normalization', () => {
   it('carries the ten legacy tag types', () => {
     expect(TAG_TYPES).toHaveLength(10);
     expect(TAG_TYPES).toContain('official');
+  });
+});
+
+describe('normalizeListQuery and i18n validation boundaries', () => {
+  it('clamps non-finite, NaN, and fractional page/pageSize values safely', () => {
+    expect(
+      normalizeListQuery({
+        page: Number.NaN,
+        pageSize: Number.NaN,
+        offset: 0,
+        search: '',
+        type: '',
+        status: '',
+        sort: 'sort_order',
+        order: 'asc'
+      })
+    ).toMatchObject({ page: 1, pageSize: 10, offset: 0 });
+
+    expect(
+      normalizeListQuery({
+        page: Number.POSITIVE_INFINITY,
+        pageSize: Number.POSITIVE_INFINITY,
+        offset: 0,
+        search: '',
+        type: '',
+        status: '',
+        sort: 'sort_order',
+        order: 'asc'
+      })
+    ).toMatchObject({ page: 1, pageSize: 10, offset: 0 });
+
+    expect(
+      normalizeListQuery({
+        page: 2.7,
+        pageSize: 15.9,
+        offset: 0,
+        search: '',
+        type: '',
+        status: '',
+        sort: 'sort_order',
+        order: 'asc'
+      })
+    ).toMatchObject({ page: 2, pageSize: 15, offset: 15 });
+
+    const hugePage = normalizeListQuery({
+      page: Number.MAX_VALUE,
+      pageSize: 10,
+      offset: 0,
+      search: '',
+      type: '',
+      status: '',
+      sort: 'sort_order',
+      order: 'asc'
+    });
+    expect(Number.isSafeInteger(hugePage.offset)).toBe(true);
+    expect(hugePage.offset).toBeLessThanOrEqual(Number.MAX_SAFE_INTEGER);
+  });
+
+  it('throws TagsError invalid_tag_input instead of raw ZodError for malformed i18n', () => {
+    const badI18n = { en: 123 } as unknown as CreateCommand['i18n'];
+    expect(() => normalizeCreate(createCommand({ i18n: badI18n }))).toThrow(TagsError);
+    expect(() => normalizeUpdate({ i18n: badI18n })).toThrow(TagsError);
   });
 });

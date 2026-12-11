@@ -143,6 +143,11 @@ export interface DocxBlock {
   gridWidthsPt?: number[];
   widthPt?: number;
   layoutWarnings?: string[];
+  background?: string;
+  autofit?: boolean;
+  align?: 'left' | 'center' | 'right';
+  indentPt?: number;
+  rowStyles?: Array<{ row: number; repeatHeader?: boolean; cantSplit?: boolean }>;
   cells?: {
     row: number;
     column: number;
@@ -152,6 +157,18 @@ export interface DocxBlock {
     mergedInto?: { row: number; column: number };
     background?: string;
     verticalAlign?: 'top' | 'middle' | 'bottom';
+    /** The cell's end-of-cell mark is hidden (hideMark). */
+    hideMark?: boolean;
+    /** Shrink the cell text to fit the column width (tcFitText). */
+    fitText?: boolean;
+    /** Preferred cell width in points from tcPr/tcW; absent uses the table grid. */
+    widthPt?: number;
+    /** True when the cell keeps its text on one line. */
+    noWrap?: boolean;
+    cellMarginPt?: number;
+    textDirection?: 'lrTb' | 'tbRl' | 'btLr';
+    /** The cell has its own border on every edge. */
+    border?: 'box';
   }[];
   truncated?: boolean;
   editable?: boolean;
@@ -258,6 +275,8 @@ export interface DocxBlock {
     /** A paragraph border: 'horizontal' is the Word "horizontal line" (bottom
      *  only), 'box' frames all four edges. */
     border?: 'horizontal' | 'box';
+    /** Paragraph border colour as #RRGGBB; absent when it uses the auto colour. */
+    borderColor?: string;
     /** Word character effects: hollow, shadowed, raised and engraved. */
     outline?: boolean;
     shadow?: boolean;
@@ -303,6 +322,12 @@ export interface DocxBlock {
     paragraphShading?: string;
     /** Mirror left/right indents for facing pages. */
     mirrorIndents?: boolean;
+    /** Paragraph tab stops, in document order. */
+    tabStops?: Array<{
+      posPt: number;
+      align: 'left' | 'right' | 'center' | 'decimal' | 'bar';
+      leader?: 'dot' | 'hyphen' | 'underscore';
+    }>;
     /** Depth of a direct bullet/number list, 0–8; absent when the paragraph has
      *  no direct numbering. */
     listLevel?: number;
@@ -379,12 +404,109 @@ export interface XlsxSheet {
   frozenColumns?: number;
   /** Print orientation from pageSetup@orientation; absent keeps the portrait default. */
   pageOrientation?: 'portrait' | 'landscape';
-  /** Print margins in inches from pageMargins; absent keeps Excel's defaults. */
-  pageMargins?: { left: number; right: number; top: number; bottom: number };
+  /** Paper size name from pageSetup@paperSize; absent keeps the default. */
+  paperSize?: 'A4' | 'A3' | 'A5' | 'Letter' | 'Legal';
+  /** Print margins in inches from pageMargins; absent keeps Excel's defaults.
+   *  header/footer are the distances from the page edge to the header/footer. */
+  pageMargins?: {
+    left: number;
+    right: number;
+    top: number;
+    bottom: number;
+    header?: number;
+    footer?: number;
+  };
   /** Print flags from printOptions; each is absent when the file does not set it. */
-  printOptions?: { gridLines?: boolean; headings?: boolean };
+  printOptions?: {
+    gridLines?: boolean;
+    headings?: boolean;
+    horizontalCentered?: boolean;
+    verticalCentered?: boolean;
+    /** Print left-to-right even on a right-to-left sheet (printOptions@leftToRight). */
+    leftToRight?: boolean;
+  };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** True when pageSetup@blackAndWhite prints the sheet in black and white;
+   * absent keeps the default colour printing. */
+  printBlackAndWhite?: boolean;
+  /** True when pageSetup@draft prints in draft quality; absent keeps normal quality. */
+  printDraft?: boolean;
+  /** Number of printed copies (pageSetup@copies, 1–32767); absent prints one. */
+  printCopies?: number;
+  /** How cell comments print (pageSetup@cellComments); absent uses none. */
+  printCellComments?: 'none' | 'asDisplayed' | 'atEnd';
+  /** How error values print (pageSetup@errors); absent uses displayed. */
+  printErrors?: 'displayed' | 'blank' | 'dash';
+  /** True when headerFooter@differentOddEven gives odd and even pages separate
+   * headers/footers; absent prints the same on every page. */
+  printDifferentOddEven?: boolean;
+  /** Page-break-preview zoom percent from sheetView@zoomScaleSheetLayoutView
+   * (10–400); absent keeps 100%. */
+  pageBreakZoom?: number;
+  /** Page-layout-view on-screen zoom percent (sheetView@zoomScalePageLayoutView, 10–400). */
+  zoomScalePageLayoutView?: number;
+  /** Normal-view on-screen zoom percent (sheetView@zoomScaleNormalView, 10–400). */
+  zoomScaleNormalView?: number;
+  /** Whether the ruler is shown in page-layout view; absent hides it. */
+  showRuler?: boolean;
+  /** Whether the sheet sizes itself to the window on open; absent keeps saved zoom. */
+  zoomToFit?: boolean;
+  /** Whether page whitespace is hidden in page-break preview; absent shows it. */
+  hideWhitespace?: boolean;
+  /** On-screen view mode; absent keeps the normal grid view. */
+  viewMode?: 'normal' | 'pageLayout' | 'pageBreakPreview';
+  /** Whether outline (grouping) level symbols are shown; absent shows them. */
+  outlineSymbols?: boolean;
+  /** Whether the sheet lays out right-to-left; absent keeps left-to-right. */
+  rightToLeft?: boolean;
+  /** Whether the sheet shows formulas instead of their results; absent shows results. */
+  showFormulas?: boolean;
+  /** Whether the row/column headers show on screen; absent shows them. */
+  showRowColHeaders?: boolean;
+  /** Whether cells that evaluate to zero are shown; absent shows them. */
+  showZeros?: boolean;
+  /** On-screen zoom percent from sheetView@zoomScale (10–400); absent keeps 100%. */
+  zoomScale?: number;
+  /** On-screen gridline visibility from sheetView@showGridLines; absent shows them. */
+  showGridLines?: boolean;
+  /** First printed page number; absent numbers pages from 1. */
+  firstPageNumber?: number;
+  /** Print page order; absent keeps Excel's default of down-then-over. */
+  pageOrder?: 'downThenOver' | 'overThenDown';
+  /** Fit-to-page dimensions in pages; absent when the sheet keeps its manual
+   * scale. width/height are page counts, 0 meaning automatic. */
+  pageFit?: { width: number; height: number };
+  /** Columns carrying a manual page break to their left, from colBreaks; ascending. */
+  columnPageBreaks?: number[];
+  /** Rows carrying a manual page break above them, from rowBreaks; ascending. */
+  rowPageBreaks?: number[];
+  /** Printed odd-page header/footer text from headerFooter; absent when unset. */
+  printHeaderFooter?: { header?: string; footer?: string };
+  /** True when headerFooter@differentFirst gives the first page its own header
+   *  and footer; absent prints the same on every page. */
+  printDifferentFirst?: boolean;
+  /** True when headerFooter@scaleWithDoc scales the header/footer with the page;
+   *  absent follows Excel's default of scaling. */
+  printHeaderScalesWithDoc?: boolean;
+  /** True when headerFooter@alignWithMargins aligns the header/footer with the
+   *  page margins; absent follows Excel's default of aligning. */
+  printHeaderAlignWithMargins?: boolean;
+  /** True when sheetPr/pageSetUpPr@autoPageBreaks inserts automatic page breaks;
+   *  absent follows Excel's default of automatic breaks. */
+  autoPageBreaks?: boolean;
+  /** True when sheetPr/outlinePr@summaryBelow places row summary rows below
+   *  their detail; absent follows Excel's default of below. */
+  outlineSummaryBelow?: boolean;
+  /** True when sheetPr/outlinePr@summaryRight places column summary columns to
+   *  the right of their detail; absent follows Excel's default of right. */
+  outlineSummaryRight?: boolean;
+  /** Rows/columns repeated on each printed page (workbook _xlnm.Print_Titles);
+   *  absent means no repeated titles. */
+  printTitles?: { rows?: string; columns?: string };
+  /** Print area range, e.g. A1:D20, from the workbook _xlnm.Print_Area; absent
+   *  means the sheet prints in full. */
+  printArea?: string;
   /** Auto-filter range, e.g. A1:D20; absent when the sheet has no filter. */
   autoFilter?: string;
   /** Value-list criteria on the auto-filter, one entry per filtered column. */
@@ -408,6 +530,9 @@ export interface XlsxSheet {
   rowHeights?: Record<number, number>;
   defaultColumnWidth?: number;
   defaultRowHeight?: number;
+  /** True when sheetFormatPr@zeroHeight hides every row that has no custom
+   *  height; absent shows default-height rows. */
+  zeroHeight?: boolean;
   hiddenColumns?: string[];
   /** One-based row numbers hidden within the loaded window — rows the workbook
    *  marks hidden plus rows an auto-filter value list rejects. */
@@ -506,9 +631,36 @@ export interface OfficeInspectResult {
     marginBottomPt: number;
     marginLeftPt: number;
     marginRightPt: number;
+    /** Distance from the page edge to the header/footer in points. */
+    headerDistancePt?: number;
+    footerDistancePt?: number;
+    /** Binding allowance added to the inner margin in points; absent when none. */
+    gutterPt?: number;
     /** Text columns across the section; 1 is a single column. */
     columns?: number;
+    /** True when facing pages swap the left and right margins (mirror margins). */
+    mirrorMargins?: boolean;
+    /** True when the first page uses a different header and footer (titlePg). */
+    differentFirstPage?: boolean;
+    /** Document line grid pitch in points (docGrid@linePitch); absent when none. */
+    lineGridPt?: number;
+    /** Gap between text columns in points (w:cols/@w:space). */
+    columnSpacePt?: number;
+    /** PAGE field number format for the section. */
+    pageNumberFormat?: 'decimal' | 'upperRoman' | 'lowerRoman' | 'upperLetter' | 'lowerLetter';
+    /** First page number for the section. */
+    pageNumberStart?: number;
+    /** True when the section numbers every line. */
+    lineNumbers?: boolean;
+    /** Where line numbering restarts when lineNumbers is on. */
+    lineNumberRestart?: 'newPage' | 'newSection' | 'continuous';
+    /** 'box' when the section frames every page edge; absent otherwise. */
+    pageBorder?: 'box';
+    /** Vertical placement of the section's body text on the page. */
+    pageVerticalAlign?: 'top' | 'center' | 'both' | 'bottom';
   };
+  /** Whole-document page background fill as #RRGGBB; absent when none. */
+  documentBackground?: string;
 
   kind?: DocumentFormat;
   title?: string;

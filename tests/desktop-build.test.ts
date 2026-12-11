@@ -37,7 +37,7 @@ it('applies the Windows installer patch without modifying electron-builder templ
       join(root, 'nsis-templates/include/extractAppPackage.nsh'),
       'utf8'
     );
-    expect(extraction).toContain('$(keecoCopyFailed)');
+    expect(extraction).toContain('$(keecoExtractFailed)');
     expect(extraction).not.toContain('$(appCannotBeClosed)');
     expect(await readFile(upstream, 'utf8')).toBe(original);
   } finally {

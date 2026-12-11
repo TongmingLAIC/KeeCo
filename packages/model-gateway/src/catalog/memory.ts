@@ -130,6 +130,21 @@ export class InMemoryModelCatalogStore implements ModelCatalogStore {
     if (!record || record.tenantId !== tenantId) return 'missing';
     if (ownerUserId !== undefined && record.ownerUserId !== ownerUserId) return 'missing';
     this.providers.delete(id);
+    const affectedModels = new Set<string>();
+    for (const [routeId, route] of this.routes) {
+      if (route.tenantId === tenantId && route.providerId === id) {
+        affectedModels.add(route.modelCatalogId);
+        this.routes.delete(routeId);
+      }
+    }
+    for (const [modelId, model] of this.models) {
+      if (model.tenantId !== tenantId) continue;
+      if (model.providerId !== id && !affectedModels.has(modelId)) continue;
+      const hasRemainingRoute = [...this.routes.values()].some(
+        (route) => route.tenantId === tenantId && route.modelCatalogId === modelId
+      );
+      if (!hasRemainingRoute) this.models.delete(modelId);
+    }
     return 'deleted';
   }
 
@@ -247,6 +262,9 @@ export class InMemoryModelCatalogStore implements ModelCatalogStore {
     if (!record || record.tenantId !== tenantId) return 'missing';
     if (ownerUserId !== undefined && record.ownerUserId !== ownerUserId) return 'missing';
     this.models.delete(id);
+    for (const [routeId, route] of this.routes) {
+      if (route.tenantId === tenantId && route.modelCatalogId === id) this.routes.delete(routeId);
+    }
     return 'deleted';
   }
 

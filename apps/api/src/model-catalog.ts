@@ -1,5 +1,6 @@
 import type { LanguageProtocol } from '@keeco/contracts/language-protocol';
 import { enableProviderModels, enableProviderModelsSchema } from './enable-provider-models.js';
+import { TTS_SPEECH_PROTOCOL } from './speech-models.js';
 import { registerModelVideoManagementRoutes } from './model-video-management.js';
 import { assetLocalization } from '@keeco/contracts';
 import type { FastifyInstance, FastifyReply, FastifyRequest, RouteHandlerMethod } from 'fastify';
@@ -12,7 +13,8 @@ import type {
   ModelCatalogService,
   ModelPublicationRevisionService,
   ModelView,
-  ProviderView
+  ProviderView,
+  RouteView
 } from '@keeco/model-gateway';
 import {
   CatalogError,
@@ -43,6 +45,12 @@ export interface ModelCatalogRouteOptions {
   /** Real inference through the composition's authorized, metered gateway. */
   checkModel?: (actor: CatalogActor, identifier: string, signal: AbortSignal) => Promise<void>;
   canEnableProviderModels?: (actor: CatalogActor, granting: boolean) => Promise<boolean>;
+  /**
+   * Called after a speech-synthesis model is deleted, with its catalog id.
+   * Voices saved for a model are keyed by that id, which is never reused, so
+   * whatever kept them has to forget them here.
+   */
+  onSpeechModelRemoved?: (request: FastifyRequest, modelId: string) => Promise<void>;
   validateGrantSubject?: (
     actor: CatalogActor,
     scope: 'tenant' | 'team' | 'user',
@@ -288,6 +296,36 @@ export function registerModelCatalogRoutes(
     import('@keeco/model-gateway').ModelSourceAuthor
   >();
 
+  /**
+   * Speech models carry saved voices elsewhere, keyed by catalog id. After the
+   * catalog has let one go, that other record is dangling: the id is never
+   * reused, so it cannot match a model added later. The hook's failure is
+   * logged and swallowed; the deletion already happened and cannot be undone.
+   */
+  const forgetSpeechModels = async (request: FastifyRequest, modelIds: readonly string[]) => {
+    const hook = options.onSpeechModelRemoved;
+    if (!hook) return;
+    for (const modelId of modelIds)
+      await hook(request, modelId).catch((cause: unknown) => {
+        request.log.error(
+          { cause, modelId },
+          'speech model removed but its saved voices were not forgotten'
+        );
+      });
+  };
+  const speechModelIds = (models: readonly ModelView[]): string[] =>
+    models
+      .filter((model) => model.nativeProtocols?.includes(TTS_SPEECH_PROTOCOL))
+      .map((model) => model.id);
+  const speechModelIdsFromRoutes = (routes: readonly RouteView[]): string[] => {
+    const ids = new Set(
+      routes
+        .filter((route) => route.protocol === TTS_SPEECH_PROTOCOL)
+        .map((route) => route.modelCatalogId)
+    );
+    return [...ids];
+  };
+
   const actor = async (
     request: FastifyRequest
   ): Promise<CatalogActor & { managementScope: 'own' | 'platform' }> => {
@@ -462,7 +500,12 @@ export function registerModelCatalogRoutes(
     const id = requireQueryId(request, reply, 'id');
     if (!id) return reply;
     return handle(request, reply, async () => {
+      // Read the connection's speech models first: once it is gone they are too.
+      const speech = options.onSpeechModelRemoved
+        ? speechModelIds(await service.listModels(who, who.managementScope, { providerId: id }))
+        : [];
       await service.deleteProvider(who, id);
+      await forgetSpeechModels(request, speech);
       return { data: { id, status: 'deleted' } };
     });
   };
@@ -840,7 +883,12 @@ export function registerModelCatalogRoutes(
     const id = requireQueryId(request, reply, 'id');
     if (!id) return reply;
     return handle(request, reply, async () => {
+      // Read the model's routes first: once it is gone they cannot be listed.
+      const speech = options.onSpeechModelRemoved
+        ? speechModelIdsFromRoutes(await service.listRoutes(who, id))
+        : [];
       await service.deleteModel(who, id);
+      await forgetSpeechModels(request, speech);
       return { data: { id, status: 'deleted' } };
     });
   };

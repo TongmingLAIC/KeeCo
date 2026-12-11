@@ -79,7 +79,10 @@ export class AutomationDispatcher {
   }
   close(): Promise<void> {
     this.closing = true;
-    this.closed ??= (this.pass ?? Promise.resolve()).then(() => {});
+    this.closed ??= (this.pass ?? Promise.resolve()).then(
+      () => {},
+      () => {}
+    );
     return this.closed;
   }
   private async dispatch(): Promise<void> {

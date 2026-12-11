@@ -225,3 +225,62 @@ it('commits corrected receipts and quota together, rejects reassignment and reco
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+it('preserves inherited member defaults during limit refresh when an active policy has zero base limit and non-zero temporary allowance', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-budget-refresh-'));
+  let db: SqliteDatabase | undefined;
+  try {
+    db = await SqliteDatabase.open(join(directory, 'db.sqlite'));
+    const accountId = await seedLegacyLocalAccount(db);
+    const member = (
+      await db.query(
+        'SELECT tenant_id,user_id FROM identity_account_memberships WHERE account_id=?',
+        [accountId]
+      )
+    ).rows[0]!;
+    const tenantId = String(member.tenant_id),
+      userId = String(member.user_id);
+    const storage = await SqliteBudgetStorage.open(db);
+    await storage.transaction(tenantId, async (tx) => {
+      tx.save('tenant', tenantId, {
+        tenant_id: tenantId,
+        billing_cycle_day: 1,
+        monthly_token_limit: '500000',
+        monthly_cost_limit: '500',
+        member_monthly_token_limit: '100000',
+        member_monthly_cost_limit: '100'
+      });
+      tx.save('policy', JSON.stringify([tenantId, 'account', accountId]), {
+        id: newEntityId(),
+        tenant_id: tenantId,
+        subject_type: 'account',
+        subject_id: accountId,
+        token_limit: '0',
+        cost_limit: '0',
+        temporary_allowance_tokens: '5000',
+        temporary_allowance_cost: '10',
+        overage_policy: 'block',
+        status: 'active'
+      });
+    });
+    const now = () => new Date('2026-11-11T08:00:00Z');
+    const service = new MonthlyBudgetEngine(storage, now);
+    expect(await service.userView(tenantId, userId)).toMatchObject({
+      tokenLimit: 100000,
+      costLimit: '100.000000000000'
+    });
+    await storage.transaction(tenantId, async (tx) => {
+      await service.refreshCurrentLimitsInTransaction(tx, tenantId, {
+        tenant: true,
+        members: true
+      });
+    });
+    expect(await service.userView(tenantId, userId)).toMatchObject({
+      tokenLimit: 100000,
+      costLimit: '100.000000000000'
+    });
+  } finally {
+    await db?.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

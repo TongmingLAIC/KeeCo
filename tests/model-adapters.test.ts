@@ -934,7 +934,7 @@ describe('openai responses adapter', () => {
           {
             type: 'function_call',
             call_id: 'call_1',
-            name: 'test.echo',
+            name: 'test_echo',
             arguments: '{"text":"x"}'
           }
         ],
@@ -957,24 +957,37 @@ describe('openai responses adapter', () => {
       {
         type: 'function_call',
         call_id: 'tc_1',
-        name: 'test.echo',
+        name: 'test_echo',
         arguments: '{"text":"verbatim"}'
       },
       {
         type: 'function_call',
         call_id: 'tc_2',
-        name: 'test.fail',
+        name: 'test_fail',
         arguments: '{"reason":"nope"}'
       },
       { type: 'function_call_output', call_id: 'tc_1', output: 'ok' },
       { type: 'function_call_output', call_id: 'tc_2', output: 'failed' }
     ]);
+    expect(mock.requests[0]!.body?.['tools']).toMatchObject([{ name: 'test_echo' }]);
     expect(result).toMatchObject({
       content: 'hi',
       toolCalls: [{ id: 'call_1', name: 'test.echo', arguments: '{"text":"x"}' }],
       finishReason: 'tool_calls',
       usage: { promptTokens: 2, completionTokens: 3, totalTokens: 5 }
     });
+  });
+  it('rejects wire name collisions with replayed calls before sending', async () => {
+    const mock = await mockServer((_request, res) => respondJson(res, {}));
+    const adapter = new OpenAIResponsesModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'k'
+    });
+    await expect(
+      adapter.generate({ transcript: V2_TRANSCRIPT, tools: [{ id: 'test_echo' }] })
+    ).rejects.toThrow(/collide/);
+    expect(mock.requests).toHaveLength(0);
   });
 });
 
@@ -3021,7 +3034,7 @@ describe('streaming SSE per protocol', () => {
         type: 'function_call',
         id: 'item',
         call_id: 'call',
-        name: 'lookup',
+        name: 'catalog_search',
         arguments: '{}',
         status: 'completed'
       };
@@ -3067,15 +3080,19 @@ describe('streaming SSE per protocol', () => {
         apiKey: 'k'
       });
       const deltas: ModelStreamDelta[] = [];
-      await adapter.generate({
+      const result = await adapter.generate({
         transcript: [{ role: 'user', content: 'hi' }],
-        tools: [],
+        tools: [{ id: 'catalog.search' }],
         stream: true,
         streamToolDeclarations: variant !== 'no-opt-in',
         onDelta: (delta) => deltas.push(delta)
       });
+      expect(result.toolCalls).toMatchObject([{ name: 'catalog.search' }]);
+      expect(deltas.some((delta) => delta.toolCall?.name === 'catalog.search')).toBe(true);
       expect(deltas.flatMap((delta) => delta.toolCallComplete ?? [])).toEqual(
-        variant === 'completed' ? [{ index: 0, id: 'call', name: 'lookup', arguments: '{}' }] : []
+        variant === 'completed'
+          ? [{ index: 0, id: 'call', name: 'catalog.search', arguments: '{}' }]
+          : []
       );
     }
   );

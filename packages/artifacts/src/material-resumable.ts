@@ -183,17 +183,20 @@ export class ResumableMaterialTransfer {
     )
       fail('material_invalid', '材料描述与清单不一致', 400);
     await this.sweep();
+    const nowMs = Date.parse(this.now());
+    const expiresAtMs = Date.parse(input.expiresAt);
     if (
       !isEntityId(input.ownerId) ||
       !isEntityId(input.pairingId) ||
       !isEntityId(input.grantId) ||
       !input.requestKey ||
       input.requestKey.length > 256 ||
-      !Number.isFinite(Date.parse(input.expiresAt)) ||
-      input.expiresAt <= this.now() ||
-      Date.parse(input.expiresAt) > Date.parse(this.now()) + 86400_000
+      !Number.isFinite(expiresAtMs) ||
+      expiresAtMs <= nowMs ||
+      expiresAtMs > nowMs + 86400_000
     )
       fail('material_invalid', '传输参数无效', 400);
+    const normalizedExpiresAt = new Date(expiresAtMs).toISOString();
     return this.db.coordinate('material-reservations', async () => {
       const prior = await this.find(
         input.ownerId,
@@ -228,6 +231,7 @@ export class ResumableMaterialTransfer {
         fail('material_too_large', '传输空间不足，请清理未完成传输', 507);
       const record: ResumableMaterialRecord = {
         ...input,
+        expiresAt: normalizedExpiresAt,
         id: newEntityId(),
         state: 'prepared',
         confirmed: [],
@@ -286,7 +290,12 @@ export class ResumableMaterialTransfer {
     return Promise.all(rows.map((r) => this.status(ownerId, String(r.id))));
   }
   private active(r: ResumableMaterialRecord) {
-    if (r.state === 'aborted' || r.expiresAt <= this.now())
+    const expiresAtMs = Date.parse(r.expiresAt);
+    if (
+      r.state === 'aborted' ||
+      !Number.isFinite(expiresAtMs) ||
+      expiresAtMs <= Date.parse(this.now())
+    )
       fail('material_not_permitted', '传输已取消或过期', 403);
   }
   private async save(record: ResumableMaterialRecord) {

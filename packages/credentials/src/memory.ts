@@ -27,7 +27,7 @@ export class InMemoryCredentialStore implements CredentialStore {
   private readonly tails = new Map<string, Promise<void>>();
 
   async readRecord(tenantId: string, key: CredentialKey): Promise<unknown | undefined> {
-    return this.records.get(address(tenantId, key))?.payload;
+    return clonePayload(this.records.get(address(tenantId, key))?.payload);
   }
 
   async describeRecord(tenantId: string, key: CredentialKey): Promise<CredentialRecordInfo> {
@@ -48,11 +48,11 @@ export class InMemoryCredentialStore implements CredentialStore {
   ): Promise<unknown | undefined> {
     return this.exclusive(address(tenantId, key), async () => {
       const current = this.records.get(address(tenantId, key))?.payload;
-      const next = await mutate(current);
-      if (next === undefined) return current;
+      const next = await mutate(clonePayload(current));
+      if (next === undefined) return clonePayload(current);
       const payload = assertGrantPayload(next);
       this.records.set(address(tenantId, key), { tenantId, key, payload });
-      return payload;
+      return clonePayload(payload);
     });
   }
 
@@ -76,7 +76,7 @@ export class InMemoryCredentialStore implements CredentialStore {
       );
     }
     const record = found[0]!;
-    return { tenantId: record.tenantId, payload: record.payload };
+    return { tenantId: record.tenantId, payload: clonePayload(record.payload) };
   }
 
   async deleteRecordIf(
@@ -94,15 +94,22 @@ export class InMemoryCredentialStore implements CredentialStore {
   private exclusive<T>(lockKey: string, work: () => Promise<T>): Promise<T> {
     const previous = this.tails.get(lockKey) ?? Promise.resolve();
     const run = previous.then(work, work);
-    this.tails.set(
-      lockKey,
-      run.then(
-        () => undefined,
-        () => undefined
-      )
+    const tail = run.then(
+      () => undefined,
+      () => undefined
     );
+    this.tails.set(lockKey, tail);
+    void tail.finally(() => {
+      if (this.tails.get(lockKey) === tail) {
+        this.tails.delete(lockKey);
+      }
+    });
     return run;
   }
+}
+
+function clonePayload(payload: unknown): unknown {
+  return payload === undefined ? undefined : structuredClone(payload);
 }
 
 function address(tenantId: string, key: CredentialKey): string {

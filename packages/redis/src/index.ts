@@ -232,12 +232,29 @@ export function createRateLimiter(
           })) as [number, number];
           return toResult(count, ttl, limit);
         },
-        async status(bucket, limit, _windowMs) {
+        async status(bucket, limit, windowMs) {
           guard();
+          if (!Number.isInteger(limit) || limit < 1)
+            throw new RedisError('redis_invalid_key', 'rate limit must be a positive integer');
+          if (!Number.isInteger(windowMs) || windowMs < 1)
+            throw new RedisError('redis_invalid_key', 'rate-limit window must be a positive ms');
           const key = namespace.key(tenantId, 'ratelimit', bucket);
           const [raw, ttl] = await Promise.all([client.get(key), client.pTTL(key)]);
-          const consumed = raw ? Number(raw) : 0;
-          return { ...toResult(consumed, ttl, limit), consumed };
+          if (raw === null || ttl === -2) {
+            return {
+              allowed: true,
+              remaining: limit,
+              resetAtMs: Date.now() + windowMs,
+              consumed: 0
+            };
+          }
+          const consumed = Number(raw);
+          return {
+            allowed: consumed < limit,
+            remaining: Math.max(0, limit - consumed),
+            resetAtMs: Date.now() + Math.max(ttl, 0),
+            consumed
+          };
         },
         async reset(bucket) {
           guard();

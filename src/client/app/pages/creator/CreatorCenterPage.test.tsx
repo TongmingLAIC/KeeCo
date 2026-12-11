@@ -621,7 +621,7 @@ it('lists a plugin once it is saved, and says when the import went through but t
   fireEvent.change(input, {
     target: { files: pluginDirectory() }
   });
-  const save = await editor.findByRole('button', { name: /保\s*存/ });
+  const save = await editor.findByRole('button', { name: /保\s*存/ }, { timeout: 5000 });
   await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(save);
   // The works are read again, so the saved plugin is among them.

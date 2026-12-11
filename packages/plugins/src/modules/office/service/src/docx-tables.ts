@@ -15,6 +15,14 @@ export interface WordCellView {
   mergedInto?: { row: number; column: number };
   background?: string;
   verticalAlign?: 'top' | 'middle' | 'bottom';
+  cellMarginPt?: number;
+  hideMark?: boolean;
+  fitText?: boolean;
+  /** Preferred cell width in points from tcPr/tcW (dxa); absent uses the grid. */
+  widthPt?: number;
+  /** True when the cell keeps its text on one line (tcPr noWrap). */
+  noWrap?: boolean;
+  textDirection?: 'lrTb' | 'tbRl' | 'btLr';
 }
 export interface WordTableView {
   blockId: string;
@@ -26,6 +34,16 @@ export interface WordTableView {
   widthPt?: number;
   parentTable?: string;
   layoutWarnings?: string[];
+  /** Table-level fill from w:tblPr/w:shd, #RRGGBB without the hash. */
+  background?: string;
+  /** True when columns size to their content (tblLayout=autofit). */
+  autofit?: boolean;
+  /** Table alignment within the page margin (w:tblPr/w:jc). */
+  align?: 'left' | 'center' | 'right';
+  /** Table indent from the left margin in points (w:tblPr/w:tblInd). */
+  indentPt?: number;
+  /** Per-row page behaviour, only for rows that set one. */
+  rowStyles?: Array<{ row: number; repeatHeader?: boolean; cantSplit?: boolean }>;
 }
 
 function integer(element: XmlElement | undefined, fallback: number, minimum = 0) {
@@ -64,11 +82,38 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
   const widthPt = width ? Number(attr(width, 'w', WORD)) / 20 : 0;
   if (width && attr(width, 'type', WORD) === 'dxa' && widthPt > 0 && widthPt < 10000)
     view.widthPt = widthPt;
+  const tableFill = props && child(props, 'shd');
+  const tableFillColor = tableFill && attr(tableFill, 'fill', WORD);
+  if (tableFillColor && /^[a-f0-9]{6}$/i.test(tableFillColor)) view.background = tableFillColor;
+  const layout = props && child(props, 'tblLayout');
+  if (layout) view.autofit = attr(layout, 'type', WORD) === 'autofit';
+  const align = value(props && child(props, 'jc'));
+  if (['left', 'center', 'right'].includes(align))
+    view.align = align as 'left' | 'center' | 'right';
+  const indent = props && child(props, 'tblInd');
+  const indentTwips = indent ? Number(attr(indent, 'w', WORD)) : NaN;
+  if (Number.isFinite(indentTwips) && indentTwips > 0) view.indentPt = indentTwips / 20;
   const sources: Array<{ source: XmlElement; cell: WordCellView }> = [];
   let active = new Map<string, WordCellView>();
   const warnings = new Set<string>();
   for (const [rowIndex, row] of rows.entries()) {
     const rowProps = child(row, 'trPr');
+    if (rowProps) {
+      const header = child(rowProps, 'tblHeader');
+      const split = child(rowProps, 'cantSplit');
+      const repeatHeader = header
+        ? !['0', 'false', 'off'].includes(attr(header, 'val', WORD) ?? '')
+        : undefined;
+      const cantSplit = split
+        ? !['0', 'false', 'off'].includes(attr(split, 'val', WORD) ?? '')
+        : undefined;
+      if (repeatHeader !== undefined || cantSplit !== undefined)
+        (view.rowStyles ??= []).push({
+          row: rowIndex,
+          ...(repeatHeader !== undefined ? { repeatHeader } : {}),
+          ...(cantSplit !== undefined ? { cantSplit } : {})
+        });
+    }
     let column = integer(rowProps && child(rowProps, 'gridBefore'), 0);
     const groups: Array<{ cell: WordCellView; vertical: string | undefined }> = [];
     let horizontal: WordCellView | undefined;
@@ -93,6 +138,25 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
       const align = value(props && child(props, 'vAlign'));
       if (['top', 'center', 'bottom'].includes(align))
         cell.verticalAlign = align === 'center' ? 'middle' : (align as 'top' | 'bottom');
+      const margins = props && child(props, 'tcMar');
+      const topMargin = margins ? child(margins, 'top') : undefined;
+      const marginTwips = topMargin ? Number(attr(topMargin, 'w', WORD)) : NaN;
+      if (Number.isFinite(marginTwips) && marginTwips >= 0) cell.cellMarginPt = marginTwips / 20;
+      const hideMark = props && child(props, 'hideMark');
+      if (hideMark && !['0', 'false', 'off', 'none'].includes(value(hideMark)))
+        cell.hideMark = true;
+      const fitText = props && child(props, 'tcFitText');
+      if (fitText && !['0', 'false', 'off', 'none'].includes(value(fitText))) cell.fitText = true;
+      const cellWidth = props && child(props, 'tcW');
+      if (cellWidth && attr(cellWidth, 'type', WORD) === 'dxa') {
+        const widthPt = Number(attr(cellWidth, 'w', WORD)) / 20;
+        if (Number.isFinite(widthPt) && widthPt > 0 && widthPt < 10000) cell.widthPt = widthPt;
+      }
+      const noWrap = props && child(props, 'noWrap');
+      if (noWrap && !['0', 'false', 'off', 'none'].includes(value(noWrap))) cell.noWrap = true;
+      const direction = value(props && child(props, 'textDirection'));
+      if (['lrTb', 'tbRl', 'btLr'].includes(direction))
+        cell.textDirection = direction as 'lrTb' | 'tbRl' | 'btLr';
       sources.push({ source, cell });
       view.cells.push(cell);
       const vertical = props && child(props, 'vMerge');

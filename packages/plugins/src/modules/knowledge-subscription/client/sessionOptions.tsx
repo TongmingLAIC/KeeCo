@@ -50,7 +50,9 @@ export function useKnowledgeSessionOptions(
                 id === 'knowledge.config.get' ||
                 id === 'knowledge.config.save' ||
                 id === 'knowledge.speech.get' ||
-                id === 'knowledge.speech.save'
+                id === 'knowledge.speech.save' ||
+                id === 'knowledge.speech.verify' ||
+                id === 'knowledge.speech.voice.remove'
             ),
             { planId: plan.id }
           )

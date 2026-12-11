@@ -34,7 +34,10 @@ function fixtureActor(header: string | undefined): CatalogActor {
 async function server(
   fakeFetch: { impl: typeof fetch } = { impl: fetch },
   checkModel?: () => Promise<void>,
-  batch?: Pick<ModelCatalogRouteOptions, 'canEnableProviderModels' | 'validateGrantSubject'>
+  batch?: Pick<
+    ModelCatalogRouteOptions,
+    'canEnableProviderModels' | 'validateGrantSubject' | 'onSpeechModelRemoved'
+  >
 ): Promise<FastifyInstance> {
   const app = Fastify({ logger: false });
   const store = new InMemoryModelCatalogStore();
@@ -941,6 +944,171 @@ describe('model catalog API', () => {
     });
     expect(removed.statusCode).toBe(200);
     expect((removed.json() as { data: { status: string } }).data.status).toBe('deleted');
+    await app.close();
+  });
+
+  // Saved narration voices are keyed by catalog model id. Only a deleted speech
+  // model reports to the hook: a chat model has no voices to forget.
+  it('reports a deleted speech model, and only a speech model, to the voice hook', async () => {
+    const forgotten: string[] = [];
+    const app = await server({ impl: async () => Response.json({ data: [] }) }, undefined, {
+      onSpeechModelRemoved: async (_request, modelId) => {
+        forgotten.push(modelId);
+      }
+    });
+    const provider = (
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/self/v1/maas/providers',
+          headers: userA,
+          payload: {
+            providerKey: 'mine',
+            name: 'Mine',
+            baseUrl: 'https://mine.example.com/v1',
+            apiKey: 'sk-mine-0011'
+          }
+        })
+      ).json() as { data: { id: string } }
+    ).data;
+    const create = (modelId: string, protocol: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/self/v1/maas/models',
+        headers: userA,
+        payload: {
+          providerId: provider.id,
+          modelId,
+          upstreamModelId: modelId,
+          name: modelId,
+          protocol
+        }
+      });
+    const speech = (
+      (await create('voice-a', 'openai.audio.speech')).json() as { data: { id: string } }
+    ).data;
+    const chat = ((await create('chat-a', 'openai.chat')).json() as { data: { id: string } }).data;
+
+    const removedChat = await app.inject({
+      method: 'POST',
+      url: `/api/self/v1/maas/models/delete?id=${chat.id}`,
+      headers: userA
+    });
+    expect(removedChat.statusCode).toBe(200);
+    expect(forgotten).toEqual([]);
+
+    const removedSpeech = await app.inject({
+      method: 'POST',
+      url: `/api/self/v1/maas/models/delete?id=${speech.id}`,
+      headers: userA
+    });
+    expect(removedSpeech.statusCode).toBe(200);
+    expect(forgotten).toEqual([speech.id]);
+    await app.close();
+  });
+
+  it('reports every speech model of a deleted connection to the voice hook', async () => {
+    const forgotten: string[] = [];
+    const app = await server({ impl: async () => Response.json({ data: [] }) }, undefined, {
+      onSpeechModelRemoved: async (_request, modelId) => {
+        forgotten.push(modelId);
+      }
+    });
+    const provider = (
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/self/v1/maas/providers',
+          headers: userA,
+          payload: {
+            providerKey: 'mine',
+            name: 'Mine',
+            baseUrl: 'https://mine.example.com/v1',
+            apiKey: 'sk-mine-0011'
+          }
+        })
+      ).json() as { data: { id: string } }
+    ).data;
+    const create = (modelId: string, protocol: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/self/v1/maas/models',
+        headers: userA,
+        payload: {
+          providerId: provider.id,
+          modelId,
+          upstreamModelId: modelId,
+          name: modelId,
+          protocol
+        }
+      });
+    const speech = (
+      (await create('voice-a', 'openai.audio.speech')).json() as { data: { id: string } }
+    ).data;
+    const chat = ((await create('chat-a', 'openai.chat')).json() as { data: { id: string } }).data;
+
+    const removed = await app.inject({
+      method: 'POST',
+      url: `/api/self/v1/maas/providers/delete?id=${provider.id}`,
+      headers: userA
+    });
+    expect(removed.statusCode).toBe(200);
+    expect(forgotten).toEqual([speech.id]);
+    expect(forgotten).not.toContain(chat.id);
+    await app.close();
+  });
+
+  it('still deletes the model when the voice hook fails', async () => {
+    const app = await server({ impl: async () => Response.json({ data: [] }) }, undefined, {
+      onSpeechModelRemoved: async () => {
+        throw new Error('voices locked');
+      }
+    });
+    const provider = (
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/self/v1/maas/providers',
+          headers: userA,
+          payload: {
+            providerKey: 'mine',
+            name: 'Mine',
+            baseUrl: 'https://mine.example.com/v1',
+            apiKey: 'sk-mine-0011'
+          }
+        })
+      ).json() as { data: { id: string } }
+    ).data;
+    const speech = (
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/self/v1/maas/models',
+          headers: userA,
+          payload: {
+            providerId: provider.id,
+            modelId: 'voice-a',
+            upstreamModelId: 'voice-a',
+            name: 'voice-a',
+            protocol: 'openai.audio.speech'
+          }
+        })
+      ).json() as { data: { id: string } }
+    ).data;
+
+    const removed = await app.inject({
+      method: 'POST',
+      url: `/api/self/v1/maas/models/delete?id=${speech.id}`,
+      headers: userA
+    });
+    expect(removed.statusCode).toBe(200);
+    expect((removed.json() as { data: { status: string } }).data.status).toBe('deleted');
+    const list = await app.inject({
+      method: 'GET',
+      url: '/api/self/v1/maas/models',
+      headers: userA
+    });
+    expect((list.json() as { data: unknown[] }).data).toEqual([]);
     await app.close();
   });
 

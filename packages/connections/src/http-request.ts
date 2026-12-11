@@ -74,7 +74,15 @@ for (const [address, prefix] of [
   ['224.0.0.0', 3]
 ] as const)
   blockedAddresses.addSubnet(address, prefix, 'ipv4');
-blockedAddresses.addSubnet('2001:db8::', 32, 'ipv6');
+for (const [address, prefix] of [
+  ['2001::', 32],
+  ['2001:2::', 48],
+  ['2001:10::', 28],
+  ['2001:20::', 28],
+  ['2001:db8::', 32],
+  ['2002::', 16]
+] as const)
+  blockedAddresses.addSubnet(address, prefix, 'ipv6');
 const publicV6 = new BlockList();
 publicV6.addSubnet('2000::', 3, 'ipv6');
 function isBlockedAddress(address: string): boolean {

@@ -21,6 +21,16 @@ it('content cannot rearm the absolute stream deadline', async () => {
   deadline.clear();
 });
 
+it('touch() after clear() does not rearm a leaked timeout timer', async () => {
+  vi.useFakeTimers();
+  const deadline = combineSignals(100, undefined, 250);
+  deadline.clear();
+  deadline.touch();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(deadline.signal.aborted).toBe(false);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
 it('ping, comments and malformed frames do not extend the content deadline', async () => {
   vi.useFakeTimers();
   let stream!: ReadableStreamDefaultController<Uint8Array>;

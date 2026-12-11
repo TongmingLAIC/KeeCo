@@ -114,3 +114,68 @@ it('retains the trusted relay public error instead of misreporting every failure
   await expect(opening).rejects.toThrow('当前转写输入为 16kHz，请选择兼容的实时模型。');
   expect(socket.close).toHaveBeenCalledOnce();
 });
+
+it('refuses finish() when the stream is closed while validation is in flight', async () => {
+  let releaseValidate!: () => void;
+  let calls = 0;
+  const finishSpy = vi.fn(async () => {});
+  const closeSpy = vi.fn(async () => {});
+  const stream = await guardSpeechStream(
+    async () => ({
+      sendAudio: async () => {},
+      finish: finishSpy,
+      events: () => ({
+        [Symbol.asyncIterator]: () => ({ next: () => new Promise(() => {}) })
+      }),
+      close: closeSpy
+    }),
+    async () => {
+      calls += 1;
+      if (calls === 3) {
+        await new Promise<void>((resolve) => {
+          releaseValidate = resolve;
+        });
+      }
+    }
+  );
+
+  const finishing = stream.finish();
+  const closing = stream.close();
+  releaseValidate();
+  await closing;
+
+  await expect(finishing).rejects.toMatchObject({ code: 'asr_unavailable' });
+  expect(finishSpy).not.toHaveBeenCalled();
+});
+
+it('waits for socket.close() across concurrent dialSpeechRelay close() calls', async () => {
+  let finishSocketClose!: () => void;
+  const { socket, push } = transport();
+  socket.close = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        finishSocketClose = resolve;
+      })
+  );
+  const opening = dialSpeechRelay(
+    async () => socket,
+    new URL('wss://authorized.invalid'),
+    'host-only'
+  );
+  push({ type: 'ready' });
+  const client = await opening;
+
+  let secondSettled = false;
+  const firstClose = client.close();
+  const secondClose = client.close().then(() => {
+    secondSettled = true;
+  });
+
+  await Promise.resolve();
+  expect(secondSettled).toBe(false);
+
+  finishSocketClose();
+  await Promise.all([firstClose, secondClose]);
+  expect(secondSettled).toBe(true);
+  expect(socket.close).toHaveBeenCalledOnce();
+});

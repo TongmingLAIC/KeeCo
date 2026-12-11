@@ -184,6 +184,46 @@ it('shows only an unresolved blocking question as waiting activity for its own r
   expect(onlyTurn(presentationEntries(value)).live?.kind).not.toBe('question');
 });
 
+it('stops reporting a task as waiting once a stop ends its question', () => {
+  const asked = item('u1', 'user_message', {
+    text: '写一份复盘',
+    inputSeq: 1,
+    timelineAt: '2026-10-04T00:00:00Z'
+  });
+  const model = item('m1', 'call', {
+    runId: 'r1',
+    answeringInputSeq: 1,
+    tool: 'model.generate',
+    status: 'running',
+    timelineAt: '2026-10-04T00:00:05Z'
+  });
+  const question = item('q1', 'question', {
+    askedByRun: 'r1',
+    blocking: 'run',
+    status: 'open',
+    stopEpoch: 0,
+    timelineAt: '2026-10-04T00:00:20Z'
+  });
+  const canceled = item('m1x', 'call', {
+    runId: 'r1',
+    answeringInputSeq: 1,
+    tool: 'model.generate',
+    status: 'canceled',
+    timelineAt: '2026-10-04T00:00:21Z'
+  });
+  const value = state([asked, model, question, canceled]);
+  value.liveRun = { id: 'r1' };
+  value.session = { id: 's', mainRunId: 'r1', stopEpoch: 0 } as NonNullable<
+    SessionViewState['session']
+  >;
+  const liveKinds = () =>
+    turns(presentationEntries(value)).map((turn) => turn.live?.kind ?? turn.running);
+  expect(liveKinds()).toContain('question');
+  // A stop ends the question it left open, even when its record still reads open.
+  value.session.stopEpoch = 1;
+  expect(liveKinds()).not.toContain('question');
+});
+
 it('does not settle a partial native history or render empty reasoning as an answer', () => {
   const base = {
     historical: true,

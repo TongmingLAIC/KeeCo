@@ -191,13 +191,17 @@ export class UsageOutboxFlusher<Event = UsageEventInput> {
           attempts >= this.maxAttempts
             ? new Date(this.now().getTime() + 30 * 86_400_000).toISOString()
             : new Date(this.now().getTime() + delay).toISOString();
-        await this.outbox.markFailed(
-          entry.id,
-          attempts,
-          sanitizeError(error),
-          next,
-          entry.leaseToken
-        );
+        try {
+          await this.outbox.markFailed(
+            entry.id,
+            attempts,
+            sanitizeError(error),
+            next,
+            entry.leaseToken
+          );
+        } catch {
+          this.onError?.(`usage outbox failed to record retry for ${entry.id}`);
+        }
       }
     }
     return delivered;
@@ -229,6 +233,6 @@ export class UsageOutboxFlusher<Event = UsageEventInput> {
   async close(): Promise<void> {
     this.closed = true;
     this.stop();
-    await this.inFlight;
+    await this.inFlight?.catch(() => {});
   }
 }

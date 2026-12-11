@@ -302,9 +302,20 @@ export class OutboundDispatcher {
       this.options.batchSize,
       new Date(now.getTime() - this.options.leaseMs)
     );
+    const errors: unknown[] = [];
     for (const message of messages) {
-      await this.deliver(message);
+      try {
+        await this.deliver(message);
+      } catch (error) {
+        errors.push(error);
+      }
     }
+    if (errors.length === 1) throw errors[0];
+    if (errors.length > 1)
+      throw new AggregateError(
+        errors,
+        'Outbound dispatch encountered delivery persistence failures'
+      );
   }
 
   private async deliver(message: OutboundMessage): Promise<void> {

@@ -298,3 +298,93 @@ it('never confirms a partial ENOSPC write and replaces it on the original resuma
   expect(Buffer.concat(chunks)).toEqual(f.bytes);
   await expect(readFile(join(f.dir, 'staging', r.id, '0.part'))).rejects.toThrow();
 });
+
+it('compares and normalizes offset and second-precision ISO expiresAt timestamps by epoch time', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'keeco-material-expires-'));
+  const db = await SqliteDatabase.open(join(dir, 'data.sqlite'));
+  cleanups.push(async () => {
+    await db.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const localOwner = await ensureTestLocalOwner(db);
+  let now = Date.parse('2026-12-09T12:00:00.500Z');
+  const meta = new SqliteArtifactMetaStore(db);
+  await meta.initialize();
+  const refs = new SqliteArtifactReferenceIndex(db);
+  await refs.initialize();
+  const blobs = new FsBlobStore(join(dir, 'objects'));
+  const artifacts = new ArtifactService(meta, blobs);
+  const materials = new MaterialTransfer(
+    artifacts,
+    refs,
+    { review: async () => ({ allowed: true, disposition: 'fixed-copy' }) },
+    { now: () => new Date(now) }
+  );
+  const transfers = new ResumableMaterialTransfer(db, join(dir, 'staging'), materials, {
+    now: () => new Date(now),
+    availableBytes: async () => 1024 ** 3
+  });
+  await transfers.initialize();
+
+  const bytes = Buffer.from('hello resumable expiry');
+  const manifest = ResumableMaterialTransfer.manifest(
+    {
+      sourceDeviceId: newEntityId(),
+      resourceId: newEntityId(),
+      path: 'shared/expiry.txt',
+      version: 1,
+      name: 'expiry.txt',
+      mediaType: 'text/plain'
+    },
+    bytes
+  );
+  const baseInput = {
+    ownerId: localOwner.ownerId,
+    pairingId: newEntityId(),
+    grantId: newEntityId(),
+    sourceId: newEntityId(),
+    direction: 'incoming' as const,
+    manifest,
+    descriptor: {
+      tenantId: newEntityId(),
+      createdBy: newEntityId(),
+      name: manifest.name,
+      mediaType: manifest.mediaType,
+      digest: manifest.digest,
+      purpose: 'reference' as const,
+      recipients: [localOwner.ownerId],
+      retentionUntil: '2026-12-10T12:00:00.000Z'
+    }
+  };
+
+  // Already expired in UTC (10:00:00Z < 12:00:00.500Z), despite lexicographically greater "+08:00" string
+  await expect(
+    transfers.prepare({
+      ...baseInput,
+      requestKey: 'expired-offset',
+      expiresAt: '2026-12-09T18:00:00+08:00'
+    })
+  ).rejects.toMatchObject({ code: 'material_invalid', status: 400 });
+
+  // Already expired by 500ms (12:00:00.000Z < 12:00:00.500Z), despite 'Z' > '.' lexicographically
+  await expect(
+    transfers.prepare({
+      ...baseInput,
+      requestKey: 'expired-no-ms',
+      expiresAt: '2026-12-09T12:00:00Z'
+    })
+  ).rejects.toMatchObject({ code: 'material_invalid', status: 400 });
+
+  // Valid future timestamp (14:00:00Z > 12:00:00.500Z), despite lexicographically smaller "-05:00" string
+  const record = await transfers.prepare({
+    ...baseInput,
+    requestKey: 'valid-offset',
+    expiresAt: '2026-12-09T09:00:00-05:00'
+  });
+  expect(record.expiresAt).toBe('2026-12-09T14:00:00.000Z');
+
+  // Advances past 14:00:00Z and confirms sweep() expires the normalized SQLite row
+  now = Date.parse('2026-12-09T14:00:01.000Z');
+  await transfers.sweep();
+  expect((await transfers.status(record.ownerId, record.id)).state).toBe('aborted');
+});

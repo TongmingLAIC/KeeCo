@@ -65,7 +65,7 @@ function requireMemoryTx(tx: ConversionTx): MemoryConversionTx {
   return tx;
 }
 
-const jobKey = (tenantId: string, id: string): string => `${tenantId}${id}`;
+const jobKey = (tenantId: string, id: string): string => JSON.stringify([tenantId, id]);
 
 export class InMemoryConversionStore implements ConversionStore {
   private readonly jobs = new Map<string, ConversionJob>();

@@ -68,6 +68,7 @@ export async function guardSpeechStream(
     async finish() {
       if (failure || closed) throw failure ?? unavailable();
       await check();
+      if (failure || closed) throw failure ?? unavailable();
       await client.finish();
     },
     events: () => queue.iterator(),

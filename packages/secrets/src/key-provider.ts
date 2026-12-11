@@ -96,7 +96,7 @@ function requireMaterial(material: MasterKeyMaterial): MasterKeyMaterial {
  * the local assembly can block the capability instead of degrading it.
  */
 export class SecretsAccess {
-  private cache: { keyId: string; box: SecretsBox } | undefined;
+  private cache: { keyId: string; retiredKeyIdsKey: string; box: SecretsBox } | undefined;
 
   constructor(
     private readonly provider: HostMasterKeyProvider,
@@ -134,16 +134,28 @@ export class SecretsAccess {
       throw new SecretsError(code, `Host master key provider '${this.label}' is ${state}`);
     }
     const active = requireMaterial(await this.provider.current());
-    if (this.cache && this.cache.keyId === active.keyId) return this.cache.box;
-    const retired: string[] = [];
+    const uniqueRetiredIds: string[] = [];
     if (this.provider.retiredKeyIds) {
+      const seenIds = new Set<string>([active.keyId]);
       for (const keyId of await this.provider.retiredKeyIds()) {
-        if (keyId === active.keyId || retired.includes(keyId)) continue;
-        const material = await this.provider.historical(keyId);
-        if (material) {
-          requireMaterial(material);
-          retired.push(this.crypto.base64Encode(material.key));
-        }
+        if (seenIds.has(keyId)) continue;
+        seenIds.add(keyId);
+        uniqueRetiredIds.push(keyId);
+      }
+    }
+    const retiredKeyIdsKey = JSON.stringify(uniqueRetiredIds);
+    if (
+      this.cache &&
+      this.cache.keyId === active.keyId &&
+      this.cache.retiredKeyIdsKey === retiredKeyIdsKey
+    )
+      return this.cache.box;
+    const retired: string[] = [];
+    for (const keyId of uniqueRetiredIds) {
+      const material = await this.provider.historical(keyId);
+      if (material) {
+        requireMaterial(material);
+        retired.push(this.crypto.base64Encode(material.key));
       }
     }
     let box: SecretsBox;
@@ -161,7 +173,7 @@ export class SecretsAccess {
       if (error instanceof SecretsError) throw error;
       throw new SecretsError('secret_key_unavailable', String(error));
     }
-    this.cache = { keyId: active.keyId, box };
+    this.cache = { keyId: active.keyId, retiredKeyIdsKey, box };
     return box;
   }
 

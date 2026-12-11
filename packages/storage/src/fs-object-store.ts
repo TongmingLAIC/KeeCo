@@ -3,6 +3,8 @@ import { randomBytes } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { assertStoreKey, type ObjectStore } from './object-store.js';
 
+const STAGING_SUFFIX = /\.[0-9a-f]{32}\.tmp$/;
+
 /** Private host-owned directory. Publish complete files with an atomic rename. */
 export class FsObjectStore implements ObjectStore {
   private readonly root: string;
@@ -51,6 +53,10 @@ export class FsObjectStore implements ObjectStore {
     await rm(this.path(key), { force: true });
   }
   async list(prefix: string): Promise<string[]> {
+    if (prefix !== '') {
+      assertStoreKey(prefix);
+      if (prefix.includes('\\')) throw new Error('invalid_object_key');
+    }
     const keys: string[] = [];
     const visit = async (relative: string): Promise<void> => {
       let entries;
@@ -63,7 +69,8 @@ export class FsObjectStore implements ObjectStore {
       for (const entry of entries) {
         const key = relative ? `${relative}/${entry.name}` : entry.name;
         if (entry.isDirectory()) await visit(key);
-        else if (entry.isFile() && key.startsWith(prefix) && !key.endsWith('.tmp')) keys.push(key);
+        else if (entry.isFile() && key.startsWith(prefix) && !STAGING_SUFFIX.test(entry.name))
+          keys.push(key);
       }
     };
     await visit('');

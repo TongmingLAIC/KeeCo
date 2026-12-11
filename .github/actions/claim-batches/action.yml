@@ -1,0 +1,5 @@
+name: Claim and run backend batches
+description: Run unclaimed test files from this workflow's frozen plan.
+runs:
+  using: node24
+  main: action.mjs

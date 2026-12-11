@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react';
-import { act, cleanup, render, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { OfficeDocumentEditor } from './OfficeDocumentEditor';
 import { OfficePreviewProvider, OfficePreviewSurface, useOfficePreview } from './OfficePreview';
@@ -9,9 +9,8 @@ let editor: ComponentProps<typeof OfficeDocumentEditor>;
 vi.mock('./OfficeDocumentEditor', () => ({
   OfficeDocumentEditor: (props: ComponentProps<typeof OfficeDocumentEditor>) => {
     editor = props;
-    return null;
-  },
-  officeProposalSummary: () => ''
+    return <div>{props.name}</div>;
+  }
 }));
 afterEach(() => {
   cleanup();
@@ -49,6 +48,7 @@ it('retains a grouped note until every sealed range is accepted, including after
       <Harness />
     </OfficePreviewProvider>
   );
+  await screen.findByText('报告.docx');
   act(() => office.setOfficeCollaborationId('test-group'));
   act(() =>
     office.restoreOfficeCollaborationState!('document', { annotations: [note], submitted: [] })
@@ -93,7 +93,7 @@ it('retains a grouped note until every sealed range is accepted, including after
   expect(office.getOfficeCollaborationState!('document').submitted).toEqual([]);
 });
 
-it('keeps an edited group open when an older sealed proposal is accepted', () => {
+it('keeps an edited group open when an older sealed proposal is accepted', async () => {
   let office!: ReturnType<typeof useOfficePreview>;
   function Harness() {
     office = useOfficePreview();
@@ -104,6 +104,7 @@ it('keeps an edited group open when an older sealed proposal is accepted', () =>
       <Harness />
     </OfficePreviewProvider>
   );
+  await screen.findByText('报告.docx');
   act(() => office.setOfficeCollaborationId('test-group-edited'));
   act(() =>
     office.restoreOfficeCollaborationState!('document', { annotations: [note], submitted: [] })

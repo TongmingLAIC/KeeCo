@@ -10,6 +10,7 @@ import type {
   SqliteDriverStatement as SqliteStatement
 } from '@keeco/storage/driver';
 import {
+  filename,
   fileOperation,
   FileError,
   runFileOperationWithStore,
@@ -300,24 +301,26 @@ export class SqliteFileCatalog {
       parentId: input.parentId ?? null,
       name: input.name
     });
-    return { id: result.id, name: input.name };
+    return { id: result.id, name: 'name' in result ? result.name : input.name };
   }
   async place(
     actor: Actor,
     input: { kind: 'attachment' | 'document'; id: string; parentId: string | null; name?: string }
   ) {
+    const name = input.name === undefined ? undefined : filename.parse(input.name);
+    const source: FileSource = { kind: input.kind, id: input.id };
     return this.mutate(actor, async (store) => {
-      await runFileOperationWithStore(store, {
-        action: 'move',
-        source: input,
-        parentId: input.parentId
-      });
-      if (input.name !== undefined)
-        await runFileOperationWithStore(store, {
-          action: 'rename',
-          source: input,
-          name: input.name
-        });
+      const original = await store.info(source);
+      await store.ancestors(input.parentId);
+      const targetName = name ?? original.name;
+      if (
+        (await store.all(input.parentId)).some(
+          (item) => item.name === targetName && (item.id !== source.id || item.kind !== source.kind)
+        )
+      )
+        throw new FileError(409, '此文件夹已存在同名项目');
+      await store.move(source, input.parentId);
+      if (name !== undefined) await store.rename(source, name);
       return { id: input.id };
     });
   }

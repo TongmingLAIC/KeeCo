@@ -1,9 +1,12 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import {
+  FsObjectStore,
   InMemoryObjectStore,
   ObjectStoreError,
   S3ObjectStore,
@@ -206,6 +209,49 @@ describe('S3ObjectStore prefix, endpoint, and list handling', () => {
     ]);
     await expect(store.list('a/../b')).rejects.toThrow(ObjectStoreError);
     await expect(store.list('/abs')).rejects.toThrow(ObjectStoreError);
+  });
+
+  it('decodes &apos;, numeric XML entities, and continuation tokens without double-decoding', async () => {
+    const requestedUrls: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (requestedUrls.length === 1) {
+        return new Response(
+          '<?xml version="1.0" encoding="UTF-8"?><ListBucketResult>' +
+            '<IsTruncated>true</IsTruncated>' +
+            '<NextContinuationToken>tok&apos;&#x2b;1</NextContinuationToken>' +
+            '<Contents><Key>traces/a&apos;s &#x27;file&#x27; &amp;apos;.bin</Key></Contents>' +
+            '</ListBucketResult>',
+          { status: 200, headers: { 'content-type': 'application/xml' } }
+        );
+      }
+      return xmlListResponse(['traces/b&#39;s.bin']);
+    });
+
+    const store = new S3ObjectStore(baseConfig);
+    const keys = await store.list('');
+
+    expect(keys).toEqual(["a's 'file' &apos;.bin", "b's.bin"]);
+    expect(requestedUrls[1]).toContain('continuation-token=tok%27%2B1');
+  });
+});
+
+describe('FsObjectStore', () => {
+  it('lists legitimate .tmp keys while hiding atomic staging files and rejecting invalid prefixes', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'keeco-fs-object-store-'));
+    try {
+      const store = new FsObjectStore(dir);
+      await store.put('exports/report.tmp', Buffer.from('draft'));
+      await store.put('exports/normal.bin', Buffer.from('ok'));
+      await writeFile(join(dir, 'exports', `normal.bin.${'a'.repeat(32)}.tmp`), Buffer.from('wip'));
+
+      expect(await store.list('exports/')).toEqual(['exports/normal.bin', 'exports/report.tmp']);
+      await expect(store.list('a/../b')).rejects.toThrow(ObjectStoreError);
+      await expect(store.list('/abs')).rejects.toThrow(ObjectStoreError);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 

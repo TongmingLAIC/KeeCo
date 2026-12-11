@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
@@ -39,4 +39,24 @@ it('rejects tracked local data, disguised archives and private-key bodies withou
     expect(result.stderr).toContain(file);
   expect(result.stderr).not.toContain(body);
   expect(result.stderr).not.toContain('env-example.yaml');
+});
+
+it('allows a matching skill alias only when its canonical source is checked', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'public-source-'));
+  roots.push(cwd);
+  execFileSync('git', ['init', '-q'], { cwd });
+  const target = '.agents/skills/example';
+  const alias = '.claude/skills/example';
+  mkdirSync(join(cwd, target), { recursive: true });
+  mkdirSync(join(cwd, '.claude/skills'), { recursive: true });
+  writeFileSync(join(cwd, target, 'SKILL.md'), 'Public skill');
+  symlinkSync('../../' + target, join(cwd, alias), 'dir');
+  const check = () => spawnSync(process.execPath, [checker], { cwd, encoding: 'utf8' });
+  expect(check().status).toBe(0);
+  writeFileSync(join(cwd, '.gitignore'), '.agents/');
+  expect(check().stderr).toContain(alias);
+  rmSync(join(cwd, '.gitignore'));
+  const unsafe = '.claude/skills/outside';
+  symlinkSync(tmpdir(), join(cwd, unsafe), 'dir');
+  expect(check().stderr).toContain(unsafe);
 });

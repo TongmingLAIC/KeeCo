@@ -56,6 +56,25 @@ export class KnowledgeSubscriptionPlans {
   /** Authorized TTS model ids; injected by the host assembly for save validation. */
   ttsModelIds: (actor: LocalActor) => Promise<string[]> = async () => [];
   /**
+   * The same authorized models with the names people know them by. Tool results
+   * speak in names: a person reading the conversation cannot act on a catalog id.
+   */
+  ttsModels: (actor: LocalActor) => Promise<{ modelId: string; name: string }[]> = async () => [];
+  /**
+   * Synthesizes one short utterance through the host's authorized speech route. The
+   * host assembly injects it; without one no narration can be proven, so nothing is
+   * marked verified and video stays gated exactly as before this hook existed.
+   */
+  verifyNarration: (
+    actor: LocalActor,
+    modelId: string,
+    voice: string,
+    signal: AbortSignal
+  ) => Promise<{ ok: true } | { ok: false; reason: string }> = async () => ({
+    ok: false,
+    reason: 'app_host_speech_unavailable'
+  });
+  /**
    * Whether video is available right now. The host assembly injects the live
    * check (paths still present on disk); the default only reads the setting so
    * a plan store built without a host keeps its documented behaviour.
@@ -135,6 +154,65 @@ export class KnowledgeSubscriptionPlans {
         WHERE voice <> ''`
         }
       ]);
+    // A saved narration is proven per model and voice, not per person: the same
+    // model refuses one voice and accepts another. What someone already used before
+    // verification existed stays usable, so the upgrade never blocks a working video.
+    if (speechVersion < 3)
+      await this.db.migrate('knowledge-subscription-speech-prefs', 3, [
+        {
+          sql: `CREATE TABLE knowledge_subscription_speech_verified (
+        owner_id TEXT NOT NULL, model_id TEXT NOT NULL, voice TEXT NOT NULL,
+        verified_at INTEGER NOT NULL,
+        PRIMARY KEY (owner_id, model_id, voice)
+      )`
+        },
+        {
+          sql: `INSERT OR IGNORE INTO knowledge_subscription_speech_verified(owner_id, model_id, voice, verified_at)
+        SELECT owner_id, model_id, voice, 0 FROM knowledge_subscription_speech_prefs
+        WHERE provider = 'gateway-tts' AND model_id <> '' AND voice <> ''`
+        }
+      ]);
+    // A model keeps every voice the person saved for it, proven or not, so one can be
+    // picked again without retyping it. The single remembered voice moves in first.
+    if (speechVersion < 4)
+      await this.db.migrate('knowledge-subscription-speech-prefs', 4, [
+        {
+          sql: `CREATE TABLE knowledge_subscription_speech_voice_options (
+        owner_id TEXT NOT NULL, model_id TEXT NOT NULL, voice TEXT NOT NULL,
+        added_at INTEGER NOT NULL,
+        PRIMARY KEY (owner_id, model_id, voice)
+      )`
+        },
+        {
+          sql: `INSERT OR IGNORE INTO knowledge_subscription_speech_voice_options(owner_id, model_id, voice, added_at)
+        SELECT owner_id, model_id, voice, 0 FROM knowledge_subscription_speech_voices
+        WHERE provider = 'gateway-tts' AND model_id <> '' AND voice <> ''`
+        },
+        {
+          sql: `INSERT OR IGNORE INTO knowledge_subscription_speech_voice_options(owner_id, model_id, voice, added_at)
+        SELECT owner_id, model_id, voice, 1 FROM knowledge_subscription_speech_verified
+        WHERE model_id <> '' AND voice <> ''`
+        }
+      ]);
+    // Each voice remembers when it was last chosen, so switching back to a model
+    // returns to the voice the person was using on it rather than an arbitrary one.
+    if (speechVersion < 5)
+      await this.db.migrate('knowledge-subscription-speech-prefs', 5, [
+        {
+          sql: `ALTER TABLE knowledge_subscription_speech_voice_options
+        ADD COLUMN last_used_at INTEGER NOT NULL DEFAULT 0`
+        },
+        {
+          // The voice in use is the last one chosen; start it ahead of the rest.
+          sql: `UPDATE knowledge_subscription_speech_voice_options
+        SET last_used_at = 1
+        WHERE EXISTS (SELECT 1 FROM knowledge_subscription_speech_prefs AS prefs
+          WHERE prefs.owner_id = knowledge_subscription_speech_voice_options.owner_id
+            AND prefs.provider = 'gateway-tts'
+            AND prefs.model_id = knowledge_subscription_speech_voice_options.model_id
+            AND prefs.voice = knowledge_subscription_speech_voice_options.voice)`
+        }
+      ]);
   }
 
   private async builtinSources() {
@@ -168,6 +246,20 @@ export class KnowledgeSubscriptionPlans {
     return this.admitted(actor, () =>
       this.db.coordinate('knowledge-subscription-sources:' + actor.ownerId, task)
     );
+  }
+
+  /**
+   * Serializes one person's voice changes, from the first read. A voice list, the
+   * choice in use and the proofs are three rows that must agree; two interleaved
+   * changes could delete the voice another just chose, or leave a proof for a voice
+   * that is gone. Separate from the source lock: the two guard different rows.
+   */
+  private coordinateVoiceChange<T>(actor: LocalActor, task: () => Promise<T>): Promise<T> {
+    return this.db.coordinate('knowledge-subscription-speech:' + actor.ownerId, task);
+  }
+
+  private admittedVoiceChange<T>(actor: LocalActor, task: () => Promise<T>): Promise<T> {
+    return this.admitted(actor, () => this.coordinateVoiceChange(actor, task));
   }
 
   private async customSources(ownerId: string) {
@@ -573,38 +665,145 @@ export class KnowledgeSubscriptionPlans {
       );
   }
 
-  private async rememberedVoices(ownerId: string) {
+  /**
+   * Whether one narration was proven by a real synthesis. A person's own macOS
+   * voice needs no proof: it never leaves the machine and cannot be refused.
+   */
+  async narrationVerified(
+    ownerId: string,
+    provider: string,
+    modelId: string,
+    voice: string
+  ): Promise<boolean> {
+    if (provider !== 'gateway-tts') return true;
+    if (!modelId || !voice) return false;
     const { rows } = await this.db.query(
-      `SELECT provider, model_id, voice FROM knowledge_subscription_speech_voices
-       WHERE owner_id=? ORDER BY provider, model_id`,
-      [ownerId]
+      'SELECT 1 FROM knowledge_subscription_speech_verified WHERE owner_id=? AND model_id=? AND voice=?',
+      [ownerId, modelId, voice]
     );
-    return rows.map((row) => ({
-      provider: String(row.provider) as 'gateway-tts' | 'macos-speech',
-      modelId: String(row.model_id),
-      voice: String(row.voice)
-    }));
+    return rows.length > 0;
+  }
+
+  private async modelName(actor: LocalActor, modelId: string): Promise<string> {
+    const known = (await this.ttsModels(actor)).find((row) => row.modelId === modelId);
+    if (known) return known.name;
+    // No longer offered (disabled or removed): the id is all there is, so say so
+    // rather than present a bare id as if it were a name.
+    return '（已不可用的语音模型）';
+  }
+
+  /**
+   * What the voice tools report back: the model by name, its saved voices with
+   * whether each is proven, and which voice is in use. The same shape from every
+   * voice operation, so a change of model is followed by that model's own list
+   * without a second lookup.
+   */
+  async voiceReport(actor: LocalActor, modelId: string) {
+    const { rows } = await this.db.query(
+      'SELECT provider, model_id, voice FROM knowledge_subscription_speech_prefs WHERE owner_id=?',
+      [actor.ownerId]
+    );
+    const current = rows[0];
+    const inUse =
+      current && String(current.provider) === 'gateway-tts' && String(current.model_id) === modelId
+        ? String(current.voice)
+        : '';
+    const voices = await this.savedVoices(actor.ownerId, modelId);
+    return {
+      modelName: await this.modelName(actor, modelId),
+      voices,
+      currentVoice: inUse,
+      currentVoiceVerified: voices.find((row) => row.voice === inUse)?.verified ?? false
+    };
+  }
+
+  /**
+   * Proves one saved voice for one model with a short real synthesis and remembers
+   * the proof. Switching back to a proven voice later stays proven; a refused voice
+   * keeps its place, unproven, so it can be corrected or removed.
+   */
+  verifySpeechPrefs(actor: LocalActor, body: unknown, signal: AbortSignal) {
+    return this.admitted(actor, async (check) => {
+      await this.requireVideo();
+      const parsed = z
+        .strictObject({ modelId: z.uuidv7(), voice: z.string().trim().min(1).max(64) })
+        .safeParse(body);
+      if (!parsed.success)
+        throw new KnowledgeSubscriptionError('请先选择语音模型并填写音色，再验证配音。', 400);
+      const { modelId, voice } = parsed.data;
+      if (!(await this.ttsModelIds(actor)).includes(modelId))
+        throw new KnowledgeSubscriptionError('所选语音模型不可用，请重新选择。', 400);
+      // The synthesis is a network call that can take seconds, so it runs outside
+      // the voice lock: other changes are not held behind it.
+      const result = await this.verifyNarration(actor, modelId, voice, signal);
+      if (!result.ok) throw new KnowledgeSubscriptionError(result.reason, 422);
+      await check();
+      return this.admittedVoiceChange(actor, async () => {
+        // The voice may have been removed while the provider answered. A proof
+        // for a voice that is gone must not bring it back.
+        if (!(await this.savedVoices(actor.ownerId, modelId)).some((row) => row.voice === voice))
+          throw new KnowledgeSubscriptionError('这个音色已被删除，请重新添加后再验证。', 409);
+        await this.db.query(
+          `INSERT INTO knowledge_subscription_speech_verified(owner_id, model_id, voice, verified_at)
+            VALUES(?,?,?,?) ON CONFLICT(owner_id, model_id, voice) DO UPDATE SET verified_at=excluded.verified_at`,
+          [actor.ownerId, modelId, voice, Date.now()]
+        );
+        return {
+          verified: true,
+          voice,
+          message: `音色 ${voice} 验证通过，可以用它生成视频了。`,
+          ...(await this.voiceReport(actor, modelId))
+        };
+      });
+    });
   }
 
   /** Per-owner video narration preferences; operator config is the fallback. */
   speechPrefs(actor: LocalActor) {
     return this.admitted(actor, async () => {
       await this.requireVideo();
-      const voices = await this.rememberedVoices(actor.ownerId);
       const { rows } = await this.db.query(
         'SELECT provider, model_id, voice FROM knowledge_subscription_speech_prefs WHERE owner_id=?',
         [actor.ownerId]
       );
       const row = rows[0];
-      return row
-        ? {
-            provider: String(row.provider) as 'gateway-tts' | 'macos-speech',
-            modelId: String(row.model_id),
-            voice: String(row.voice),
-            voices
-          }
-        : null;
+      if (!row) return null;
+      const provider = String(row.provider) as 'gateway-tts' | 'macos-speech';
+      const modelId = String(row.model_id);
+      const voice = String(row.voice);
+      return {
+        provider,
+        modelId,
+        voice,
+        ...(provider === 'gateway-tts'
+          ? { voices: await this.savedVoices(actor.ownerId, modelId) }
+          : {}),
+        verified: await this.narrationVerified(actor.ownerId, provider, modelId, voice)
+      };
     });
+  }
+
+  /**
+   * Every voice the person saved for one model, each with whether a real synthesis
+   * proved it and when it was last chosen. An unproven voice can be saved and
+   * picked, but not used for a video.
+   */
+  private async savedVoices(ownerId: string, modelId: string) {
+    const { rows } = await this.db.query(
+      `SELECT option.voice AS voice, verified.verified_at IS NOT NULL AS verified,
+        option.last_used_at AS last_used_at
+       FROM knowledge_subscription_speech_voice_options AS option
+       LEFT JOIN knowledge_subscription_speech_verified AS verified
+         ON verified.owner_id = option.owner_id AND verified.model_id = option.model_id
+        AND verified.voice = option.voice
+       WHERE option.owner_id=? AND option.model_id=? ORDER BY option.added_at, option.voice`,
+      [ownerId, modelId]
+    );
+    return rows.map((row) => ({
+      voice: String(row.voice),
+      verified: Boolean(row.verified),
+      lastUsedAt: Number(row.last_used_at ?? 0)
+    }));
   }
 
   /** Operator-configured default speech settings for the plugin page picker. */
@@ -619,54 +818,173 @@ export class KnowledgeSubscriptionPlans {
   }
 
   saveSpeechPrefs(actor: LocalActor, body: unknown) {
-    return this.admitted(actor, async () => {
+    return this.admittedVoiceChange(actor, async () => {
       await this.requireVideo();
       const parsed = z
         .strictObject({
           provider: z.enum(['gateway-tts', 'macos-speech']),
           modelId: z.string().max(128),
-          // Voice binds to the provider/model pair; switching either resets it
-          // to empty until the user picks a voice valid for the new selection.
-          voice: z.string().trim().max(64)
+          voice: z.string().trim().max(64),
+          // Absent keeps the page's behaviour: save and switch to it. A conversation
+          // adds a voice with false, so saving for another model never changes what
+          // a video will speak; switching is the person's separate yes.
+          activate: z.boolean().optional()
         })
         .safeParse(body);
       if (!parsed.success)
         throw new KnowledgeSubscriptionError('请检查语音配置的模型与音色。', 400);
       const { provider, modelId } = parsed.data;
-      let { voice } = parsed.data;
-      if (provider === 'gateway-tts' && !isEntityId(modelId))
-        throw new KnowledgeSubscriptionError('语音模型无效，请重新选择。', 400);
+      const voice = parsed.data.voice;
+      const activate = parsed.data.activate ?? true;
       if (provider === 'gateway-tts') {
+        if (!isEntityId(modelId))
+          throw new KnowledgeSubscriptionError('语音模型无效，请重新选择。', 400);
         // Selection, not free text: the saved model must be one the host
         // actually resolved as an authorized openai.audio.speech route.
         const authorized = await this.ttsModelIds(actor);
         if (!authorized.includes(modelId))
           throw new KnowledgeSubscriptionError('所选语音模型不可用，请从可用列表中重新选择。', 400);
-      }
-      const remembered = (await this.rememberedVoices(actor.ownerId)).find(
-        (row) => row.provider === provider && row.modelId === modelId
-      );
-      if (!voice) voice = remembered?.voice ?? '';
-      if (!voice)
-        throw new KnowledgeSubscriptionError(
-          '该模型还没有音色。请让用户填写音色后再保存，不要沿用其他模型的音色，也不要改当前选择。',
-          400
-        );
-      await this.db.query(
-        `INSERT INTO knowledge_subscription_speech_voices(owner_id, provider, model_id, voice)
-         VALUES(?,?,?,?)
-         ON CONFLICT(owner_id, provider, model_id) DO UPDATE SET voice=excluded.voice`,
-        [actor.ownerId, provider, modelId, voice]
-      );
-      await this.db.query(
-        `INSERT INTO knowledge_subscription_speech_prefs(owner_id, provider, model_id, voice)
-         VALUES(?,?,?,?)
-         ON CONFLICT(owner_id) DO UPDATE SET provider=excluded.provider,
-           model_id=excluded.model_id, voice=excluded.voice`,
-        [actor.ownerId, provider, modelId, voice]
-      );
-      return { provider, modelId, voice, voices: await this.rememberedVoices(actor.ownerId) };
+        if (!activate && !voice)
+          throw new KnowledgeSubscriptionError('请先填写要添加的音色。', 400);
+      } else if (!voice) throw new KnowledgeSubscriptionError('请先选择音色。', 400);
+      await this.db.transaction([
+        // An empty gateway voice only records the model, for when nothing is picked
+        // yet. A voice that is chosen joins the model's list whether or not it is proven.
+        ...(provider === 'gateway-tts' && voice
+          ? [
+              {
+                sql: `INSERT OR IGNORE INTO knowledge_subscription_speech_voice_options(owner_id, model_id, voice, added_at)
+                  VALUES(?,?,?,?)`,
+                params: [actor.ownerId, modelId, voice, Date.now()]
+              }
+            ]
+          : []),
+        ...(activate
+          ? [
+              {
+                sql: `INSERT INTO knowledge_subscription_speech_prefs(owner_id, provider, model_id, voice)
+                  VALUES(?,?,?,?) ON CONFLICT(owner_id) DO UPDATE SET provider=excluded.provider,
+                    model_id=excluded.model_id, voice=excluded.voice`,
+                params: [actor.ownerId, provider, modelId, voice]
+              },
+              // Choosing a voice is what "last used" means; adding one is not. Only
+              // the chosen voice carries it, so the model has exactly one such voice.
+              ...(provider === 'gateway-tts' && voice
+                ? [
+                    {
+                      sql: `UPDATE knowledge_subscription_speech_voice_options
+                        SET last_used_at=0 WHERE owner_id=? AND model_id=? AND voice<>?`,
+                      params: [actor.ownerId, modelId, voice]
+                    },
+                    {
+                      sql: `UPDATE knowledge_subscription_speech_voice_options
+                        SET last_used_at=? WHERE owner_id=? AND model_id=? AND voice=?`,
+                      params: [Date.now(), actor.ownerId, modelId, voice]
+                    }
+                  ]
+                : [])
+            ]
+          : [])
+      ]);
+      if (provider !== 'gateway-tts') return { provider, modelId, voice, switched: activate };
+      const report = await this.voiceReport(actor, modelId);
+      const proven = report.voices.find((row) => row.voice === voice)?.verified ?? false;
+      // A voice added for the model in use is already what a video would speak; for
+      // any other model it is not, and switching to it is a separate decision.
+      const inUse = report.currentVoice === voice;
+      // The assistant acts on these. A voice that is not proven still needs the
+      // question about proving it; one that is not in use needs the question about
+      // switching, unless the person already asked to switch.
+      const next =
+        !proven || (!activate && !inUse)
+          ? {
+              nextStep: {
+                askVerify: !proven,
+                askSwitch: !activate && !inUse
+              }
+            }
+          : {};
+      return {
+        provider,
+        modelId,
+        voice,
+        switched: activate,
+        ...report,
+        ...next,
+        message: activate
+          ? `已切换到 ${report.modelName} 的音色 ${voice || '（未选择）'}。${proven ? '' : '这个音色还没有验证，接下来问用户要不要现在验证它。'}`
+          : proven
+            ? `已把音色 ${voice} 添加到 ${report.modelName}，它是已验证的音色，当前使用的配音没有改变。${inUse ? '' : '接下来问用户要不要切换到这个模型和这个音色。'}`
+            : `已把音色 ${voice} 添加到 ${report.modelName}，它还没有验证，当前使用的配音没有改变。接下来先问用户要不要现在验证这个音色${inUse ? '。' : '，再问要不要切换到这个模型和这个音色。'}`
+      };
     });
+  }
+
+  /** Forgets one saved voice. Removing the voice in use leaves the choice empty. */
+  removeSpeechVoice(actor: LocalActor, body: unknown) {
+    return this.admittedVoiceChange(actor, async () => {
+      await this.requireVideo();
+      const parsed = z
+        .strictObject({ modelId: z.uuidv7(), voice: z.string().trim().min(1).max(64) })
+        .safeParse(body);
+      if (!parsed.success) throw new KnowledgeSubscriptionError('请指明要删除的模型和音色。', 400);
+      const { modelId, voice } = parsed.data;
+      const before = await this.voiceReport(actor, modelId);
+      // Deleting the voice a video would speak leaves nothing chosen. That is the one
+      // case the person has to pick again, so the result says which case this was.
+      const wasInUse = before.currentVoice === voice;
+      await this.db.transaction([
+        {
+          sql: 'DELETE FROM knowledge_subscription_speech_voice_options WHERE owner_id=? AND model_id=? AND voice=?',
+          params: [actor.ownerId, modelId, voice]
+        },
+        {
+          sql: 'DELETE FROM knowledge_subscription_speech_verified WHERE owner_id=? AND model_id=? AND voice=?',
+          params: [actor.ownerId, modelId, voice]
+        },
+        // The removed voice cannot be spoken any more, so it stops being the choice too.
+        {
+          sql: "UPDATE knowledge_subscription_speech_prefs SET voice='' WHERE owner_id=? AND provider='gateway-tts' AND model_id=? AND voice=?",
+          params: [actor.ownerId, modelId, voice]
+        }
+      ]);
+      const report = await this.voiceReport(actor, modelId);
+      return {
+        removed: true,
+        voice,
+        wasInUse,
+        ...report,
+        message: wasInUse
+          ? `已删除 ${report.modelName} 正在使用的音色 ${voice}。现在没有音色，需要从剩下的音色里重新选择一个。`
+          : `已删除 ${report.modelName} 的音色 ${voice}，当前使用的配音没有改变。`
+      };
+    });
+  }
+
+  /**
+   * Forgets every saved voice of a speech model the person removed from the
+   * catalog. Voices are keyed by the catalog model id, which is never reused, so
+   * the records could not match a model added later; leaving them would only
+   * keep a dangling narration choice. Runs without the voice lock: the model is
+   * already gone, so there is no choice left to protect.
+   */
+  async forgetSpeechModel(actor: LocalActor, modelId: string): Promise<void> {
+    await this.coordinateVoiceChange(actor, () =>
+      this.db.transaction([
+        {
+          sql: 'DELETE FROM knowledge_subscription_speech_voice_options WHERE owner_id=? AND model_id=?',
+          params: [actor.ownerId, modelId]
+        },
+        {
+          sql: 'DELETE FROM knowledge_subscription_speech_verified WHERE owner_id=? AND model_id=?',
+          params: [actor.ownerId, modelId]
+        },
+        {
+          sql: "DELETE FROM knowledge_subscription_speech_prefs WHERE owner_id=? AND provider='gateway-tts' AND model_id=?",
+          params: [actor.ownerId, modelId]
+        }
+      ])
+    );
   }
 }
 

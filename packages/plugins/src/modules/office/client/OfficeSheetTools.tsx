@@ -338,6 +338,20 @@ export function OfficeSheetTools({
       ]
     });
   };
+  const insertRowsDisabled = locked || !selected || !commands.includes('insertRows');
+  const insertRows = ({ at, count }: { at: number; count: number }) => {
+    if (insertRowsDisabled) return;
+    void session.run('transact', {
+      commands: [{ type: 'insertRows', sheetId: sheet.sheetId, atRow: at, count }]
+    });
+  };
+  const insertColumnsDisabled = locked || !selected || !commands.includes('insertColumns');
+  const insertColumns = ({ at, count }: { at: number; count: number }) => {
+    if (insertColumnsDisabled) return;
+    void session.run('transact', {
+      commands: [{ type: 'insertColumns', sheetId: sheet.sheetId, atCol: at, count }]
+    });
+  };
   const runResize = (kind: SheetResizeKind) => {
     if (!selected || resizeDisabled(kind)) return;
     if (kind === 'row' || kind === 'column') {
@@ -806,7 +820,9 @@ export function OfficeSheetTools({
                   chartDisabled ? undefined : insertChart,
                   chartDisabled
                     ? undefined
-                    : { showValues: chartShowValues, onToggleShowValues: setChartShowValues }
+                    : { showValues: chartShowValues, onToggleShowValues: setChartShowValues },
+                  insertRowsDisabled ? undefined : insertRows,
+                  insertColumnsDisabled ? undefined : insertColumns
                 )
               },
               {
@@ -955,6 +971,16 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setPaperSize')
+                    ? {
+                        current: sheet.paperSize,
+                        disabled: locked,
+                        onSet: (paperSize) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setPaperSize', sheetId: sheet.sheetId, paperSize }]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setPageMargins')
                     ? {
                         current: sheet.pageMargins
@@ -967,10 +993,30 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setPageMarginsHeaderFooter')
+                    ? {
+                        header: sheet.pageMargins?.header,
+                        footer: sheet.pageMargins?.footer,
+                        disabled: locked,
+                        onSet: (change) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setPageMarginsHeaderFooter',
+                                sheetId: sheet.sheetId,
+                                ...change
+                              }
+                            ]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setPrintOptions')
                     ? {
                         gridLines: sheet.printOptions?.gridLines,
                         headings: sheet.printOptions?.headings,
+                        horizontalCentered: sheet.printOptions?.horizontalCentered,
+                        verticalCentered: sheet.printOptions?.verticalCentered,
+                        leftToRight: sheet.printOptions?.leftToRight,
                         disabled: locked,
                         onToggle: (patch) =>
                           void session.run('transact', {
@@ -987,6 +1033,477 @@ export function OfficeSheetTools({
                         onSet: (scale) =>
                           void session.run('transact', {
                             commands: [{ type: 'setPageScale', sheetId: sheet.sheetId, scale }]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setPageBlackAndWhite')
+                    ? {
+                        blackAndWhite: sheet.printBlackAndWhite,
+                        disabled: locked,
+                        onToggle: (blackAndWhite) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setPageBlackAndWhite',
+                                sheetId: sheet.sheetId,
+                                blackAndWhite
+                              }
+                            ]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setPageCopies')
+                    ? {
+                        current: sheet.printCopies,
+                        disabled: locked,
+                        onSet: (copies) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setPageCopies', sheetId: sheet.sheetId, copies }]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setPageDraft')
+                    ? {
+                        draft: sheet.printDraft,
+                        disabled: locked,
+                        onToggle: (draft) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setPageDraft', sheetId: sheet.sheetId, draft }]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setPageCellComments')
+                    ? {
+                        current: sheet.printCellComments,
+                        disabled: locked,
+                        onSet: (cellComments) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setPageCellComments', sheetId: sheet.sheetId, cellComments }
+                            ]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setPageErrors')
+                    ? {
+                        current: sheet.printErrors,
+                        disabled: locked,
+                        onSet: (errors) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setPageErrors', sheetId: sheet.sheetId, errors }]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setHeaderFooterOddEven')
+                    ? {
+                        differentOddEven: sheet.printDifferentOddEven,
+                        disabled: locked,
+                        onToggle: (differentOddEven) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setHeaderFooterOddEven',
+                                sheetId: sheet.sheetId,
+                                differentOddEven
+                              }
+                            ]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setSheetPageBreakZoom')
+                    ? {
+                        current: sheet.pageBreakZoom,
+                        disabled: locked,
+                        onSet: (zoom) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setSheetPageBreakZoom', sheetId: sheet.sheetId, zoom }
+                            ]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setSheetPageLayoutZoom')
+                    ? {
+                        current: sheet.zoomScalePageLayoutView,
+                        disabled: locked,
+                        onSet: (zoomScale) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setSheetPageLayoutZoom', sheetId: sheet.sheetId, zoomScale }
+                            ]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setSheetNormalZoom')
+                    ? {
+                        current: sheet.zoomScaleNormalView,
+                        disabled: locked,
+                        onSet: (zoomScale) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setSheetNormalZoom', sheetId: sheet.sheetId, zoomScale }
+                            ]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setSheetRuler')
+                    ? {
+                        show: sheet.showRuler,
+                        disabled: locked,
+                        onSet: (show) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setSheetRuler', sheetId: sheet.sheetId, show }]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setSheetZoomToFit')
+                    ? {
+                        fit: sheet.zoomToFit,
+                        disabled: locked,
+                        onSet: (fit) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setSheetZoomToFit', sheetId: sheet.sheetId, fit }]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setSheetWhitespace')
+                    ? {
+                        hide: sheet.hideWhitespace,
+                        disabled: locked,
+                        onSet: (hide) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setSheetWhitespace', sheetId: sheet.sheetId, hide }]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setSheetViewMode')
+                    ? {
+                        current: sheet.viewMode,
+                        disabled: locked,
+                        onSet: (mode) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setSheetViewMode', sheetId: sheet.sheetId, mode }]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setSheetOutlineSymbols')
+                    ? {
+                        show: sheet.outlineSymbols,
+                        disabled: locked,
+                        onSet: (show) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setSheetOutlineSymbols', sheetId: sheet.sheetId, show }
+                            ]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setSheetRightToLeft')
+                    ? {
+                        value: sheet.rightToLeft,
+                        disabled: locked,
+                        onSet: (rightToLeft) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setSheetRightToLeft', sheetId: sheet.sheetId, rightToLeft }
+                            ]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setShowFormulas')
+                    ? {
+                        show: sheet.showFormulas,
+                        disabled: locked,
+                        onSet: (show) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setShowFormulas', sheetId: sheet.sheetId, show }]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setSheetHeaders')
+                    ? {
+                        show: sheet.showRowColHeaders,
+                        disabled: locked,
+                        onSet: (show) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setSheetHeaders', sheetId: sheet.sheetId, show }]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setShowZeros')
+                    ? {
+                        show: sheet.showZeros,
+                        disabled: locked,
+                        onSet: (show) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setShowZeros', sheetId: sheet.sheetId, show }]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setSheetZoom')
+                    ? {
+                        current: sheet.zoomScale,
+                        disabled: locked,
+                        onSet: (zoomScale) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setSheetZoom', sheetId: sheet.sheetId, zoomScale }]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setSheetGridlines')
+                    ? {
+                        show: sheet.showGridLines,
+                        disabled: locked,
+                        onSet: (show) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setSheetGridlines', sheetId: sheet.sheetId, show }]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setFirstPageNumber')
+                    ? {
+                        current: sheet.firstPageNumber,
+                        disabled: locked,
+                        onSet: (firstPageNumber) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setFirstPageNumber',
+                                sheetId: sheet.sheetId,
+                                firstPageNumber
+                              }
+                            ]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setPageOrder')
+                    ? {
+                        current: sheet.pageOrder,
+                        disabled: locked,
+                        onSet: (order) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setPageOrder', sheetId: sheet.sheetId, order }]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setPageFit')
+                    ? {
+                        current: sheet.pageFit,
+                        disabled: locked,
+                        onSet: (fit) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setPageFit',
+                                sheetId: sheet.sheetId,
+                                width: fit.width,
+                                height: fit.height
+                              }
+                            ]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setColumnPageBreak')
+                    ? (() => {
+                        const area = sheetReferenceRange(range) ?? sheetReferenceRange(activeCell);
+                        const column = area?.left;
+                        if (column === undefined) return undefined;
+                        const active = (sheet.columnPageBreaks ?? []).includes(column);
+                        return {
+                          active,
+                          disabled: locked,
+                          onToggle: () =>
+                            void session.run('transact', {
+                              commands: [
+                                {
+                                  type: 'setColumnPageBreak',
+                                  sheetId: sheet.sheetId,
+                                  columns: [column],
+                                  enabled: !active
+                                }
+                              ]
+                            })
+                        };
+                      })()
+                    : undefined,
+                  commands.includes('setRowPageBreak')
+                    ? (() => {
+                        const area = sheetReferenceRange(range) ?? sheetReferenceRange(activeCell);
+                        const row = area?.top;
+                        if (row === undefined) return undefined;
+                        const active = (sheet.rowPageBreaks ?? []).includes(row);
+                        return {
+                          active,
+                          disabled: locked,
+                          onToggle: () =>
+                            void session.run('transact', {
+                              commands: [
+                                {
+                                  type: 'setRowPageBreak',
+                                  sheetId: sheet.sheetId,
+                                  rows: [row],
+                                  enabled: !active
+                                }
+                              ]
+                            })
+                        };
+                      })()
+                    : undefined,
+                  commands.includes('setPrintHeaderFooter')
+                    ? {
+                        current: sheet.printHeaderFooter,
+                        disabled: locked,
+                        onSet: (change) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setPrintHeaderFooter', sheetId: sheet.sheetId, ...change }
+                            ]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setHeaderFooterFirstPage')
+                    ? {
+                        differentFirst: sheet.printDifferentFirst,
+                        disabled: locked,
+                        onToggle: (differentFirst) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setHeaderFooterFirstPage',
+                                sheetId: sheet.sheetId,
+                                differentFirst
+                              }
+                            ]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setHeaderFooterScaleWithDoc')
+                    ? {
+                        scaleWithDoc: sheet.printHeaderScalesWithDoc,
+                        disabled: locked,
+                        onToggle: (scaleWithDoc) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setHeaderFooterScaleWithDoc',
+                                sheetId: sheet.sheetId,
+                                scaleWithDoc
+                              }
+                            ]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setHeaderFooterAlignWithMargins')
+                    ? {
+                        alignWithMargins: sheet.printHeaderAlignWithMargins,
+                        disabled: locked,
+                        onToggle: (alignWithMargins) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setHeaderFooterAlignWithMargins',
+                                sheetId: sheet.sheetId,
+                                alignWithMargins
+                              }
+                            ]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setSheetAutoPageBreaks')
+                    ? {
+                        value: sheet.autoPageBreaks,
+                        disabled: locked,
+                        onToggle: (autoPageBreaks) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setSheetAutoPageBreaks',
+                                sheetId: sheet.sheetId,
+                                autoPageBreaks
+                              }
+                            ]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setSheetZeroHeight')
+                    ? {
+                        value: sheet.zeroHeight,
+                        disabled: locked,
+                        onToggle: (zeroHeight) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setSheetZeroHeight', sheetId: sheet.sheetId, zeroHeight }
+                            ]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setOutlineSummaryBelow')
+                    ? {
+                        summaryBelow: sheet.outlineSummaryBelow,
+                        disabled: locked,
+                        onToggle: (summaryBelow) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setOutlineSummaryBelow',
+                                sheetId: sheet.sheetId,
+                                summaryBelow
+                              }
+                            ]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setOutlineSummaryRight')
+                    ? {
+                        summaryRight: sheet.outlineSummaryRight,
+                        disabled: locked,
+                        onToggle: (summaryRight) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setOutlineSummaryRight',
+                                sheetId: sheet.sheetId,
+                                summaryRight
+                              }
+                            ]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setPrintTitles')
+                    ? {
+                        rows: sheet.printTitles?.rows,
+                        columns: sheet.printTitles?.columns,
+                        disabled: locked,
+                        onSet: (titles) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setPrintTitles',
+                                sheetId: sheet.sheetId,
+                                ...titles
+                              }
+                            ]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setPrintArea')
+                    ? {
+                        current: sheet.printArea,
+                        selection: selected?.address,
+                        disabled: locked,
+                        onSet: (printAreaRange) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setPrintArea',
+                                sheetId: sheet.sheetId,
+                                range: printAreaRange
+                              }
+                            ]
+                          }),
+                        onClear: () =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setPrintArea', sheetId: sheet.sheetId, range: '' }]
                           })
                       }
                     : undefined
@@ -1033,6 +1550,8 @@ export function OfficeSheetTools({
               ? undefined
               : { showValues: chartShowValues, onToggleShowValues: setChartShowValues }
           }
+          insertRows={insertRowsDisabled ? undefined : insertRows}
+          insertColumns={insertColumnsDisabled ? undefined : insertColumns}
         />
         {formatActions}
         {showExtended ? extended : null}
@@ -1180,11 +1699,15 @@ export function OfficeSheetTools({
 function OfficeSheetInsertMenu({
   range,
   insertChart,
-  chartOptions
+  chartOptions,
+  insertRows,
+  insertColumns
 }: {
   range: string;
   insertChart?: (chartType: SheetChartType, showValues: boolean) => void;
   chartOptions?: { showValues: boolean; onToggleShowValues: (next: boolean) => void };
+  insertRows?: (edit: { at: number; count: number }) => void;
+  insertColumns?: (edit: { at: number; count: number }) => void;
 }) {
   useInterfaceLanguage();
   const [open, setOpen] = useState(false);
@@ -1196,7 +1719,14 @@ function OfficeSheetInsertMenu({
       onOpenChange={setOpen}
       menu={{
         ...officeSheetMenuLayout,
-        items: officeSheetInsertItems(range, true, insertChart, chartOptions),
+        items: officeSheetInsertItems(
+          range,
+          true,
+          insertChart,
+          chartOptions,
+          insertRows,
+          insertColumns
+        ),
         triggerSubMenuAction: 'click',
         expandIcon: <ChevronRight size={12} aria-hidden />
       }}

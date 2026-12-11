@@ -39,11 +39,22 @@ COPY scripts/release-manifest.mjs scripts/check-container.mjs scripts/build-plug
 # the complete shipped bundle. Standalone images also run the full client typecheck.
 ARG KEECO_IMAGE_BUILD=build
 RUN NODE_OPTIONS=--max-old-space-size=4096 npm run "${KEECO_IMAGE_BUILD}"
-RUN npm prune --omit=dev --no-save
+# The client is bundled by now. Only the packages the server entry points
+# resolve stay installed; native add-ons keep the binaries npm ci built.
+RUN node scripts/check-container.mjs --prune-packages
+# Compiler by-products and outputs the server never loads go before the
+# receipt, so its artifacts are exactly the built files that ship. Sealed
+# plugin releases are verified by digest and stay untouched.
+RUN find apps packages -name node_modules -prune -o -type f -name '*.tsbuildinfo' -exec rm -f {} + \
+  && find apps/*/dist packages/*/dist -path packages/plugins/dist/releases -prune -o -type f \( -name '*.map' -o -name '*.d.ts' \) -exec rm -f {} + \
+  && rm -rf apps/desktop/dist apps/mobile/dist apps/device-host/dist dist/plugins
 RUN node scripts/check-container.mjs --prune-links
 # The source receipt is generated here, inside the image, from the files this
 # build actually contains. It is never committed, so no PR can conflict on it.
 RUN node scripts/release-manifest.mjs --with-artifacts && node scripts/release-manifest.mjs --verify-artifacts
+# No server workspace depends on these. Their sources stay in the receipt
+# above, so they go after it, together with their workspace links.
+RUN rm -rf apps/desktop apps/mobile apps/device-host && node scripts/check-container.mjs --prune-links
 
 FROM node:24-bookworm-slim@sha256:2fe369e969550cde8e867afc3fe370b260140cab4a23d467074295b42163d553 AS runtime
 WORKDIR /app

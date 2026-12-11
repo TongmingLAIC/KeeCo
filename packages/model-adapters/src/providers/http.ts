@@ -36,7 +36,9 @@ export function combineSignals(
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let absoluteTimer: ReturnType<typeof setTimeout> | undefined;
+  let cleared = false;
   const clear = () => {
+    cleared = true;
     if (timer !== undefined) clearTimeout(timer);
     if (absoluteTimer !== undefined) clearTimeout(absoluteTimer);
     timer = undefined;
@@ -64,7 +66,7 @@ export function combineSignals(
     timeout,
     signal: caller ? AbortSignal.any([timeout, caller]) : timeout,
     touch: () => {
-      if (!timeout.aborted) arm();
+      if (!cleared && !timeout.aborted) arm();
     },
     clear
   };

@@ -82,13 +82,30 @@ export function webWritableFromNode(target: NodeByteWritable): WritableStream<Ui
   return new WritableStream<Uint8Array>({
     write(chunk) {
       return new Promise<void>((resolve, reject) => {
-        const ok = target.write(chunk, (error) => {
+        let settled = false;
+        let writeReturned = false;
+        let ok = false;
+        let callbackDone = false;
+        const finish = (error?: Error | null) => {
+          if (settled) return;
+          settled = true;
           if (error) reject(error);
+          else resolve();
+        };
+        ok = target.write(chunk, (error) => {
+          if (error) {
+            finish(error);
+            return;
+          }
+          callbackDone = true;
+          if (writeReturned && ok) finish();
         });
-        if (!ok) {
-          target.once('drain', () => resolve());
+        writeReturned = true;
+        if (settled) return;
+        if (ok) {
+          if (callbackDone) finish();
         } else {
-          resolve();
+          target.once('drain', () => finish());
         }
       });
     },

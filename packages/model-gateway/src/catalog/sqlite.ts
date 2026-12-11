@@ -559,7 +559,59 @@ export class SqliteModelCatalogStore implements ModelCatalogStore {
     id: string,
     ownerUserId?: string | null
   ): Promise<'deleted' | 'missing'> {
-    return this.softDelete('provider', tenantId, id, ownerUserId);
+    return this.database.coordinate(`model-catalog:${tenantId}`, async () => {
+      const checkParams: CatalogSqlValue[] = [tenantId, id];
+      let owner = '';
+      if (ownerUserId === null) owner = ' AND owner_user_id IS NULL';
+      else if (ownerUserId !== undefined) {
+        owner = ' AND owner_user_id=?';
+        checkParams.push(ownerUserId);
+      }
+      const existing = await this.database.query(
+        `SELECT id FROM model_catalog_entries
+         WHERE tenant_id=? AND id=? AND entity='provider' AND deleted=0${owner}`,
+        checkParams
+      );
+      if (!existing.rows.length) return 'missing';
+      const affected = await this.database.query(
+        `SELECT DISTINCT model_catalog_id FROM model_catalog_entries
+         WHERE tenant_id=? AND entity='route' AND provider_id=? AND deleted=0`,
+        [tenantId, id]
+      );
+      const affectedIds = affected.rows
+        .map((row) => nullableText(row['model_catalog_id']))
+        .filter((value): value is string => value !== null);
+      const now = Date.now();
+      const modelMatch = affectedIds.length
+        ? `(provider_id=? OR id IN (${affectedIds.map(() => '?').join(',')}))`
+        : 'provider_id=?';
+      await this.database.transaction([
+        {
+          sql: `UPDATE model_catalog_entries SET deleted=1,updated_at=?,record=json_set(record, '$.credentialRef', '')
+                WHERE tenant_id=? AND id=? AND entity='provider' AND deleted=0${owner}`,
+          params: [now, ...checkParams]
+        },
+        {
+          sql: `UPDATE model_catalog_entries SET deleted=1,updated_at=?
+                WHERE tenant_id=? AND entity='route' AND provider_id=? AND deleted=0`,
+          params: [now, tenantId, id]
+        },
+        {
+          sql: `UPDATE model_catalog_entries SET deleted=1,updated_at=?
+                WHERE tenant_id=? AND entity='model' AND deleted=0
+                  AND ${modelMatch}
+                  AND NOT EXISTS (
+                    SELECT 1 FROM model_catalog_entries r
+                    WHERE r.tenant_id=model_catalog_entries.tenant_id
+                      AND r.entity='route'
+                      AND r.model_catalog_id=model_catalog_entries.id
+                      AND r.deleted=0
+                  )`,
+          params: [now, tenantId, id, ...affectedIds]
+        }
+      ]);
+      return 'deleted';
+    });
   }
 
   async createModel(
@@ -681,7 +733,35 @@ export class SqliteModelCatalogStore implements ModelCatalogStore {
     id: string,
     ownerUserId?: string | null
   ): Promise<'deleted' | 'missing'> {
-    return this.softDelete('model', tenantId, id, ownerUserId);
+    return this.database.coordinate(`model-catalog:${tenantId}`, async () => {
+      const checkParams: CatalogSqlValue[] = [tenantId, id];
+      let owner = '';
+      if (ownerUserId === null) owner = ' AND owner_user_id IS NULL';
+      else if (ownerUserId !== undefined) {
+        owner = ' AND owner_user_id=?';
+        checkParams.push(ownerUserId);
+      }
+      const existing = await this.database.query(
+        `SELECT id FROM model_catalog_entries
+         WHERE tenant_id=? AND id=? AND entity='model' AND deleted=0${owner}`,
+        checkParams
+      );
+      if (!existing.rows.length) return 'missing';
+      const now = Date.now();
+      await this.database.transaction([
+        {
+          sql: `UPDATE model_catalog_entries SET deleted=1,updated_at=?
+                WHERE tenant_id=? AND id=? AND entity='model' AND deleted=0${owner}`,
+          params: [now, ...checkParams]
+        },
+        {
+          sql: `UPDATE model_catalog_entries SET deleted=1,updated_at=?
+                WHERE tenant_id=? AND entity='route' AND model_catalog_id=? AND deleted=0`,
+          params: [now, tenantId, id]
+        }
+      ]);
+      return 'deleted';
+    });
   }
 
   private routeColumns(record: RouteRecord) {

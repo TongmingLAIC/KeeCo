@@ -99,6 +99,12 @@ export interface SessionAdmissionRunPort {
     sessionId: string,
     runIds: readonly string[]
   ): Promise<void>;
+  /** A04 delegation: end the questions a stop abandoned, so they stop holding the queue. */
+  endStoppedQuestions?(
+    tenantId: string,
+    sessionId: string,
+    runIds: readonly string[]
+  ): Promise<void>;
 }
 
 export interface SessionAdmissionProjectPort {
@@ -617,8 +623,11 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
       (input.action === 'stop' &&
         ['stopped', 'stopping', 'target_settled'].includes(receipt.outcome)) ||
       (input.action === 'send_queued' && receipt.outcome === 'promoted')
-    )
+    ) {
       await this.runs.clearAnswerEffects?.(input.tenantId, input.sessionId, receipt.runIds);
+      if (input.action === 'stop')
+        await this.runs.endStoppedQuestions?.(input.tenantId, input.sessionId, receipt.runIds);
+    }
     return receipt;
   }
 

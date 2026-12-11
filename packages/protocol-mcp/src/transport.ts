@@ -123,20 +123,7 @@ export class McpStdioTransport implements Transport {
   }
 }
 
-function privateAddress(address: string): boolean {
-  if (isIP(address) === 6) {
-    const lower = address.toLowerCase();
-    return (
-      lower === '::' ||
-      lower === '::1' ||
-      lower.startsWith('fc') ||
-      lower.startsWith('fd') ||
-      /^fe[89ab]/.test(lower) ||
-      lower.startsWith('ff') ||
-      lower.startsWith('::ffff:')
-    );
-  }
-  const [a = 0, b = 0] = address.split('.').map(Number);
+function privateIpv4Octets(a: number, b: number): boolean {
   return (
     a === 0 ||
     a === 10 ||
@@ -147,6 +134,67 @@ function privateAddress(address: string): boolean {
     (a === 192 && b === 168) ||
     (a === 100 && b >= 64 && b <= 127)
   );
+}
+
+function parseIpv6Groups(address: string): number[] | null {
+  const bare = address.split('%', 1)[0]!.toLowerCase();
+  const halves = bare.split('::');
+  if (halves.length > 2) return null;
+  const expand = (part: string): number[] | null => {
+    if (!part) return [];
+    const tokens = part.split(':');
+    const out: number[] = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const token = tokens[i]!;
+      if (token.includes('.')) {
+        if (i !== tokens.length - 1) return null;
+        const octets = token.split('.').map(Number);
+        if (octets.length !== 4 || octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255))
+          return null;
+        out.push((octets[0]! << 8) | octets[1]!, (octets[2]! << 8) | octets[3]!);
+      } else {
+        if (!/^[0-9a-f]{1,4}$/.test(token)) return null;
+        out.push(Number.parseInt(token, 16));
+      }
+    }
+    return out;
+  };
+  const left = expand(halves[0]!);
+  const right = halves.length === 2 ? expand(halves[1]!) : [];
+  if (!left || !right) return null;
+  if (halves.length === 1) return left.length === 8 ? left : null;
+  const missing = 8 - (left.length + right.length);
+  if (missing < 1) return null;
+  return [...left, ...new Array<number>(missing).fill(0), ...right];
+}
+
+function privateAddress(address: string): boolean {
+  if (isIP(address) === 6) {
+    const groups = parseIpv6Groups(address);
+    if (!groups) return true;
+    const [g0, g1, g2, g3, g4, g5, g6] = groups as [
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number
+    ];
+    if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && (g5 === 0 || g5 === 0xffff))
+      return true;
+    if ((g0 & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
+    if ((g0 & 0xffc0) === 0xfe80 || (g0 & 0xffc0) === 0xfec0) return true; // link-local / site-local
+    if ((g0 & 0xff00) === 0xff00) return true; // multicast
+    if (g0 === 0x0100 && g1 === 0 && g2 === 0 && g3 === 0) return true; // 100::/64 discard-only
+    if (g0 === 0x0064 && g1 === 0xff9b && g2 === 0x0001) return true; // 64:ff9b:1::/48 local NAT64
+    if (g0 === 0x0064 && g1 === 0xff9b && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0)
+      return privateIpv4Octets(g6 >> 8, g6 & 0xff); // 64:ff9b::/96 well-known NAT64
+    return false;
+  }
+  const [a = 0, b = 0] = address.split('.').map(Number);
+  return privateIpv4Octets(a, b);
 }
 /** Address inspection only: no HTTP request, credentials, MCP connection or tool call. */
 export async function inspectMcpHttpEndpoint(endpoint: string) {

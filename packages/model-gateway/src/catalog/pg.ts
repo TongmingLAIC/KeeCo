@@ -225,8 +225,31 @@ export class PgModelCatalogStore implements ModelCatalogStore {
     if (ownerUserId === null) owner = ' AND owner_user_id IS NULL';
     else if (ownerUserId !== undefined) owner = ` AND owner_user_id=$${params.push(ownerUserId)}`;
     const result = await this.pool.query(
-      `UPDATE model_providers SET deleted=true, credential_ref='', updated_at=now()
-       WHERE tenant_id=$1 AND id=$2 AND NOT deleted${owner}`,
+      `WITH deleted_provider AS (
+         UPDATE model_providers SET deleted=true, credential_ref='', updated_at=now()
+         WHERE tenant_id=$1 AND id=$2 AND NOT deleted${owner}
+         RETURNING id
+       ),
+       deleted_routes AS (
+         UPDATE model_routes SET deleted=true, updated_at=now()
+         WHERE tenant_id=$1 AND provider_id IN (SELECT id FROM deleted_provider) AND NOT deleted
+         RETURNING id, model_catalog_id
+       ),
+       deleted_models AS (
+         UPDATE models m SET deleted=true, updated_at=now()
+         WHERE m.tenant_id=$1 AND NOT m.deleted
+           AND EXISTS (SELECT 1 FROM deleted_provider)
+           AND (
+             m.provider_id IN (SELECT id FROM deleted_provider)
+             OR m.id IN (SELECT model_catalog_id FROM deleted_routes)
+           )
+           AND NOT EXISTS (
+             SELECT 1 FROM model_routes r
+             WHERE r.tenant_id=m.tenant_id AND r.model_catalog_id=m.id AND NOT r.deleted
+               AND r.id NOT IN (SELECT id FROM deleted_routes)
+           )
+       )
+       SELECT id FROM deleted_provider`,
       params
     );
     return result.rowCount ? 'deleted' : 'missing';
@@ -391,8 +414,16 @@ export class PgModelCatalogStore implements ModelCatalogStore {
     if (ownerUserId === null) owner = ' AND owner_user_id IS NULL';
     else if (ownerUserId !== undefined) owner = ` AND owner_user_id=$${params.push(ownerUserId)}`;
     const result = await this.pool.query(
-      `UPDATE models SET deleted=true, updated_at=now()
-       WHERE tenant_id=$1 AND id=$2 AND NOT deleted${owner}`,
+      `WITH deleted_model AS (
+         UPDATE models SET deleted=true, updated_at=now()
+         WHERE tenant_id=$1 AND id=$2 AND NOT deleted${owner}
+         RETURNING id
+       ),
+       deleted_routes AS (
+         UPDATE model_routes SET deleted=true, updated_at=now()
+         WHERE tenant_id=$1 AND model_catalog_id IN (SELECT id FROM deleted_model) AND NOT deleted
+       )
+       SELECT id FROM deleted_model`,
       params
     );
     return result.rowCount ? 'deleted' : 'missing';

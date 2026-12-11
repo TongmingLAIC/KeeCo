@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  symlinkSync,
+  writeFileSync,
+  rmSync,
+  readFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -13,6 +21,7 @@ import {
   evaluateContextWalk,
   isContextDenied,
   parseDockerfile,
+  pruneServerPackages,
   runStaticChecks
 } from '../scripts/check-container.mjs';
 
@@ -62,7 +71,6 @@ function makeContextFixture(): string {
   write('secret.key');
   write('host.pem');
   write('apps/desktop/release/product.dmg');
-  write('src/documentation/build/assets/bundle.js');
   write('public/ui/index.html');
   write('scripts/maintenance/operator.mjs');
   write('deploy/unlisted/override.yaml');
@@ -293,6 +301,101 @@ describe('runtime stage layout', () => {
     expect(
       violations.some((violation) => violation.includes('dangling workspace-link cleanup'))
     ).toBe(true);
+    // npm keeps the production dependencies of every workspace, the client's included.
+    expect(violations).toContain('build stage does not prune node_modules to the server packages');
+  });
+});
+
+describe('server packages in the final image', () => {
+  const lock = {
+    '': {},
+    'apps/api': { dependencies: { '@keeco/plugins': '0.1.0', fastify: '5.0.0' } },
+    'apps/cli': { optionalDependencies: { 'linux-only': '1.0.0' } },
+    'node_modules/@keeco/plugins': { link: true, resolved: 'packages/plugins' },
+    'packages/plugins': { dependencies: { chokidar: '4.0.0' } },
+    'packages/plugins/node_modules/chokidar': {},
+    'node_modules/chokidar': { dev: true },
+    'node_modules/fastify': { dependencies: { ajv: '8.0.0' } },
+    'node_modules/fastify/node_modules/ajv': {},
+    'node_modules/linux-only': { optional: true },
+    'node_modules/@keeco/client': { link: true, resolved: 'src/client' },
+    'src/client': { dependencies: { antd: '6.0.0' } },
+    'node_modules/antd': { dependencies: { '@ant-design/icons': '6.0.0' } },
+    'node_modules/@ant-design/icons': {}
+  };
+
+  it('removes every installed entry the server workspaces do not resolve', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'keeco-container-packages-'));
+    try {
+      writeFileSync(join(dir, 'package-lock.json'), JSON.stringify({ packages: lock }));
+      const installed = Object.keys(lock).filter(
+        (location) =>
+          !('link' in lock[location as keyof typeof lock]) && !location.includes('linux')
+      );
+      for (const location of [
+        ...installed,
+        'node_modules/@keeco',
+        'node_modules/.cache/webpack',
+        'node_modules/.bin',
+        'src/client/node_modules/vite'
+      ])
+        mkdirSync(join(dir, location), { recursive: true });
+      symlinkSync('../../packages/plugins', join(dir, 'node_modules/@keeco/plugins'));
+      symlinkSync('../../src/client', join(dir, 'node_modules/@keeco/client'));
+
+      const { violations, removed } = pruneServerPackages(dir);
+      expect(violations).toEqual([]);
+      expect(removed.sort()).toEqual([
+        'node_modules/.cache',
+        'node_modules/@ant-design/icons',
+        'node_modules/@keeco/client',
+        'node_modules/antd',
+        'node_modules/chokidar',
+        'src/client/node_modules/vite'
+      ]);
+      for (const kept of [
+        'node_modules/.bin',
+        'node_modules/@keeco/plugins',
+        'node_modules/fastify/node_modules/ajv',
+        'packages/plugins/node_modules/chokidar',
+        'src/client'
+      ])
+        expect(existsSync(join(dir, kept)), kept).toBe(true);
+      expect(existsSync(join(dir, 'node_modules/@ant-design'))).toBe(false);
+
+      rmSync(join(dir, 'node_modules/fastify'), { recursive: true });
+      expect(pruneServerPackages(dir).violations).toEqual([
+        'server package is not installed: node_modules/fastify',
+        'server package is not installed: node_modules/fastify/node_modules/ajv'
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('names the edge that brings a browser-only package to the server and removes nothing', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'keeco-container-packages-'));
+    try {
+      const packages = {
+        ...lock,
+        'packages/plugins': {
+          peerDependencies: { antd: '6.0.0' },
+          peerDependenciesMeta: { antd: { optional: true } }
+        }
+      };
+      writeFileSync(join(dir, 'package-lock.json'), JSON.stringify({ packages }));
+      mkdirSync(join(dir, 'node_modules/antd'), { recursive: true });
+      expect(pruneServerPackages(dir)).toEqual({
+        violations: [
+          'server packages include the browser-only node_modules/antd <- packages/plugins <- apps/api'
+        ],
+        removed: [],
+        kept: 0
+      });
+      expect(existsSync(join(dir, 'node_modules/antd'))).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

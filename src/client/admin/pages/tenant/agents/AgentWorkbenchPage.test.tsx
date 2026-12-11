@@ -1846,13 +1846,13 @@ describe('AgentWorkbenchPage', () => {
     fireEvent.click(screen.getByRole('tab', { name: '能力与权限' }));
     fireEvent.click(screen.getByRole('button', { name: '添加工作流' }));
 
-    expect(screen.getByRole('dialog', { name: '添加工作流' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: '已创建' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: '模板市场' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '新建工作流' })).toBeTruthy();
-    expect(screen.getByText('报销工作流')).toBeTruthy();
-    expect(screen.getByText('处理报销单据校验与审批流转')).toBeTruthy();
-    expect(screen.getByRole('button', { name: '编辑' })).toBeTruthy();
+    const drawer = within(screen.getByRole('dialog', { name: '添加工作流' }));
+    expect(drawer.getByRole('tab', { name: '已创建' })).toBeTruthy();
+    expect(drawer.getByRole('tab', { name: '模板市场' })).toBeTruthy();
+    expect(drawer.getByRole('button', { name: '新建工作流' })).toBeTruthy();
+    expect(drawer.getByText('报销工作流')).toBeTruthy();
+    expect(drawer.getByText('处理报销单据校验与审批流转')).toBeTruthy();
+    expect(drawer.getByRole('button', { name: '编辑' })).toBeTruthy();
     expect(screen.queryByLabelText('工作流编辑画布')).toBeNull();
   }, 15_000);
 

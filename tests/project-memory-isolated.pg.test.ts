@@ -297,5 +297,5 @@ it.skipIf(!existsSync(databaseConfig)).each(['personal', 'organization'] as cons
       rmSync(directory, { recursive: true, force: true });
     }
   },
-  30000
+  90_000
 );

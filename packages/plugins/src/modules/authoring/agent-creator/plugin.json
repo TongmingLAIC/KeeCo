@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "agent-creator",
   "version": "0.1.0",
-  "description": "在当前 KeeCo 会话创建和测试资源，按用户意愿发布或继续修改。",
+  "description": "在当前会话里创建智能体。说出用途和要求，KeeCo 会整理出智能体的指令、模型和所需能力，缺少的技能会一并创建，然后实际运行测试。你可以保留草稿继续修改，或者确认后发布到自己的个人库。",
   "author": {
     "name": "KeeCo"
   },
@@ -14,10 +14,11 @@
         "translations": {
           "zh-CN": {
             "name": "智能体创建",
-            "description": "在当前 KeeCo 会话创建和测试资源，按用户意愿发布或继续修改。"
+            "description": "在当前会话里创建智能体。说出用途和要求，KeeCo 会整理出智能体的指令、模型和所需能力，缺少的技能会一并创建，然后实际运行测试。你可以保留草稿继续修改，或者确认后发布到自己的个人库。"
           },
           "en": {
-            "name": "Agent creator"
+            "name": "Agent creator",
+            "description": "Create an agent without leaving the conversation. State what it is for and what you need; KeeCo drafts the instructions, model and required capabilities, creates any missing skills, and runs real tests. Keep the draft for further changes, or confirm to publish it to your personal library."
           }
         }
       }
