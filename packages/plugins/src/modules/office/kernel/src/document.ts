@@ -34,7 +34,8 @@ import {
   type ReplaceTextCommand,
   type ReplaceTextRangeCommand,
   type SetTextBodyCommand,
-  type SetSoftBreakCommand
+  type SetSoftBreakCommand,
+  type SlideTransitionEffect
 } from './protocol.js';
 import {
   attr,
@@ -59,6 +60,7 @@ import {
   applySetNotes,
   applySetSlideHidden,
   applySetSlideBackground,
+  applySetSlideTransition,
   applySetChartData,
   applySetTableCell,
   applySetTableColumnWidth,
@@ -133,6 +135,8 @@ export interface InspectView {
     layout?: string | undefined;
     /** This slide's effective background (#rrggbb) from its own override, layout or master. */
     backgroundColor?: string | undefined;
+    /** The slide's show transition, absent when it advances instantly. */
+    transition?: { effect: SlideTransitionEffect; durationMs?: number } | undefined;
     /** No title text and no body text. A cover or end slide with a title is not empty. */
     empty: boolean;
     elements: Array<{
@@ -634,6 +638,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
         orderKey: slide.orderKey,
         ...(slide.hidden ? { hidden: true } : {}),
         ...(slide.backgroundColor ? { backgroundColor: slide.backgroundColor } : {}),
+        ...(slide.transition ? { transition: slide.transition } : {}),
         notes: inspectNotes(opened.parts, slide.partName),
         layout: layoutNameForSlide(opened.parts, slide.partName),
         empty: !elements.some(
@@ -1567,6 +1572,8 @@ export function applyCommands(
       applySetSlideHidden(parts, model, command);
     } else if (command.type === 'setSlideBackground') {
       applySetSlideBackground(parts, model, command);
+    } else if (command.type === 'setSlideTransition') {
+      applySetSlideTransition(parts, model, command);
     } else if (command.type === 'setBrandMark') {
       if (!host.asset)
         throw new OfficeError('permissionDenied', 'Host has not authorized the brand mark.');

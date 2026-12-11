@@ -13,7 +13,8 @@ const INTEGER_FIELDS = new Set([
   'widthEmu',
   'heightEmu',
   'indentLevel',
-  'baseline'
+  'baseline',
+  'durationMs'
 ]);
 const NUMBER_FIELDS = new Set([
   'characterSpacingPt',
