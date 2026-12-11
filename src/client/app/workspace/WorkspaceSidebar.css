@@ -99,12 +99,23 @@
 }
 /* Expanded: the rail entries become icon + label rows. */
 .workspace-sidebar[data-expanded] .workspace-sidebar-entry {
+  display: flex;
+  align-items: center;
   justify-content: flex-start;
   gap: 10px;
   min-height: 36px;
   padding: 0 10px;
   width: 100%;
+  border: none;
   border-radius: var(--keeco-radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: start;
+}
+.workspace-sidebar[data-expanded] .workspace-sidebar-entry:hover {
+  background: var(--sess-subtle);
 }
 .workspace-sidebar[data-expanded] .workspace-sidebar-entry span {
   white-space: nowrap;
