@@ -24,8 +24,13 @@ const stageOrder = Object.keys(startupStages) as DesktopStartupStage[];
 const stageFloors = stageOrder.map((_, index) =>
   stageOrder.slice(0, index).reduce((sum, stage) => sum + startupStages[stage].weight, 0)
 );
-/** Eased fraction never exceeds this inside a stage; stage completion snaps to the full weight. */
+/** Eased fraction never exceeds this inside a stage. */
 const STAGE_EASE_CAP = 0.9;
+/**
+ * Shown percent chases its target with this time constant, so stage-boundary
+ * jumps (e.g. the 60 -> 85 interface floor) become fast continuous motion.
+ */
+const CHASE_TAU_MS = 120;
 /** Overall percent cap before the whole startup actually finishes. */
 const READY_CAP = 99;
 const RING_RADIUS = 44;
@@ -62,9 +67,10 @@ export function startupPageUrl(language: DesktopLanguage, logo: string): string 
 
 /**
  * Advance the ring to a stage. The page keeps its own state object between
- * executeJavaScript calls (page CSP blocks inline scripts, so the host drives
- * every update and each payload carries the renderer). Completion of the
- * previous stage is snapped, never eased, and the shown percent is monotonic.
+ * executeJavaScript calls (page CSP blocks inline scripts, so the host carries
+ * the renderer in each payload; a requestAnimationFrame loop installed on first
+ * payload then advances the bar per frame). Stage changes only move the chase
+ * target; the shown percent is monotonic and never snaps.
  */
 export function startupStageScript(
   url: string,
@@ -90,14 +96,15 @@ export function startupStageScript(
       state.fraction = 0;
       state.progress = next.progress;
     }
+    startStartupLoop();
     renderStartup();
   })()`;
 }
 
 /**
- * One animation tick. Eases the active stage toward its cap over
- * expectedMs * 1.5, applies real i/n progress when the backend supplies it,
- * and flips the waiting line on before the deadline. Never regresses.
+ * Elapsed/waiting driver from the host once per second. Per-frame easing lives
+ * in the page's rAF loop; this tick keeps the waiting line exact even when the
+ * tab throttles frames, and is the only mover in sandboxed (rAF-less) tests.
  */
 export function ringTickScript(
   url: string,
@@ -110,7 +117,38 @@ export function ringTickScript(
     if (location.href !== ${JSON.stringify(url)}) return;
     window.__startupElapsed = ${JSON.stringify(elapsedMs)};
     window.__startupTimeoutMs = ${JSON.stringify(timeoutMs)};
+    startStartupLoop();
     renderStartup();
+  })()`;
+}
+
+/**
+ * Close-out: sweep the ring from wherever it is to 100% before the host swaps
+ * in the client. Resolves once the full ring paints (or parks its resolver
+ * where a rAF-less sandbox can fire it); the host races a timeout so a wedged
+ * page can never delay startup.
+ */
+export function startupCompleteScript(url: string, language: DesktopLanguage): string {
+  return `${ringRenderer(language)}
+    (() => {
+    if (location.href !== ${JSON.stringify(url)}) return;
+    const state = (window.__startup ??= {
+      index: 0, enteredAt: Date.now(), fraction: 0, shown: 0, progress: null
+    });
+    if (!state.completing) {
+      state.completing = true;
+      state.completeAt = Date.now();
+    }
+    startStartupLoop();
+    renderStartup();
+    return new Promise((resolve) => {
+      if (typeof requestAnimationFrame !== 'function') {
+        (window.__startupResolve ??= []).push(resolve);
+        return;
+      }
+      const poll = () => (window.__startupComplete ? resolve(true) : requestAnimationFrame(poll));
+      requestAnimationFrame(poll);
+    });
   })()`;
 }
 
@@ -118,7 +156,17 @@ export function ringTickScript(
 function ringRenderer(language: DesktopLanguage): string {
   const labels = stageOrder.map((stage) => desktopText(startupStages[stage].label, language));
   const waitingTemplate = desktopTemplate('仍在等待：{{v0}}，已 {{v1}} 秒', language);
-  return `function renderStartup() {
+  return `function startStartupLoop() {
+    if (window.__startupLoop || typeof requestAnimationFrame !== 'function') return;
+    window.__startupLoop = true;
+    const frame = () => {
+      (window.__renderStartup ?? renderStartup)();
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }
+  window.startStartupLoop = startStartupLoop;
+  function renderStartup() {
     const state = window.__startup ??= {
       index: 0, enteredAt: Date.now(), fraction: 0, shown: 0, progress: null
     };
@@ -130,7 +178,8 @@ function ringRenderer(language: DesktopLanguage): string {
     )};
     const floors = ${JSON.stringify(stageFloors)};
     const stage = stages[state.index] ?? stages[stages.length - 1];
-    const inStageMs = Date.now() - state.enteredAt;
+    const now = Date.now();
+    const inStageMs = now - state.enteredAt;
     const eased = Math.min(
       ${STAGE_EASE_CAP},
       inStageMs / (stage.expectedMs * 1.5) * ${STAGE_EASE_CAP}
@@ -140,20 +189,40 @@ function ringRenderer(language: DesktopLanguage): string {
       : 0;
     state.fraction = Math.max(state.fraction, eased, real);
     const last = state.index >= stages.length - 1;
-    const percent = Math.min(
+    // The chase target may jump (stage floors, i/n frames, completion); the
+    // shown percent follows it continuously and never regresses.
+    let target = Math.min(
       last ? ${READY_CAP} : floors[state.index] + stage.weight,
-      floors[state.index] + Math.round(state.fraction * stage.weight)
+      floors[state.index] + state.fraction * stage.weight
     );
-    if (percent > state.shown) state.shown = percent;
+    if (state.completing) target = 100;
+    state.lastAt ??= now;
+    const dt = Math.max(0, now - state.lastAt);
+    state.lastAt = now;
+    if (target > state.shown) {
+      state.shown += (target - state.shown) * (1 - Math.exp(-dt / ${CHASE_TAU_MS}));
+    }
+    if (state.completing && state.shown >= 99.5) {
+      state.shown = 100;
+      window.__startupComplete = true;
+    }
     const shown = state.shown;
-    const percentNode = document.getElementById('startup-percent');
-    const ring = document.getElementById('startup-ring');
-    if (percentNode) percentNode.textContent = shown + '%';
-    if (ring) {
-      const circumference = ${RING_CIRCUMFERENCE.toFixed(4)};
-      const offset = circumference * (1 - shown / 100);
-      ring.style.strokeDasharray = circumference.toFixed(4);
-      ring.style.strokeDashoffset = offset.toFixed(4);
+    const painted = (window.__startupPainted ??= {});
+    const percentText = Math.round(shown) + '%';
+    if (painted.percent !== percentText) {
+      painted.percent = percentText;
+      const percentNode = document.getElementById('startup-percent');
+      if (percentNode) percentNode.textContent = percentText;
+    }
+    const offset = ${RING_CIRCUMFERENCE.toFixed(4)} * (1 - shown / 100);
+    const offsetText = offset.toFixed(4);
+    if (painted.offset !== offsetText) {
+      painted.offset = offsetText;
+      const ring = document.getElementById('startup-ring');
+      if (ring) {
+        ring.style.strokeDasharray = ${RING_CIRCUMFERENCE.toFixed(4)};
+        ring.style.strokeDashoffset = offsetText;
+      }
     }
     const labels = ${JSON.stringify(labels)};
     const activeLabel = labels[state.index] ?? '';
@@ -180,7 +249,8 @@ function ringRenderer(language: DesktopLanguage): string {
     }
     const status = document.getElementById('startup-status');
     if (status) status.textContent = activeLabel;
-  }`;
+  }
+  window.__renderStartup = renderStartup;`;
 }
 
 export function fatalPageUrl(

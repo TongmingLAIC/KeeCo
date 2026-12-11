@@ -123,6 +123,7 @@ import {
   fatalPageUrl,
   lightStartupBackground,
   ringTickScript,
+  startupCompleteScript,
   startupPageUrl,
   startupStageLabel,
   startupStageScript,
@@ -508,6 +509,7 @@ class DesktopHost {
       if (this.quitting) return;
       this.createTray();
       await this.showStartupStage('interface');
+      await this.completeStartupRing();
       this.stopRingTicker();
       this.startupUrl = null;
       await this.loadRenderer(false);
@@ -1284,7 +1286,28 @@ class DesktopHost {
       .catch(() => undefined);
   }
 
-  /** Drives ring easing/waiting once per second while the startup page shows. */
+  /**
+   * Close-out sweep: drive the ring to a painted 100% before the client URL
+   * replaces the startup page, so the bar never freezes at the interface
+   * floor. The race bounds the sweep so a wedged page cannot delay startup.
+   */
+  private async completeStartupRing(): Promise<void> {
+    const { window, startupUrl } = this;
+    if (!window || this.quitting || window.isDestroyed() || !startupUrl) return;
+    const contents = window.webContents;
+    if (contents.getURL() !== startupUrl) return;
+    await Promise.race([
+      contents
+        .executeJavaScript(startupCompleteScript(startupUrl, this.language), true)
+        .catch(() => undefined),
+      new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, 1_500);
+        timer.unref?.();
+      })
+    ]);
+  }
+
+  /** Carries elapsed/waiting updates to the page once per second while it shows. */
   private startRingTicker(): void {
     this.stopRingTicker();
     this.ringTicker = setInterval(() => {

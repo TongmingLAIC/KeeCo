@@ -14,6 +14,7 @@ import { desktopText } from '../apps/desktop/src/localization.js';
 import {
   fatalPageUrl,
   ringTickScript,
+  startupCompleteScript,
   startupPageUrl,
   startupStageScript
 } from '../apps/desktop/src/startup-page.js';
@@ -140,14 +141,16 @@ describe('progress ring page scripts', () => {
     expect(eased).toBeLessThanOrEqual(35);
   });
 
-  it('snaps completed stages, applies real i/n fractions and never regresses', () => {
+  it('chases stage floors and i/n fractions continuously and never regresses', () => {
     const page = makeSandbox();
     page.run(startupStageScript(PAGE_URL, 'environment', 'zh-CN'));
     page.advance(60_000);
-    // Two stages later: environment + local-data floors snap to 60.
+    // Two stages later the chase target is the 60 floor; the long dt lets the
+    // shown percent converge there.
     page.run(startupStageScript(PAGE_URL, 'builtin-apps', 'zh-CN'));
     expect(page.node('startup-percent').textContent).toBe('60%');
-    // Real progress 3/17 of the builtin-apps weight.
+    // Real progress 3/17 of the builtin-apps weight (60 + 4.41 -> 64).
+    page.advance(600);
     page.run(startupStageScript(PAGE_URL, 'builtin-apps', 'zh-CN', { current: 3, total: 17 }));
     expect(page.node('startup-percent').textContent).toBe('64%');
     expect(page.node('startup-detail').textContent).toBe('初始化内置应用 (3/17)');
@@ -158,6 +161,57 @@ describe('progress ring page scripts', () => {
     // A late i/n frame (2/17) must not drag the ring backwards either.
     page.run(startupStageScript(PAGE_URL, 'builtin-apps', 'zh-CN', { current: 2, total: 17 }));
     expect(Number(page.node('startup-percent').textContent.replace('%', ''))).toBe(64);
+  });
+
+  it('closes stage-boundary gaps smoothly instead of snapping', () => {
+    const page = makeSandbox();
+    page.run(startupStageScript(PAGE_URL, 'environment', 'zh-CN'));
+    page.advance(60_000);
+    page.run(ringTickScript(PAGE_URL, 60_000, 180_000, 'zh-CN'));
+    expect(page.node('startup-percent').textContent).toBe('32%');
+    // Entering local-data raises the target to its 35 floor; small dt samples
+    // must climb toward it in small steps, never land on it in one jump.
+    page.run(startupStageScript(PAGE_URL, 'local-data', 'zh-CN'));
+    const samples: number[] = [];
+    for (let step = 0; step < 6; step++) {
+      page.advance(50);
+      page.run(ringTickScript(PAGE_URL, 60_000 + (step + 1) * 50, 180_000, 'zh-CN'));
+      samples.push(Number(page.node('startup-percent').textContent.replace('%', '')));
+    }
+    expect(samples[0]).toBeGreaterThan(32);
+    expect(samples[0]).toBeLessThan(35);
+    for (let step = 1; step < samples.length; step++) {
+      expect(samples[step]).toBeGreaterThanOrEqual(samples[step - 1]);
+      expect(samples[step] - samples[step - 1]).toBeLessThanOrEqual(2);
+    }
+    expect(samples[samples.length - 1]).toBeLessThanOrEqual(35);
+  });
+
+  it('sweeps to a painted 100% on completion without jumping', () => {
+    const page = makeSandbox();
+    page.run(startupStageScript(PAGE_URL, 'interface', 'zh-CN'));
+    page.advance(5_000);
+    page.run(ringTickScript(PAGE_URL, 5_000, 180_000, 'zh-CN'));
+    const before = Number(page.node('startup-percent').textContent.replace('%', ''));
+    expect(before).toBeGreaterThanOrEqual(85);
+    expect(before).toBeLessThan(100);
+    // rAF-less sandbox: the completion promise parks its resolver; frames are
+    // driven by host ticks exactly like the fallback path.
+    page.run(startupCompleteScript(PAGE_URL, 'zh-CN'));
+    const samples: number[] = [];
+    for (let step = 0; step < 12; step++) {
+      page.advance(100);
+      page.run(ringTickScript(PAGE_URL, 5_000 + (step + 1) * 100, 180_000, 'zh-CN'));
+      samples.push(Number(page.node('startup-percent').textContent.replace('%', '')));
+    }
+    expect(page.window.__startupComplete).toBe(true);
+    expect(samples[samples.length - 1]).toBe(100);
+    expect(page.node('startup-ring').style.strokeDashoffset).toBe('0.0000');
+    for (let step = 1; step < samples.length; step++) {
+      expect(samples[step]).toBeGreaterThanOrEqual(samples[step - 1]);
+      // No single 100 ms sample may leap the remaining gap in one jump.
+      expect(samples[step] - samples[step - 1]).toBeLessThanOrEqual(5);
+    }
   });
 
   it('renders localized stage labels and secondary progress', () => {
