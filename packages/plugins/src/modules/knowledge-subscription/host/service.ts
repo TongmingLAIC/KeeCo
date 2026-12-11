@@ -44,7 +44,7 @@ const modelTimeoutMs = '120000';
  *  page stays the single source of truth. */
 const hostSettingKeys = ['ffmpeg', 'ffprobe'] as const;
 const hostSettingsDomain = 'knowledge-subscription-host-settings';
-const hostPathPattern = /^[a-zA-Z0-9]:[\\/].+|\/.+$/;
+const hostPathPattern = /^(?:[a-zA-Z]:[\\/].+|\/(?!\/).+)$/;
 /** YAML override keys that no longer reach the live configuration. */
 const yamlIgnoredConfigurationKeys = ['ffmpeg', 'ffprobe', 'modelTimeoutMs'] as const;
 /** Image CDNs of the built-in sources; always admitted. */
@@ -160,7 +160,10 @@ export class KnowledgeSubscriptionHost {
 
   /** SQLite-backed values saved from the plugin page or chat win over the YAML seed. */
   private async loadOperatorEditableSettings() {
-    if (!this.settingsStore) return;
+    if (!this.settingsStore) {
+      this.syncAdmittedNetworkHosts();
+      return;
+    }
     await this.settingsStore.migrate(hostSettingsDomain, 1, [
       {
         sql: `CREATE TABLE knowledge_subscription_host_settings (
@@ -184,8 +187,18 @@ export class KnowledgeSubscriptionHost {
     await this.refreshCdnHosts();
   }
 
+  private syncAdmittedNetworkHosts() {
+    // Keep the array identity stable: tool registrations captured the
+    // networkHosts reference at startup, so live edits must mutate in place.
+    const merged = new Set([...this.builtinNetworkHosts, ...this.extraNetworkHosts.keys()]);
+    this.admittedNetworkHosts.splice(0, this.admittedNetworkHosts.length, ...merged);
+  }
+
   async refreshCdnHosts() {
-    if (!this.settingsStore) return;
+    if (!this.settingsStore) {
+      this.syncAdmittedNetworkHosts();
+      return;
+    }
     const { rows } = await this.settingsStore.query(
       `SELECT host,source_name FROM ${cdnTable} ORDER BY host`
     );
@@ -195,10 +208,7 @@ export class KnowledgeSubscriptionHost {
         row.source_name == null ? null : String(row.source_name)
       ])
     );
-    // Keep the array identity stable: tool registrations captured the
-    // networkHosts reference at startup, so live edits must mutate in place.
-    const merged = new Set([...this.builtinNetworkHosts, ...this.extraNetworkHosts.keys()]);
-    this.admittedNetworkHosts.splice(0, this.admittedNetworkHosts.length, ...merged);
+    this.syncAdmittedNetworkHosts();
   }
 
   /** The user-editable view of host configuration for the plugin page and chat tool.
