@@ -277,7 +277,7 @@ it('opens KeeBot from the rail and retains its selected view across session navi
   expect(router.state.location.pathname + router.state.location.search).toBe('/kee?view=activity');
 });
 
-it('shares the workspace notice across session routes and history, and hides it in other apps', async () => {
+it('shares the workspace notice across session routes, history and other applications', async () => {
   const reconnect = vi.fn();
   const router = setup('/session/one', [
     {
@@ -296,7 +296,9 @@ it('shares the workspace notice across session routes and history, and hides it 
   expect(within(notice).getByText('会话连接已中断')).toBeTruthy();
   expect(notice.parentElement).toBe(document.querySelector('.sess-frame'));
   await act(async () => router.navigate('/knowledge'));
-  expect(screen.queryByRole('alert')).toBeNull();
+  // The session surface and its sidebar stay mounted behind other windows,
+  // so their shared notice follows the reader there.
+  expect(screen.getAllByRole('alert')).toEqual([notice]);
   await act(async () => router.navigate('/session/one'));
   expect(screen.getAllByRole('alert')).toHaveLength(1);
   expect(screen.getByText('会话连接已中断')).toBeTruthy();
@@ -404,39 +406,44 @@ describe('unified application shell', () => {
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('toggles the capability sidebar from the rail and keeps its state on return', async () => {
+  it('keeps the session sidebar beside the capability catalog and toggles it from the rail', async () => {
     const router = setup('/market/plugins?search=插件');
     const rail = screen.getByRole('navigation', { name: '主导航' });
     const navigation = screen.getByRole('navigation', { name: '能力分类' });
     expect(within(navigation).getByRole('link', { name: '模型服务' }).getAttribute('href')).toBe(
       '/market/models'
     );
-    const panel = navigation.closest('aside');
-    const toggle = within(rail).getByRole('button', { name: '收起侧栏' });
+    const categories = navigation;
+    const history = screen.getByRole('navigation', { name: '会话历史' });
+    const toggle = within(rail).getByRole('button', { name: '收起会话侧栏' });
     const home = within(rail).getByRole('link', { name: '主页' });
     const draft = (await screen.findByLabelText('商店草稿')) as HTMLInputElement;
     fireEvent.change(draft, { target: { value: '正在编辑' } });
     const location = router.state.location;
 
-    expect(toggle.getAttribute('aria-controls')).toBe(panel?.id);
+    expect(toggle.getAttribute('aria-controls')).toBe(history.id);
     expect(toggle.parentElement?.nextElementSibling).toBe(home);
     fireEvent.click(toggle);
-    expect(within(rail).getByRole('button', { name: '展开侧栏' })).toBe(toggle);
+    expect(within(rail).getByRole('button', { name: '展开会话侧栏' })).toBe(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(panel?.hidden).toBe(true);
-    expect(screen.queryByRole('navigation', { name: '能力分类' })).toBeNull();
+    expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
+    // The capability catalog column stays put: its collapse belongs to a
+    // later phase of the navigation rework.
+    expect(screen.getByRole('navigation', { name: '能力分类' })).toBe(categories);
     expect(router.state.location).toBe(location);
     expect(draft.value).toBe('正在编辑');
 
     fireEvent.click(home);
-    expect(await screen.findByRole('navigation', { name: '会话历史' })).toBeTruthy();
-    fireEvent.click(within(rail).getByRole('link', { name: '能力' }));
-    expect(await within(rail).findByRole('button', { name: '展开侧栏' })).toBe(toggle);
-    expect(router.state.location.search).toBe(location.search);
+    expect(await screen.findByLabelText('首页草稿')).toBeTruthy();
+    expect(within(rail).getByRole('button', { name: '展开会话侧栏' })).toBe(toggle);
     expect((screen.getByLabelText('商店草稿') as HTMLInputElement).value).toBe('正在编辑');
+    fireEvent.click(within(rail).getByRole('link', { name: '能力' }));
+    expect(await screen.findByLabelText('商店草稿')).toBeTruthy();
+    expect(router.state.location.search).toBe(location.search);
     fireEvent.click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByRole('navigation', { name: '能力分类' }).closest('aside')).toBe(panel);
+    expect(screen.getByRole('navigation', { name: '会话历史' })).toBe(history);
+    expect(screen.getByRole('navigation', { name: '能力分类' })).toBe(categories);
   });
 
   it('supports keyboard traversal and restores focus after Escape in the account menu', async () => {
@@ -528,9 +535,13 @@ describe('unified application shell', () => {
     for (const name of [applicationCatalog.files.name, '自动化任务']) {
       fireEvent.click(within(rail).getByRole('link', { name }));
       await waitFor(() =>
-        expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull()
+        expect(within(rail).getByRole('link', { name }).getAttribute('aria-current')).toBe('page')
       );
-      expect(within(rail).queryByRole('button', { name: /会话侧栏/ })).toBeNull();
+      // The history column persists behind every application window.
+      expect(screen.getByRole('navigation', { name: '会话历史' })).toBe(history);
+      expect(
+        within(rail).getByRole('button', { name: '收起会话侧栏' }).getAttribute('aria-expanded')
+      ).toBe('true');
     }
     fireEvent.click(within(rail).getByRole('link', { name: '主页' }));
     await waitFor(() => expect(screen.getByRole('navigation', { name: '会话历史' })).toBe(history));
@@ -544,34 +555,33 @@ describe('unified application shell', () => {
     );
   });
 
-  it('retains independent file and knowledge sidebar visibility', async () => {
+  it('keeps the session sidebar beside the file and knowledge navigation across pages', async () => {
     const router = setup('/files');
     const draft = await screen.findByLabelText('文件草稿');
     expect(screen.queryByLabelText('首页内容')).toBeNull();
     fireEvent.change(draft, { target: { value: '文件草稿内容' } });
-    expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
     const rail = screen.getByRole('navigation', { name: '主导航' });
     const homeEntry = within(rail).getByRole('link', { name: '主页' });
-    const toggle = within(rail).getByRole('button', { name: '收起侧栏' });
+    const toggle = within(rail).getByRole('button', { name: '收起会话侧栏' });
     const panel = screen.getByRole('navigation', { name: '文件位置' });
+    const history = screen.getByRole('navigation', { name: '会话历史' });
     expect(rail.querySelector('img')).toBeNull();
-    expect(toggle.getAttribute('aria-controls')).toBe(panel.id);
+    expect(toggle.getAttribute('aria-controls')).toBe(history.id);
     fireEvent.click(toggle);
-    expect(panel.hidden).toBe(true);
+    expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
+    // The file column stays put: its collapse belongs to a later phase
+    // of the navigation rework.
+    expect(screen.getByRole('navigation', { name: '文件位置' })).toBe(panel);
     expect(router.state.location.pathname).toBe('/files');
     expect(screen.getByLabelText('文件草稿')).toBe(draft);
-    fireEvent.click(within(rail).getByRole('link', { name: '知识' }));
-    const knowledge = await screen.findByRole('navigation', { name: '知识分类' });
-    expect(panel.hidden).toBe(true);
-    expect(knowledge.hidden).toBe(false);
-    expect(toggle.getAttribute('aria-controls')).toBe(knowledge.id);
+    await act(async () => {
+      await router.navigate('/knowledge');
+    });
+    expect(screen.getByRole('navigation', { name: '知识分类' })).toBeTruthy();
+    expect(within(rail).getByRole('button', { name: '展开会话侧栏' })).toBe(toggle);
     fireEvent.click(toggle);
-    fireEvent.click(within(rail).getByRole('link', { name: '文件' }));
-    expect(within(rail).getByRole('button', { name: '展开侧栏' })).toBe(toggle);
-    fireEvent.click(toggle);
-    expect(screen.getByRole('navigation', { name: '文件位置' })).toBe(panel);
-    expect(knowledge.hidden).toBe(true);
-    expect(screen.getByLabelText('文件草稿')).toBe(draft);
+    expect(screen.getByRole('navigation', { name: '会话历史' })).toBe(history);
+    fireEvent.click(homeEntry);
     fireEvent.click(homeEntry);
     expect(await screen.findByRole('navigation', { name: '会话历史' })).toBeTruthy();
     expect(within(rail).getByRole('link', { name: '主页' })).toBe(homeEntry);
@@ -876,16 +886,20 @@ describe('unified application shell', () => {
     const draft = await screen.findByLabelText('通知草稿');
     fireEvent.change(draft, { target: { value: '尚未保存的内容' } });
     const rail = screen.getByRole('navigation', { name: '主导航' });
-    const toggle = within(rail).getByRole('button', { name: '收起侧栏' });
-    const panel = nav.closest('aside');
+    const toggle = within(rail).getByRole('button', { name: '收起会话侧栏' });
+    const history = screen.getByRole('navigation', { name: '会话历史' });
     const location = router.state.location;
-    expect(toggle.getAttribute('aria-controls')).toBe(panel?.id);
+    expect(toggle.getAttribute('aria-controls')).toBe(history.id);
     fireEvent.click(toggle);
-    expect(panel?.hidden).toBe(true);
-    expect(within(rail).getByRole('button', { name: '展开侧栏' })).toBe(toggle);
+    expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
+    expect(within(rail).getByRole('button', { name: '展开会话侧栏' })).toBe(toggle);
     expect(router.state.location).toBe(location);
     expect(screen.getByLabelText('通知草稿')).toBe(draft);
+    // The settings column stays put: its collapse belongs to a later phase
+    // of the navigation rework.
+    expect(screen.getByRole('navigation', { name: '设置分类' })).toBe(nav);
     fireEvent.click(toggle);
+    expect(screen.getByRole('navigation', { name: '会话历史' })).toBe(history);
     expect(screen.getByRole('navigation', { name: '设置分类' })).toBe(nav);
     expect((search as HTMLInputElement).value).toBe('通知');
     fireEvent.click(within(nav).getByRole('link', { name: '通知' }));

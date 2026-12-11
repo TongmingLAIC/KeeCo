@@ -172,11 +172,11 @@ function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
       <SessionLayout
         historyAvailable={homeActive}
         historyVisited={surfaces.some(({ id }) => id === 'home' || id === 'session')}
+        historyPersistent
         routeBackRefusal={routeBackRefusal}
         navigation={
           <WorkspaceNavigation
             surfaces={surfaces}
-            surfaceId={current.id}
             homeActive={homeActive}
             activateApplication={activateApplication}
           />
