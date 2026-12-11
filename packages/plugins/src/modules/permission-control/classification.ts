@@ -54,6 +54,10 @@ const classes: Readonly<Record<string, ToolClass>> = {
   'fs.write': 'workspace',
   'genui.catalog': 'session',
   'genui.publish': 'session',
+  'git.commit': 'workspace',
+  'git.diff': 'observe',
+  'git.log': 'observe',
+  'git.status': 'observe',
   'intent.suggest': 'session',
   'items.propose': 'personal',
   'items.read': 'observe',
@@ -117,7 +121,19 @@ const classes: Readonly<Record<string, ToolClass>> = {
   'todos.delete': 'personal',
   'todos.read': 'observe',
   'todos.update': 'personal',
-  'tools.load': 'session'
+  'tools.load': 'session',
+  'workspace.files.copy': 'workspace',
+  'workspace.files.edit': 'workspace',
+  'workspace.files.glob': 'observe',
+  'workspace.files.list': 'observe',
+  'workspace.files.mkdir': 'workspace',
+  'workspace.files.move': 'workspace',
+  'workspace.files.observe': 'observe',
+  'workspace.files.read': 'observe',
+  'workspace.files.remove': 'workspace',
+  'workspace.files.remove_node': 'workspace',
+  'workspace.files.search': 'observe',
+  'workspace.files.write': 'workspace'
 };
 
 export function toolClass(
