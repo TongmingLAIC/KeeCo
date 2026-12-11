@@ -247,3 +247,50 @@ it('rejects floating times and residual recurrence rules instead of inventing me
     )
   ).toThrow('展开');
 });
+
+it('enforces case-insensitive BEGIN/END nesting bounds and rejects malformed DURATION on all-day events', () => {
+  const nestedLowercase = [
+    'begin:vcalendar',
+    'version:2.0',
+    'begin:vevent',
+    'uid:nested-uid',
+    'dtstart:20261022T120000Z',
+    'dtend:20261022T130000Z',
+    ...Array.from({ length: 8 }, (_, i) => `begin:x-level-${i}`),
+    ...Array.from({ length: 8 }, (_, i) => `end:x-level-${7 - i}`),
+    'end:vevent',
+    'end:vcalendar'
+  ].join('\r\n');
+  expect(() => parseCaldavEvents([nestedLowercase], '2026-10-22T00:00:00Z')).toThrow(
+    '日历内容无效'
+  );
+
+  const invalidAllDayDuration = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'BEGIN:VEVENT',
+    'UID:bad-dur',
+    'DTSTART;VALUE=DATE:20261022',
+    'DURATION;VALUE=TEXT:not-a-duration',
+    'END:VEVENT',
+    'END:VCALENDAR'
+  ].join('\r\n');
+  expect(() => parseCaldavEvents([invalidAllDayDuration], '2026-10-22T00:00:00Z')).toThrow(
+    '日程缺少有效结束时间'
+  );
+
+  const conflictingEmptyDuration = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'BEGIN:VEVENT',
+    'UID:conflict-dur',
+    'DTSTART:20261022T120000Z',
+    'DTEND:20261022T130000Z',
+    'DURATION:',
+    'END:VEVENT',
+    'END:VCALENDAR'
+  ].join('\r\n');
+  expect(() => parseCaldavEvents([conflictingEmptyDuration], '2026-10-22T00:00:00Z')).toThrow(
+    '日程结束时间冲突'
+  );
+});
