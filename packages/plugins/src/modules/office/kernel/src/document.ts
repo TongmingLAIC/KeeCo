@@ -70,6 +70,7 @@ import {
   applySetTableCellAnchor,
   applySetElementHyperlink,
   applySetPictureCrop,
+  applySetTextColumns,
   applySetTransform,
   tableCell,
   nativeText,
@@ -155,6 +156,8 @@ export interface InspectView {
       hyperlink?: string | undefined;
       /** Picture crop as percent insets (a:srcRect), when the image is cropped. */
       crop?: { left: number; top: number; right: number; bottom: number } | undefined;
+      /** Text column count (a:bodyPr@numCol), when the body flows into >1 column. */
+      textColumns?: number | undefined;
       transformEditable: boolean;
       rotationDeg?: number | undefined;
       flipH?: boolean | undefined;
@@ -342,6 +345,15 @@ function pictureCropOf(
     bottom: units('b')
   };
   return crop.left || crop.top || crop.right || crop.bottom ? crop : undefined;
+}
+
+/** A shape's text column count from a:bodyPr@numCol, when it flows into >1 column. */
+function textColumnsOf(parts: Map<string, Uint8Array>, element: ElementModel): number | undefined {
+  if (element.kind !== 'shape') return undefined;
+  const body = elementsByNs(nativeElement(parts, element), NS.presentation, 'txBody')[0];
+  const bodyPr = body && directChildren(body, NS.drawing, 'bodyPr')[0];
+  const count = bodyPr ? Number(attr(bodyPr, 'numCol') ?? 1) : 1;
+  return Number.isFinite(count) && count > 1 ? count : undefined;
 }
 
 function loadParts(opened: { zip: ParsedZip; host: KernelHost }): Map<string, Uint8Array> {
@@ -565,12 +577,14 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           : undefined;
         const hyperlink = hyperlinkOf(opened.parts, element);
         const crop = pictureCropOf(opened.parts, element);
+        const textColumns = textColumnsOf(opened.parts, element);
         return {
           elementId: element.elementId,
           kind: chart ? ('chart' as const) : cells ? ('table' as const) : element.kind,
           name: element.name,
           ...(hyperlink ? { hyperlink } : {}),
           ...(crop ? { crop } : {}),
+          ...(textColumns ? { textColumns } : {}),
           capability: chart ? ('editableVerified' as const) : element.capability,
           xEmu: element.xEmu,
           yEmu: element.yEmu,
@@ -1595,6 +1609,8 @@ export function applyCommands(
       applySetElementHyperlink(parts, model, command);
     } else if (command.type === 'setPictureCrop') {
       applySetPictureCrop(parts, model, command);
+    } else if (command.type === 'setTextColumns') {
+      applySetTextColumns(parts, model, command);
     } else if (command.type === 'setTextRangeStyle') {
       commandInverses = applySetTextRangeStyle(parts, model, command);
     } else if (command.type === 'setParagraphProps') {
