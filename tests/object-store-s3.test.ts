@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -250,6 +250,38 @@ describe('FsObjectStore', () => {
       await expect(store.list('a/../b')).rejects.toThrow(ObjectStoreError);
       await expect(store.list('/abs')).rejects.toThrow(ObjectStoreError);
     } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('prunes unrelated directories during prefix listing and handles partial, missing, and non-directory prefixes', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'keeco-fs-object-store-prune-'));
+    const unrelatedDir = join(dir, 'tenant=other', 'restricted');
+    try {
+      const store = new FsObjectStore(dir);
+      await store.put('tenant=target/date=2026-12-11/a.bin', Buffer.from('a'));
+      await store.put('tenant=target/date=2026-12-11/nested/b.bin', Buffer.from('b'));
+      await store.put('tenant=target/doc-file.bin', Buffer.from('doc'));
+      await store.put('tenant=target/docs/sub.bin', Buffer.from('sub'));
+      await store.put('tenant=target/other/skip.bin', Buffer.from('skip'));
+
+      if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+        await mkdir(unrelatedDir, { recursive: true });
+        await chmod(unrelatedDir, 0o000);
+      }
+
+      expect(await store.list('tenant=target/date=2026-12-11/')).toEqual([
+        'tenant=target/date=2026-12-11/a.bin',
+        'tenant=target/date=2026-12-11/nested/b.bin'
+      ]);
+      expect(await store.list('tenant=target/doc')).toEqual([
+        'tenant=target/doc-file.bin',
+        'tenant=target/docs/sub.bin'
+      ]);
+      expect(await store.list('tenant=target/date=2026-12-11/a.bin/child')).toEqual([]);
+      expect(await store.list('tenant=missing/date=2026-12-11/')).toEqual([]);
+    } finally {
+      await chmod(unrelatedDir, 0o700).catch(() => {});
       await rm(dir, { recursive: true, force: true });
     }
   });

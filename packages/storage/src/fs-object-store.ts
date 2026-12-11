@@ -57,23 +57,29 @@ export class FsObjectStore implements ObjectStore {
       assertStoreKey(prefix);
       if (prefix.includes('\\')) throw new Error('invalid_object_key');
     }
+    const slash = prefix.lastIndexOf('/');
+    const startDir = slash >= 0 ? prefix.slice(0, slash) : '';
     const keys: string[] = [];
     const visit = async (relative: string): Promise<void> => {
       let entries;
       try {
         entries = await readdir(join(this.root, relative), { withFileTypes: true });
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === 'ENOENT' || code === 'ENOTDIR') return;
         throw error;
       }
       for (const entry of entries) {
         const key = relative ? `${relative}/${entry.name}` : entry.name;
-        if (entry.isDirectory()) await visit(key);
-        else if (entry.isFile() && key.startsWith(prefix) && !STAGING_SUFFIX.test(entry.name))
+        if (entry.isDirectory()) {
+          if (prefix === '' || `${key}/`.startsWith(prefix) || prefix.startsWith(`${key}/`)) {
+            await visit(key);
+          }
+        } else if (entry.isFile() && key.startsWith(prefix) && !STAGING_SUFFIX.test(entry.name))
           keys.push(key);
       }
     };
-    await visit('');
+    await visit(startDir);
     return keys.sort();
   }
 }
