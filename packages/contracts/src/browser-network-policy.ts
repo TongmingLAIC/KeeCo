@@ -6,11 +6,13 @@
  * Rules, in evaluation order:
  *   1. scheme must be http/https/ws/wss (no file:, chrome-extension:, data:
  *      navigation, about: is allowed only as the initial blank page);
- *   2. loopback (127.0.0.0/8, ::1, `localhost`) is allowed ONLY on ports
- *      explicitly mapped as project dev services — never port-wildcarded;
+ *   2. loopback (127.0.0.0/8, 0.0.0.0/8, ::1, `localhost`, `*.localhost`) is
+ *      allowed ONLY on ports explicitly mapped as project dev services — never
+ *      port-wildcarded;
  *   3. private/link-local/unique-local addresses (RFC1918, 169.254/16,
- *      fc00::/7, and any literal that resolves into those ranges) are denied
- *      unless covered by an explicit dev-service mapping;
+ *      fc00::/7, fe80::/10, IPv4-mapped/compatible IPv6 equivalents, and any
+ *      literal that resolves into those ranges) are denied unless covered by
+ *      an explicit dev-service mapping;
  *   4. everything else (public internet) is allowed.
  *
  * Honest limitation (recorded in the status ledger): this is an
@@ -66,26 +68,71 @@ function inCidr(value: number, net: number, bits: number): boolean {
   return (value & mask) >>> 0 === (net & mask) >>> 0;
 }
 
+function classifyIpv4(v4: number): 'loopback' | 'private' | 'public' {
+  if (inCidr(v4, 0x7f000000, 8) || inCidr(v4, 0x00000000, 8)) return 'loopback';
+  for (const cidr of PRIVATE_V4_CIDRS) if (inCidr(v4, cidr.net, cidr.bits)) return 'private';
+  return 'public';
+}
+
+function parseHextetGroup(group: string, allowEmbeddedV4: boolean): number[] | null {
+  if (group === '') return [];
+  const parts = group.split(':');
+  const out: number[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i]!;
+    if (allowEmbeddedV4 && i === parts.length - 1 && part.includes('.')) {
+      const v4 = ipv4ToLong(part);
+      if (v4 === null) return null;
+      out.push((v4 >>> 16) & 0xffff, v4 & 0xffff);
+      continue;
+    }
+    if (!/^[0-9a-f]{1,4}$/.test(part)) return null;
+    out.push(Number.parseInt(part, 16));
+  }
+  return out;
+}
+
+function parseIpv6(host: string): number[] | null {
+  const zoneIdx = host.indexOf('%');
+  const addr = zoneIdx >= 0 ? host.slice(0, zoneIdx) : host;
+  if (!addr.includes(':')) return null;
+  const halves = addr.split('::');
+  if (halves.length > 2) return null;
+  if (halves.length === 2) {
+    const left = parseHextetGroup(halves[0]!, false);
+    const right = parseHextetGroup(halves[1]!, true);
+    if (!left || !right) return null;
+    const missing = 8 - left.length - right.length;
+    if (missing < 1) return null;
+    return [...left, ...Array<number>(missing).fill(0), ...right];
+  }
+  const groups = parseHextetGroup(halves[0]!, true);
+  if (!groups || groups.length !== 8) return null;
+  return groups;
+}
+
 /** Literal host classification — no DNS resolution (see the limitation note). */
 export function classifyHost(host: string): 'loopback' | 'private' | 'public' {
   const bare = host.replace(/^\[|\]$/g, '').toLowerCase();
-  if (
-    bare === 'localhost' ||
-    bare === '::1' ||
-    bare === '0.0.0.0' ||
-    bare === '[::]' ||
-    bare === '::'
-  )
-    return 'loopback';
+  const normalizedName = bare.replace(/\.$/, '');
+  if (normalizedName === 'localhost' || normalizedName.endsWith('.localhost')) return 'loopback';
   const v4 = ipv4ToLong(bare);
-  if (v4 !== null) {
-    if ((v4 & 0xff000000) >>> 0 === 0x7f000000) return 'loopback';
-    for (const cidr of PRIVATE_V4_CIDRS) if (inCidr(v4, cidr.net, cidr.bits)) return 'private';
+  if (v4 !== null) return classifyIpv4(v4);
+  const v6 = parseIpv6(bare);
+  if (v6 !== null) {
+    const firstFiveZero = v6[0] === 0 && v6[1] === 0 && v6[2] === 0 && v6[3] === 0 && v6[4] === 0;
+    if (firstFiveZero && v6[5] === 0) {
+      if (v6[6] === 0 && (v6[7] === 0 || v6[7] === 1)) return 'loopback';
+      return classifyIpv4(((v6[6]! << 16) | v6[7]!) >>> 0);
+    }
+    if (firstFiveZero && v6[5] === 0xffff) {
+      return classifyIpv4(((v6[6]! << 16) | v6[7]!) >>> 0);
+    }
+    // IPv6 literal: unique-local fc00::/7 and link-local fe80::/10 are private.
+    if ((v6[0]! & 0xfe00) === 0xfc00) return 'private';
+    if ((v6[0]! & 0xffc0) === 0xfe80) return 'private';
     return 'public';
   }
-  // IPv6 literal: unique-local fc00::/7 and link-local fe80::/10 are private.
-  if (/^f[cd][0-9a-f]{2}:/.test(bare)) return 'private';
-  if (/^fe[89ab][0-9a-f]:/.test(bare)) return 'private';
   return 'public';
 }
 
