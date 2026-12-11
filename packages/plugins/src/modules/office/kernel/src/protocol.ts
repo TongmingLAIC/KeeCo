@@ -218,6 +218,17 @@ export interface SetTransformCommand {
   flipV?: boolean;
 }
 
+/** Adjust a picture's brightness and contrast through a:blip/a:lum. Both are
+ *  percent offsets in -100..100; 0/0 removes the adjustment node. */
+export interface SetPictureLumCommand {
+  type: 'setPictureLum';
+  elementId: string;
+  /** Additive brightness percent; positive lightens, negative darkens. */
+  brightness: number;
+  /** Multiplicative contrast percent; positive increases, negative flattens. */
+  contrast: number;
+}
+
 export interface DuplicateElementCommand {
   type: 'duplicateElement';
   elementId: string;
@@ -659,6 +670,7 @@ export type DocumentCommand =
   | InsertChartCommand
   | SetChartDataCommand
   | SetTransformCommand
+  | SetPictureLumCommand
   | DuplicateElementCommand
   | TableRowCommand
   | TableColumnCommand
@@ -762,6 +774,11 @@ export const COMMAND_REGISTRY: Record<
     edit: true,
     description:
       'Clone one ungrouped shape, table or picture immediately above its source in z-order. Supply elementId, clientRef, optional name and optional complete EMU frame. Use clientRef for subsequent commands in the same batch.'
+  },
+  setPictureLum: {
+    edit: true,
+    description:
+      'Adjust one picture’s brightness and contrast (a:blip/a:lum). Fields: elementId, brightness and contrast, each a percent in -100..100. Positive brightness lightens, positive contrast deepens; 0 and 0 removes the adjustment. Only pictures are accepted.'
   },
   insertTableRow: {
     edit: true,

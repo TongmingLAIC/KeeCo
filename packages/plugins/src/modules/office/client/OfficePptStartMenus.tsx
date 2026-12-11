@@ -43,6 +43,7 @@ import {
   Scaling,
   Square,
   Ungroup,
+  SunMedium,
   WandSparkles,
   type LucideIcon
 } from 'lucide-react';
@@ -367,6 +368,7 @@ export function OfficePptDrawingTools({
   lineTransparencyAction,
   textInsetAction,
   cropAction,
+  pictureAdjustAction,
   onAlign,
   alignDisabled = false,
   alignCount = 0,
@@ -407,6 +409,8 @@ export function OfficePptDrawingTools({
   textInsetAction?: ReactNode;
   /** Picture crop control; absent keeps 裁剪 as a roadmap item. */
   cropAction?: ReactNode;
+  /** Picture brightness/contrast control; absent keeps 图片校正 as a roadmap item. */
+  pictureAdjustAction?: ReactNode;
   /** Align or distribute the selected objects; absent keeps 对齐 as a roadmap
    * placeholder. Distribution needs three or more objects. */
   onAlign?: (kind: PptAlignKind) => void;
@@ -582,6 +586,13 @@ export function OfficePptDrawingTools({
           <OfficePendingCommand
             label={interfaceCopy('裁剪')}
             icon={Crop}
+            reason={interfaceCopy('请先选中图片')}
+          />
+        )}
+        {pictureAdjustAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('图片校正')}
+            icon={SunMedium}
             reason={interfaceCopy('请先选中图片')}
           />
         )}

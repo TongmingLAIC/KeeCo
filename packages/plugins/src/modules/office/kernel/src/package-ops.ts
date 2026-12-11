@@ -48,6 +48,7 @@ import {
   type SetTableRowHeightCommand,
   type SetTableCellFillCommand,
   type SetTableStyleCommand,
+  type SetPictureLumCommand,
   type SetTransformCommand
 } from './protocol.js';
 import {
@@ -1345,6 +1346,59 @@ export function applySetTransform(
   if (command.flipV !== undefined) orientation.set('flipV', command.flipV ? '1' : '0');
   if (orientation.size) bytes = patchXfrmOrientation(bytes, xfrm!, orientation);
   parts.set(element.partName, bytes);
+  return parts;
+}
+
+/** Adjust a picture's brightness and contrast with a:blip/a:lum. Both are
+ *  percent offsets in -100..100; 0/0 removes the node so the source renders
+ *  untouched. a:lum sits inside a:blip before a:extLst. */
+export function applySetPictureLum(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetPictureLumCommand
+): PartMap {
+  const { element } = findElement(model, command.elementId);
+  if (element.kind !== 'picture')
+    throw new OfficeError('targetMissing', 'Only pictures accept a brightness adjustment.');
+  const node = nativeElement(parts, element);
+  const blip = elementsByNs(node, NS.drawing, 'blip')[0];
+  if (!blip) throw new OfficeError('unsupportedFeature', 'Picture has no a:blip.');
+  const bytes = requirePart(parts, element.partName);
+  const existing = directChildren(blip, NS.drawing, 'lum')[0];
+  const brightness = Math.round(command.brightness * 1000);
+  const contrast = Math.round(command.contrast * 1000);
+  if (brightness === 0 && contrast === 0) {
+    if (existing) removeNodes(parts, element.partName, [existing]);
+    return parts;
+  }
+  const markup = `<a:lum bright="${brightness}" contrast="${contrast}"/>`;
+  if (existing) {
+    parts.set(
+      element.partName,
+      applyBytePatches(bytes, [
+        { start: existing.start, end: existing.end, bytes: utf8Encode(markup) }
+      ])
+    );
+    return parts;
+  }
+  // a:lum precedes a:extLst and follows the blip's fill/alpha children; insert
+  // right before a:extLst when present, otherwise inside the blip. A
+  // self-closing <a:blip .../> has no interior, so expand it first.
+  const ext = directChildren(blip, NS.drawing, 'extLst')[0];
+  const opening = utf8Decode(bytes.slice(blip.start, blip.openEnd));
+  if (opening.endsWith('/>')) {
+    const expanded = `${opening.slice(0, -2)}>${markup}</${blip.rawName}>`;
+    parts.set(
+      element.partName,
+      applyBytePatches(bytes, [{ start: blip.start, end: blip.end, bytes: utf8Encode(expanded) }])
+    );
+    return parts;
+  }
+  const at = ext ? ext.start : blip.closeStart;
+  parts.set(
+    element.partName,
+    applyBytePatches(bytes, [{ start: at, end: at, bytes: utf8Encode(markup) }])
+  );
   return parts;
 }
 
