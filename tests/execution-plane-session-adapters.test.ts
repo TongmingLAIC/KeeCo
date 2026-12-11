@@ -423,7 +423,7 @@ describe('DocumentStoreRevisionSource', () => {
       readDocument: async () => ({
         content: new Uint8Array([1]),
         digest: hex('f'),
-        format: 'docx',
+        format: 'docx' as const,
         sourceName: 'notes.docx'
       })
     };
