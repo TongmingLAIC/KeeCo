@@ -144,6 +144,7 @@ export function OfficePptRibbonPanels({
   shapeAction,
   backgroundAction,
   themeAction,
+  rearrangeThemeAction,
   linkAction,
   slideSize,
   onSlideSize,
@@ -177,6 +178,8 @@ export function OfficePptRibbonPanels({
   shapeAction?: (inline?: boolean) => ReactNode;
   backgroundAction?: ReactNode;
   themeAction?: ReactNode;
+  /** The 更换主题 command: swaps master, layouts and theme (rearrangeTheme). */
+  rearrangeThemeAction?: ReactNode;
   /** Attaches or clears an external hyperlink on the selected element. */
   linkAction?: ReactNode;
   slideSize?: 'standard' | 'widescreen';
@@ -298,6 +301,9 @@ export function OfficePptRibbonPanels({
             </div>
           )}
           <OfficePendingCommand label={interfaceCopy('更多配色')} icon={Palette} />
+          {rearrangeThemeAction ?? (
+            <OfficePendingCommand label={interfaceCopy('更换主题')} icon={Palette} />
+          )}
           <i className="office-toolbar-divider" aria-hidden />
           <OfficePptSlideSizeMenu
             slideSize={slideSize}

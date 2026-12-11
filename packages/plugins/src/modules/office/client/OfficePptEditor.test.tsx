@@ -1348,6 +1348,51 @@ it('applies a deck theme from the 美化 palette instead of a dead swatch', asyn
   );
 });
 
+it('swaps the deck master and theme from the 美化 tab with rearrangeTheme', async () => {
+  const swap = vi.fn();
+  const themed = {
+    ...session,
+    apply: swap,
+    capabilities: {
+      formatCapabilities: [
+        {
+          format: 'pptx',
+          editable: true,
+          rearrangeThemes: {
+            civic: {
+              name: '政务',
+              ink: '2B2B2B',
+              paper: 'FFF8F6',
+              accent: 'C00000',
+              variants: [
+                { id: 'default', name: '政务', ink: '2B2B2B', paper: 'FFF8F6', accent: 'C00000' },
+                {
+                  id: 'government',
+                  name: '政务庄重',
+                  ink: '33201C',
+                  paper: 'FFFCF8',
+                  accent: 'AF1E2D'
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  } as unknown as OfficeSession;
+  render(workspace(true, 'slide-1', { session: themed }));
+  fireEvent.click(screen.getByRole('tab', { name: '美化' }));
+  const panel = await screen.findByRole('toolbar', { name: '美化工具' });
+  fireEvent.click(within(panel).getByRole('button', { name: '更换主题' }));
+  fireEvent.click(screen.getByRole('button', { name: '应用主题 政务 · 政务庄重' }));
+  // rearrangeTheme restacks placeholders; it is not the applyTheme recolor.
+  expect(swap).toHaveBeenLastCalledWith(
+    'rearrange-theme:civic:government',
+    [{ type: 'rearrangeTheme', theme: 'civic', variant: 'government' }],
+    undefined
+  );
+});
+
 it('sets the deck master background from the 美化 tab instead of a placeholder', async () => {
   render(workspace());
   fireEvent.click(screen.getByRole('tab', { name: '美化' }));
