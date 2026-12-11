@@ -42,6 +42,7 @@ import { AgentRunService } from '@keeco/agent-runtime';
 import { Context } from '@keeco/cordis';
 import { PgMirroringSessionLedgerQueries } from '@keeco/agent-runtime';
 import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -823,7 +824,12 @@ it.each([false, true])(
       f.ledger,
       {
         port: approvals,
-        policy: createRunToolApprovalPolicy(f.store, { waiver: async () => null }, permissions)
+        policy: createRunToolApprovalPolicy(
+          f.store,
+          { waiver: async () => null },
+          permissions,
+          permissionControl
+        )
       },
       undefined,
       undefined,

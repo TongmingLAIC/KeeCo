@@ -70,7 +70,7 @@ export const permissionControl: ToolDecisionPolicy = Object.freeze({
 
 declare module '@keeco/cordis' {
   interface Context {
-    permissionControl: { available: true };
+    permissionControl: ToolDecisionPolicy & { available: true };
   }
 }
 export const permissionControlProjection = {
@@ -82,7 +82,7 @@ export const permissionControlProjection = {
 export const permissionControlPlugin: Plugin.Object = {
   name: 'keeco-permission-control',
   apply(ctx) {
-    ctx.provide('permissionControl', { available: true });
+    ctx.provide('permissionControl', { available: true, decide: permissionControl.decide });
   }
 };
 export default permissionControlPlugin;

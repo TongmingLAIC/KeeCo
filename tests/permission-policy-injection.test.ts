@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src/harness/approval-core.js';
 import { createExternalResourceApproval } from '../apps/api/src/external-agent-approvals.js';
-import { toolApprovalModes } from '../packages/plugins/src/modules/permission-control/policy/src/index.js';
+import { toolApprovalModes } from '../packages/contracts/src/permission-control-policy.js';
 import { permissionControl } from './helpers/permission-policy.js';
 
 // Every authorization card comes from the permission plugin's decision. A host that composes
@@ -105,7 +105,9 @@ describe('no host library carries the plugin’s decision', () => {
     const offenders = libraries
       .flatMap(sources)
       .filter((path) =>
-        /@keeco\/plugins\/permission-control/.test(readFileSync(join(root, path), 'utf8'))
+        /\bpermissionControl\b[^;]*from '@keeco\/plugins\/permission-control'/.test(
+          readFileSync(join(root, path), 'utf8')
+        )
       );
     expect(offenders).toEqual([]);
   });

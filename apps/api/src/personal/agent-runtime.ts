@@ -1711,6 +1711,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       const permissions = d.localPermissions;
       const authority: import('@keeco/plugins/external-agents').ExternalAgentAuthority = {
         memory: createExternalMemoryBroker({
+          policy: d.runtime.context.get('permissionControl'),
           database: d.database,
           runs: runs.store,
           memory: () => (d.runtime.context.get('memory') ? (d.localMemory?.provider ?? null) : null)
@@ -1754,7 +1755,11 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
             }
           };
         },
-        approveFile: createExternalFileApproval(d.database, runs.store),
+        approveFile: createExternalFileApproval(
+          d.database,
+          runs.store,
+          d.runtime.context.get('permissionControl')
+        ),
         async nativeSession(run, provider, project) {
           const sessionId = run.input.sessionContext?.sessionId;
           if (!sessionId || !run.input.principal) return undefined;

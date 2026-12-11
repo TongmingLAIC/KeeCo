@@ -16,7 +16,7 @@ import { createExternalResourceApproval } from './external-agent-approvals.js';
  * disclosure/change. Ordinary delegated-memory requests remain denied.
  */
 export function createExternalMemoryBroker(options: {
-  policy?: ToolDecisionPolicy;
+  policy: ToolDecisionPolicy | undefined;
   database: Pick<SqliteDriverPort, 'query' | 'transaction' | 'transact' | 'coordinate'>;
   runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>;
   memory(): Awaited<ReturnType<typeof openLocalMemory>>['provider'] | null;
