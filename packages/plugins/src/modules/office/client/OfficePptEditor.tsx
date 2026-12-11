@@ -94,6 +94,7 @@ import { OfficePptLineArrow } from './OfficePptLineArrow';
 import { OfficePptRotateMenu } from './OfficePptRotateMenu';
 import { OfficePptLineTransparency } from './OfficePptLineTransparency';
 import { OfficePptTextInsets } from './OfficePptTextInsets';
+import { OfficePptPictureCropMenu } from './OfficePptPictureCropMenu';
 import { OfficePptTextAutoFit } from './OfficePptTextAutoFit';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
 import {
@@ -2484,6 +2485,16 @@ export function OfficePptEditor({
         }
       />
     ) : undefined;
+  // Picture cropping writes a:srcRect; only a selected picture can be trimmed.
+  const cropAction =
+    element?.kind === 'picture' && !element.parentId ? (
+      <OfficePptPictureCropMenu
+        key={element.elementId}
+        session={session}
+        element={element}
+        locked={styleDisabled}
+      />
+    ) : undefined;
   return (
     <div
       className="office-ppt-editor office-content-surface"
@@ -2504,6 +2515,7 @@ export function OfficePptEditor({
         lineArrowAction={lineArrowAction}
         rotateAction={rotateAction}
         textInsetAction={textInsetAction}
+        cropAction={cropAction}
         toolbarContainer={toolbarContainer}
         onPresent={onPresent}
         onPrint={session.document ? () => setPrinting(true) : undefined}

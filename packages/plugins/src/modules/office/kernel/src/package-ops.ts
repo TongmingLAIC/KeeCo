@@ -39,6 +39,7 @@ import {
   type SetSlideBackgroundCommand,
   type SetSlideTransitionCommand,
   type SetElementHyperlinkCommand,
+  type SetPictureCropCommand,
   type SetTableCellCommand,
   type SetTableCellAnchorCommand,
   type SetTableColumnWidthCommand,
@@ -1368,6 +1369,51 @@ function patchXfrmOrientation(
     }
   }
   return applyBytePatches(bytes, patches);
+}
+/** Crop a picture by writing a:srcRect edge insets. The picture frame keeps its
+ *  geometry; the source is trimmed so the remaining rectangle fills the frame.
+ *  An all-zero crop removes the element. */
+export function applySetPictureCrop(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetPictureCropCommand
+): PartMap {
+  const { element } = findElement(model, command.elementId);
+  if (element.kind !== 'picture')
+    throw new OfficeError('targetMissing', 'Only pictures can be cropped.');
+  const node = nativeElement(parts, element);
+  const blipFill = elementsByNs(node, NS.presentation, 'blipFill')[0];
+  if (!blipFill) throw new OfficeError('unsupportedFeature', 'Picture has no blipFill.');
+  const { left, top, right, bottom } = command.crop;
+  // OOXML stores crop as 1/100000 of a percent; srcRect trims the source edges.
+  const units = (percent: number) => Math.round(percent * 1000);
+  const empty = left === 0 && top === 0 && right === 0 && bottom === 0;
+  const existing = directChildren(blipFill, NS.drawing, 'srcRect')[0];
+  const bytes = requirePart(parts, element.partName);
+  if (empty) {
+    if (existing) removeNodes(parts, element.partName, [existing]);
+    return parts;
+  }
+  const attrs = `l="${units(left)}" t="${units(top)}" r="${units(right)}" b="${units(bottom)}"`;
+  const markup = `<a:srcRect ${attrs}/>`;
+  if (existing) {
+    parts.set(
+      element.partName,
+      applyBytePatches(bytes, [
+        { start: existing.start, end: existing.end, bytes: utf8Encode(markup) }
+      ])
+    );
+    return parts;
+  }
+  // srcRect sits inside blipFill after a:blip and before a:stretch. Insert right
+  // after the blip element when present, otherwise at the container's open end.
+  const blip = directChildren(blipFill, NS.drawing, 'blip')[0];
+  const at = blip ? blip.end : blipFill.openEnd;
+  parts.set(
+    element.partName,
+    applyBytePatches(bytes, [{ start: at, end: at, bytes: utf8Encode(markup) }])
+  );
+  return parts;
 }
 export function tableCell(
   parts: PartMap,
