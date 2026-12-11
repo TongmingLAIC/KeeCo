@@ -11,7 +11,7 @@ import {
 import type { SessionCreationView, SessionOptimizationView } from '@keeco/contracts';
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { writeWorkspaceLayout } from '../workspace/workspaceTabStorage';
 import * as officeApi from '@keeco/plugins/documents/client/api/office';
 import * as platformApi from '../../shared/api';
@@ -1608,4 +1608,56 @@ it('does not replay a consumed document URL after remount, but opens it for a ne
     localStorage.clear();
     window.history.replaceState(previousHistoryState, '');
   }
+});
+
+function ProjectDraftAddress() {
+  const { pathname, search } = useLocation();
+  return (
+    <output role="status" aria-label="地址">
+      {pathname + search}
+    </output>
+  );
+}
+
+it('opens the files container once when a folder project creation lands with files=1', async () => {
+  mocks.getProjectWorkspace.mockResolvedValue({
+    state: null,
+    status: { branch: 'main', dirtyFiles: 0, entries: [], entriesTruncated: false, exitCode: 0 }
+  });
+  const draft = (
+    <MemoryRouter initialEntries={['/session?project=project-one&compose=1&files=1']}>
+      <Routes>
+        <Route path="/session" element={<SessionPage />} />
+        <Route path="/session/:sessionId" element={<SessionPage />} />
+      </Routes>
+      <ProjectDraftAddress />
+    </MemoryRouter>
+  );
+  render(draft);
+  expect((await screen.findByRole('tab', { name: '文件' })).getAttribute('aria-selected')).toBe(
+    'true'
+  );
+  await waitFor(() =>
+    expect(screen.getByRole('status', { name: '地址' }).textContent).toBe(
+      '/session?project=project-one&compose=1'
+    )
+  );
+});
+
+it('keeps a plain project creation landing free of the files container', async () => {
+  const draft = (
+    <MemoryRouter initialEntries={['/session?project=project-one&compose=1']}>
+      <Routes>
+        <Route path="/session" element={<SessionPage />} />
+        <Route path="/session/:sessionId" element={<SessionPage />} />
+      </Routes>
+      <ProjectDraftAddress />
+    </MemoryRouter>
+  );
+  render(draft);
+  await screen.findByText('新会话欢迎区');
+  expect(screen.queryByRole('tab', { name: '文件' })).toBeNull();
+  expect(screen.getByRole('status', { name: '地址' }).textContent).toBe(
+    '/session?project=project-one&compose=1'
+  );
 });

@@ -11,7 +11,7 @@ import { useSignedIn } from '@keeco/shared/auth/useSignedIn';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useMeetingAgendaProject } from '@keeco/plugins/agenda/client';
-import { projectManagementHref } from '@keeco/plugins/projects/client/projectApi';
+import { projectHref } from '@keeco/plugins/projects/client/projectApi';
 import { CreateProjectDialog, useProjectsCatalog } from './ProjectControls';
 import { ProjectMark } from './ProjectAppearance';
 import { ProjectDetails } from './ProjectViews';
@@ -187,7 +187,11 @@ function ProjectManagement() {
         onClose={() => setCreating(false)}
         onCreated={(project) => {
           setCreating(false);
-          navigate(projectManagementHref(project.id));
+          // A new project lands in its conversation; a folder- or workspace-bound
+          // one also opens the files container via the files=1 intent SessionPage consumes.
+          navigate(
+            projectHref(project.id) + (project.localFolder ? '&compose=1&files=1' : '&compose=1')
+          );
         }}
       />
     </div>

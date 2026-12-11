@@ -43,7 +43,7 @@ import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { useAuth } from '@keeco/shared/auth';
 import { ApiError } from '@keeco/shared/api';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
-import { projectHref, projectManagementHref } from '@keeco/plugins/projects/client/projectApi';
+import { projectHref } from '@keeco/plugins/projects/client/projectApi';
 import { readProjectSessionPage, ProjectSessionReadError } from './projectSessionQueries';
 import {
   externalAgentNames,
@@ -484,7 +484,11 @@ export function SidebarProjects({
           onCreated={(project) => {
             setCreating(false);
             if (!beforeNavigate()) return;
-            navigate(projectManagementHref(project.id));
+            // Same landing as the projects page header: into the conversation, and
+            // for a folder- or workspace-bound project with its files container open.
+            navigate(
+              projectHref(project.id) + (project.localFolder ? '&compose=1&files=1' : '&compose=1')
+            );
             onOpen();
           }}
         />

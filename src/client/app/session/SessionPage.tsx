@@ -498,12 +498,21 @@ function SessionPageContent() {
       return;
     }
     const reference = repositoryReviewFromSearch(location.search);
-    if (!reference) return;
-    openTab(repositoryReviewTab(reference));
+    if (reference) {
+      openTab(repositoryReviewTab(reference));
+      const search = new URLSearchParams(location.search);
+      search.delete('review');
+      navigate({ pathname: location.pathname, search: search.toString() }, { replace: true });
+      return;
+    }
+    // Post-create landing intent: a folder-bound project opens its files container
+    // once, then the intent leaves the address like every other entry parameter.
+    if (!projectId || new URLSearchParams(location.search).get('files') !== '1') return;
+    latestTabs.current.openFilesContainer();
     const search = new URLSearchParams(location.search);
-    search.delete('review');
+    search.delete('files');
     navigate({ pathname: location.pathname, search: search.toString() }, { replace: true });
-  }, [location.pathname, location.search, navigate, openTab]);
+  }, [location.pathname, location.search, navigate, openTab, projectId]);
   const [openDocument, setOpenDocument] = useState<WorkspaceTabOpenOptions>();
   const officeOpenPlacement = useRef<
     { file: PreviewFile; options?: WorkspaceTabOpenOptions } | undefined
