@@ -50,6 +50,7 @@ import {
   type SetTableStyleCommand,
   type SetPictureLumCommand,
   type SetPictureTransparencyCommand,
+  type SetPictureGrayscaleCommand,
   type SetTransformCommand
 } from './protocol.js';
 import {
@@ -1436,10 +1437,13 @@ export function applySetPictureTransparency(
     );
     return parts;
   }
-  // Insert after a:lum (schema order) and before a:extLst; otherwise inside the
-  // blip. A self-closing <a:blip .../> has no interior, so expand it first.
-  const lum = directChildren(blip, NS.drawing, 'lum')[0];
-  const ext = directChildren(blip, NS.drawing, 'extLst')[0];
+  // alphaModFix precedes a:grayscl and a:lum in CT_BlipEffects, so insert before
+  // whichever of those follows; otherwise just inside the blip. A self-closing
+  // <a:blip .../> has no interior, so expand it first.
+  const following =
+    directChildren(blip, NS.drawing, 'grayscl')[0] ??
+    directChildren(blip, NS.drawing, 'lum')[0] ??
+    directChildren(blip, NS.drawing, 'extLst')[0];
   const opening = utf8Decode(bytes.slice(blip.start, blip.openEnd));
   if (opening.endsWith('/>')) {
     const expanded = `${opening.slice(0, -2)}>${markup}</${blip.rawName}>`;
@@ -1449,7 +1453,49 @@ export function applySetPictureTransparency(
     );
     return parts;
   }
-  const at = ext ? ext.start : lum ? lum.end : blip.closeStart;
+  const at = following ? following.start : blip.closeStart;
+  parts.set(
+    element.partName,
+    applyBytePatches(bytes, [{ start: at, end: at, bytes: utf8Encode(markup) }])
+  );
+  return parts;
+}
+
+/** Toggle a picture's a:blip/a:grayscl. The node carries no attributes; false
+ *  removes it so the source renders in colour. grayscl sits between
+ *  a:alphaModFix and a:lum inside the blip. */
+export function applySetPictureGrayscale(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetPictureGrayscaleCommand
+): PartMap {
+  const { element } = findElement(model, command.elementId);
+  if (element.kind !== 'picture')
+    throw new OfficeError('targetMissing', 'Only pictures accept a grayscale change.');
+  const node = nativeElement(parts, element);
+  const blip = elementsByNs(node, NS.drawing, 'blip')[0];
+  if (!blip) throw new OfficeError('unsupportedFeature', 'Picture has no a:blip.');
+  const bytes = requirePart(parts, element.partName);
+  const existing = directChildren(blip, NS.drawing, 'grayscl')[0];
+  if (!command.grayscale) {
+    if (existing) removeNodes(parts, element.partName, [existing]);
+    return parts;
+  }
+  if (existing) return parts;
+  const markup = '<a:grayscl/>';
+  // grayscl follows a:alphaModFix and precedes a:lum/extLst.
+  const following =
+    directChildren(blip, NS.drawing, 'lum')[0] ?? directChildren(blip, NS.drawing, 'extLst')[0];
+  const opening = utf8Decode(bytes.slice(blip.start, blip.openEnd));
+  if (opening.endsWith('/>')) {
+    const expanded = `${opening.slice(0, -2)}>${markup}</${blip.rawName}>`;
+    parts.set(
+      element.partName,
+      applyBytePatches(bytes, [{ start: blip.start, end: blip.end, bytes: utf8Encode(expanded) }])
+    );
+    return parts;
+  }
+  const at = following ? following.start : blip.closeStart;
   parts.set(
     element.partName,
     applyBytePatches(bytes, [{ start: at, end: at, bytes: utf8Encode(markup) }])

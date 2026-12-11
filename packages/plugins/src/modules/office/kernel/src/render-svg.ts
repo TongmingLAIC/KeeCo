@@ -98,9 +98,14 @@ function croppedImage(
   const crop = item.crop ?? item.fill?.crop;
   // a:lum bright/contrast are percent offsets; CSS brightness()/contrast() are
   // multiplicative, so map 0..±100 onto 1.0..±1.0 around the identity.
-  const filter = item.lum
-    ? ` filter="brightness(${(1 + item.lum.brightness / 100).toFixed(3)}) contrast(${(1 + item.lum.contrast / 100).toFixed(3)})"`
-    : '';
+  // a:grayscl and a:lum both map onto one CSS filter list.
+  const filters: string[] = [];
+  if (item.grayscale) filters.push('grayscale(1)');
+  if (item.lum) {
+    filters.push(`brightness(${(1 + item.lum.brightness / 100).toFixed(3)})`);
+    filters.push(`contrast(${(1 + item.lum.contrast / 100).toFixed(3)})`);
+  }
+  const filter = filters.length ? ` filter="${filters.join(' ')}"` : '';
   // a:alphaModFix@amt is the remaining opacity; CSS opacity takes the fraction.
   const opacity =
     item.transparency !== undefined

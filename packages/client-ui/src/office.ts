@@ -61,6 +61,8 @@ export interface OfficeElement {
   lum?: { brightness: number; contrast: number };
   /** Picture transparency in percent (a:blip/a:alphaModFix), 0..100, when faded. */
   transparency?: number;
+  /** True when the picture renders in grayscale (a:blip/a:grayscl). */
+  grayscale?: boolean;
   fillColor?: string;
   /** Solid fill transparency in percent; undefined when opaque or absent. */
   fillTransparency?: number;

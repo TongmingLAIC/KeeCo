@@ -75,6 +75,7 @@ import {
   applySetTransform,
   applySetPictureLum,
   applySetPictureTransparency,
+  applySetPictureGrayscale,
   tableCell,
   nativeText,
   notesPart,
@@ -171,6 +172,8 @@ export interface InspectView {
       lum?: { brightness: number; contrast: number } | undefined;
       /** Picture transparency in percent (a:blip/a:alphaModFix), when faded. */
       transparency?: number | undefined;
+      /** True when the picture is rendered in grayscale (a:blip/a:grayscl). */
+      grayscale?: boolean | undefined;
       fillColor?: string | undefined;
       fillTransparency?: number | undefined;
       textColor?: string | undefined;
@@ -602,6 +605,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
         const textDirection = textDirectionOf(opened.parts, element);
         const lum = pictureLumOf(opened.parts, element);
         const transparency = pictureTransparencyOf(opened.parts, element);
+        const grayscale = pictureGrayscaleOf(opened.parts, element);
         return {
           elementId: element.elementId,
           kind: chart ? ('chart' as const) : cells ? ('table' as const) : element.kind,
@@ -622,6 +626,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           flipV: element.flipV,
           ...(lum ? { lum } : {}),
           ...(transparency !== undefined ? { transparency } : {}),
+          ...(grayscale ? { grayscale } : {}),
           fillColor: element.fillColor,
           fillTransparency: element.fillTransparency,
           lineColor: element.lineColor,
@@ -764,6 +769,13 @@ function pictureTransparencyOf(
   const amt = Number(attr(alpha, 'amt') ?? 100000);
   const transparency = Math.round((100000 - amt) / 1000);
   return transparency > 0 ? transparency : undefined;
+}
+
+/** Whether a picture carries a:blip/a:grayscl. */
+function pictureGrayscaleOf(parts: Map<string, Uint8Array>, element: ElementModel): boolean {
+  if (element.kind !== 'picture') return false;
+  const blip = elementsByNs(nativeElement(parts, element), NS.drawing, 'blip')[0];
+  return Boolean(blip && directChildren(blip, NS.drawing, 'grayscl')[0]);
 }
 
 function inspectNotes(parts: Map<string, Uint8Array>, slidePart: string): string | undefined {
@@ -1629,6 +1641,8 @@ export function applyCommands(
       applySetPictureLum(parts, model, command);
     } else if (command.type === 'setPictureTransparency') {
       applySetPictureTransparency(parts, model, command);
+    } else if (command.type === 'setPictureGrayscale') {
+      applySetPictureGrayscale(parts, model, command);
     } else if (command.type === 'duplicateElement') {
       applyDuplicateElement(parts, model, command);
     } else if (command.type === 'insertTableRow' || command.type === 'deleteTableRow') {
@@ -2244,6 +2258,10 @@ function assertF2(
         Math.abs(transparency - expected) > 0.001
       )
         return 'fail';
+    }
+    if (command.type === 'setPictureGrayscale') {
+      const { element } = findElement(model, command.elementId);
+      if (pictureGrayscaleOf(parts, element) !== command.grayscale) return 'fail';
     }
     if (command.type === 'setElementStyle') {
       const element = findElement(model, command.elementId).element;
