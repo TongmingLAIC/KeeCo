@@ -450,6 +450,19 @@ test('dedicated jobs cannot duplicate backend files and macOS must match the Lin
   assert.throws(() => validatePlan(plan), /macOS scanner parity/);
 });
 
+test('deferred plugin tests accept in-package and claimed plugin tests while rejecting unclaimed paths', () => {
+  const { plan } = evidence();
+  plan.deferredPluginTests = [
+    'packages/plugins/src/modules/agents/client/lifecycle/schema.test.ts',
+    'tests/data-plugin-natural.test.ts'
+  ];
+  validatePlan(plan);
+  plan.deferredPluginTests = ['tests/unclaimed-system.test.ts'];
+  assert.throws(() => validatePlan(plan), /Deferred plugin test has no owner/);
+  plan.deferredPluginTests = ['packages/plugins/src/modules/permissions/rule.test.ts'];
+  assert.throws(() => validatePlan(plan), /Deferred plugin test has no owner/);
+});
+
 test('backend CI excludes dedicated files while their owning jobs and local discovery retain them', (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'keeco-ci-owners-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
