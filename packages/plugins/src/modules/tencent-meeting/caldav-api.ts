@@ -42,6 +42,11 @@ function text(node?: Element) {
 const propfind = (properties: string) => `<?xml version="1.0" encoding="UTF-8"?>
 <D:propfind xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:prop>${properties}</D:prop></D:propfind>`;
 
+function onDavXmlDiagnostic(level: string, message: string): void {
+  if (level === 'warning' && message.includes('deprecated')) return;
+  throw new Error('Invalid DAV XML');
+}
+
 /** Namespace-aware, bounded XML; upstream text and parser diagnostics never escape to logs/UI. */
 function multistatus(xml: string) {
   if (/<!DOCTYPE|<!ENTITY/i.test(xml) || (xml.match(/</g)?.length ?? 0) > 60000)
@@ -56,9 +61,8 @@ function multistatus(xml: string) {
     if (depth < 0 || depth > 32) throw new Error('Invalid DAV depth');
   }
   const root = new DOMParser({
-    errorHandler: () => {
-      throw new Error('Invalid DAV XML');
-    }
+    onError: onDavXmlDiagnostic,
+    errorHandler: onDavXmlDiagnostic
   }).parseFromString(xml, 'application/xml').documentElement;
   if (!root || root.namespaceURI !== DAV || root.localName !== 'multistatus')
     throw new Error('Invalid DAV response');
