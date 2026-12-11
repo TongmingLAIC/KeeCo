@@ -452,7 +452,7 @@ it('keeps catalog filters above the loading, failure and retry results', async (
     return fallback(path, options);
   });
   mount('/market/plugins');
-  const filters = screen.getByRole('group', { name: '状态' });
+  const filters = screen.getByRole('button', { name: '状态：全部' });
   const loading = screen.getByRole('status', { name: '正在读取目录' });
   expect(filters.compareDocumentPosition(loading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fail(new Error('unavailable'));
@@ -461,7 +461,7 @@ it('keeps catalog filters above the loading, failure and retry results', async (
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
   const empty = await screen.findByText('此分类暂无可用内容');
   expect(filters.compareDocumentPosition(empty) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(screen.getByRole('group', { name: '状态' })).toBe(filters);
+  expect(screen.getByRole('button', { name: '状态：全部' })).toBe(filters);
 });
 
 it.each([
@@ -493,7 +493,7 @@ it.each([
     expect(target.getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('heading', { name: title })).toBeTruthy();
     expect(screen.getByRole('textbox', { name: '搜索' + name })).toBeTruthy();
-    expect(screen.getByRole('group', { name: '来源' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '来源：全部' })).toBeTruthy();
     expect(screen.getByRole('status', { name: '正在读取目录' })).toBeTruthy();
 
     finishLoading();
@@ -798,12 +798,15 @@ it('shows one Feishu application with user features and no runtime or developer 
   expect(library.getAllByRole('link')).toHaveLength(1);
   expect(screen.getByText('共 1 个插件')).toBeTruthy();
   expect(vi.mocked(pluginApiGet).mock.calls.some(([path]) => path.endsWith('/cordis'))).toBe(false);
-  const categories = within(screen.getByRole('group', { name: '来源' }));
-  expect(categories.queryByRole('button', { name: 'Cordis 插件' })).toBeNull();
+  const openSources = () => {
+    fireEvent.click(screen.getByRole('button', { name: /^来源：/ }));
+    return within(screen.getByRole('menu'));
+  };
+  expect(openSources().queryByRole('menuitem', { name: 'Cordis 插件' })).toBeNull();
   const search = screen.getByRole('textbox', { name: '搜索插件' });
   fireEvent.change(search, { target: { value: '运行监测' } });
   expect(await screen.findByText('没有匹配的插件')).toBeTruthy();
-  fireEvent.click(categories.getByRole('button', { name: 'KeeCo内置' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'KeeCo内置' }));
   fireEvent.change(search, { target: { value: 'other-release' } });
   expect(screen.queryByRole('link', { name: /飞书/ })).toBeNull();
   fireEvent.change(search, { target: { value: moduleName } });
@@ -821,12 +824,7 @@ it('shows one Feishu application with user features and no runtime or developer 
   expect(within(additionalInfo).queryByText(moduleName)).toBeNull();
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /close|关闭/i }));
   fireEvent.click(screen.getByRole('button', { name: '返回插件目录' }));
-  expect(
-    within(screen.getByRole('group', { name: '来源' })).getByRole('button', {
-      name: 'KeeCo内置',
-      pressed: true
-    })
-  ).toBeTruthy();
+  expect(screen.getByRole('button', { name: '来源：KeeCo内置' })).toBeTruthy();
   expect((screen.getByRole('textbox', { name: '搜索插件' }) as HTMLInputElement).value).toBe(
     '飞书'
   );
@@ -1107,32 +1105,35 @@ it('groups plugins into presentation shelves and keeps the source off the cards'
   const header = (await screen.findByRole('heading', { name: '灵玑拓镜' })).closest('header')!;
   expect(within(header).getByText('KeeCo内置')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '返回插件目录' }));
-  const sources = () => within(screen.getByRole('group', { name: '来源' }));
-  const status = () => within(screen.getByRole('group', { name: '状态' }));
-  expect(
-    sources()
-      .getAllByRole('button')
-      .map((button) => button.textContent)
-  ).toEqual(['全部', 'KeeCo内置', '仅用户']);
-  fireEvent.click(status().getByRole('button', { name: '已安装' }));
+  const sourceOptions = () => {
+    const trigger = screen.getByRole('button', { name: /^来源：/ });
+    if (!screen.queryByRole('menu')) fireEvent.click(trigger);
+    const options = within(screen.getByRole('menu'))
+      .getAllByRole('menuitem')
+      .map((item) => item.textContent);
+    fireEvent.click(trigger);
+    return options;
+  };
+  expect(sourceOptions()).toEqual(['全部', 'KeeCo内置', '仅用户']);
+  fireEvent.click(screen.getByRole('button', { name: '状态：全部' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: '已安装' }));
   expect(screen.queryByText('灵玑众忆')).toBeNull();
   expect(within(library).getByRole('link', { name: /示例服务/ })).toBeTruthy();
   // Which sources are offered does not depend on what the current view happens to hold.
-  expect(
-    sources()
-      .getAllByRole('button')
-      .map((button) => button.textContent)
-  ).toEqual(['全部', 'KeeCo内置', '仅用户']);
-  fireEvent.click(status().getByRole('button', { name: '已安装' }));
-  fireEvent.click(sources().getByRole('button', { name: '仅用户' }));
+  expect(sourceOptions()).toEqual(['全部', 'KeeCo内置', '仅用户']);
+  fireEvent.click(screen.getByRole('button', { name: '状态：已安装' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: '已安装' }));
+  fireEvent.click(screen.getByRole('button', { name: '来源：全部' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: '仅用户' }));
   await waitFor(() => {
     const filtered = within(screen.getByLabelText('插件库'));
     expect(filtered.getAllByRole('link')).toHaveLength(2);
     expect(filtered.getByRole('link', { name: /Plane/ })).toBeTruthy();
     expect(filtered.queryByRole('heading', { name: '应用集成' })).toBeNull();
   });
-  expect(sources().getByRole('button', { name: '仅用户', pressed: true })).toBeTruthy();
-  fireEvent.click(sources().getByRole('button', { name: 'KeeCo内置' }));
+  expect(screen.getByRole('button', { name: '来源：仅用户' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '来源：仅用户' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'KeeCo内置' }));
   await waitFor(() =>
     expect(within(screen.getByLabelText('插件库')).queryByText('灵玑•Klein')).toBeNull()
   );
@@ -1174,13 +1175,14 @@ it.each([
         : fallback(path, options)
     );
     mount('/market/' + category);
-    const sources = await screen.findByRole('group', { name: '来源' });
+    fireEvent.click(screen.getByRole('button', { name: /^来源：/ }));
+    const menu = await screen.findByRole('menu');
     // The row settles once the catalog has loaded.
     await waitFor(() =>
       expect(
-        within(sources)
-          .getAllByRole('button')
-          .map((button) => button.textContent)
+        within(menu)
+          .getAllByRole('menuitem')
+          .map((item) => item.textContent)
       ).toEqual(['全部', ...offered])
     );
   }
@@ -1203,29 +1205,31 @@ it('names an empty source and offers the step that can fill it', async () => {
         : fallback(path, options)
   );
   mount('/market/plugins');
-  const sources = await screen.findByRole('group', { name: '来源' });
-  const pick = (name: string) => within(sources).getByRole('button', { name });
+  const pick = async (name: string) => {
+    fireEvent.click(screen.getByRole('button', { name: /^来源：/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name }));
+  };
   // Enterprise and community are offered once the catalog has reported the connection plugins.
-  fireEvent.click(await within(sources).findByRole('button', { name: '企业' }));
+  await pick('企业');
   expect(await screen.findByText('尚未连接企业')).toBeTruthy();
   expect(screen.queryByText('清除筛选')).toBeNull();
   expect(screen.getByRole('button', { name: '企业连接' })).toBeTruthy();
-  fireEvent.click(pick('社区'));
+  await pick('社区');
   expect(await screen.findByText('暂无来自社区的插件')).toBeTruthy();
   // Each step is the primary action of its empty state and opens where the source is filled.
   fireEvent.click(screen.getByRole('button', { name: '浏览灵玑社区' }));
   await waitFor(() =>
     expect(screen.getByLabelText('location').textContent).toContain('view=community')
   );
-  fireEvent.click(pick('仅用户'));
+  await pick('仅用户');
   expect(await screen.findByText('暂无仅自己可用的插件')).toBeTruthy();
   expect(screen.getByRole('button', { name: '本地导入' })).toBeTruthy();
-  fireEvent.click(pick('KeeCo内置'));
+  await pick('KeeCo内置');
   expect(await screen.findByText('暂无 KeeCo 内置的插件')).toBeTruthy();
   // KeeCo's own source has no step to offer, so the state carries text only.
   expect(screen.queryByRole('button', { name: '企业连接' })).toBeNull();
   expect(screen.queryByRole('button', { name: '本地导入' })).toBeNull();
-  fireEvent.click(pick('企业'));
+  await pick('企业');
   fireEvent.click(await screen.findByRole('button', { name: '企业连接' }));
   await waitFor(() =>
     expect(screen.getByLabelText('location').textContent).toBe(
@@ -1253,8 +1257,8 @@ it.each([
           : fallback(path, options)
     );
     mount('/market/' + category);
-    const sources = await screen.findByRole('group', { name: '来源' });
-    fireEvent.click(await within(sources).findByRole('button', { name: source }));
+    fireEvent.click(screen.getByRole('button', { name: /^来源：/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: source }));
     expect(await screen.findByText(title)).toBeTruthy();
     expect(screen.queryByText('清除筛选')).toBeNull();
     if (action) expect(screen.getByText(action)).toBeTruthy();
@@ -1393,12 +1397,7 @@ it.each([
       expect(within(screen.getByLabelText('Plugin library')).queryByRole('heading')).toBeNull();
       expect(within(row).getByText('Character counts')).toBeTruthy();
       expect(within(row).queryByText('字符统计')).toBeNull();
-      expect(
-        within(screen.getByRole('group', { name: 'Source' })).getByRole('button', {
-          name: 'User only',
-          pressed: true
-        })
-      ).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Source: User only' })).toBeTruthy();
     } finally {
       await act(async () => {
         await i18n.changeLanguage(language);
@@ -2355,13 +2354,13 @@ it('turns a legacy Klein bookmark into the user source and shows the source apar
   });
   mount('/market/plugins?group=klein-app&search=Klein');
   const row = await screen.findByRole('link', { name: /Plane/ });
-  const sources = within(screen.getByRole('group', { name: '来源' }));
-  expect(sources.getByRole('button', { name: '仅用户', pressed: true })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '来源：仅用户' })).toBeTruthy();
   expect(screen.getByLabelText('location').textContent).toBe(
     '/market/plugins?search=Klein&source=user'
   );
   expect(within(row).queryByText('Klein 生成')).toBeNull();
-  fireEvent.click(sources.getByRole('button', { name: '全部' }));
+  fireEvent.click(screen.getByRole('button', { name: '来源：仅用户' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: '全部' }));
   expect(screen.getByLabelText('location').textContent).toBe('/market/plugins?search=Klein');
   fireEvent.click(row);
   const header = (await screen.findByRole('heading', { name: 'Plane' })).closest('header')!;
@@ -2407,7 +2406,7 @@ it('keeps an existing installed-catalog bookmark usable across both views', asyn
   fireEvent.click(await screen.findByRole('button', { name: '添加 MCP' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '从本机客户端发现' }));
   expect(screen.getByRole('heading', { name: '发现 MCP' })).toBeTruthy();
-  expect(screen.queryByRole('group', { name: '来源' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^来源：/ })).toBeNull();
   expect(screen.queryByRole('group', { name: '调用方向' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '返回目录' }));
   expect(screen.getByLabelText('location').textContent).toContain('section=installed');
@@ -2884,11 +2883,8 @@ it('lists independently created, imported and published skills without plugin me
   fireEvent.click(await screen.findByRole('menuitem', { name: '发现技能' }));
   expect(await directory.findByText('市场新技能')).toBeTruthy();
   expect(directory.queryByText('报表核对')).toBeNull();
-  fireEvent.click(
-    within(await screen.findByRole('group', { name: '状态' })).getByRole('button', {
-      name: '已安装'
-    })
-  );
+  fireEvent.click(screen.getByRole('button', { name: '状态：全部' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: '已安装' }));
   expect(directory.queryByText('报表核对')).toBeNull();
   expect(directory.queryByText('新版技能')).toBeNull();
   expect(directory.getByText('已装市场技能')).toBeTruthy();
@@ -2952,18 +2948,19 @@ it('does not open controls for a different revision of a managed installation', 
 it('combines the skill source with search and keeps it when switching to discovery', async () => {
   memberCatalog();
   mount('/market/skills');
-  const sources = within(await screen.findByRole('group', { name: '来源' }));
   // The row only offers sources once the catalog has loaded.
-  fireEvent.click(await sources.findByRole('button', { name: '仅用户' }));
+  fireEvent.click(screen.getByRole('button', { name: /^来源：/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '仅用户' }));
   expect(await screen.findByText('周报写作')).toBeTruthy();
   const directory = within(screen.getByLabelText('技能'));
   expect(directory.queryByText('报表核对')).toBeNull();
-  expect(sources.queryByRole('button', { name: '插件提供' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /^来源：/ }));
+  expect(screen.queryByRole('menuitem', { name: '插件提供' })).toBeNull();
   fireEvent.change(screen.getByRole('textbox', { name: '搜索技能' }), {
     target: { value: '查不到的技能' }
   });
   expect(await screen.findByText('没有匹配的结果')).toBeTruthy();
-  expect(sources.getByRole('button', { name: '仅用户', pressed: true })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '来源：仅用户' })).toBeTruthy();
   fireEvent.change(screen.getByRole('textbox', { name: '搜索技能' }), {
     target: { value: '市场' }
   });
@@ -3026,9 +3023,8 @@ it('finds skills installed in a session by repository and counts each usable loc
   expect(
     within(screen.getByRole('navigation', { name: '已安装技能' })).getByText('brainstorming')
   ).toBeTruthy();
-  fireEvent.click(
-    within(screen.getByRole('group', { name: '状态' })).getByRole('button', { name: '已安装' })
-  );
+  fireEvent.click(screen.getByRole('button', { name: '状态：全部' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: '已安装' }));
   const card = directory.getByRole('link', { name: /brainstorming/ });
   expect(card.getAttribute('href')).toContain(encodeURIComponent('skill:' + id(860)));
   expect(within(card).getByText('github.com/obra/superpowers')).toBeTruthy();

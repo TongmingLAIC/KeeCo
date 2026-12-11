@@ -19,11 +19,13 @@ import {
   Button,
   ContentState,
   Drawer,
+  Dropdown,
   GlobalTagList,
   IconButton,
   Popover,
   PrimaryActionButton,
-  Select
+  Select,
+  type MenuProps
 } from '@keeco/components/basic';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import type {
@@ -61,7 +63,7 @@ import { authSubjectId } from '@keeco/shared/auth/subject';
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bot, History, Plus, SlidersHorizontal } from 'lucide-react';
+import { Bot, ChevronDown, History, Plus, SlidersHorizontal } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { marketAgentEditorHref } from '../../shared/menu/marketRoutes';
@@ -212,6 +214,43 @@ const sourceEmptyTitles: Record<CapabilityOrigin, Partial<Record<CatalogCategory
     skills: '暂无来自社区的技能'
   }
 };
+
+/** One compact catalog filter: the chosen value rides in the trigger label instead of a chip row. */
+function CatalogFilterDropdown({
+  label,
+  value,
+  options,
+  onChange
+}: {
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+}) {
+  const items: MenuProps['items'] = options.map(({ value: optionValue, label: optionLabel }) => ({
+    key: optionValue,
+    label: optionLabel
+  }));
+  const current = options.find((option) => option.value === value);
+  const currentLabel = current?.label ?? copy('全部');
+  const triggerText = copy('{{v0}}：{{v1}}', { v0: label, v1: currentLabel });
+  return (
+    <Dropdown
+      trigger={['click']}
+      menu={{
+        items,
+        selectable: true,
+        selectedKeys: [value],
+        onClick: ({ key }) => onChange(key)
+      }}
+    >
+      <Button size="small" aria-label={triggerText}>
+        {triggerText}
+        <ChevronDown size={12} aria-hidden />
+      </Button>
+    </Dropdown>
+  );
+}
 
 /** Package discovery and installation share the same owner-scoped lifecycle for both formats. */
 export function PluginLibraryPage({
@@ -1779,16 +1818,16 @@ export function PluginLibraryPage({
               className="plugin-catalog-tag-bar"
               // Source sits on the left and status on the right: they answer different questions.
               actions={
-                <MarketplaceTagFilter
-                  ariaLabel={copy('状态')}
+                <CatalogFilterDropdown
+                  label={copy('状态')}
                   value={community ? '' : installedView ? 'installed' : status}
-                  options={statusPills}
+                  options={[{ value: '', label: copy('全部') }, ...statusPills]}
                   onChange={openStatus}
                 />
               }
             >
-              <MarketplaceTagFilter
-                ariaLabel={copy('来源')}
+              <CatalogFilterDropdown
+                label={copy('来源')}
                 value={community ? '' : sourceFilter}
                 options={sourceOptions}
                 onChange={openSource}

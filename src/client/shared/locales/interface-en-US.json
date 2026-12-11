@@ -5399,6 +5399,7 @@
   "搜索...": "Search…",
   "搜索{{v0}}": "Search {{v0}}",
   "搜索{{v0}}授权资源": "Search {{v0}} authorized resources",
+  "{{v0}}：{{v1}}": "{{v0}}: {{v1}}",
   "搜索下一个节点": "Search next node",
   "搜索事项": "Search items",
   "搜索交互界面、表单或协议": "Search interfaces, forms, or protocols",
