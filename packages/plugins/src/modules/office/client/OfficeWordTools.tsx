@@ -866,6 +866,7 @@ export function OfficeWordTools({
           label: (layout?.mirrorMargins ? '✓ ' : '') + interfaceCopy('镜像页边距'),
           disabled: locked
         },
+        {
           key: 'different-first-page',
           label: (layout?.differentFirstPage ? '✓ ' : '') + interfaceCopy('首页不同'),
           icon: PanelTop,

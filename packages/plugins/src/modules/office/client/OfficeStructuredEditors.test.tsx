@@ -1704,11 +1704,11 @@ it('fills and vertically aligns the selected Word table cell', async () => {
           { type: 'setTableCellStyle', blockId: 'p1', noWrap: true },
           { type: 'setTableLayout', blockId: 'p1', align: 'center' },
           { type: 'setTableCellStyle', blockId: 'p1', textDirection: 'tbRl' },
-          { type: 'setTableCellStyle', blockId: 'p1', background: '#FFFF00' }
           { type: 'setTableCellStyle', blockId: 'p1', background: '#FFFF00' },
-          { type: 'setTableShading', blockId: 'p1', background: '#FFFF00' }
           { type: 'setTableCellStyle', blockId: 'p1', background: '#FFFF00' },
-          { type: 'setTableAutofit', blockId: 'p1', autofit: true }
+          { type: 'setTableShading', blockId: 'p1', background: '#FFFF00' },
+          { type: 'setTableCellStyle', blockId: 'p1', background: '#FFFF00' },
+          { type: 'setTableAutofit', blockId: 'p1', autofit: true },
           { type: 'setTableCellStyle', blockId: 'p1', background: '#FFFF00' },
           { type: 'setTableRowStyle', blockId: 'p1', repeatHeader: true }
         ]
