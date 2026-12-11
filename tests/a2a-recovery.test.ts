@@ -21,7 +21,9 @@ import {
   A2AInboundService,
   A2AOutboundService,
   A2A_PRINCIPAL_STATE_KEY,
+  InMemoryA2APeerApprovalStore,
   InMemoryA2AProtocolStore,
+  LiveApprovedPeerDirectory,
   sessionExecutionPrincipalOf,
   type A2AAuthorizationPort,
   type A2ACardSource,
@@ -1485,5 +1487,163 @@ describe('P25b outbound: close waits for the FAILURE ledger write (review-2 regr
     expect(record?.state).toBe('unknown');
     expect(record?.unknownReason).toBe('network');
     await service.close();
+  });
+});
+
+describe('P25b outbound: client cache isolation and approval rotation', () => {
+  it('isolates cached SDK clients per (tenant, workspace, peerId) and refreshes on origin/card rotation', async () => {
+    const hitsA: Array<{ auth: string | undefined; messageId: string | undefined }> = [];
+    const hitsB: Array<{ auth: string | undefined; messageId: string | undefined }> = [];
+
+    const startPeer = async (
+      label: string,
+      hits: Array<{ auth: string | undefined; messageId: string | undefined }>
+    ) => {
+      const server = createServer((req, res) => {
+        const chunks: Buffer[] = [];
+        req.on('data', (c: Buffer) => chunks.push(c));
+        req.on('end', () => {
+          const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+            id?: string | number | null;
+            params?: { message?: { messageId?: string } };
+          };
+          hits.push({
+            auth: req.headers['authorization'],
+            messageId: parsed.params?.message?.messageId
+          });
+          const payload = JSON.stringify({
+            jsonrpc: '2.0',
+            id: parsed.id ?? null,
+            result: {
+              message: {
+                messageId: `reply-${label}-${hits.length}`,
+                role: 'ROLE_AGENT',
+                parts: [{ text: `ok-${label}` }]
+              }
+            }
+          });
+          res.writeHead(200, {
+            'Content-Type': 'application/json',
+            'Content-Length': Buffer.byteLength(payload)
+          });
+          res.end(payload);
+        });
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+      openServers.push(server);
+      const { port } = server.address() as AddressInfo;
+      return `http://127.0.0.1:${port}`;
+    };
+
+    const makeCard = (name: string, baseUrl: string) => ({
+      name,
+      description: `${name} description`,
+      version: '1.0.0',
+      supportedInterfaces: [{ url: `${baseUrl}/a2a/echo/jsonrpc`, protocolBinding: 'JSONRPC' }],
+      capabilities: { streaming: false, pushNotifications: false },
+      defaultInputModes: ['text/plain'],
+      defaultOutputModes: ['text/plain'],
+      skills: []
+    });
+
+    const baseUrlA = await startPeer('peer-a', hitsA);
+    const baseUrlB = await startPeer('peer-b', hitsB);
+    const approvals = new InMemoryA2APeerApprovalStore();
+    const now = new Date('2026-12-10T18:00:00Z');
+
+    await approvals.approvePeer({
+      peerId: 'shared-peer',
+      tenantId: ALICE_LOCAL.tenantId,
+      workspaceId: ALICE_LOCAL.workspaceId,
+      cardJson: makeCard('Tenant A Peer', baseUrlA),
+      cardVersion: '1.0.0',
+      baseUrl: baseUrlA,
+      credentialRef: 'cred-a',
+      approvedBy: 'admin-a',
+      now
+    });
+    await approvals.approvePeer({
+      peerId: 'shared-peer',
+      tenantId: BOB_OTHER_TENANT.tenantId,
+      workspaceId: BOB_OTHER_TENANT.workspaceId,
+      cardJson: makeCard('Tenant B Peer', baseUrlB),
+      cardVersion: '1.0.0',
+      baseUrl: baseUrlB,
+      credentialRef: 'cred-b',
+      approvedBy: 'admin-b',
+      now
+    });
+
+    const outbound = new A2AOutboundService({
+      peers: new LiveApprovedPeerDirectory(approvals),
+      credentials: {
+        async resolveHeaders(request) {
+          if (request.credentialRef === 'cred-a') return { authorization: 'Bearer secret-a' };
+          if (request.credentialRef === 'cred-b') return { authorization: 'Bearer secret-b' };
+          if (request.credentialRef === 'cred-a-v2') return { authorization: 'Bearer secret-a-v2' };
+          throw new Error('unexpected credentialRef');
+        }
+      },
+      protocolStore: new InMemoryA2AProtocolStore(),
+      authorization: {
+        async authenticate() {
+          return null;
+        },
+        async authorize() {
+          return { allowed: true };
+        },
+        executionPrincipalOf: sessionExecutionPrincipalOf
+      },
+      config: { requestTimeoutMs: 5_000, verifyListPageSize: 20 }
+    });
+
+    try {
+      const r1 = await outbound.send({
+        peerId: 'shared-peer',
+        principal: ALICE_LOCAL,
+        messageId: 'cache-iso-a-1',
+        text: 'hello from A'
+      });
+      expect(r1.outcome).toBe('message');
+      expect(hitsA).toEqual([{ auth: 'Bearer secret-a', messageId: 'cache-iso-a-1' }]);
+      expect(hitsB).toEqual([]);
+
+      // Tenant B uses the same peerId: must route to Peer B with Tenant B's credential, never Peer A.
+      const r2 = await outbound.send({
+        peerId: 'shared-peer',
+        principal: BOB_OTHER_TENANT,
+        messageId: 'cache-iso-b-1',
+        text: 'hello from B'
+      });
+      expect(r2.outcome).toBe('message');
+      expect(hitsA).toHaveLength(1);
+      expect(hitsB).toEqual([{ auth: 'Bearer secret-b', messageId: 'cache-iso-b-1' }]);
+
+      // Rotating Tenant A's approval to a new origin/card must invalidate the stale client immediately.
+      await approvals.updatePeer({
+        peerId: 'shared-peer',
+        tenantId: ALICE_LOCAL.tenantId,
+        workspaceId: ALICE_LOCAL.workspaceId,
+        cardJson: makeCard('Tenant A Peer v2', baseUrlB),
+        cardVersion: '2.0.0',
+        baseUrl: baseUrlB,
+        credentialRef: 'cred-a-v2',
+        now: new Date('2026-12-10T18:05:00Z')
+      });
+      const r3 = await outbound.send({
+        peerId: 'shared-peer',
+        principal: ALICE_LOCAL,
+        messageId: 'cache-iso-a-2',
+        text: 'hello from A rotated'
+      });
+      expect(r3.outcome).toBe('message');
+      expect(hitsA).toHaveLength(1);
+      expect(hitsB).toEqual([
+        { auth: 'Bearer secret-b', messageId: 'cache-iso-b-1' },
+        { auth: 'Bearer secret-a-v2', messageId: 'cache-iso-a-2' }
+      ]);
+    } finally {
+      await outbound.close();
+    }
   });
 });
