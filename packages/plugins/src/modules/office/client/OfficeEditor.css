@@ -1274,6 +1274,11 @@
   text-decoration: line-through;
   color: var(--keeco-color-text-secondary);
 }
+.office-word-ruby rt {
+  color: var(--keeco-color-text-secondary);
+  font-size: 0.55em;
+  line-height: 1;
+}
 .office-word-paragraph:focus {
   outline: 1px solid var(--app-primary, #3264d6);
   background: #faf9fe;

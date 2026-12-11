@@ -7265,3 +7265,43 @@ it('toggles small-caps run formatting from the toolbar', async () => {
     )
   );
 });
+
+it('opens a saved read-only ruby paragraph and removes its guide from the toolbar', async () => {
+  view.result = {
+    inspect: {
+      kind: 'docx',
+      blocks: [
+        {
+          blockId: 'p1',
+          type: 'paragraph',
+          text: '文字',
+          editable: false,
+          ruby: [{ text: '文字', rubyText: 'wén zì', start: 0 }]
+        }
+      ]
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="拼音.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('group', { name: '第 1 段' }));
+  fireEvent.click(await wordFormatControl('button', '拼音指南'));
+  const dialog = await screen.findByRole('dialog', { name: '拼音指南' });
+  fireEvent.click(within(dialog).getByRole('button', { name: '移除拼音' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          {
+            type: 'setRuby',
+            blockId: 'p1',
+            start: 0,
+            count: 2,
+            expectedText: '文字',
+            rubyText: null
+          }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
