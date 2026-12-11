@@ -27,7 +27,7 @@ import SessionLayout from '../session/SessionLayout';
 import { HomeSessionOpeningContext } from '../session/HomeSessionOpening';
 import { desktopHomeRoute } from '../session/preloadSessionRoute';
 import { applicationForLocation, type DesktopApplication } from './applications';
-import { ToolPanel, ToolPanelProvider } from './ToolPanel';
+import { WorkspaceMainTabsProvider } from './WorkspaceMainTabs';
 import { WorkspaceNavigation } from './WorkspaceNavigation';
 import { WorkspaceSidebarProvider, useWorkspaceSidebar } from './WorkspaceSidebarContext';
 import { useMobileForm } from '../../shared/hooks/useMobileForm';
@@ -170,7 +170,7 @@ function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
 
   return (
     <LocalFoldersProvider host={readHostBridge()?.localFiles}>
-      <ToolPanelProvider>
+      <WorkspaceMainTabsProvider>
         <SessionLayout
           toolPanel={<ToolPanel />}
           historyAvailable={homeActive}
@@ -213,7 +213,7 @@ function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
             ))}
           </HomeSessionOpeningContext.Provider>
         </SessionLayout>
-      </ToolPanelProvider>
+      </WorkspaceMainTabsProvider>
     </LocalFoldersProvider>
   );
 }

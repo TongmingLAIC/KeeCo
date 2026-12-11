@@ -1,0 +1,147 @@
+/* One unified left sidebar: the brand rail absorbs the session column.
+   Collapsed it is the pure icon rail; expanded it carries the brand lockup,
+   the new-session entry, itemized navigation and the session column. */
+.workspace-sidebar {
+  --workspace-sidebar-width: 57px;
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  width: var(--workspace-sidebar-width);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  border-right: 1px solid var(--sess-border);
+  background: color-mix(in srgb, var(--sess-accent) 4%, var(--sess-surface));
+  scrollbar-width: thin;
+  transition: width 180ms ease-out;
+}
+.workspace-sidebar[data-expanded] {
+  /* Same proportion as the retired history column preference. */
+  --workspace-sidebar-width: clamp(260px, 22vw, 440px);
+}
+.workspace-sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  padding: 10px 8px 6px;
+}
+.workspace-sidebar-brand .workspace-sidebar-logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  min-width: 0;
+  min-height: 34px;
+  border-radius: var(--keeco-radius-md);
+  color: var(--sess-text);
+  text-decoration: none;
+}
+.workspace-sidebar-brand .workspace-sidebar-logo:hover {
+  background: var(--sess-subtle);
+}
+.workspace-sidebar-brand .workspace-sidebar-lockup {
+  max-height: 28px;
+  max-width: 100%;
+  object-fit: contain;
+}
+.workspace-sidebar-brand .workspace-sidebar-mark {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+/* Collapsed: hover or keyboard focus on the logo reveals the expand glyph
+   in place of (over) the mark; the click expands the sidebar. */
+.workspace-sidebar .workspace-sidebar-expand {
+  position: relative;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+.workspace-sidebar .workspace-sidebar-expand .workspace-sidebar-expand-glyph {
+  display: none;
+  position: absolute;
+  color: var(--sess-text);
+}
+.workspace-sidebar .workspace-sidebar-expand:hover .workspace-sidebar-expand-glyph,
+.workspace-sidebar .workspace-sidebar-expand:focus-visible .workspace-sidebar-expand-glyph {
+  display: block;
+}
+.workspace-sidebar-toggle {
+  flex: 0 0 auto;
+}
+.workspace-sidebar .workspace-sidebar-new-session {
+  flex: 0 0 auto;
+  margin: 0 8px 8px;
+  min-height: 36px;
+}
+.workspace-sidebar .workspace-rail-primary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 0 0 auto;
+  padding: 0 8px;
+}
+.workspace-sidebar.is-collapsed {
+  gap: 12px;
+  padding-top: 8px;
+}
+.workspace-sidebar.is-collapsed .workspace-rail-primary {
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+}
+.workspace-sidebar.is-collapsed .workspace-sidebar-brand {
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 8px 0;
+}
+/* Expanded: the rail entries become icon + label rows. */
+.workspace-sidebar[data-expanded] .workspace-sidebar-entry {
+  justify-content: flex-start;
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 10px;
+  width: 100%;
+  border-radius: var(--keeco-radius-md);
+}
+.workspace-sidebar[data-expanded] .workspace-sidebar-entry span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workspace-sidebar-history {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.workspace-sidebar.is-collapsed .workspace-sidebar-history {
+  display: none;
+}
+/* The absorbed session column keeps its history presentation. */
+.workspace-sidebar[data-expanded] .sess-history-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 12px 10px 0;
+}
+.workspace-sidebar[data-expanded] .sess-history-scroll {
+  flex: 1;
+  min-height: 0;
+}
+.workspace-sidebar .workspace-rail-utilities {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  padding: 8px 8px 10px;
+  margin-top: auto;
+}
+.workspace-sidebar[data-expanded] .workspace-rail-utilities {
+  flex-direction: row;
+  justify-content: flex-end;
+}

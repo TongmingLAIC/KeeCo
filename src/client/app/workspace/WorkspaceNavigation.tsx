@@ -1,9 +1,10 @@
 import { useTabletForm } from '@keeco/shared/hooks/useTabletForm';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState } from 'react';
-import { useLocation, type Location } from 'react-router-dom';
+import { Link, useLocation, useNavigate, type Location } from 'react-router-dom';
 import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { Tooltip } from '@keeco/components/basic';
+import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
 // (Entry definitions live in ./workspaceNavEntries, shared with the phone bar.)
 import { SidebarLink, SidebarRailButton } from '@keeco/components/advanced/SidebarNavigation';
 import { useAuth } from '@keeco/shared/auth';
@@ -20,6 +21,9 @@ import { usePluginUpdates } from '../pages/usePluginUpdates';
 import { WorkspaceCapabilityMenu } from './WorkspaceCapabilityMenu';
 import './WorkspacePanels.css';
 import { workspaceRailTooltipProps } from './workspaceRailTooltip';
+import { WorkspaceSidebarHistory } from './WorkspaceSessionSidebar';
+import { PanelLeft, PanelLeftClose, Plus } from 'lucide-react';
+import './WorkspaceSidebar.css';
 
 const railEntries = workspaceNavEntries.filter((entry) => entry.key !== workspaceHomeEntry.key);
 
@@ -45,14 +49,19 @@ export function WorkspaceNavigation({
   const updates = usePluginUpdates(false);
   const { status, user } = useAuth();
   const { requestLogin } = useAuthChallenge();
+  const { profile: branding } = useBranding();
   const history = useSharedSessionLayout();
-  // The session history column persists on every workspace surface, so the
-  // rail toggle drives it from every application window. Surface category
-  // columns keep their own presentation until their phases rework them.
+  // The rail sidebar absorbs the session column: one bar, expanded by default
+  // on the desktop, a pure icon rail when collapsed.
+  const [expanded, setExpanded] = useState(true);
   const sidebar = history
-    ? { id: history.historyPanelId, open: history.historyOpen, toggle: history.toggleHistory }
+    ? {
+        beforeNavigate: history.beforeNavigate,
+        homeStartupVisible: history.homeStartupVisible,
+        setSidebarPending: history.setSidebarPending,
+        setHistoryFetchPending: history.setHistoryFetchPending
+      }
     : undefined;
-  const sidebarToggleLabel = interfaceCopy(sidebar?.open ? '收起会话侧栏' : '展开会话侧栏');
   const searchLabel = interfaceCopy('搜索全部内容');
   const [searchCategory, setSearchCategory] = useState<'all' | 'sessions' | 'capabilities'>();
   const searchOpen = searchCategory !== undefined;
@@ -104,6 +113,46 @@ export function WorkspaceNavigation({
         />
       </>
     );
+
+  // The session window's main tabs (market, project details) render only on a
+  // session page; the agenda page keeps its own surface without a tab strip.
+  const sessionPageSurface = [...surfaces]
+    .reverse()
+    .find(
+      (item) => item.id === 'session' && /^\/session(?:\/[^/]+)?$/.test(item.location.pathname)
+    );
+
+  const renderCapabilityEntry = (expandedEntry: boolean) => {
+    const entry = railEntries.find(({ key }) => key === 'capabilities')!;
+    const retained = [...surfaces]
+      .reverse()
+      .find((item) => entry.matches(item.location.pathname, item.location.search));
+    const active = entry.matches(location.pathname, location.search);
+    return (
+      <WorkspaceCapabilityMenu
+        key={entry.key}
+        active={active}
+        expanded={expandedEntry}
+        to={retained?.location ?? entry.href}
+        state={retained?.location.state}
+        updateCount={updates.data?.packageKeys.length ?? 0}
+        // The market main tab lives in the session window's tab strip; from
+        // another surface the session page comes forward first. Retired
+        // market routes lose their session identity, so a retained surface
+        // only counts when it carries a real session page.
+        onOpenSession={
+          sessionPageSurface &&
+          sessionPageSurface.location.pathname === location.pathname &&
+          sessionPageSurface.location.search === location.search
+            ? undefined
+            : () =>
+                sessionPageSurface
+                  ? activateApplication('session', sessionPageSurface.location.pathname)
+                  : navigate('/session')
+        }
+      />
+    );
+  };
 
   return (
     <>

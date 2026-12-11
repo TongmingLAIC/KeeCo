@@ -14,7 +14,7 @@ import {
 import * as nativeTransport from '@keeco/shared/api/mobileNativeTransport';
 import * as officeApi from '@keeco/plugins/documents/client/api/office';
 import { renderWithApplicationUI } from '../test/applicationUI';
-import { ToolPanelProvider } from '../workspace/ToolPanel';
+import { WorkspaceMainTabsProvider } from '../workspace/WorkspaceMainTabs';
 import ProjectsPage from './ProjectsPage';
 
 const render = renderWithApplicationUI(['keeco.memory']);
@@ -487,10 +487,10 @@ it('lands a folder-bound new project in its conversation with the files intent',
 it('hands a legacy deep link to the session window when the dock panel host owns the page', async () => {
   render(
     <MemoryRouter initialEntries={['/projects?project=project-0&tab=memory']}>
-      <ToolPanelProvider>
+      <WorkspaceMainTabsProvider>
         <ProjectsPage />
         <Location />
-      </ToolPanelProvider>
+      </WorkspaceMainTabsProvider>
     </MemoryRouter>
   );
   await waitFor(() =>
