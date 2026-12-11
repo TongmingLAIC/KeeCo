@@ -301,10 +301,19 @@ export function computeUnitCostPicos(
   measurements: readonly import('@keeco/contracts/model-usage').ModelUnitUsage[],
   protocol?: string
 ): { currency: string; picos: bigint } | null {
+  const seen = new Set<string>();
+  for (const measurement of measurements) {
+    if (seen.has(measurement.unit)) throw new Error('Duplicate model usage unit');
+    seen.add(measurement.unit);
+  }
   // Reuse the management page's existing per-protocol pricing contract.
   const inference = pricing?.inferencePricing;
   const configured =
-    protocol && inference && typeof inference === 'object'
+    protocol &&
+    inference &&
+    typeof inference === 'object' &&
+    !Array.isArray(inference) &&
+    Object.hasOwn(inference, protocol)
       ? (inference as Record<string, unknown>)[protocol]
       : undefined;
   if (configured && typeof configured === 'object' && !Array.isArray(configured)) {
@@ -317,8 +326,9 @@ export function computeUnitCostPicos(
       video_second: 'video-second',
       search_unit: 'search-unit'
     };
-    const unit = mapping[String(entry.unit)];
-    const measured = measurements.find((value) => value.unit === unit);
+    const unitKey = typeof entry.unit === 'string' ? entry.unit : '';
+    const unit = Object.hasOwn(mapping, unitKey) ? mapping[unitKey] : undefined;
+    const measured = unit ? measurements.find((value) => value.unit === unit) : undefined;
     const quantity = measured ? parsePriceToPicos(measured.quantity) : null;
     const rate = parsePriceToPicos(entry.pricePerUnit);
     const currency = pricing?.currency ?? pricing?.inputCurrency;
@@ -344,12 +354,11 @@ export function computeUnitCostPicos(
     return null;
   const rates = pricing.units as Record<string, unknown>;
   let numerator = 0n;
-  const seen = new Set<string>();
   for (const measurement of measurements) {
-    if (seen.has(measurement.unit)) throw new Error('Duplicate model usage unit');
-    seen.add(measurement.unit);
     const quantity = parsePriceToPicos(measurement.quantity),
-      rate = parsePriceToPicos(rates[measurement.unit]);
+      rate = Object.hasOwn(rates, measurement.unit)
+        ? parsePriceToPicos(rates[measurement.unit])
+        : null;
     if (quantity === null || rate === null) return null;
     numerator += quantity * rate;
   }
