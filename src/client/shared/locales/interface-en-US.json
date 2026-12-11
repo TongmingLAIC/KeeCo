@@ -9115,6 +9115,8 @@
   "网页授权": "Web authorization",
   "网页授权 / 日历同步账号": "Web authorization / calendar sync account",
   "网页授权中，请前往网页操作。": "Continue authorization in your browser.",
+  "正在核验社区授权…": "Verifying community authorization…",
+  "检测到待使用的社区授权，已直接换取凭据。": "A pending community authorization was found and exchanged directly.",
   "网页提示": "Page alert",
   "网页缓存": "Web cache",
   "网页请求确认": "Page confirmation",

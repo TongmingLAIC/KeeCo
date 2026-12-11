@@ -478,7 +478,11 @@ export class LinkeeCommunity {
     return url.href;
   }
 
-  async beginAuthorization(actor: CommunityActor, enterprise = false) {
+  async beginAuthorization(
+    actor: CommunityActor,
+    enterprise = false,
+    allowAttach = true
+  ): Promise<{ attached: true } | { url: string; expiresAt: string }> {
     const { vault, key } = this.storage(actor);
     // Persist the signing seed before the first network call, even if opening the site fails.
     await vault.modifyRecord(actor.tenantId, key, (raw) =>
@@ -490,6 +494,7 @@ export class LinkeeCommunity {
           }
         : undefined
     );
+    let attach: { token: string; origin: string } | undefined;
     const raw = await vault.modifyRecord(actor.tenantId, key, async (current) => {
       const saved = record.parse(current);
       if (
@@ -523,6 +528,15 @@ export class LinkeeCommunity {
         } catch (error) {
           if (error instanceof CommunityError && error.status === 403)
             throw new CommunityIdentityUntrusted(this.authorizationUrl(origin));
+          if (error instanceof CommunityError && error.status === 409) {
+            // The server keeps an approved unconsumed grant for this device instead of
+            // resetting it, so the client exchanges it directly rather than reopening.
+            if (!enterprise && allowAttach) {
+              attach = { token, origin };
+              return saved;
+            }
+            throw new CommunityError(409, '该设备已有待使用的授权，可直接换取凭据。');
+          }
           if (
             site === sites.at(-1) ||
             !(error instanceof CommunityError) ||
@@ -533,6 +547,12 @@ export class LinkeeCommunity {
       }
       throw new CommunityError(502, '无法连接灵玑运营站。');
     });
+    if (attach) {
+      const access = await this.exchangeToken(actor, { authorize: true, attach });
+      if (access) return { attached: true as const };
+      // The approved grant was consumed concurrently; open a fresh request instead.
+      return this.beginAuthorization(actor, enterprise, false);
+    }
     const attempt = record.parse(raw).attempt!;
     return {
       url: this.authorizationUrl(attempt.origin, attempt.requestId),
@@ -553,9 +573,10 @@ export class LinkeeCommunity {
       force?: boolean;
       expectedUserId?: string | undefined;
       rejectedAccess?: string;
+      attach?: { token: string; origin: string };
     } = {}
   ) {
-    const { authorize, force, expectedUserId, rejectedAccess } = options;
+    const { authorize, force, expectedUserId, rejectedAccess, attach } = options;
     const { vault, key } = this.storage(actor);
     let rejection: CommunityError | undefined;
     let access: { token: string; origin: string; userId: string; teamId?: string } | undefined;
@@ -563,22 +584,26 @@ export class LinkeeCommunity {
       if (!raw) throw new CommunityError(409, '请先关联灵玑社区账号。');
       const saved = record.parse(raw);
       const bound = this.sites.find((site) => site.publishOrigin === saved.origin);
-      const attempt = authorize ? saved.attempt : null;
+      const attempt = authorize && !attach ? saved.attempt : null;
       if (
         authorize &&
+        !attach &&
         (!attempt ||
           Date.parse(attempt.expiresAt) <= Date.now() ||
           !this.sites.some((s) => s.publishOrigin === attempt.origin))
       ) {
         return attempt ? { ...saved, attempt: null, notice: 'expired' } : undefined;
       }
-      if (!bound && !attempt) throw new CommunityError(409, '发布平台已变更，请重新授权。');
-      const origin = attempt?.origin ?? bound!.publishOrigin;
+      if (!bound && !attempt && !attach)
+        throw new CommunityError(409, '发布平台已变更，请重新授权。');
+      const origin = attach?.origin ?? attempt?.origin ?? bound!.publishOrigin;
       const current = saved.session;
-      if (!attempt && saved.invalid) throw new CommunityError(409, '社区授权已失效，请重新授权。');
+      if (!attach && !attempt && saved.invalid)
+        throw new CommunityError(409, '社区授权已失效，请重新授权。');
       if (expectedUserId && current?.user.id !== expectedUserId)
         throw new CommunityError(409, '关联的社区账号已变更，请重新预览后投稿。');
       if (
+        !attach &&
         !attempt &&
         (!force || (rejectedAccess && current?.accessToken !== rejectedAccess)) &&
         current &&
@@ -593,11 +618,11 @@ export class LinkeeCommunity {
         };
         return undefined;
       }
-      const token = attempt?.secret ?? current?.refreshToken;
+      const token = attach?.token ?? attempt?.secret ?? current?.refreshToken;
       if (!token) throw new CommunityError(409, '请先关联灵玑社区账号。');
       const exchange = {
         token,
-        grantType: attempt ? 'device_authorization' : 'refresh_token',
+        grantType: attempt || attach ? 'device_authorization' : 'refresh_token',
         keecoUserId: actor.subjectId,
         ...(current ? { expectedUserId: current.user.id } : {}),
         nonce: createHmac('sha256', saved.seed).update(token).digest('hex')
@@ -606,19 +631,28 @@ export class LinkeeCommunity {
       let next: z.infer<typeof session>;
       try {
         const response = await this.request(origin, '/api/keeco/token', { ...exchange, ...proof });
-        if (attempt && z.object({ pending: z.literal(true) }).safeParse(response).success)
+        if (
+          (attempt || attach) &&
+          z.object({ pending: z.literal(true) }).safeParse(response).success
+        )
           return undefined;
         next = session.parse(response);
       } catch (error) {
         if (
-          attempt &&
+          (attempt || attach) &&
           (error instanceof InvalidCommunityToken ||
             (error instanceof CommunityError && [403, 410].includes(error.status)))
         ) {
+          const denied = error instanceof CommunityError && error.status === 403;
+          if (attach)
+            rejection = new CommunityError(
+              denied ? 403 : 410,
+              denied ? '你已拒绝本次授权。' : '社区授权请求已过期，请重新发起。'
+            );
           return {
             ...saved,
             attempt: null,
-            notice: error instanceof CommunityError && error.status === 403 ? 'denied' : 'expired'
+            notice: denied ? 'denied' : 'expired'
           };
         }
         if (
@@ -636,10 +670,10 @@ export class LinkeeCommunity {
       }
       if (current && next.user.id !== current.user.id)
         throw new CommunityError(502, '社区账号与当前授权不一致。');
-      if (!attempt && current && next.team?.id !== current.team?.id)
+      if (!attach && !attempt && current && next.team?.id !== current.team?.id)
         throw new CommunityError(502, '社区团队与当前授权不一致。');
       const pending = saved.pending.filter((item) => item.connectionId !== next.connectionId);
-      if (attempt && current && next.connectionId !== current.connectionId)
+      if ((attempt || attach) && current && next.connectionId !== current.connectionId)
         pending.push({
           origin: saved.origin,
           connectionId: current.connectionId,
@@ -658,7 +692,7 @@ export class LinkeeCommunity {
         session: next,
         invalid: false,
         pending,
-        ...(attempt ? { attempt: null, notice: null } : {})
+        ...(attempt || attach ? { attempt: null, notice: null } : {})
       };
     });
     if (rejection) throw rejection;
