@@ -80,8 +80,15 @@ class UsageObserver {
           type === 'response.incomplete' ? 'provider_truncated' : 'provider_response_failed';
       }
     }
-    if (this.protocol === 'anthropic.messages' && type === 'message_stop')
-      this.terminalStatus = 'succeeded';
+    if (this.protocol === 'anthropic.messages') {
+      if (type === 'message_stop') {
+        this.terminalStatus = 'succeeded';
+        this.terminalError = undefined;
+      } else if (type === 'error') {
+        this.terminalStatus = 'failed';
+        this.terminalError = 'provider_response_failed';
+      }
+    }
     const kind =
       this.protocol === 'anthropic.messages'
         ? 'anthropic'
@@ -333,10 +340,11 @@ export async function executeNativeModel(input: {
     throw error;
   }
   const media = response.headers.get('content-type') ?? 'application/octet-stream';
+  const normalizedMedia = media.toLowerCase();
   const observer = new UsageObserver(
     binding.protocol,
-    media.includes('text/event-stream'),
-    media.includes('json')
+    normalizedMedia.includes('text/event-stream'),
+    normalizedMedia.includes('json')
   );
   const reader = response.body?.getReader();
   let settlement: Promise<void> | undefined;
