@@ -38,16 +38,18 @@ export function HistorySection({
   children,
   id,
   className,
-  actions
+  actions,
+  defaultExpanded = true
 }: {
   title: string;
   children: ReactNode;
   id?: string;
   className?: string;
   actions?: ReactNode;
+  defaultExpanded?: boolean;
 }) {
   const autoId = useId();
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(defaultExpanded);
   return (
     <>
       <div className="sess-project-heading">
@@ -106,6 +108,7 @@ export function ScheduledHistory<T extends ScheduledRun>({
       {...(id ? { id } : {})}
       title={interfaceCopy('定时任务运行记录')}
       className="sess-history-group sess-scheduled-history"
+      defaultExpanded={false}
     >
       {Array.from(tasks, ([key, task]) => {
         task.runs.sort((a, b) => (b.scheduledAt ?? '').localeCompare(a.scheduledAt ?? ''));

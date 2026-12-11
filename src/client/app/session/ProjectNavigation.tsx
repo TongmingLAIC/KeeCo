@@ -32,9 +32,7 @@ import {
   ChevronsUp,
   Clock,
   Folder,
-  List,
   ListFilter,
-  ListTree,
   MessageSquare,
   Monitor,
   Pin,
@@ -73,16 +71,13 @@ import {
   projectNavigationKey,
   readProjectNavigation,
   type NavigationPreferences,
-  type ProjectDisplayMode
 } from './projectNavigationPreferences';
-export type { ProjectDisplayMode } from './projectNavigationPreferences';
 
 interface ProjectNavigationProps {
   onOpen: () => void;
   beforeNavigate?: () => boolean;
   activeId?: string | null;
   activeProjectId?: string | null;
-  onModeChange?: (mode: ProjectDisplayMode) => void;
   reload?: number;
   compactEmpty?: boolean;
   home?: boolean;
@@ -109,7 +104,6 @@ export function SidebarProjects({
   beforeNavigate = () => true,
   activeId,
   activeProjectId,
-  onModeChange,
   reload = 0,
   compactEmpty = false,
   home = false,
@@ -120,7 +114,6 @@ export function SidebarProjects({
   const mobile = useMobileForm();
   const projectListId = useId();
   const [mobileExpanded, setMobileExpanded] = useState<Record<string, boolean>>({});
-  const [recentExpanded, setRecentExpanded] = useState<string[]>([]);
   const groupedProjects = useMemo(
     () => projectNavigationGroups(catalog.projects),
     [catalog.projects]
@@ -146,7 +139,7 @@ export function SidebarProjects({
   const location = useLocation();
   useEffect(() => {
     if (new URLSearchParams(location.search).get('navigation') === 'projects')
-      setPreferences((current) => ({ ...current, sectionCollapsed: false, mode: 'project' }));
+      setPreferences((current) => ({ ...current, sectionCollapsed: false }));
   }, [location.search]);
   const requestedProject = activeProjectId || new URLSearchParams(location.search).get('project');
   const currentProject = requestedProject ? navigationId(requestedProject) : null;
@@ -155,9 +148,6 @@ export function SidebarProjects({
       .find((project) => project.id === currentProject)
       ?.members.map((member) => member.id) ?? []
   );
-  useEffect(() => {
-    onModeChange?.(mobile ? 'project' : preferences.mode);
-  }, [preferences.mode, onModeChange, mobile]);
   useEffect(() => {
     if (!currentProject) return;
     setPreferences((value) => ({
@@ -255,9 +245,7 @@ export function SidebarProjects({
     const pinned = isPinned(project);
     const expanded = mobile
       ? (mobileExpanded[project.id] ?? (home || currentProject === project.id))
-      : preferences.mode === 'recent'
-        ? recentExpanded.includes(project.id)
-        : !isCollapsed(project);
+      : !isCollapsed(project);
     return (
       <ProjectTreeRow
         key={project.id}
@@ -278,12 +266,6 @@ export function SidebarProjects({
         }
         onToggle={() => {
           if (mobile) setMobileExpanded((value) => ({ ...value, [project.id]: !expanded }));
-          else if (preferences.mode === 'recent')
-            setRecentExpanded((value) =>
-              value.includes(project.id)
-                ? value.filter((id) => id !== project.id)
-                : [...value, project.id]
-            );
           else
             change({
               collapsed: expanded
@@ -358,19 +340,6 @@ export function SidebarProjects({
                   selectable: false,
                   items: [
                     {
-                      key: 'project',
-                      label: interfaceCopy('分项目显示'),
-                      icon: <ListTree size={14} aria-hidden />,
-                      extra: preferences.mode === 'project' ? <MenuCheck /> : undefined
-                    },
-                    {
-                      key: 'recent',
-                      label: interfaceCopy('合并显示'),
-                      icon: <List size={14} aria-hidden />,
-                      extra: preferences.mode === 'recent' ? <MenuCheck /> : undefined
-                    },
-                    { type: 'divider' },
-                    {
                       key: 'activity',
                       label: interfaceCopy('按最近活动排序'),
                       icon: <Clock size={14} aria-hidden />,
@@ -407,7 +376,6 @@ export function SidebarProjects({
                     }
                   ],
                   onClick: ({ key }) => {
-                    if (key === 'project' || key === 'recent') change({ mode: key });
                     if (key === 'activity' || key === 'name') change({ sort: key });
                     if (key === 'manual')
                       change({
@@ -418,7 +386,6 @@ export function SidebarProjects({
                       });
                     if (key === 'collapse') {
                       change({ collapsed: groupedProjects.map((project) => project.id) });
-                      setRecentExpanded([]);
                       setMobileExpanded(
                         Object.fromEntries(groupedProjects.map(({ id }) => [id, false]))
                       );
@@ -483,7 +450,7 @@ export function SidebarProjects({
               onRetry={catalog.retry}
             />
           ) : null}
-          {pinnedProjects.length && visible.length && preferences.mode === 'project' ? (
+          {pinnedProjects.length && visible.length ? (
             <h3 className="sess-project-subheading">{interfaceCopy('其他项目')}</h3>
           ) : null}
           {visible.map(renderProjectRow)}
