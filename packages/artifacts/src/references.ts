@@ -56,7 +56,7 @@ export interface ArtifactReferenceIndex extends ArtifactReferenceRetainer {
 }
 
 const matches = (record: ArtifactReferenceRecord, fact: ArtifactReferenceFact): boolean =>
-  record.artifactId === fact.artifactId ||
+  (record.tenantId === fact.tenantId && record.artifactId === fact.artifactId) ||
   (fact.digest !== null && record.digest === fact.digest) ||
   (fact.blobKey !== null && record.blobKey === fact.blobKey);
 
