@@ -1598,7 +1598,11 @@ it('reuses horizontal text insertion from the split menu and inserts a table fro
   expect(session.apply).toHaveBeenCalledWith(
     expect.any(String),
     expect.arrayContaining([
-      expect.objectContaining({ type: 'insertTextBox', slideId: 'slide-1', vert: 'vert' })
+      expect.objectContaining({
+        type: 'insertTextBox',
+        slideId: 'slide-1',
+        direction: 'eaVert'
+      })
     ])
   );
   vi.mocked(session.apply).mockClear();

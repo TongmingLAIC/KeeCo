@@ -677,11 +677,14 @@ export function OfficePptSlideSizeMenu({
 export function OfficePptPageSettings({
   slideSize,
   onSlideSize,
-  disabled = false
+  disabled = false,
+  backgroundAction
 }: {
   slideSize?: 'standard' | 'widescreen';
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
   disabled?: boolean;
+  /** Slide or master background picker; absent keeps 设置背景 as a roadmap item. */
+  backgroundAction?: ReactNode;
 } = {}) {
   useInterfaceLanguage();
   return (
@@ -691,7 +694,9 @@ export function OfficePptPageSettings({
         role="group"
         aria-label={interfaceCopy('幻灯片页面设置')}
       >
-        <OfficePendingCommand label={interfaceCopy('设置背景')} icon={PaintBucket} />
+        {backgroundAction ?? (
+          <OfficePendingCommand label={interfaceCopy('设置背景')} icon={PaintBucket} />
+        )}
         <OfficePptSlideSizeMenu
           slideSize={slideSize}
           onSlideSize={onSlideSize}

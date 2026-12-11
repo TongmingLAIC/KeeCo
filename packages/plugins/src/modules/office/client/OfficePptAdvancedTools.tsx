@@ -435,6 +435,7 @@ export function OfficePptAdvancedTools({
             lineTransparencyAction={lineTransparencyAction}
             textInsetAction={textInsetAction}
             pictureAdjustAction={pictureAdjustAction}
+            backgroundAction={backgroundAction}
             slideSize={slideSize}
             onSlideSize={onSlideSize}
             locked={locked}
@@ -528,6 +529,7 @@ export function OfficePptAdvancedTools({
                     slideSize={slideSize}
                     onSlideSize={onSlideSize}
                     disabled={locked}
+                    backgroundAction={backgroundAction}
                   />
                 ) : null}
                 {onPrint ? (
