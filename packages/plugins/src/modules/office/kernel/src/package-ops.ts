@@ -41,6 +41,7 @@ import {
   type SetElementHyperlinkCommand,
   type SetPictureCropCommand,
   type SetTextColumnsCommand,
+  type SetTextDirectionCommand,
   type SetTableCellCommand,
   type SetTableCellAnchorCommand,
   type SetTableColumnWidthCommand,
@@ -1439,6 +1440,47 @@ export function applySetTextColumns(
     patchElementAttributes(requirePart(parts, element.partName), bodyPr, values)
   );
   return parts;
+}
+/** Set a:bodyPr@vert; 'horz' removes the attribute so the body falls back to the
+ *  OOXML default horizontal flow. */
+export function applySetTextDirection(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetTextDirectionCommand
+): PartMap {
+  const { element } = findElement(model, command.elementId);
+  if (element.kind !== 'shape' || element.parentId)
+    throw new OfficeError('unsupportedFeature', 'Text direction requires an ungrouped shape.');
+  const node = nativeElement(parts, element);
+  const body = elementsByNs(node, NS.presentation, 'txBody')[0];
+  const bodyPr = body && directChildren(body, NS.drawing, 'bodyPr')[0];
+  if (!body || !bodyPr)
+    throw new OfficeError('unsupportedFeature', 'This shape has no editable text body.');
+  const bytes = requirePart(parts, element.partName);
+  if (command.direction === 'horz') {
+    parts.set(element.partName, removeAttributes(bytes, bodyPr, ['vert']));
+    return parts;
+  }
+  parts.set(element.partName, patchElementAttributes(bytes, bodyPr, { vert: command.direction }));
+  return parts;
+}
+/** Strip the named unprefixed attributes from an element's opening tag. */
+function removeAttributes(bytes: Uint8Array, node: XmlElement, names: string[]): Uint8Array {
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  for (const name of names) {
+    const attribute = node.attrs.find(
+      (item) => !item.rawName.includes(':') && item.localName === name
+    );
+    if (!attribute) continue;
+    // valueStart points at the first value char; the name precedes `="` and the
+    // closing quote follows valueEnd. Remove the leading space too.
+    const nameStart = attribute.valueStart - attribute.rawName.length - 2;
+    const attrEnd = attribute.valueEnd + 1;
+    const start =
+      nameStart > node.start && bytes[nameStart - 1] === 0x20 ? nameStart - 1 : nameStart;
+    patches.push({ start, end: attrEnd, bytes: new Uint8Array() });
+  }
+  return applyBytePatches(bytes, patches);
 }
 /** Patch attributes on an already-parsed element without re-parsing the part. */
 function patchElementAttributes(
