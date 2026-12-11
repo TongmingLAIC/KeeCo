@@ -3698,7 +3698,7 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
             let callId = approval["callId"] as? String,
             !approvedCalls.contains(callId) else { continue }
           // Inspect the exact request before using the real page's approval button.
-          XCTAssertEqual(payload["tool"] as? String, "project.files.write")
+          XCTAssertEqual(payload["tool"] as? String, "workspace.files.write")
           let detail = try XCTUnwrap(payload["detail"] as? String)
           let decoded = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(detail.utf8)) as? [String: Any])
           let parameters = try XCTUnwrap(decoded["parameters"] as? String)
@@ -3707,7 +3707,7 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
           let content = try XCTUnwrap(args["content"] as? String)
           let result = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any])
           XCTAssertEqual(result["sum"] as? Int, task["expectedSum"] as? Int)
-          guard payload["tool"] as? String == "project.files.write", args["path"] as? String == "result.json",
+          guard payload["tool"] as? String == "workspace.files.write", args["path"] as? String == "result.json",
             result["sum"] as? Int == task["expectedSum"] as? Int else { throw PreparationError.observationTimedOut }
           let clicked = evaluateJSONObject(web, "(() => {const card=document.querySelector('.sess-dock-page[data-kind=approval]'); const button=card && Array.from(card.querySelectorAll('button')).find(b=>b.textContent.trim()==='仅本次允许'); if(!button || button.disabled || !card.textContent.includes('result.json') || button.getBoundingClientRect().height===0)return JSON.stringify({clicked:false}); button.click(); return JSON.stringify({clicked:true});})()")
           if clicked?["clicked"] as? Bool == true { approvedCalls.insert(callId) }

@@ -13,10 +13,10 @@ import {
   type ProjectActor
 } from '../sessions/index.js';
 import type { LocalProjectFolders } from '../projects/local-folders.js';
-import type { LocalCodeFiles } from './local-files.js';
+import type { LocalCodeFiles } from '../project-files/local-files.js';
 
-/** Project Git operations retain owner, filesystem and plugin-lifetime checks. */
-export class LocalProjectGit {
+/** Git operations retain owner, filesystem and plugin-lifetime checks. */
+export class LocalWorkspaceGit {
   private readonly lifetime = new AbortController();
   dispose() {
     this.lifetime.abort(new ProjectError('project_unavailable', '工作区 Git 服务已停用。'));

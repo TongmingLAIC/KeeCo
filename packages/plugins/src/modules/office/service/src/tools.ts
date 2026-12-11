@@ -4,7 +4,7 @@ import { OPERATIONS } from './arguments.js';
 import { SLIDE_LAYOUTS } from '@keeco/office-kernel';
 
 export const OFFICE_CREATE_GUIDANCE =
-  'Office creates managed documents in the document store, not files in the current project directory. A title such as notes.md is a document name, not a filesystem destination; Office create/transact/export receipts do not prove that a project file exists. When the user requests a text, Markdown or source file in the current project, discover and use project.files.write (or project.files.edit for an existing file), then verify it with project.files.read. ' +
+  'Office creates managed documents in the document store, not files in the current project directory. A title such as notes.md is a document name, not a filesystem destination; Office create/transact/export receipts do not prove that a project file exists. When the user requests a text, Markdown or source file in the current project, discover and use workspace.files.write (or workspace.files.edit for an existing file), then verify it with workspace.files.read. ' +
   'Choose create.arguments.format explicitly: text for plain text (.txt), markdown for Markdown (.md), code for source files with their actual code extension, docx for Word, xlsx for spreadsheets, pptx for presentations. For example, create {title:"Requirements.txt",format:"text"}; code is not the format for .txt or .md. A failed create returns no document: correct its arguments and retry create; never invent a documentId or use a format name as an ID. Use the exact documentId, version and digest from a successful receipt. Verify the saved body before reporting completion.';
 
 /** Shared model guidance for the plugin and native Session tool surfaces. */

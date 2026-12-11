@@ -1,6 +1,16 @@
 import { connectMcpInMemory } from '@keeco/protocol-mcp/sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
+import { createMemorySessionCore, InMemorySessionStore } from '@keeco/session';
+import { generateMasterKey, SecretsBox } from '@keeco/secrets';
+import {
+  InMemoryModelCatalogStore,
+  ModelCatalogService,
+  PersonalLocalModelAccessPolicy,
+  ProviderCredentialResolver,
+  ProviderProbe,
+  type ModelPublicationRevision
+} from '@keeco/model-gateway';
 import {
   AgentAuthoringService,
   AgentLifecycleService,
@@ -34,6 +44,7 @@ import { createCreatorSkillDomain } from '../packages/plugins/src/modules/author
 import { assertExecutableGraphPlan } from '../packages/execution-plane/dist/harness/workflow-runtime.js';
 import { createCreatorMcpServer } from '@keeco/plugins/authoring';
 import { createCreatorAgentOriginReader } from '@keeco/execution-plane';
+import { createPersonalCreatorServices } from '../packages/execution-plane/src/creator-platform.js';
 
 function setup() {
   const actor: CreatorActor = {
@@ -215,6 +226,7 @@ function setup() {
     skills,
     publications,
     domain,
+    registry,
     creatorStore,
     service,
     input,
@@ -229,6 +241,186 @@ async function prepare(f: ReturnType<typeof setup>) {
   const tested = await f.service.test(f.actor, job.id, job.version);
   return f.service.prepare(f.actor, job.id, tested.version);
 }
+
+async function sessionModelHost() {
+  const f = setup();
+  const { actor } = f;
+  const sessions = new InMemorySessionStore(createMemorySessionCore());
+  await sessions.createSession({
+    tenantId: actor.tenantId,
+    sessionId: actor.sessionId,
+    workspaceId: newEntityId(),
+    ownerType: 'human',
+    ownerId: actor.userId,
+    title: 'Agent model selection',
+    now: new Date()
+  });
+  const runId = newEntityId();
+  await sessions.setMainRun(actor, actor.sessionId, runId);
+  const catalog = new InMemoryModelCatalogStore();
+  const policy = new PersonalLocalModelAccessPolicy(catalog);
+  const credentials = new ProviderCredentialResolver(
+    new SecretsBox({ masterKey: generateMasterKey() })
+  );
+  const modelService = new ModelCatalogService(
+    catalog,
+    credentials,
+    new ProviderProbe({ store: catalog, credentials }),
+    policy
+  );
+  const owner = { ...actor, admin: false, managementScope: 'own' as const };
+  const provider = await modelService.createProvider(owner, {
+    providerKey: 'test-provider',
+    name: 'Test provider',
+    baseUrl: 'https://provider.example.test/v1',
+    apiKey: 'test-only'
+  });
+  const addModel = (name: string) =>
+    modelService.createModel(owner, {
+      providerId: provider.id,
+      name,
+      modelId: name,
+      upstreamModelId: name,
+      protocol: 'openai.chat'
+    });
+  const accountDefault = await addModel('configured-default');
+  await modelService.savePreference(owner, {
+    modelScope: 'personal',
+    defaultModelId: accountDefault.id
+  });
+  const main = await addModel('session-main');
+  const current = await addModel('current-run');
+  const revisions = new Map<string, ModelPublicationRevision>();
+  const invoked: string[] = [];
+  const { service } = createPersonalCreatorServices({
+    registry: f.registry,
+    models: catalog,
+    modelPolicy: policy,
+    skills: f.skills,
+    modelCall: async ({ generate, expectedModelFingerprint, modelIdentifier }) => {
+      invoked.push(modelIdentifier);
+      return {
+        content: generate.responseFormat ? '{"passed":true,"detail":"Matched"}' : '100%',
+        modelFingerprint: expectedModelFingerprint!
+      };
+    },
+    storage: {
+      sessions,
+      selectedModel: async (tenant, run) =>
+        tenant === actor.tenantId && run === runId
+          ? { modelCatalogId: main.id, identifier: main.modelId }
+          : undefined,
+      jobs: f.creatorStore,
+      agents: f.store,
+      models: {
+        save: async (_tenant, model) => {
+          revisions.set(model.revisionDigest, model);
+        },
+        read: async (_tenant, digest) => revisions.get(digest) ?? null
+      },
+      skills: { save: vi.fn(), read: vi.fn() },
+      tests: {
+        run: (who, operationKey, requestDigest, execute) =>
+          execute({ id: newEntityId(), actor: who, operationKey, requestDigest })
+      },
+      canAuthor: async () => true,
+      hasQuestions: async () => false,
+      pendingApproval: async () => false
+    }
+  });
+  const input = {
+    name: f.input.name,
+    description: f.input.description,
+    instruction: '计算增长率。',
+    examples: f.input.examples
+  };
+  const modelOrigin: NonNullable<CreatorActor['modelOrigin']> = {
+    runId: newEntityId(),
+    sessionId: actor.sessionId,
+    callId: newEntityId(),
+    attemptId: newEntityId(),
+    generation: 1,
+    bindingDigest: creatorDigest('run'),
+    principal: {
+      tenantId: actor.tenantId,
+      workspaceId: newEntityId(),
+      subjectId: actor.userId,
+      subjectKind: 'user',
+      source: 'trusted-local'
+    },
+    modelCatalogId: current.id,
+    modelIdentifier: current.modelId,
+    modelSemanticDigest: null,
+    agentReleaseId: null,
+    tool: null
+  };
+  const pinnedModel = async (job: Awaited<ReturnType<typeof service.create>>) => {
+    const draft = await f.agents.getDraft(actor.tenantId, job.artifacts[0]!.draft.entityId);
+    const model = draft.spec.dependencyRequirements.find(
+      (dependency) => dependency.kind === 'model'
+    );
+    return model && revisions.get(model.revisionDigest)?.catalogId;
+  };
+  return {
+    actor,
+    modelOrigin,
+    accountDefault,
+    current,
+    main,
+    service,
+    input,
+    pinnedModel,
+    invoked
+  };
+}
+
+it('pins explicit, current tool run and main run model selections in order', async () => {
+  const f = await sessionModelHost();
+  const toolActor = { ...f.actor, modelOrigin: f.modelOrigin };
+  const create = (actor: CreatorActor, key: string, modelId?: string) =>
+    f.service.create(actor, 'agent-creator', { ...f.input, modelId }, key);
+  expect(await f.pinnedModel(await create(f.actor, 'main-run'))).toBe(f.main.id);
+  expect(await f.pinnedModel(await create(toolActor, 'current-run'))).toBe(f.current.id);
+  expect(await f.pinnedModel(await create(toolActor, 'override', f.accountDefault.id))).toBe(
+    f.accountDefault.id
+  );
+  await expect(create(toolActor, 'invalid-override', newEntityId())).rejects.toMatchObject({
+    code: 'modelhub_not_found'
+  });
+});
+
+it.each(['connected', 'removed'] as const)(
+  'keeps a %s model unbound and tests the same saved Agent after a publishable model is selected',
+  async (kind) => {
+    const f = await sessionModelHost();
+    const unavailable = {
+      ...f.actor,
+      modelOrigin: {
+        ...f.modelOrigin,
+        modelCatalogId: kind === 'connected' ? null : newEntityId(),
+        modelIdentifier: kind === 'connected' ? 'connected/device/model' : 'removed'
+      }
+    };
+    const job = await f.service.create(
+      unavailable,
+      'agent-creator',
+      f.input,
+      'without-catalog-binding'
+    );
+    expect(await f.pinnedModel(job)).toBeUndefined();
+    await expect(f.service.test(unavailable, job.id, job.version)).rejects.toMatchObject({
+      code: 'creator_model_required'
+    });
+    const failed = await f.service.get(f.actor, job.id);
+    const toolActor = { ...f.actor, modelOrigin: f.modelOrigin };
+    const revised = await f.service.revise(toolActor, failed.id, failed.version, f.input);
+    expect(revised.artifacts[0]!.draft.entityId).toBe(job.artifacts[0]!.draft.entityId);
+    expect(await f.pinnedModel(revised)).toBe(f.current.id);
+    const tested = await f.service.test(toolActor, revised.id, revised.version);
+    expect(tested.artifacts[0]!.evidence?.passed).toBe(true);
+    expect(f.invoked).toEqual([f.current.id, f.current.id]);
+  }
+);
 
 it('links the actual Agent creation transaction to the immutable Creator origin', async () => {
   const f = setup();

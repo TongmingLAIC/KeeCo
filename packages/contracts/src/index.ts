@@ -4,9 +4,15 @@ export type {
   AutomationSignalReader,
   ContentTrust,
   OwnerAutomationSignal,
-  OwnerSignalSource
+  OwnerSignalSource,
+  ScheduledTaskHandoff
 } from './automation-signals.js';
-export { lowestTrust, recordTrust } from './automation-signals.js';
+export {
+  automationSignalSourceLabel,
+  automationSignalSourceLabels,
+  lowestTrust,
+  recordTrust
+} from './automation-signals.js';
 export * from './mcp-profile.js';
 export * from './plugin-resources.js';
 export * from './retired-application.js';

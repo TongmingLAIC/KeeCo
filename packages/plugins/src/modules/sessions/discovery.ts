@@ -88,6 +88,8 @@ const NAME_TOKENS: Record<string, readonly string[]> = {
   文件: ['file', 'files'],
   目录: ['directory', 'files'],
   项目: ['project'],
+  项目文件: ['workspace'],
+  工作区: ['workspace'],
   会话: ['session'],
   命令: ['command', 'process'],
   网页: ['browser', 'web'],

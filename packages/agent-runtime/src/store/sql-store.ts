@@ -607,8 +607,11 @@ export class SqlRunStore {
    * native local operation; with a peer subject, also the peer grant unit's
    * guards of that authorization and its expiry. Null when either is unavailable.
    */
-  async nativeSessionSubjectGuards(run: RunRecord): Promise<CommitGuardStatement[] | null> {
-    const subject = (await this.options.sessions?.nativeSubjectGuards(run)) ?? null;
+  async nativeSessionSubjectGuards(
+    run: RunRecord,
+    residentHome = false
+  ): Promise<CommitGuardStatement[] | null> {
+    const subject = (await this.options.sessions?.nativeSubjectGuards(run, residentHome)) ?? null;
     const peer = run.input.principal?.peerAccess;
     if (!peer) return subject;
     // Only a grant authority in this database can protect the resource commit.

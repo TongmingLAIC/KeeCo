@@ -65,7 +65,7 @@ async function readProjectContext(
       format: 'keeco.project-context.v1',
       projectId: null,
       instructions:
-        '当前会话没有可用的关联项目。不要调用 project.files、project.material、project.sessions 或项目执行工具来探测资料；可直接回答、编写代码或使用可用的会话文档能力交付源码文件。只有任务确实依赖项目时才请用户关联项目。'
+        '当前会话没有可用的关联项目。可直接回答、编写代码或使用会话文档工具交付文件。读取已有文件时使用会话已授权的工作区。只有任务依赖项目资料或项目会话时才请用户关联项目。'
     }
   );
 }

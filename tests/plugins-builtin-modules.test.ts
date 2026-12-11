@@ -34,22 +34,19 @@ import {
   recordedEvidenceParameters,
   sessionRuntimeTools
 } from '@keeco/plugins/sessions';
-import {
-  projectContextTools,
-  projectGitTools,
-  projectManagementTools
-} from '@keeco/plugins/projects';
+import { projectContextTools, projectManagementTools } from '@keeco/plugins/projects';
+import { gitTools } from '@keeco/plugins/git';
 import { sessionManagementTools } from '@keeco/plugins/session-management';
 import { workflowAuthoringTools } from '@keeco/plugins/workflows';
 import {
   peerFileNativeTools,
   createPeerSyncPlugin,
   createPeerHandoffPlugin,
-  projectFileNativeTools,
   projectEnvironmentNativeTools,
   type ProjectEnvironmentToolsPort,
   projectProcessNativeTools
 } from '@keeco/plugins/project-files';
+import { projectFileNativeTools } from '@keeco/plugins/workspace-files';
 import { memoryTools, memoryWriteToolSchema } from '@keeco/plugins/memory';
 import { researchReportSchema, researchToolDefinitions } from '@keeco/plugins/research';
 import {
@@ -259,7 +256,9 @@ describe('builtin module catalogue', () => {
       'session-management',
       'projects',
       'office',
+      'workspace-files',
       'project-files',
+      'git',
       'shell',
       'workflows',
       'skills',
@@ -352,6 +351,81 @@ describe('builtin session runtime tools', () => {
       resolve: () => null,
       interactions: interactionNativeTools(() => null)
     });
+
+  it('resolves fixed session links and project material references only through their own authority', async () => {
+    const resources = {
+      read: vi.fn(async () => ({ bytes: Buffer.from('linked'), digest: 'digest' }))
+    };
+    const readProjectMaterial = vi.fn(async () => ({
+      materialId: 'material',
+      pinnedVersion: 2,
+      text: 'pinned'
+    }));
+    const tool = sessionRuntimeTools({
+      resolve: () => ({ resources, readProjectMaterial }) as never,
+      interactions: []
+    }).find((entry) => entry.id === 'session.resource.read')!;
+    const read = (input: Record<string, unknown>) =>
+      tool.run(tool.schema.parse(input), sessionRunRecord(), undefined, { callId: 'read' });
+    expect(tool.schema.safeParse({ resourceId: 'resource' }).success).toBe(false);
+    expect(tool.schema.safeParse({ versionRef: 'v2' }).success).toBe(false);
+    expect(
+      tool.schema.safeParse({ materialId: 'material', resourceId: 'resource', versionRef: 'v2' })
+        .success
+    ).toBe(false);
+    await expect(read({ materialId: 'material' })).resolves.toMatchObject({
+      pinnedVersion: 2,
+      text: 'pinned'
+    });
+    expect(readProjectMaterial).toHaveBeenCalledWith({
+      actor: { tenantId: 'tenant-1', userId: 'user-1' },
+      sessionId: 'session-1',
+      materialId: 'material',
+      offset: 0
+    });
+    expect(resources.read).not.toHaveBeenCalled();
+    readProjectMaterial.mockRejectedValueOnce(new Error('material_removed'));
+    await expect(read({ materialId: 'material' })).rejects.toThrow('material_removed');
+    await expect(read({ resourceId: 'resource', versionRef: 'v2' })).resolves.toMatchObject({
+      text: 'linked',
+      versionRef: 'v2'
+    });
+    expect(resources.read).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['session.resource.read', 'project.material.read'])(
+    'rechecks the pinned material and digest before replaying %s',
+    async (tool) => {
+      const fixed = {
+        materialId: 'material',
+        documentId: 'doc',
+        pinnedVersion: 1,
+        digest: 'pinned'
+      };
+      const readProjectMaterial = vi.fn(async () => fixed);
+      const evidence = {
+        callId: 'read-material',
+        tool,
+        arguments: { encoding: 'stored-json' as const, content: '{"materialId":"material"}' },
+        result: {
+          encoding: 'stored-json' as const,
+          content: JSON.stringify({ ...fixed, text: 'original' })
+        }
+      };
+      const lookup = agentRuntimeTools({
+        store: { listCalls: async () => [], readToolEvidence: async () => evidence },
+        catalog: { describeCapability: () => null },
+        resourceAccess: () => ({ resources: {} as never, readProjectMaterial })
+      }).find((entry) => entry.id === 'agent.result')!;
+      const replay = () =>
+        lookup.run({ callId: evidence.callId, part: 'result' }, sessionRunRecord());
+      await expect(replay()).resolves.toMatchObject({ callId: evidence.callId });
+      readProjectMaterial.mockResolvedValueOnce({ ...fixed, pinnedVersion: 2 });
+      await expect(replay()).rejects.toThrow('resource_evidence_source_changed');
+      readProjectMaterial.mockRejectedValueOnce(new Error('material_removed'));
+      await expect(replay()).rejects.toThrow('material_removed');
+    }
+  );
 
   it('preserves the existing session operation order with meeting tools supplied separately', () => {
     expect(builtinModule('meeting')?.capabilities).toEqual([
@@ -998,22 +1072,19 @@ describe('builtin project and session management tools', () => {
 
   it('keeps the project reads and git operations with their side effects', () => {
     const context = projectContextTools(() => null);
-    expect(context.map((entry) => entry.id)).toEqual([
-      'project.material.read',
-      'project.sessions.search'
-    ]);
-    const git = projectGitTools(() => null);
+    expect(context.map((entry) => entry.id)).toEqual(['project.sessions.search']);
+    const git = gitTools(() => null);
     expect(git.map((entry) => entry.id)).toEqual([
-      'project.git.review',
-      'project.git.index_update',
-      'project.git.commit_staged',
-      'project.git.branch_change',
-      'project.git.conflict_resolve',
-      'project.git.operation',
-      'project.git.status',
-      'project.git.diff',
-      'project.git.log',
-      'project.git.commit'
+      'git.review',
+      'git.index_update',
+      'git.commit_staged',
+      'git.branch_change',
+      'git.conflict_resolve',
+      'git.operation',
+      'git.status',
+      'git.diff',
+      'git.log',
+      'git.commit'
     ]);
     expect(git.map((entry) => entry.sideEffect)).toEqual([
       'none',
@@ -1047,13 +1118,11 @@ describe('builtin project and session management tools', () => {
   it('dispatches Git and process tools against separately selected ports', async () => {
     const gitStatus = vi.fn(async () => ({ branch: 'main' }));
     const gitHost = {
-      projectGit: { gitStatus, gitDiff: vi.fn(), gitLog: vi.fn(), gitCommit: vi.fn() }
+      git: { gitStatus, gitDiff: vi.fn(), gitLog: vi.fn(), gitCommit: vi.fn() }
     };
     const processHost = { projectProcess: { run: vi.fn() } };
     let host: typeof gitHost | typeof processHost = gitHost;
-    const status = projectGitTools(() => ('projectGit' in host ? host : {})).find(
-      (t) => t.id === 'project.git.status'
-    )!;
+    const status = gitTools(() => ('git' in host ? host : {})).find((t) => t.id === 'git.status')!;
     const command = projectProcessNativeTools(() => ('projectProcess' in host ? host : {})).find(
       (t) => t.id === 'project.process.run'
     )!;
@@ -1064,34 +1133,29 @@ describe('builtin project and session management tools', () => {
       command.run({ command: ['node', '--version'] }, run, undefined, dispatch)
     ).rejects.toThrow('project_process_tools_unavailable');
     host = processHost;
-    await expect(status.run({}, run, undefined, dispatch)).rejects.toThrow(
-      'project_git_tools_unavailable'
-    );
+    await expect(status.run({}, run, undefined, dispatch)).rejects.toThrow('git_tools_unavailable');
     expect(gitStatus).toHaveBeenCalledTimes(1);
     expect(processHost.projectProcess.run).not.toHaveBeenCalled();
   });
 
   it('refuses project reads without the host port', async () => {
     await expect(
-      projectContextTools(() => ({}))[0]!.run(
-        { materialId: 'material-1' },
-        sessionRunRecord(),
-        undefined,
-        { callId: 'call-project' }
-      )
+      projectContextTools(() => ({}))[0]!.run({ query: 'session' }, sessionRunRecord(), undefined, {
+        callId: 'call-project'
+      })
     ).rejects.toThrow('project_tools_unavailable');
     await expect(
-      projectGitTools(() => ({}))
-        .find((entry) => entry.id === 'project.git.status')!
+      gitTools(() => ({}))
+        .find((entry) => entry.id === 'git.status')!
         .run({}, sessionRunRecord(), undefined, {
           callId: 'call-git'
         })
-    ).rejects.toThrow('project_git_tools_unavailable');
+    ).rejects.toThrow('git_tools_unavailable');
     await expect(
-      projectGitTools(() => ({}))
-        .find((entry) => entry.id === 'project.git.review')!
+      gitTools(() => ({}))
+        .find((entry) => entry.id === 'git.review')!
         .run({ view: 'index' }, sessionRunRecord(), undefined, { callId: 'call-review' })
-    ).rejects.toThrow('project_git_workbench_unavailable');
+    ).rejects.toThrow('git_workbench_unavailable');
   });
 });
 
@@ -1476,18 +1540,18 @@ describe('builtin project workspace tools', () => {
   it('keeps project-workspace operations and declares every mutation side effect', () => {
     const tools = [...projectFileNativeTools(() => null), ...projectProcessNativeTools(() => null)];
     expect(tools.map((entry) => entry.id)).toEqual([
-      'project.files.list',
-      'project.files.read',
-      'project.files.glob',
-      'project.files.search',
-      'project.files.write',
-      'project.files.edit',
-      'project.files.remove',
-      'project.files.observe',
-      'project.files.mkdir',
-      'project.files.move',
-      'project.files.copy',
-      'project.files.remove_node',
+      'workspace.files.list',
+      'workspace.files.read',
+      'workspace.files.glob',
+      'workspace.files.search',
+      'workspace.files.write',
+      'workspace.files.edit',
+      'workspace.files.remove',
+      'workspace.files.observe',
+      'workspace.files.mkdir',
+      'workspace.files.move',
+      'workspace.files.copy',
+      'workspace.files.remove_node',
       'project.process.review',
       'project.process.run'
     ]);

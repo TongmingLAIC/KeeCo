@@ -1,3 +1,4 @@
+import { currentCapabilityId } from '@keeco/contracts';
 import {
   readNativeFinalization,
   runDeadlineExceeded,
@@ -2303,7 +2304,7 @@ function atomicResourceIntent(intent: CorrelationRow['intent'] | undefined): boo
   )
     return false;
   return (
-    intent.executionPin?.capability === 'project.files.write' ||
+    currentCapabilityId(intent.executionPin?.capability ?? '') === 'workspace.files.write' ||
     intent.executionPin?.capability === 'memory.write'
   );
 }

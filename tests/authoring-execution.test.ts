@@ -158,8 +158,8 @@ describe('shared authoring tool execution', () => {
     expect(authoringEvidenceMissing(policy, value.toolEvidence)).toContain('browser.act');
     expect(
       authoringEvidenceMissing(
-        { tools: ['project.files.write', 'project.process.run'], maxToolCalls: 4 },
-        [{ tool: 'project.files.write', ok: true }]
+        { tools: ['workspace.files.write', 'project.process.run'], maxToolCalls: 4 },
+        [{ tool: 'workspace.files.write', ok: true }]
       )
     ).toContain('project.process.run');
   });
@@ -235,14 +235,14 @@ describe('Coding test environment', () => {
     });
     const session = await port.open({
       actor: actor(),
-      policy: { tools: ['project.files.write', 'project.process.run'], maxToolCalls: 4 },
+      policy: { tools: ['workspace.files.write', 'project.process.run'], maxToolCalls: 4 },
       signal: signal()
     });
     await expect(
-      session.invoke('project.files.write', { path: '../secret', text: 'x' }, 'a', signal())
+      session.invoke('workspace.files.write', { path: '../secret', text: 'x' }, 'a', signal())
     ).rejects.toThrow();
     await session.invoke(
-      'project.files.write',
+      'workspace.files.write',
       { path: 'main.js', text: 'console.log(42)' },
       'b',
       signal()
@@ -260,21 +260,21 @@ describe('Coding test environment', () => {
     });
     const session = await port.open({
       actor: actor(),
-      policy: { tools: ['project.files.write', 'project.files.read'], maxToolCalls: 16 },
+      policy: { tools: ['workspace.files.write', 'workspace.files.read'], maxToolCalls: 16 },
       signal: signal()
     });
     const read = async (path: string) =>
-      (await session.invoke('project.files.read', { path }, `read-${path}`, signal())) as {
+      (await session.invoke('workspace.files.read', { path }, `read-${path}`, signal())) as {
         text: string;
       };
     await session.invoke(
-      'project.files.write',
+      'workspace.files.write',
       { path: 'a.js', content: 'console.log(1)' },
       'w1',
       signal()
     );
     await session.invoke(
-      'project.files.write',
+      'workspace.files.write',
       { path: 'b.js', text: 'console.log(2)' },
       'w2',
       signal()
@@ -285,7 +285,7 @@ describe('Coding test environment', () => {
     // readable reason instead of silently resolving to file contents.
     await expect(
       session.invoke(
-        'project.files.write',
+        'workspace.files.write',
         { path: 'c.js', content: 'from-content', text: 'from-text' },
         'w3',
         signal()
@@ -293,7 +293,7 @@ describe('Coding test environment', () => {
     ).rejects.toThrow('Supply exactly one of content or text.');
     await expect(read('c.js')).rejects.toThrow();
     await expect(
-      session.invoke('project.files.write', { path: 'd.js' }, 'w4', signal())
+      session.invoke('workspace.files.write', { path: 'd.js' }, 'w4', signal())
     ).rejects.toThrow('Supply exactly one of content or text.');
     await session.close();
   });

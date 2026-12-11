@@ -51,7 +51,7 @@ function domainOf(id: string, provider?: string): string {
   if (/^browser\./.test(id)) return '浏览器';
   if (/^computer\./.test(id)) return '计算机';
   if (/office/.test(id)) return '办公文档';
-  if (/^(project\.files|files\.)/.test(id)) return '文件';
+  if (/^(workspace\.files|project\.files|files\.)/.test(id)) return '文件';
   if (/^(project\.process|shell)\./.test(id)) return '命令';
   if (/^project/.test(id)) return '项目';
   if (/^knowledge/.test(id)) return '知识';

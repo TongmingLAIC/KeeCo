@@ -216,7 +216,7 @@ export function nativeProcessRecoveryTests(group: NativeRecoveryGroup) {
               mode === 'child-wait'
                 ? ('agent.executePlan' as const)
                 : mode === 'allow'
-                  ? ('project.files.write' as const)
+                  ? ('workspace.files.write' as const)
                   : ('memory.write' as const);
             const budget = { maxCalls: 8, maxAttemptsPerCall: 1, runDeadlineMs: 120000 };
             const binding = buildExecutionBinding({

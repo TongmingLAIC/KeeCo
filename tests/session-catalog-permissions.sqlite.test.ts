@@ -12,6 +12,7 @@ import {
 } from '@keeco/agent-runtime';
 import {
   CapabilityPermissions,
+  builtinCapabilityProvider,
   createRunToolApprovalPolicy,
   SqliteCapabilityPermissionStorage,
   permissionDigest
@@ -36,9 +37,9 @@ it.each(['on_demand', 'on_risk'] as const)(
         async () => folder
       );
       const ids = [
-        'project.files.list',
-        'project.files.read',
-        'project.files.write',
+        'workspace.files.list',
+        'workspace.files.read',
+        'workspace.files.write',
         'catalog.consult'
       ];
       const catalog = ids.map((id, index) => ({
@@ -47,7 +48,7 @@ it.each(['on_demand', 'on_risk'] as const)(
         title: id,
         domain: 'files',
         registered: true,
-        provider: { kind: 'builtin' as const, id: '@keeco/project-workspace', name: '工作目录' },
+        provider: builtinCapabilityProvider({ name: id })!,
         ...(index < 2 ? { taskReadScope: 'session-folder' as const } : {}),
         ...(index === 2 ? { effects: { network: 'hosts' } } : {}),
         sideEffect: index < 2 ? ('none' as const) : ('idempotent' as const),
@@ -186,7 +187,9 @@ it.each(['on_demand', 'on_risk'] as const)(
       const previousFolder = folder;
       folder = newEntityId();
       expect(await permissions.allows(owner.userId, read, run, { path: 'b.json' })).toBe(false);
-      await expect(permissions.assertCall(run, ids[0]!, {}, callId)).rejects.toThrow();
+      await expect(permissions.assertCall(run, ids[0]!, {}, callId)).rejects.toThrow(
+        'application_call_declaration_required'
+      );
       folder = previousFolder;
       catalog[1]!.schema.description = 'new contract';
       expect(await permissions.allows(owner.userId, read, run, {})).toBe(false);

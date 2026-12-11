@@ -1,11 +1,15 @@
 import { randomBytes } from 'node:crypto';
+import { realpath, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
+import { join } from 'node:path';
 import { configSchema } from '@keeco/config';
 import { automationSignals, sqliteAutomationSignalReader } from '@keeco/execution-plane';
 import { newEntityId } from '@keeco/ids';
 import { expect, it } from 'vitest';
 import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { createPersonalLocalRoot } from './helpers/personal-local.js';
+import { invokeNativePeerTool } from './helpers/native-peer-tool.js';
+import { hostPluginBinding } from './helpers/host-plugin.js';
 
 it('adopts a private Session, protects it and exposes the same installed Agent after pausing', async () => {
   const root = await createPersonalLocalRoot('keeco-resident-test-');
@@ -30,12 +34,14 @@ it('adopts a private Session, protects it and exposes the same installed Agent a
       }),
       {
         admissionRuns: true,
+        localPathSearchHome: root.work,
         hostKey: {
           id: 'isolated-resident-test',
           state: async () => 'available',
           current: async () => ({ keyId: 'isolated-resident-test', key }),
           historical: async () => null,
-          close: async () => {}
+          close: async () => {},
+          chooseProjectDirectory: async () => null
         }
       }
     );
@@ -66,7 +72,7 @@ it('adopts a private Session, protects it and exposes the same installed Agent a
     expect(created.statusCode, created.body).toBe(200);
     expect(replay.json()).toEqual(created.json());
     const view = created.json();
-    expect(view).toMatchObject({ homeSessionId: sessionId, status: 'active', version: '2.1.0' });
+    expect(view).toMatchObject({ homeSessionId: sessionId, status: 'active', version: '2.2.1' });
     expect(view.skills).toHaveLength(5);
     const skills = await host.app.inject({ url: '/api/v1/skill/installed', headers });
     expect(skills.statusCode, skills.body).toBe(200);
@@ -115,6 +121,35 @@ it('adopts a private Session, protects it and exposes the same installed Agent a
     });
     expect(catalog.statusCode).toBe(200);
     expect(JSON.stringify(catalog.json())).toContain(view.agentId);
+    const file = join(await realpath(root.work), '交流分享会.pptx');
+    await writeFile(file, 'fixture');
+    let searchRunId = '';
+    const found = await invokeNativePeerTool(
+      {
+        runtime: host,
+        headers,
+        sessionId,
+        approvalMode: 'always_ask',
+        installationId: (await hostPluginBinding(host, 'sessions')).installationId
+      },
+      'local.paths.search',
+      { name: '交流分享会', kind: 'file' },
+      (id) => {
+        searchRunId = id;
+      }
+    );
+    expect(found).toMatchObject({ matches: [{ path: file, kind: 'file' }], partial: false });
+    expect((await host.runs!.store.getRun(searchRunId))?.binding?.agent).toMatchObject({
+      agentId: view.agentId,
+      installationId: view.installationId
+    });
+    const approvals = await host.app.inject({
+      url: `/api/v1/runs/${searchRunId}/approvals`,
+      headers
+    });
+    expect(approvals.json().approvals).toMatchObject([
+      { capabilityId: 'local.paths.search', status: 'approved' }
+    ]);
     await expect(store.setLifecycle({ tenantId }, sessionId, 'archived', 0, now)).rejects.toThrow(
       'resident_session_protected'
     );
@@ -177,7 +212,7 @@ it('adopts a private Session, protects it and exposes the same installed Agent a
     await database.query('UPDATE agents SET name=? WHERE id=?', ['"Kee"', view.agentId]);
     await database.query("UPDATE sessions SET title='Kee' WHERE id=?", [sessionId]);
     const upgraded = await host.app.inject({ url, headers });
-    expect(upgraded.json()).toMatchObject({ id: view.id, version: '2.1.0', status: 'paused' });
+    expect(upgraded.json()).toMatchObject({ id: view.id, version: view.version, status: 'paused' });
     expect(
       (await database.query('SELECT name FROM agents WHERE id=?', [view.agentId])).rows
     ).toEqual([{ name: '"KeeBot"' }]);

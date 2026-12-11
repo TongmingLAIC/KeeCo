@@ -388,7 +388,7 @@ describe('ctx.approval enforces persisted Run policy across tool adapters', () =
         sourceInputSeq: 1,
         answeringInputSeq: 1
       } as NonNullable<RunRecord['input']['sessionContext']>;
-      const tool = native(h, 'none', 'project.files.read', { path: { type: 'string' } });
+      const tool = native(h, 'none', 'workspace.files.read', { path: { type: 'string' } });
       for (let index = 0; index < 10; index++) {
         const read = await h.execute(
           tool.name,

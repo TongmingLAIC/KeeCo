@@ -2359,31 +2359,6 @@ function SessionPageContent({
                         onOpenArtifact={
                           session.state.connection === 'revoked' ? undefined : openArtifact
                         }
-                        onContinueRead={
-                          !remoteSession &&
-                          user &&
-                          state.role === 'owner' &&
-                          state.connection !== 'revoked' &&
-                          state.session?.lifecycle === 'open' &&
-                          !state.liveRun &&
-                          !session.submitting
-                            ? async (callId) => {
-                                const result = await session.submit({
-                                  text: interfaceCopy(
-                                    '请基于之前读取的网页内容继续回答。可用 agent.result 读取本会话的回执 {{callId}}。',
-                                    { callId }
-                                  ),
-                                  attachments: [],
-                                  kind: 'advance'
-                                });
-                                if (!result.ok)
-                                  throw new Error(
-                                    result.error || interfaceCopy('发送失败，请重试。')
-                                  );
-                                setBottomRequest((request) => request + 1);
-                              }
-                            : undefined
-                        }
                         onBranch={
                           !remoteSession && user && state.connection !== 'revoked'
                             ? (from) => void branch(from)
