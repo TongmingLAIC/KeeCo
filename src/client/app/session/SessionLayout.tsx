@@ -123,6 +123,12 @@ interface SessionLayoutProps {
   historyAvailable?: boolean;
   historyVisited?: boolean;
   /**
+   * Keep the history column available on every application surface of the
+   * unified desktop workspace; compact viewports keep the surface-local
+   * presentation that historyAvailable alone describes.
+   */
+  historyPersistent?: boolean;
+  /**
    * Host-owned refusal for a native hardware-BACK route pop (the workspace
    * host's document-dirty warnings). Returning false refuses the pop, the
    * same protection beforeunload gives the page on the web.
@@ -133,6 +139,7 @@ interface SessionLayoutProps {
 /** Nested session routes reuse the host's history rather than mount a second sidebar. */
 export default function SessionLayout(props: SessionLayoutProps) {
   useInterfaceLanguage();
+  const mobile = useCompactViewport();
   const shared = useSharedSessionLayout();
   const { user } = useAuth();
   if (shared) return <Outlet context={shared} />;
@@ -144,7 +151,9 @@ export default function SessionLayout(props: SessionLayoutProps) {
       <LoadFailureScope
         dismissible
         summary={interfaceCopy('部分内容暂时无法加载')}
-        visible={props.historyAvailable}
+        visible={
+          mobile ? props.historyAvailable : props.historyAvailable || props.historyPersistent
+        }
       >
         <SessionLayoutHost {...props} />
       </LoadFailureScope>
@@ -157,6 +166,7 @@ function SessionLayoutHost({
   navigation,
   historyAvailable = true,
   historyVisited = historyAvailable,
+  historyPersistent = false, (feat(client): 会话侧栏全窗口常驻——桌面各应用面左侧恒在，rail 切换钮统一开合)
   routeBackRefusal
 }: SessionLayoutProps) {
   const interfaceLanguage = useInterfaceLanguage();
@@ -175,6 +185,11 @@ function SessionLayoutHost({
   }, []);
   const mobile = useMobileForm();
   const tablet = useTabletForm();
+  // The unified desktop workspace keeps the history column on every surface;
+  // compact viewports keep it to the surfaces historyAvailable describes.
+  const historyColumnAvailable = mobile
+    ? historyAvailable
+    : historyAvailable || historyPersistent; (feat(client): 会话侧栏全窗口常驻——桌面各应用面左侧恒在，rail 切换钮统一开合)
   const { user, status } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const desktopWindow = useDesktopWindow();
@@ -189,7 +204,7 @@ function SessionLayoutHost({
   const [activeSession, reportActiveSession] = useState<ActiveSessionActivity | null>(null);
   const [historyOpen, setHistoryOpen] = useState(() => !mobile);
   const historyPanelId = useId();
-  const historyVisible = (mobile || historyAvailable) && historyOpen;
+  const historyVisible = (mobile || historyColumnAvailable) && historyOpen;
   const [sidebarPending, setSidebarPending] = useState(false);
   const historyPanel = useRef<HTMLElement>(null);
   const historyDrag = useRef<{ x: number; width: number } | null>(null);
@@ -324,7 +339,7 @@ function SessionLayoutHost({
     [mobile, closeHistory, navigate, navigation, draftOwner, status, requestLogin]
   );
   useEffect(() => {
-    if (desktopWindow?.foreground === false || !historyAvailable) return;
+    if (desktopWindow?.foreground === false || !historyColumnAvailable) return;
     const shortcut = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented ||
@@ -342,7 +357,7 @@ function SessionLayoutHost({
     // Let focused editors handle their own keys before the new-conversation shortcut.
     document.addEventListener('keydown', shortcut);
     return () => document.removeEventListener('keydown', shortcut);
-  }, [desktopWindow?.foreground, historyAvailable, navigation, openNewSession]);
+  }, [desktopWindow?.foreground, historyColumnAvailable, navigation, openNewSession]);
   useNativeOverlayBackClaim(mobile && historyVisible, closeHistory);
   useEffect(() => {
     if (!mobile || !historyVisible) return;
@@ -471,12 +486,12 @@ function SessionLayoutHost({
     [identity]
   );
   useEffect(() => {
-    if (status !== 'authenticated' || !historyAvailable) return;
+    if (status !== 'authenticated' || !historyColumnAvailable) return;
     void readHistory();
     return () => {
       historyRequest.current += 1;
     };
-  }, [activeId, status, reload, historyRetry, historyAvailable, readHistory]);
+  }, [activeId, identity, status, reload, historyRetry, historyColumnAvailable, readHistory]); (feat(client): 会话侧栏全窗口常驻——桌面各应用面左侧恒在，rail 切换钮统一开合)
   useEffect(() => {
     const changed = () => setReload((value) => value + 1);
     window.addEventListener('keeco-projects-changed', changed);
@@ -872,14 +887,14 @@ function SessionLayoutHost({
         key={identity}
         enabled={
           status === 'authenticated' &&
-          historyAvailable &&
+          historyColumnAvailable &&
           !user?.unavailableFeatures?.includes('interactionResources')
         }
       >
         <SessionActivityProvider
           key={identity}
           active={activeSession}
-          enabled={status === 'authenticated' && historyAvailable}
+          enabled={status === 'authenticated' && historyColumnAvailable}
         >
           <div
             className={`sess-root${navigation ? ' unified-workspace' : ''}`}
@@ -930,7 +945,7 @@ function SessionLayoutHost({
                 aria-label={interfaceCopy('会话历史')}
                 aria-hidden={!historyVisible}
                 inert={!historyVisible}
-                hidden={!historyAvailable}
+                hidden={!historyColumnAvailable}
                 data-resizing={historyResizing || undefined}
                 style={{
                   width: historyWidth,
