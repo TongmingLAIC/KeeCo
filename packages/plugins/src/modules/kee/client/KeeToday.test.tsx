@@ -3,8 +3,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { OwnerItem } from '@keeco/contracts';
+import { automationSignalSourceLabels, type OwnerItem } from '@keeco/contracts';
+import { scopedMemoryApi } from '@keeco/plugins/memory/client/api/scopedMemory';
+import { KeeActivity } from './KeeActivity';
 import { KeeItems, useOwnerItemChange } from './KeeItems';
+import { KeeMemories, useKeeMemoryEntries } from './KeeMemories';
 import { KeeSettings } from './KeeSettings';
 import { KeeToday } from './KeeToday';
 import type { AttentionTask, KeeActivityPage, KeeBinding } from './workspace';
@@ -50,7 +53,12 @@ it('lists unanswered background reminders and records the owner response in one 
       { ...run, id: 'conversation', source: 'user' }
     ],
     items: [
-      { id: 'due', sessionId: 'home', runId: 'background', text: '报销单明天到期' },
+      {
+        id: 'due',
+        sessionId: 'home',
+        runId: 'background',
+        text: '**报销单明天到期**\n\n请处理：\n\n1. [确认金额](/session/expenses)'
+      },
       { id: 'seen', sessionId: 'home', runId: 'answered', text: '已处理的提醒', rating: 'up' },
       { id: 'reply', sessionId: 'home', runId: 'conversation', text: '对话里的回复' }
     ],
@@ -95,6 +103,13 @@ it('lists unanswered background reminders and records the owner response in one 
           { ...candidate, id: 'later', state: 'open', title: '不急的事' },
           {
             ...candidate,
+            id: 'snoozed',
+            state: 'open',
+            dueAt: run.updatedAt,
+            reviewAt: new Date(Date.now() + 86_400_000).toISOString()
+          },
+          {
+            ...candidate,
             id: 'due',
             state: 'waiting',
             title: '等法务确认',
@@ -108,8 +123,19 @@ it('lists unanswered background reminders and records the owner response in one 
   }
   show(<Today />);
   const reminders = screen.getByRole('region', { name: '提醒' });
-  expect(within(reminders).getAllByRole('listitem')).toHaveLength(1);
-  expect(within(reminders).getByText('报销单明天到期')).toBeTruthy();
+  const [reminderList] = within(reminders).getAllByRole('list');
+  expect(reminderList!.children).toHaveLength(1);
+  expect(within(reminders).getByText('报销单明天到期').tagName).toBe('STRONG');
+  const expand = within(reminders).getByRole('button', { name: '展开全文', expanded: false });
+  const body = document.getElementById(expand.getAttribute('aria-controls')!)!;
+  expect(body.dataset.preview).toBe('true');
+  fireEvent.click(expand);
+  expect(body.dataset.preview).toBeUndefined();
+  expect(within(body).getByRole('link', { name: '确认金额' }).getAttribute('href')).toBe(
+    '/session/expenses'
+  );
+  fireEvent.click(within(reminders).getByRole('button', { name: '收起全文', expanded: true }));
+  expect(body.dataset.preview).toBe('true');
 
   fireEvent.click(within(reminders).getByRole('button', { name: '采纳' }));
   await waitFor(() => expect(refresh).toHaveBeenCalled());
@@ -119,7 +145,14 @@ it('lists unanswered background reminders and records the owner response in one 
   );
 
   const due = screen.getByRole('region', { name: '该看的事' });
-  expect(within(due).getAllByRole('listitem')).toHaveLength(2);
+  expect(within(due).queryByText('该看的事')).toBeNull();
+  expect(within(due).getByRole('link', { name: '查看事项' }).getAttribute('href')).toBe(
+    '/kee?view=items'
+  );
+  const dueRows = within(due).getAllByRole('listitem');
+  expect(dueRows).toHaveLength(2);
+  expect(dueRows[0]!.textContent).toContain('已逾期');
+  expect(dueRows[1]!.textContent).toContain('要不要记下');
   fireEvent.click(within(due).getByRole('button', { name: '忽略' }));
   await waitFor(() =>
     expect(api.command).toHaveBeenCalledWith('/api/v1/owner-items/due/respond', {
@@ -134,6 +167,85 @@ it('lists unanswered background reminders and records the owner response in one 
       state: 'open'
     })
   );
+});
+
+it('renders Markdown in the activity preview and each expanded receipt', async () => {
+  const receipt = { sessionId: 'home', runId: 'daily' };
+  show(
+    <KeeActivity
+      runs={[
+        {
+          id: 'daily',
+          sessionId: 'home',
+          title: '每日简报',
+          status: 'succeeded',
+          source: 'automation',
+          updatedAt: '2026-12-09T01:00:00Z'
+        }
+      ]}
+      items={[
+        { ...receipt, id: 'summary', text: '**本期摘要**\n\n来源为 sessions.waiting@1。' },
+        { ...receipt, id: 'details', text: '[查看账单](/session/bills)' }
+      ]}
+      homeSessionId="home"
+      failed={false}
+      loading={false}
+      loadingMore={false}
+      refresh={vi.fn()}
+    />
+  );
+
+  expect(screen.getByText('本期摘要').tagName).toBe('STRONG');
+  expect(
+    screen.getByText('来源为 ' + automationSignalSourceLabels['sessions.waiting@1'] + '。')
+  ).toBeTruthy();
+  expect(screen.queryByRole('link', { name: '查看账单' })).toBeNull();
+  const toggle = screen.getByRole('button', { name: '查看回执', expanded: false });
+  fireEvent.mouseEnter(toggle);
+  expect((await screen.findByRole('tooltip')).textContent).toBe('查看回执');
+  fireEvent.click(toggle);
+  const receipts = within(document.getElementById(toggle.getAttribute('aria-controls')!)!);
+  expect(receipts.getByText('本期摘要').tagName).toBe('STRONG');
+  expect(
+    receipts.getByText('来源为 ' + automationSignalSourceLabels['sessions.waiting@1'] + '。')
+  ).toBeTruthy();
+  expect(receipts.getByRole('link', { name: '查看账单' }).getAttribute('href')).toBe(
+    '/session/bills'
+  );
+  expect((await screen.findByRole('tooltip')).textContent).toBe('收起');
+  fireEvent.click(screen.getByRole('button', { name: '收起', expanded: true }));
+  expect(screen.queryByRole('link', { name: '查看账单' })).toBeNull();
+});
+
+it('renders a saved memory as Markdown in preview and expanded views', async () => {
+  const text = '**报销流程**\n\n每月办理\n\n[查看清单](/session/expenses)';
+  vi.spyOn(scopedMemoryApi, 'entries').mockResolvedValue([
+    {
+      id: '01920612-1000-7000-8000-000000000001',
+      kind: 'workflow',
+      text,
+      revision: 1,
+      sourceSessionId: 'expenses',
+      createdAt: '2026-12-09T01:00:00Z',
+      updatedAt: '2026-12-09T01:00:00Z'
+    }
+  ]);
+  function Memories() {
+    return <KeeMemories entries={useKeeMemoryEntries(['owner'], true)} />;
+  }
+  show(<Memories />);
+  expect((await screen.findByText('报销流程')).tagName).toBe('STRONG');
+  const expand = screen.getByRole('button', { name: '展开全文', expanded: false });
+  fireEvent.mouseEnter(expand);
+  expect((await screen.findByRole('tooltip')).textContent).toBe('展开全文');
+  fireEvent.click(expand);
+  const collapse = screen.getByRole('button', { name: '收起全文', expanded: true });
+  expect((await screen.findByRole('tooltip')).textContent).toBe('收起全文');
+  expect(screen.getByRole('link', { name: '查看清单' }).getAttribute('href')).toBe(
+    '/session/expenses'
+  );
+  fireEvent.click(collapse);
+  expect(screen.getByRole('button', { name: '展开全文', expanded: false })).toBeTruthy();
 });
 
 it('adds an item and shows what the ledger returns', async () => {

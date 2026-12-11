@@ -1,7 +1,39 @@
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
-import { Button, ListItemButton } from '@keeco/components/basic';
+import { Button, IconButton, Tooltip, type IconButtonProps } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+
+export function KeeActionButton({ label, ...props }: IconButtonProps) {
+  return (
+    <Tooltip title={label} trigger={['hover', 'focus']}>
+      <IconButton {...props} label={label} size="small" title={undefined} />
+    </Tooltip>
+  );
+}
+
+export function KeeFullTextButton({
+  bodyId,
+  expanded,
+  label = copy(expanded ? '收起全文' : '展开全文'),
+  onToggle
+}: {
+  bodyId: string;
+  expanded: boolean;
+  label?: string;
+  onToggle: () => void;
+}) {
+  const Icon = expanded ? ChevronUp : ChevronDown;
+  return (
+    <KeeActionButton
+      label={label}
+      icon={<Icon size={16} aria-hidden />}
+      aria-controls={bodyId}
+      aria-expanded={expanded}
+      onClick={onToggle}
+    />
+  );
+}
 
 export function KeeCard({
   title,
@@ -38,13 +70,13 @@ export function KeeLoadFailure({ title, retry }: { title: string; retry: () => u
 }
 
 export function KeeDisclosure({
-  title,
   expandLabel = copy('展开'),
+  actions,
   children,
   className = ''
 }: {
-  title?: string;
   expandLabel?: string;
+  actions?: ReactNode;
   children: ReactNode;
   className?: string;
 }) {
@@ -52,17 +84,18 @@ export function KeeDisclosure({
   const id = useId();
   return (
     <div className={'kee-disclosure ' + className} data-open={open || undefined}>
-      <ListItemButton
-        variant="row"
-        className="kee-disclosure-toggle"
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        onClick={() => setOpen((value) => !value)}
-      >
-        {title && <span>{title}</span>}
-        <span className="kee-disclosure-action">{open ? copy('收起') : expandLabel}</span>
-      </ListItemButton>
-      {open && <div id={id}>{children}</div>}
+      <div className="kee-disclosure-actions">
+        <KeeFullTextButton
+          bodyId={id}
+          expanded={open}
+          label={open ? copy('收起') : expandLabel}
+          onToggle={() => setOpen((value) => !value)}
+        />
+        {actions}
+      </div>
+      <div id={id} hidden={!open}>
+        {open && children}
+      </div>
     </div>
   );
 }

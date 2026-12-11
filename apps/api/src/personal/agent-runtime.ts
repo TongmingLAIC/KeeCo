@@ -11,6 +11,7 @@ import {
 } from '@keeco/plugins/model-routing';
 import { sessionHumanInputTool } from '@keeco/plugins/interactions';
 import { sessionAttachmentReader } from '@keeco/plugins/sessions';
+import { localPathSearchAccess } from '@keeco/plugins/workspace-files/local-path-search';
 import { coreFilePermissions } from '../core-file-permissions.js';
 import { ownerItemSessionOwnedTools, ownerItemTools } from '../owner-item-tools.js';
 import { DEFAULT_MAX_TOKENS } from '@keeco/contracts/language-protocol';
@@ -160,7 +161,6 @@ import { delimiter, dirname, join } from 'node:path';
 import process from 'node:process';
 import { WebsiteAdmissionError } from '../cordis-native-services.js';
 import type { CordisPluginDocument } from '../cordis-plugin-catalog.js';
-import { resolveSessionPluginComposition } from '../cordis-session-binding.js';
 import { dataSourceDependencies, hasDataSourceDependencies } from '../data-dependencies.js';
 import { dataPluginPermissionScope } from '../data-plugin-permission-scope.js';
 import { createExternalFileApproval } from '../external-agent-approvals.js';
@@ -216,13 +216,7 @@ type Later = {
     prepareCommands?: boolean,
     metadataOnly?: boolean
   ) => Promise<CordisPluginDocument[]>;
-  composeLocalPluginsLazy: (
-    principal: Parameters<typeof resolveSessionPluginComposition>[2],
-    selections: readonly SessionPluginSelection[]
-  ) => Promise<{
-    tools: import('@keeco/agent-runtime').BoundTool[];
-    composition: import('@keeco/agent-runtime').BoundSessionPlugin[];
-  }>;
+  composeLocalPlugins: Parameters<typeof createAuthoringPluginExecution>[0]['compose'];
   localCatalog: (
     actor: import('../session-catalog.js').SessionCatalogActor,
     query: import('@keeco/contracts').SessionCatalogQuery
@@ -334,6 +328,9 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
   const later = d as unknown as Later;
   if (d.runtime.context.personalLocalRuns && meetingSkillService) {
     const runs = d.runtime.context.personalLocalRuns;
+    const canSearchLocalPaths = localFolders
+      ? localPathSearchAccess(localFolders, residentAgentStore?.byHome)
+      : undefined;
     const linkedWorkspace = sqliteProjectFiles(d.database);
     const workspaceOf = async (actor: { tenantId: string; userId: string }, sessionId: string) => {
       const folder = await localFolders?.sessionFolder(actor, sessionId);
@@ -650,6 +647,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
               request.sessionId
             )
     );
+    if (canSearchLocalPaths) applicationDeclarations.bindLocalPathSearch(canSearchLocalPaths);
     applicationDeclarations.bindInstallationPredicates(async (capability, scope) => {
       const domain = applicationDomain(capability);
       if (!domain || !(domain in pluginScopes)) throw new Error('plugin_contribution_unavailable');
@@ -769,6 +767,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         : undefined;
     const localBuiltins = await mountLocalBuiltinTools({
       workspaceOf,
+      canSearchLocalPaths,
       ...(nativeBrowser ? { nativeBrowser } : {}),
       ...(d.projectApplicationGuard ? { projectApplication: d.projectApplicationGuard } : {}),
       ...(d.sessionApplicationGuard ? { sessionApplication: d.sessionApplicationGuard } : {}),
@@ -2356,7 +2355,8 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
                       d.sessionExecution?.selection ? [d.sessionExecution.selection] : []
                     )
                     .filter((s) => 'installationId' in s),
-                compose: later.composeLocalPluginsLazy,
+                compose: (principal, selections) =>
+                  later.composeLocalPlugins(principal, selections),
                 approval: {
                   waiver: (input) =>
                     createSessionToolApprovalPolicy({
@@ -2393,7 +2393,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
                     previous.operations = [...new Set([...previous.operations, ...operations])];
                   else plugins.push({ ...selection, operations, versionPolicy: 'pinned' });
                 }
-                const composed = await later.composeLocalPluginsLazy(
+                const composed = await later.composeLocalPlugins(
                   await localExecutionPrincipal(actor),
                   plugins
                 );
@@ -2717,6 +2717,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       instructions: () => d.localBindingAuthority ?? null,
       workspaceSkills: (authorize) => workspaceSkillProvider(localBuiltins.projectFiles, authorize),
       sessionFileScope: localBuiltins.sessionFileScope,
+      canSearchLocalPaths,
       sourceToolDeferral: async (run) =>
         kleinAnalysisPending(
           run.binding?.tools.map((tool) => tool.capability) ?? [],

@@ -116,7 +116,7 @@ export function localProjectContextSource(options: {
           instructions: [
             '当前会话未关联项目。写代码、解释代码或交付独立源码文件可以直接在会话中完成。',
             (await options.canSearchPaths?.(actor, sessionId).catch(() => false))
-              ? '用户要按名称查找本机文件或文件夹时，使用可用的 local.paths.search 并按结果报告路径；若检索范围有限，请说明范围。'
+              ? '按名称查找本机文件或文件夹时，使用可用的 local.paths.search，按实际检索范围和匹配路径回答。用户还要打开文件时，定位后使用当前可用且获准的桌面操作，确认打开成功后再告诉用户。若无法代为打开，给出已核实的路径和打开方法。'
               : '',
             options.runsCommands
               ? '需要运行命令或脚本时，可发现 shell.run：它在 KeeCo 为本会话保留的工作目录中执行，回执的 scope.path 是该目录。'

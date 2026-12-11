@@ -1421,9 +1421,12 @@ describe('durable question continuation turns', () => {
 
   it('shows progress in the same reply after the answer and before the next run has a step', () => {
     const value = continuationState();
+    value.items['run:original'] = end('original', 'failed');
     value.itemOrder = value.itemOrder.filter((key) => key !== 'current');
     delete value.items.current;
     const resumed = onlyTurn(presentationEntries(value));
+    expect(ids(resumed.process?.entries)).toContain('run:original');
+    expect(resumed.notices).toEqual([]);
     expect(resumed.live).toEqual({ kind: 'running' });
     expect(resumed.running).toBe(true);
     expect(resumed.startedAt).toBe(Date.parse(value.inputs[1]!.createdAt));
@@ -1464,6 +1467,29 @@ describe('durable question continuation turns', () => {
       expect(ordered.indexOf('question:q')).toBeLessThan(ordered.indexOf('current'));
     }
   );
+
+  it('keeps the previous failure in the process when a question continuation delivers its answer', () => {
+    const value = continuationState();
+    value.items['run:original'] = end('original', 'failed');
+    value.items['first'].payload = {
+      ...(value.items['first'].payload as object),
+      status: 'external-unknown'
+    };
+    value.items['reply'] = message('reply', 'continued');
+    value.items['run:continued'] = end('continued', 'failed');
+    value.itemOrder.push('reply', 'run:continued');
+
+    const turn = onlyTurn(presentationEntries(value));
+    expect(ids(turn.process?.entries)).toEqual(['first', 'question:q', 'run:original', 'current']);
+    expect(turn.answer && idOf(turn.answer)).toBe('reply');
+    expect(ids(turn.notices)).toEqual(['run:continued']);
+
+    const failures = new Set(['run:original', 'run:continued']);
+    const interrupted = onlyTurn(presentationEntries(value, undefined, failures));
+    expect(ids(interrupted.incomplete?.steps)).toContain('first');
+    expect(ids(interrupted.incomplete?.steps)).toContain('run:original');
+    expect(interrupted.incomplete?.notice.itemId).toBe('run:continued');
+  });
 
   it('keeps historical questions with the run that asked them, independent of the visibility floor', () => {
     const value = continuationState();

@@ -77,6 +77,7 @@
       "default": "./src/modules/kee/client/index.tsx"
     },
     "./kee/keeco.yaml": "./src/modules/kee/keeco.yaml",
+    "./kee/client/taskRequirement": "./src/modules/kee/client/taskRequirement.ts",
     "./volcengine-ark/client": {
       "types": "./src/modules/model-services/volcengine-ark/client/index.ts",
       "browser": "./src/modules/model-services/volcengine-ark/client/index.ts",

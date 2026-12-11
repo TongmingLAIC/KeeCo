@@ -23,8 +23,7 @@ type MessageRun = Pick<RunRecord, 'id' | 'tenantId' | 'output' | 'status' | 'fai
   agentProfile?: { agentId: string; name: string; revisionId?: string } | null;
   sessionId?: string | null;
   runRole?: RunRecord['runRole'] | null;
-  /** Only graph presence is needed; the online reader does not fetch full bindings. */
-  binding?: { graph?: unknown } | null;
+  binding?: { graph?: unknown; principal?: { source?: string } } | null;
 };
 type LegacyMessageCall = Pick<CallRecord, 'id' | 'kind' | 'status' | 'result' | 'error'> &
   Partial<Pick<CallRecord, 'idempotencyKey'>>;
@@ -170,6 +169,8 @@ export async function hydrateSessionItems(
       ) {
         run = candidate;
         payload = { ...payload, agentProfile: run.agentProfile ?? null };
+        if (item.kind === 'agent_message' && run.binding?.principal?.source === 'automation')
+          payload.automationReply = true;
         if (
           item.kind === 'call' &&
           payload.kind === 'tool' &&
@@ -333,11 +334,11 @@ export async function hydrateSessionItems(
     if (item.kind === 'user_message' && item.itemId.startsWith('input:')) {
       const input = await sources.admission.getInput(scope, item.sessionId, item.itemId.slice(6));
       if (!input) return item;
-      const humanInput =
-        input.actorType === 'human' &&
+      const sameInput =
         input.tenantId === scope.tenantId &&
         input.sessionId === item.sessionId &&
         item.itemId === 'input:' + input.id;
+      const humanInput = sameInput && input.actorType === 'human';
       const senderDevice =
         humanInput && !payload.senderDevice
           ? await sources.senderDevice?.(
@@ -345,7 +346,24 @@ export async function hydrateSessionItems(
               input.authorityCeiling
             )
           : undefined;
-      const content = input.content as { text?: string } | string | null;
+      const content = input.content as { text?: string; scheduledTask?: unknown } | string | null;
+      const text = typeof content === 'string' ? content : (content?.text ?? '');
+      const ceiling = input.authorityCeiling as { onBehalfOf?: { source?: string } } | null;
+      let scheduledTask: object | undefined;
+      if (
+        sameInput &&
+        !payload.origin &&
+        input.actorType === 'service' &&
+        input.actorId === 'execution-entry' &&
+        ceiling?.onBehalfOf?.source === 'automation'
+      ) {
+        const card = typeof content === 'object' && content?.scheduledTask;
+        if (card && typeof card === 'object') scheduledTask = card;
+        else {
+          const name = /^定时任务「([^\r\n]+?)」已触发(?:[。\r\n]|$)/u.exec(text)?.[1];
+          if (name) scheduledTask = { name };
+        }
+      }
       const claim = input.claim as { claimedByRun?: unknown; requestRef?: unknown } | null;
       return {
         ...item,
@@ -365,7 +383,8 @@ export async function hydrateSessionItems(
           ...(input.actorType === 'service' && input.actorId === 'task-handoff'
             ? { origin: 'task-handoff' }
             : {}),
-          text: typeof content === 'string' ? content : (content?.text ?? ''),
+          ...(scheduledTask ? { origin: 'scheduled-task', scheduledTask } : {}),
+          text,
           attachmentVersionIds: input.attachmentVersionIds,
           status: input.status
         }

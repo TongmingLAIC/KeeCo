@@ -33,6 +33,7 @@ import {
 } from '@keeco/contracts';
 import { resourceVersionLabel } from '../../shared/domain/artifactPayload';
 import { isOpaqueToolName, mcpCallLabel, mcpOutcome, mcpOutput } from './mcpCallPresentation';
+import { isApplicationAuthorizationFailure } from './executionFailure';
 /** Derive a user-facing call view from durable facts without changing their identities. */
 export type CallStatus =
   | 'running'
@@ -568,6 +569,13 @@ export function presentCall(value: unknown, language = i18n.language) {
     (browserOpenFailed ? record(producerValue.error)?.message : undefined);
   const errorInfo = record(record(nativeOutput?.error)?.info);
   const errorCode = errorInfo?.code;
+  const failureCode = typeof errorCode === 'string' ? errorCode : undefined;
+  const localSearchDenied =
+    identity === 'local.paths.search' &&
+    status === 'failed' &&
+    (isApplicationAuthorizationFailure(error, failureCode) ||
+      error === 'local_path_search_desktop_owner_required' ||
+      failureCode === 'local_path_search_desktop_owner_required');
   const toolUnavailable =
     identity !== 'model.generate' &&
     (errorCode === 'UNKNOWN_TOOL' ||
@@ -853,14 +861,16 @@ export function presentCall(value: unknown, language = i18n.language) {
     hasOutput: output !== null && output !== undefined,
     // Translate known refusals; keep the raw receipt for diagnostics and do
     // not infer a failure from the requested tool name or its arguments.
-    failureCode: typeof errorCode === 'string' ? errorCode : undefined,
+    failureCode,
+    localSearchDenied,
     // The verified producer writes a public reason on line one. The remaining
     // lines may contain partial download links and guidance for the model.
-    publicFailure:
-      requestFailure ??
-      (knowledge && errorInfo?.name === 'ReportedToolFailure' && typeof nativeError === 'string'
-        ? nativeError.split('\n', 1)[0]
-        : undefined),
+    publicFailure: localSearchDenied
+      ? interfaceCopy('KeeCo 未能确认这次查找的权限，我还没查到文件的位置。', {}, language)
+      : (requestFailure ??
+        (knowledge && errorInfo?.name === 'ReportedToolFailure' && typeof nativeError === 'string'
+          ? nativeError.split('\n', 1)[0]
+          : undefined)),
     error: toolUnavailable
       ? interfaceCopy('本次调用未匹配到可执行工具，未执行该操作。', {}, language)
       : (requestFailure ?? error),

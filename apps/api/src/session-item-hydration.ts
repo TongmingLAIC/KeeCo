@@ -75,7 +75,10 @@ export async function hydratePgSessionItems(
       }
     >(
       `SELECT r.id, r.tenant_id AS "tenantId", r.session_id AS "sessionId", r.run_role AS "runRole", r.output, r.status, r.failure,
-       jsonb_build_object('graph', r.binding->'graph' IS NOT NULL AND r.binding->'graph' <> 'null'::jsonb) AS binding,
+       jsonb_build_object(
+         'graph', r.binding->'graph' IS NOT NULL AND r.binding->'graph' <> 'null'::jsonb,
+         'principal', jsonb_build_object('source', r.binding#>>'{principal,source}')
+       ) AS binding,
        CASE WHEN r.binding#>>'{agent,agentId}' IS NOT NULL THEN jsonb_build_object(
          'agentId', r.binding#>>'{agent,agentId}',
          'revisionId', r.binding#>>'{agent,revisionId}',
