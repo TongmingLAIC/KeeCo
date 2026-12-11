@@ -133,6 +133,51 @@ describe('AcpAdmissionAuthority (host-minted, protocol-stream-unforgeable handle
       reason: 'connection-mismatch'
     });
   });
+
+  it('reclaims expired grants on demand before enforcing maxLiveGrants', () => {
+    let clock = 1_000_000;
+    const authority = new AcpAdmissionAuthority({
+      now: () => new Date(clock),
+      maxLiveGrants: 2,
+      defaultTtlMs: 5_000
+    });
+    const first = authority.mint({ subject: SUBJECT });
+    authority.mint({ subject: SUBJECT });
+    clock += 5_000;
+    // Without calling sweep() manually, expired grants must not wedge minting.
+    const fresh = authority.mint({ subject: SUBJECT });
+    expect(authority.claim(first.handle)).toMatchObject({ ok: false, reason: 'unknown-handle' });
+    expect(authority.claim(fresh.handle).ok).toBe(true);
+  });
+
+  it('rejects ttlMs values that overflow Date into an immortal Invalid Date', () => {
+    const authority = new AcpAdmissionAuthority({ now: () => new Date(1_700_000_000_000) });
+    expect(() => authority.mint({ subject: SUBJECT, ttlMs: 1e16 })).toThrow(/expiration/i);
+  });
+
+  it('rejects invalid constructor options instead of silently disabling bounds', () => {
+    expect(() => new AcpAdmissionAuthority({ maxLiveGrants: Number.NaN })).toThrow(/maxLiveGrants/);
+    expect(() => new AcpAdmissionAuthority({ maxLiveGrants: 0 })).toThrow(/maxLiveGrants/);
+    expect(() => new AcpAdmissionAuthority({ defaultTtlMs: 0 })).toThrow(/defaultTtlMs/);
+    expect(() => new AcpAdmissionAuthority({ defaultTtlMs: Number.POSITIVE_INFINITY })).toThrow(
+      /defaultTtlMs/
+    );
+  });
+
+  it('fails closed when the clock returns an invalid Date', () => {
+    let validClock = true;
+    const authority = new AcpAdmissionAuthority({
+      now: () => (validClock ? new Date(1_000_000) : new Date(Number.NaN))
+    });
+    const grant = authority.mint({ subject: SUBJECT, ttlMs: 10_000 });
+    expect(authority.claim(grant.handle).ok).toBe(true);
+    expect(authority.bind(grant.handle, 'conn-1').ok).toBe(true);
+    validClock = false;
+    expect(authority.revalidate(grant.handle, 'conn-1')).toMatchObject({
+      ok: false,
+      reason: 'expired'
+    });
+  });
 });
 
 /** Harness pieces shared with tests/acp-protocol.test.ts (kept local here). */
