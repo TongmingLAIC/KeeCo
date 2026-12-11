@@ -22,7 +22,7 @@ const scope = { tenantId: 'tenant', workspaceId: 'workspace' };
 // SessionService -> production preflight adapter -> AgentRunService resolver.
 // Only ledger submission is recorded here; PG question lifecycle tests cover
 // persistence/reconstruction, while this checks the actual binding handoff.
-async function fixture(omitRunId = false) {
+async function fixture(omitRunId = false, responseMode: 'continue' | 'respond' = 'continue') {
   const core = createMemorySessionCore();
   const store = new InMemorySessionStore(core);
   const admission = new InMemorySessionAdmission(core);
@@ -119,9 +119,9 @@ async function fixture(omitRunId = false) {
       resolved.push(input);
       if (revokedBinding)
         return { ok: false, reason: 'plugin_operation_revoked', message: 'revoked' };
-      if (!input.existing)
+      if (!input.existing && responseMode !== 'respond')
         return { ok: false, reason: 'model_unavailable', message: 'No default fallback' };
-      return { ok: true, binding: input.existing };
+      return { ok: true, binding: input.existing ?? sealed };
     }
   };
   const runs = new AgentRunService({
@@ -170,6 +170,7 @@ async function fixture(omitRunId = false) {
     question: 'Continue?',
     options: ['yes', 'no'],
     ...(omitRunId ? {} : { askedByRun: 'source' }),
+    responseMode,
     blocking: 'run'
   });
   source = { ...source, status: 'succeeded' };
@@ -184,6 +185,7 @@ async function fixture(omitRunId = false) {
   return {
     answer,
     listNativeDiscoveredTools,
+    port,
     realPort,
     runs,
     source: () => source,
@@ -210,6 +212,57 @@ async function fixture(omitRunId = false) {
 }
 
 describe('question continuation preserves the original capability ceiling', () => {
+  it.each(['before the answer', 'while queued'])(
+    'keeps the answer and refuses to repeat work when its source fails with unconfirmed effects %s',
+    async (when) => {
+      const h = await fixture();
+      const submit = vi.spyOn(h.runs, 'submit');
+      vi.spyOn(h.port, 'submitRun').mockImplementation(h.realPort.submitRun);
+      if (when === 'while queued') {
+        h.changeSource({ status: 'running' });
+        h.core.runs.bind('source', { sessionId: 'session', runRole: 'root', parentRunId: null });
+        h.core.runs.observe('source', 'running');
+      } else {
+        h.changeSource({ status: 'failed' });
+        h.unknownEffect();
+      }
+      const answer = await h.answer();
+      if (answer.outcome !== 'answered') throw new Error('question answer was not accepted');
+      if (when === 'while queued') {
+        const id = answer.followUpInputId!;
+        expect(await h.admission.getInput(scope, 'session', id)).toMatchObject({
+          status: 'queued'
+        });
+        h.changeSource({ status: 'failed' });
+        h.core.runs.observe('source', 'failed');
+        h.unknownEffect();
+        expect(await h.sessions.resumeSession(scope, 'session')).toBe(true);
+        expect(await h.admission.getInput(scope, 'session', id)).toMatchObject({
+          status: 'rejected',
+          blockedReason: 'unknown_side_effect'
+        });
+      } else {
+        expect(answer.followUpInputId).toBeNull();
+      }
+      expect(await h.store.getQuestion(scope, 'session', 'question')).toMatchObject({
+        status: 'answered',
+        answer: 'yes'
+      });
+      const { events } = await h.store.listEvents(scope, 'session', { afterSeq: -1 });
+      expect(events.filter((event) => event.type === 'question.follow_up_refused')).toEqual([
+        expect.objectContaining({
+          itemId: 'question:question',
+          payload: expect.objectContaining({
+            askedByRun: 'source',
+            sourceInputSeq: 1,
+            reason: 'unknown_side_effect',
+            message: '回答已保存。请先核对前次操作的结果，再从输入框继续。'
+          })
+        })
+      ]);
+      expect(submit).not.toHaveBeenCalled();
+    }
+  );
   it.each(['finished', 'barrier', 'tenant', 'workspace', 'session', 'child', 'revoked', 'binding'])(
     'refuses explicit recovery when %s invalidates the original execution',
     async (condition) => {
@@ -383,21 +436,17 @@ describe('question continuation preserves the original capability ceiling', () =
     'history restricted',
     'not settled'
   ])('carries native tool names from sealed task questions only (%s)', async (condition) => {
-    const h = await fixture();
+    const h = await fixture(
+      false,
+      condition === 'new conversational prompt' ? 'respond' : 'continue'
+    );
     h.changeSource({ executionKind: 'harness' });
     h.source().input.sessionContext!.continuedToolNames = ['older.read', 'original.read'];
-    expect(await h.answer()).toMatchObject({ outcome: 'answered' });
     if (condition === 'new conversational prompt') {
-      // submitRun consumes the durable question mode from admission.
-      const accepted = await h.admission.getInput(scope, 'session', h.submitted[0]!.inputId);
-      vi.spyOn(h.admission, 'getInput').mockResolvedValue({
-        ...accepted!,
-        authorityCeiling: {
-          ...(accepted!.authorityCeiling as Record<string, unknown>),
-          questionResponseMode: 'respond'
-        }
-      });
+      h.changeSource({ status: 'failed' });
+      h.unknownEffect();
     }
+    expect(await h.answer()).toMatchObject({ outcome: 'answered' });
     if (condition === 'owner changed')
       h.changeSource({
         input: {
@@ -415,7 +464,7 @@ describe('question continuation preserves the original capability ceiling', () =
       outcome: 'created',
       run: { ...h.source(), id: 'continued', createdAt: new Date() }
     });
-    await h.realPort.submitRun(h.submitted[0]!);
+    expect((await h.realPort.submitRun(h.submitted[0]!)).outcome).toBe('created');
     const snapshot = submit.mock.calls[0]?.[1]?.sessionContext;
     expect(snapshot?.continuedToolNames).toEqual(
       condition === 'task' ? ['recent.read', 'older.read', 'original.read'] : undefined

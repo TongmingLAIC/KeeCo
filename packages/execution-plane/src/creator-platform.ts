@@ -14,9 +14,9 @@ import {
 } from '@keeco/creator-runtime';
 import type { EvaluationPort } from '@keeco/evaluation';
 import {
+  CatalogError,
   ModelPublicationRevisionService,
   SqlModelPublicationRevisionStore,
-  resolveAuthorizedModelById,
   resolveDefaultModelIdentifier,
   type ModelAccessPolicy,
   type ModelCatalogStore
@@ -97,7 +97,7 @@ export interface CreatorHostStorage {
   selectedModel(
     tenantId: string,
     runId: string
-  ): Promise<{ modelCatalogId?: string; identifier?: string } | undefined>;
+  ): Promise<{ modelCatalogId?: string | null; identifier?: string } | undefined>;
   hasQuestions(actor: import('@keeco/creator-runtime').CreatorActor): Promise<boolean>;
   pendingApproval(tenantId: string, sessionId: string): Promise<boolean>;
 }
@@ -151,7 +151,7 @@ export function createPersonalCreatorServices(options: {
     selectedModel: async (tenantId, runId) =>
       (
         await pool!.query<{
-          binding: { model?: { modelCatalogId?: string; identifier?: string } };
+          binding: { model?: { modelCatalogId?: string | null; identifier?: string } };
         }>('SELECT binding FROM agent_runs WHERE id=$1 AND tenant_id=$2', [runId, tenantId])
       ).rows[0]?.binding?.model,
     hasQuestions: async (actor) =>
@@ -205,23 +205,40 @@ export function createPersonalCreatorServices(options: {
     )
       throw new CreatorError('creator_not_found', '此会话不可创建或发布资源。');
   };
-  const captureModel = async (actor: CreatorActor, identifier: string) => {
+  const captureModel = async (actor: CreatorActor, catalogId: string) => {
     await authorize(actor);
-    const binding = await resolveAuthorizedModelById(
-      options.models,
-      options.modelPolicy,
-      actor,
-      identifier
-    );
-    const pin = await models.capture(actor, binding.model.id);
+    const pin = await models.capture(actor, catalogId);
     return { id: pin.modelId, catalogId: pin.catalogId, revisionDigest: pin.revisionDigest };
   };
-  const selectedModel = async (actor: CreatorActor) => {
+  const sessionRunModel = async (actor: CreatorActor) => {
     const session = await sessions.getSession(actor, actor.sessionId);
-    const selected = session?.mainRunId
+    return session?.mainRunId
       ? await storage.selectedModel(actor.tenantId, session.mainRunId)
       : undefined;
-
+  };
+  const agentModel = async (actor: CreatorActor, requestedId?: string) => {
+    if (requestedId) return captureModel(actor, requestedId);
+    const origin = modelOriginForActor(actor);
+    // A conversation-only model has no publishable catalog identity.
+    const catalogId = origin
+      ? origin.modelCatalogId
+      : (await sessionRunModel(actor))?.modelCatalogId;
+    if (!catalogId) return undefined;
+    try {
+      return await captureModel(actor, catalogId);
+    } catch (error) {
+      if (
+        error instanceof CatalogError &&
+        ['modelhub_not_found', 'model_not_authorized', 'model_route_unavailable'].includes(
+          error.code
+        )
+      )
+        return undefined;
+      throw error;
+    }
+  };
+  const selectedModel = async (actor: CreatorActor) => {
+    const selected = await sessionRunModel(actor);
     const identifier =
       selected?.modelCatalogId ??
       selected?.identifier ??
@@ -575,9 +592,10 @@ export function createPersonalCreatorServices(options: {
           if (!options.execution) throw new CreatorError('creator_tool_executor_unavailable');
           await options.execution.validate(actor, execution);
         }
+        const model = await agentModel(actor, content.modelId);
         return {
           ...(execution ? { execution } : {}),
-          ...(content.modelId ? { model: await captureModel(actor, content.modelId) } : {}),
+          ...(model ? { model } : {}),
           plugins: [],
           skills: await Promise.all(
             content.existingSkillIds.map(async (id) => {

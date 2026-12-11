@@ -15,8 +15,8 @@ import {
 } from '@keeco/plugins/klein/host/workflow';
 
 it('opens project files to a Klein run only after its static analysis', () => {
-  const tools = ['klein.draft', 'project.files.read'];
-  expect(kleinAnalysisPending(['project.files.read'], [])).toBe(false);
+  const tools = ['klein.draft', 'workspace.files.read'];
+  expect(kleinAnalysisPending(['workspace.files.read'], [])).toBe(false);
   expect(kleinAnalysisPending(tools, [])).toBe(true);
   expect(kleinAnalysisPending(tools, [{ tool: 'klein.inspect', arguments: {} }])).toBe(true);
   expect(
@@ -651,6 +651,51 @@ it.skipIf(!upstream)(
     expect(
       (await extract(example('docmost'), { query: { pathContains: '/spaces', limit: 5 } })).tools
     ).toHaveLength(5);
+  },
+  120_000
+);
+
+it.skipIf(!upstream)(
+  'returns usable source roots when a frontend exceeds the analysis budget',
+  async () => {
+    const { analyzeProject } = await import(kleinModule('compiler/compile-plugin.mjs'));
+    const { compilerPython } = await import(kleinModule('engine/toolchain.mjs'));
+    const python = await compilerPython({ path: process.env.PATH }, undefined);
+    const project = await mkdtemp(join(tmpdir(), 'klein-source-budget-'));
+    const extract = (sourceRoots: string[]) =>
+      analyzeProject({
+        source: project,
+        compiler: join(upstream!, 'compiler'),
+        python,
+        options: { sourceRoots }
+      });
+    try {
+      for (const name of ['records', 'samples', '.private', 'node_modules']) {
+        await mkdir(join(project, 'frontend', name), { recursive: true });
+      }
+      await symlink('records', join(project, 'frontend/alias'), 'dir');
+      await writeFile(
+        join(project, 'frontend/records/api.ts'),
+        "export const me = () => fetch('/me');"
+      );
+      const sample = ' '.repeat(2_000_000);
+      for (let i = 0; i < 15; i++) {
+        await writeFile(join(project, 'frontend/samples', `sample${i}.js`), sample);
+      }
+      const error = await extract(['frontend']).catch((cause: Error) => cause);
+      expect(error).toBeInstanceOf(Error);
+      expect(error.message).toContain('Source budget exceeded');
+      expect(error.message).toContain('frontend/records');
+      expect(error.message).not.toMatch(/frontend\/(?:\.private|node_modules|alias)/);
+      await expect(extract(['frontend/records', 'frontend/samples'])).rejects.toThrow(
+        /Source budget exceeded[^\n]*frontend\/records/
+      );
+      expect(await extract(['frontend/records'])).toMatchObject({
+        tools: [expect.objectContaining({ request: expect.objectContaining({ path: '/me' }) })]
+      });
+    } finally {
+      await rm(project, { recursive: true, force: true });
+    }
   },
   120_000
 );

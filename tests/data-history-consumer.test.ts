@@ -300,7 +300,7 @@ async function world(
     .spyOn(permissions, 'assertApplicationMaintenanceDependency')
     .mockImplementation(async (request, parent, capability, args) => {
       assertSessionMaintenanceEvidenceScope(parent.sourceScope, request, parent.source);
-      expect(capability).toBe('project.files.read');
+      expect(capability).toBe('workspace.files.read');
       expect(args).toEqual({ path: 'original.txt' });
       return {
         capability,
@@ -317,7 +317,7 @@ async function world(
         expect(run.id).toBe(accessId);
         if (parent.origin.kind !== 'historical') throw new Error('historical_origin_required');
         assertSessionEvidenceSourceScope(parent.origin.sourceScope, run, parent.origin.source);
-        expect(capability).toBe('project.files.read');
+        expect(capability).toBe('workspace.files.read');
         expect(args).toEqual({ path: 'original.txt' });
         return {
           capability,

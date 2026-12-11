@@ -351,7 +351,10 @@ export class SessionLedger {
    * the facts its subject relied on, as commit guards for the resource write.
    * Null when the Run's subject is not proven by its own accepted input.
    */
-  async nativeSubjectGuards(run: RunRecord): Promise<CommitGuardStatement[] | null> {
+  async nativeSubjectGuards(
+    run: RunRecord,
+    residentHome = false
+  ): Promise<CommitGuardStatement[] | null> {
     const on = this.engine;
     const principal = run.input.principal;
     const context = run.input.sessionContext;
@@ -363,7 +366,12 @@ export class SessionLedger {
       context?.sessionId !== run.sessionId ||
       !context.answeringInputSeq ||
       run.parentRunId ||
-      run.binding?.agent ||
+      (run.binding?.agent &&
+        !(
+          residentHome &&
+          run.binding.agent.capabilityPolicy === 'session' &&
+          principal.source === 'trusted-local'
+        )) ||
       run.binding?.agentDebug
     )
       return null;

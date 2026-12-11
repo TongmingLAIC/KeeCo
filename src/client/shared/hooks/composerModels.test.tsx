@@ -62,7 +62,7 @@ afterEach(() => {
 });
 
 describe('personal providers in the collaboration model picker', () => {
-  it('renders stored bilingual names in the active language without changing routing identity', async () => {
+  it('keeps model choices stable across renders and updates their names when the language changes', async () => {
     const { directory, wrapper } = setup();
     const model = {
       modelCatalogId: 'tenant-model',
@@ -74,8 +74,14 @@ describe('personal providers in the collaboration model picker', () => {
     directory.mockResolvedValue({ data: [model] });
     const language = setupI18n();
     await language.changeLanguage('zh-CN');
-    const { result } = renderHook(() => useSelfExecutionModels(), { wrapper });
+    const { result, rerender } = renderHook(
+      () => useSelfExecutionModels({ includePersonalProviders: true }),
+      { wrapper }
+    );
     await waitFor(() => expect(result.current.data?.[0]?.displayName).toBe('中文模型'));
+    const choices = result.current.data;
+    rerender();
+    expect(result.current.data).toBe(choices);
     await act(async () => {
       await language.changeLanguage('en-US');
     });

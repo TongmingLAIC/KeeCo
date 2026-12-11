@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BookMarked, Plus, Search } from 'lucide-react';
+import { BookMarked, Pencil, Plus, Search, Undo2 } from 'lucide-react';
 import {
   memoryEntryChangeSchema,
   memoryEntryKindSchema,
@@ -15,7 +15,8 @@ import { scopedMemoryApi } from '@keeco/plugins/memory/client/api/scopedMemory';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { KeeBadge } from './KeeCard';
+import { KeeActionButton, KeeBadge, KeeFullTextButton } from './KeeCard';
+import { KeeMarkdown } from './KeeMarkdown';
 
 export const memoryKindLabels: Record<PersonalMemoryEntry['kind'], string> = {
   fact: '事实',
@@ -117,7 +118,7 @@ function MemoryEntryDialog({
       {revoke ? (
         <div className="kee-memory-fields">
           <p>{copy('撤销后，这条记忆会从列表和召回结果中移除。')}</p>
-          <p className="kee-memory-text">{entry?.text}</p>
+          {entry && <KeeMarkdown>{entry.text}</KeeMarkdown>}
         </div>
       ) : (
         <div className="kee-memory-fields">
@@ -181,9 +182,14 @@ function MemoryCard({
         <KeeBadge>{copy(memoryKindLabels[entry.kind])}</KeeBadge>
         <time dateTime={entry.updatedAt}>{date.format(new Date(entry.updatedAt))}</time>
       </div>
-      <p id={bodyId} className="kee-memory-text" data-preview={(long && !expanded) || undefined}>
+      <KeeMarkdown
+        id={bodyId}
+        className="kee-memory-text"
+        data-preview={(long && !expanded) || undefined}
+        onFocus={long ? () => setExpanded(true) : undefined}
+      >
         {entry.text}
-      </p>
+      </KeeMarkdown>
       <div className="kee-memory-actions">
         {entry.sourceSessionId && (
           <Link to={'/session/' + encodeURIComponent(entry.sourceSessionId)}>
@@ -192,27 +198,23 @@ function MemoryCard({
         )}
         <div>
           {long && (
-            <Button
-              type="text"
-              size="small"
-              aria-controls={bodyId}
-              aria-expanded={expanded}
-              onClick={() => setExpanded(!expanded)}
-            >
-              {copy(expanded ? '收起全文' : '展开全文')}
-            </Button>
+            <KeeFullTextButton
+              bodyId={bodyId}
+              expanded={expanded}
+              onToggle={() => setExpanded(!expanded)}
+            />
           )}
-          <Button size="small" onClick={() => select({ entry, operation: 'correct' })}>
-            {copy('更正')}
-          </Button>
-          <Button
-            size="small"
+          <KeeActionButton
+            label={copy('更正')}
+            icon={<Pencil size={16} aria-hidden />}
+            onClick={() => select({ entry, operation: 'correct' })}
+          />
+          <KeeActionButton
+            label={copy('撤销')}
+            icon={<Undo2 size={16} aria-hidden />}
             danger
-            type="text"
             onClick={() => select({ entry, operation: 'revoke' })}
-          >
-            {copy('撤销')}
-          </Button>
+          />
         </div>
       </div>
     </li>

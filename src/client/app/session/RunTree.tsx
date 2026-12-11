@@ -282,11 +282,10 @@ function ToolCallTree({
   const statusLabel = pending ? interfaceCopy('等待确认') : view.statusLabel;
   const activity = view.activity;
   const errorText = summaryOnly
-    ? view.error == null
-      ? undefined
-      : (view.publicFailure ??
-        toolFailureText(view.error, view.failureCode) ??
-        view.activity?.result)
+    ? (view.publicFailure ??
+      (view.error == null
+        ? undefined
+        : (toolFailureText(view.error, view.failureCode) ?? view.activity?.result)))
     : view.error == null
       ? undefined
       : formatCallValue(view.error);

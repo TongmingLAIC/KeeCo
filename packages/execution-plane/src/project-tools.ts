@@ -2,7 +2,7 @@ import type { ProjectApplicationGuard } from '@keeco/plugins/projects';
 import type { SessionServiceOptions } from '@keeco/plugins/sessions';
 import type { Pool } from 'pg';
 import type { DocumentStore, DocumentConsumerGuard } from '@keeco/document';
-import { DocumentError } from '@keeco/document';
+import { DocumentError, documentTextPage } from '@keeco/document/portable';
 import { pgProjectMaterials, type SqlProjectMaterials } from '@keeco/plugins/sessions';
 
 /** Session-domain project tools: every call rechecks ownership and source state. */
@@ -23,7 +23,6 @@ export interface ProjectToolsAccess {
   }): Promise<Record<string, unknown>>;
 }
 
-const TEXT_PAGE_CHARACTERS = 20_000;
 const BINARY_FORMATS = new Set(['pptx', 'docx', 'xlsx', 'pdf']);
 
 /**
@@ -119,44 +118,26 @@ export function createProjectToolsAccess(
                 : 'current',
           currentVersion
         };
-        if (BINARY_FORMATS.has(material.format))
-          return {
-            ...base,
-            formatClass: 'binary',
-            contentLength: document.content.length,
-            note: '该格式是二进制文档，项目资料读取不提取其正文；请说明可在文档工具中打开的版本信息。'
-          };
-        let text: string;
-        try {
-          text = new TextDecoder('utf-8', { fatal: true }).decode(document.content);
-        } catch {
-          return {
-            ...base,
-            formatClass: 'binary',
-            contentLength: document.content.length,
-            note: '内容不是有效 UTF-8 文本，无法分页读取。'
-          };
-        }
-        // eslint-disable-next-line no-control-regex -- binary sniffing is the point
-        if (/[\u0000-\u0008\u000e-\u001f]/u.test(text))
-          return {
-            ...base,
-            formatClass: 'binary',
-            contentLength: document.content.length,
-            note: '内容包含二进制字节，无法分页读取。'
-          };
-        const offset = Math.max(0, Math.min(input.offset, text.length));
-        return {
-          ...base,
-          formatClass: 'text',
-          offset,
-          text: text.slice(offset, offset + TEXT_PAGE_CHARACTERS),
-          totalCharacters: text.length,
-          nextOffset:
-            offset + TEXT_PAGE_CHARACTERS < text.length ? offset + TEXT_PAGE_CHARACTERS : null
-        };
+        const page = BINARY_FORMATS.has(material.format)
+          ? null
+          : documentTextPage(document.content, input.offset);
+        return page
+          ? { ...base, formatClass: 'text', ...page }
+          : {
+              ...base,
+              formatClass: 'binary',
+              contentLength: document.content.length,
+              documentReference: {
+                documentId: material.documentId,
+                documentVersion: material.pinnedVersion
+              },
+              note: '二进制文档请通过已授权的文档工具读取此固定版本。'
+            };
       };
-      return documentAccess ? documentAccess(input.actor, 'read', validate, read) : read();
+      if (documentAccess) return documentAccess(input.actor, 'read', validate, read);
+      const result = await read();
+      await validate();
+      return result;
     },
     async searchSessions(input) {
       input.signal?.throwIfAborted();

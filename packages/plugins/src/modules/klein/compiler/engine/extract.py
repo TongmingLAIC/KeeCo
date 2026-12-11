@@ -30,6 +30,30 @@ def relative_path(name):
     return candidate
 
 
+def included_directory(path):
+    return not path.name.startswith(".") and path.name not in EXCLUDED and not path.is_symlink()
+
+
+def budget_error():
+    source_roots = list(dict.fromkeys(relative_path(name) for name in options["sourceRoots"]))
+    if len(source_roots) > 1:
+        candidates = [path for path in source_roots if path.is_dir()]
+    else:
+        candidates = [
+            path for path in sorted(source_roots[0].iterdir())
+            if included_directory(path) and path.is_dir()
+        ]
+    paths = [path.relative_to(project).as_posix() for path in candidates if path != project]
+    choices = [name for name in paths if len(name) <= 512 and "\\" not in name][:12]
+    if choices:
+        return (
+            "Source budget exceeded. Retry with a narrower sourceRoots selection, including "
+            "the relevant directory and its needed local dependencies. Candidate directories: "
+            + json.dumps(choices, ensure_ascii=False)
+        )
+    return "Source budget exceeded. No narrower source directory is available for this scan."
+
+
 def add(path):
     global size
     name = path.relative_to(project).as_posix()
@@ -44,9 +68,7 @@ def add(path):
         return
     size += length
     if size > 30_000_000 or len(sources) >= 10000:
-        raise ValueError(
-            "Source budget exceeded; select narrower sourceRoots and their dependencies"
-        )
+        sys.exit(budget_error())
     sources[name] = {
         "path": name,
         "text": path.read_text(encoding="utf8", errors="replace"),
@@ -58,13 +80,7 @@ for name in options["sourceRoots"]:
     if not directory.is_dir():
         raise ValueError("Source directory missing: " + name)
     for root, dirs, files in os.walk(directory, followlinks=False):
-        dirs[:] = sorted(
-            d
-            for d in dirs
-            if not d.startswith(".")
-            and d not in EXCLUDED
-            and not (Path(root) / d).is_symlink()
-        )
+        dirs[:] = sorted(d for d in dirs if included_directory(Path(root) / d))
         for filename in sorted(files):
             path = Path(root) / filename
             if not filename.startswith(".") and (

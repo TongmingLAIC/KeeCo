@@ -11,6 +11,7 @@ import {
 } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import SessionLayout, { type SessionLayoutContext } from './SessionLayout';
+import type { RemoteSessionGroup } from './useRemoteSessionGroups';
 import { ApiError } from '@keeco/shared/api';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import {
@@ -26,11 +27,12 @@ const historyData = vi.hoisted(() => ({
   error: null as Error | null,
   directoryAvailable: false,
   directoryReads: 0,
+  remoteGroups: [] as RemoteSessionGroup[],
   nextCursor: undefined as string | undefined,
   pageCursors: [] as string[]
 }));
 vi.mock('./useRemoteSessionGroups', () => ({
-  useRemoteSessionGroups: () => ({ enabled: true, data: { groups: [] } })
+  useRemoteSessionGroups: () => ({ enabled: true, data: { groups: historyData.remoteGroups } })
 }));
 vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
   listProjects: async () => {
@@ -148,6 +150,7 @@ afterEach(() => {
   historyData.error = null;
   historyData.directoryAvailable = false;
   historyData.directoryReads = 0;
+  historyData.remoteGroups = [];
   historyData.nextCursor = undefined;
   historyData.pageCursors = [];
   vi.useRealTimers();
@@ -466,6 +469,27 @@ it('keeps plain K working in the unified shell while its navigation owns Ctrl+K'
   // Same destination as the visible 新会话 entry in the unified shell.
   await waitFor(() => expect(locationProbe.where).toBe('/'));
   expect(locationProbe.state).toMatchObject({ newConversation: true });
+});
+it('omits the empty remote history toolbar and restores New Session when switching to this device', async () => {
+  appearance.compact = false;
+  historyData.remoteGroups = [
+    { deviceId: 'peer', pairingId: 'pair', state: 'available', label: '工作电脑', sessions: [] }
+  ];
+  render(
+    <MemoryRouter initialEntries={['/session/one?device=peer']}>
+      <SessionLayout navigation={<nav aria-label="工作区导航" />} />
+    </MemoryRouter>
+  );
+  const history = screen.getByRole('navigation', { name: '会话历史' });
+  expect(within(history).getByRole('region', { name: '工作电脑的会话' })).toBeTruthy();
+  expect(history.querySelector('.sess-history-tools')).toBeNull();
+
+  fireEvent.click(within(history).getByRole('button', { name: '工作电脑' }));
+  const devices = await screen.findByRole('dialog', { name: '设备' });
+  fireEvent.click(within(devices).getByRole('button', { name: '本机' }));
+  expect((await within(history).findByRole('link', { name: '新会话' })).getAttribute('href')).toBe(
+    '/'
+  );
 });
 it('groups an unassigned scheduled run with its task icon and independent toggle', async () => {
   appearance.style = 'web';

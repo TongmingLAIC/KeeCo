@@ -135,7 +135,11 @@ it('supplies project context without inlining or reading the folder and keeps sh
     projectId,
     name: '外部交流',
     materials: [],
-    files: { storage: 'local-folder', folderRevision: 0 }
+    files: {
+      storage: 'local-folder',
+      folderRevision: 0,
+      instructions: expect.not.stringContaining('project.files.')
+    }
   });
   expect(JSON.stringify(context)).not.toContain(folder);
   expect(JSON.stringify(context)).not.toContain('首开.pptx');

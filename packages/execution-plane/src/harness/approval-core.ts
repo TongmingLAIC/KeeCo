@@ -238,7 +238,16 @@ export function createRunToolApprovalPolicyCore(
           offer
         );
       } catch {
-        return { kind: 'deny', reason: 'application_call_declaration_required' };
+        input.signal.throwIfAborted();
+        return {
+          kind: 'deny',
+          reason: 'application_call_declaration_required',
+          info: {
+            name: 'CapabilityPolicyError',
+            code: 'APPLICATION_CALL_DECLARATION_REQUIRED',
+            denialBoundary: permissionDigest([offer.executorKey, offer.capability, offer.scope])
+          }
+        };
       }
       mandatory ||= offer.requiresConfirmation === true;
       reviewOffer = offer;

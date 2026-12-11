@@ -20,6 +20,7 @@ import {
 import { interfaceCopy as copy } from '../../../shared/interfaceCopy';
 import { useKnowledgeSessionOptions } from '@keeco/plugins/knowledge-subscription/client';
 import { PluginIdentityIcon } from './PluginIdentityIcon';
+import { isLegacyCreatorSelection } from './authoringIdentity';
 import { executionItemToDisplay } from './display';
 import { SessionPluginComposer } from './SessionPluginComposer';
 
@@ -65,6 +66,7 @@ export function sessionPluginIdentity(item: ExecutionPluginCatalogItemView) {
 }
 
 function pluginUsage(item: ExecutionPluginCatalogItemView): HomeRecentEntry | undefined {
+  if (isLegacyCreatorSelection(item.selection)) return;
   const identity = sessionPluginIdentity(item);
   return identity && { kind: 'plugin', ...identity };
 }
@@ -152,7 +154,8 @@ export function useSessionPlugins(
     });
   };
   const planOptions = useKnowledgeSessionOptions(choices, current, browsing, !!disabledReason, add);
-  const mentions: SessionPluginMention[] = choices.map((item) => {
+  const mentionChoices = choices.filter((item) => !isLegacyCreatorSelection(item.selection));
+  const mentions: SessionPluginMention[] = mentionChoices.map((item) => {
     const value = item.selection!;
     const id = sessionPluginSelectionKey(value);
     const identity = sessionPluginIdentity(item);
