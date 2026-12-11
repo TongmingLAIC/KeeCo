@@ -2665,7 +2665,7 @@ function AuthoringWorkbench({
       } else if (isConflict(error)) {
         failedDraftSaveSequence.current = savingSequence;
         setConflict('draft');
-      } else if (apiProblemCode(error) === 'agent_name_conflict') {
+      } else if (error instanceof ApiError && apiProblemCode(error) === 'agent_name_conflict') {
         failedDraftSaveSequence.current = savingSequence;
         message.error('保存失败：智能体名称已被占用，请换一个名称');
       } else {

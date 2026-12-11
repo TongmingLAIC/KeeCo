@@ -110,8 +110,7 @@ export function OfficeWordColorTool({
   disabled = false,
   onChange
 }: {
-  kind: 'text' | 'shading' | 'underline' | 'paragraph' | 'border';
-  kind: 'text' | 'shading' | 'underline' | 'paragraph' | 'table';
+  kind: 'text' | 'shading' | 'underline' | 'paragraph' | 'border' | 'table';
   value?: string;
   recent?: string[];
   disabled?: boolean;

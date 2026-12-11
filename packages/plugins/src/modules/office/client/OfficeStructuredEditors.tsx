@@ -853,15 +853,6 @@ export function OfficeTextEditor({
       cell.column === selectedBlock?.column &&
       !cell.mergedInto
   );
-  const selectedCell =
-    selectedTable && selectedBlock
-      ? selectedTable.cells?.find(
-          (cell) =>
-            cell.row === selectedBlock.row &&
-            cell.column === selectedBlock.column &&
-            !cell.mergedInto
-        )
-      : undefined;
   const selectedRowStyle = selectedTable?.rowStyles?.find((row) => row.row === selectedBlock?.row);
   const selectedCellStyle:
     | {
@@ -869,19 +860,11 @@ export function OfficeTextEditor({
         verticalAlign?: 'top' | 'middle' | 'bottom';
         cellMarginPt?: number;
         textDirection?: 'lrTb' | 'tbRl' | 'btLr';
-      }
-    | {
-        background?: string;
-        verticalAlign?: 'top' | 'middle' | 'bottom';
         hideMark?: boolean;
-      }
-    | {
-        background?: string;
-        verticalAlign?: 'top' | 'middle' | 'bottom';
         fitText?: boolean;
+        widthPt?: number;
+        noWrap?: boolean;
       }
-    | { background?: string; verticalAlign?: 'top' | 'middle' | 'bottom'; widthPt?: number }
-    | { background?: string; verticalAlign?: 'top' | 'middle' | 'bottom'; noWrap?: boolean }
     | undefined = selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
   const imageBlock = blocks.find((block) => block.blockId === imageTarget?.blockId);
   const selectedImage = imageBlock?.images?.find(
