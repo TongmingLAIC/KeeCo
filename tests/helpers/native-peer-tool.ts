@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import { expect } from 'vitest';
 import type { PersonalLocalRuntime } from '../../apps/api/src/local-entry.js';
+import { applicationPolicyCapability } from '@keeco/execution-plane';
 import { localAdmissionRunPort } from './local-stores.js';
 
 let fixtureSequence = 0;
@@ -24,6 +25,7 @@ export async function invokeNativePeerTool(
     headers: Record<string, string>;
     projectId?: string;
     sessionId?: string;
+    approvalMode?: import('@keeco/contracts').ToolApprovalMode;
     plugins?: import('@keeco/contracts').SessionPluginSelection[];
     installationId?: string;
   },
@@ -168,11 +170,12 @@ export async function invokeNativePeerTool(
         ...(await call('GET', `/api/v1/plugins/installations/${host.installationId}/permissions`))
           .capabilities
       );
-    const allowed = capabilities.filter((c: { id: string }) =>
-      ['tools.load', ...names].includes(c.id)
-    );
-    expect(allowed).toHaveLength(names.length + 1);
-    for (const capability of allowed) expect(capability.registered, capability.id).toBe(true);
+    for (const id of ['tools.load', ...names]) {
+      const listed = (key: string) => capabilities.find((c: { id: string }) => c.id === key);
+      const capability =
+        listed(id) ?? (host.installationId && listed(applicationPolicyCapability(id)));
+      expect(capability?.registered, id).toBe(true);
+    }
     const draft = await call('POST', '/api/v1/session-drafts', {}, 201);
     const accepted = await call(
       'POST',
@@ -188,7 +191,7 @@ export async function invokeNativePeerTool(
         kind: 'advance',
         text: '执行已授权的设备操作',
         attachmentVersionIds: [...attachmentVersionIds],
-        executionOptions: { taskMode: 'execute' }
+        executionOptions: { taskMode: 'execute', approvalMode: host.approvalMode }
       },
       [200, 202]
     );

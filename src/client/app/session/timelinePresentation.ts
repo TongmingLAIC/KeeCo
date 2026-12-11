@@ -247,6 +247,7 @@ function hasRetainedWork(node: ConversationNode, plan: ConversationNode | undefi
   )
     return false;
   const payload = record(item.payload);
+  if (item.kind === 'call' && payload?.status === 'external-unknown') return true;
   if (payload?.lastEventType === 'process.updated') return process.status === 'succeeded';
   if (item.kind === 'agent_message')
     return !!(
@@ -518,9 +519,25 @@ export function presentationEntries(
     );
     const isActive = (node: ConversationNode) =>
       ownsActivity(node) && !settledRuns.has(node.process.runId ?? '');
+    // An answered blocking question can settle its first run before the next
+    // run publishes a step. Keep that same reply active across the hand-off.
+    const resuming = nodes
+      .flatMap((node) => {
+        if (node.item?.kind !== 'question' || !ownsActivity(node)) return [];
+        const pending = pendingAnswers.get(String(record(node.item.payload)?.questionId));
+        return pending &&
+          pending.questionContinuation?.runId === node.process.runId &&
+          !runIds.includes(String(record(pending.claim)?.claimedByRun))
+          ? [pending]
+          : [];
+      })
+      .at(-1);
     // A question continuation shares the visible turn, but its predecessor's
     // result is historical prose, not the current run's final answer.
     const currentRunId = runIds.at(-1);
+    const precedingFailures = new Set<string>();
+    const continuedRuns = new Set(sequences.map((seq) => continuation.get(seq)));
+    if (resuming?.questionContinuation) continuedRuns.add(resuming.questionContinuation.runId);
     const retry =
       currentRunId && ownsRun(currentRunId) && !settledRuns.has(currentRunId)
         ? retriesByRun.get(currentRunId)
@@ -564,15 +581,16 @@ export function presentationEntries(
       const p = node.process;
       if (p.kind === 'run') {
         if (taskReports?.get(node.key) === 'delivered') continue;
-        if (background && p.runId !== runIds.at(-1) && ['failed', 'cancelled'].includes(p.status)) {
-          steps.push(entry);
-          continue;
+        if (['failed', 'cancelled', 'unknown'].includes(p.status)) {
+          if (
+            p.runId &&
+            (continuedRuns.has(p.runId) ||
+              (background && p.runId !== currentRunId && p.status !== 'unknown'))
+          ) {
+            steps.push(entry);
+            precedingFailures.add(node.key);
+          } else if (!background || node === latestControl) turn.notices.push(entry);
         }
-        if (
-          ['failed', 'cancelled', 'unknown'].includes(p.status) &&
-          (!background || node === latestControl)
-        )
-          turn.notices.push(entry);
         continue;
       }
       if (p.visibility === 'trajectory') continue;
@@ -647,19 +665,6 @@ export function presentationEntries(
       : undefined;
     const settled =
       runIds.length > 0 ? runIds.every((id) => settledRuns.has(id)) : operationSettled;
-    // An answered blocking question can settle its first run before the next
-    // run publishes a step. Keep that same reply active across the hand-off.
-    const resuming = nodes
-      .flatMap((node) => {
-        if (node.item?.kind !== 'question' || !ownsActivity(node)) return [];
-        const pending = pendingAnswers.get(String(record(node.item.payload)?.questionId));
-        return pending &&
-          pending.questionContinuation?.runId === node.process.runId &&
-          !runIds.includes(String(record(pending.claim)?.claimedByRun))
-          ? [pending]
-          : [];
-      })
-      .at(-1);
     const liveNodes = nodes.filter(
       (node) =>
         isActive(node) &&
@@ -689,7 +694,9 @@ export function presentationEntries(
       turn.incomplete = {
         notice: failureNotice.item,
         steps: nodes.flatMap((node): TimelineEntry[] => {
-          if (!node.item || retainedFailures.has(node.key)) return [];
+          if (!node.item) return [];
+          if (precedingFailures.has(node.key)) return [{ kind: 'item', item: node.item }];
+          if (retainedFailures.has(node.key)) return [];
           if (
             node !== answer &&
             (node.process.role === 'result' ||

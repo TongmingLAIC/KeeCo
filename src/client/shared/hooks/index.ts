@@ -2140,9 +2140,10 @@ export function useSelfExecutionModels(
         }
       }
     }
-    return [...merged.values()];
+    return [...merged.values()].map(displayAsset);
   }, [
     directory.data,
+    displayAsset,
     enabled,
     personalQueries,
     providers.data,
@@ -2184,7 +2185,7 @@ export function useSelfExecutionModels(
       complete &&
       (!selected || selected.unavailableReason)
     ),
-    data: directory.data || enabled ? data.map(displayAsset) : undefined,
+    data: directory.data || enabled ? data : undefined,
     providers: personalProviders,
     providersError: enabled && providers.isError ? '个人供应商加载失败' : undefined,
     reloadProviders: () => enabled && void providers.refetch(),

@@ -1,5 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
+import {
+  BookmarkPlus,
+  Check,
+  CircleSlash,
+  Clock3,
+  RotateCcw,
+  X,
+  type LucideIcon
+} from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   ownerItemDue,
@@ -20,10 +29,11 @@ import {
   Select
 } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { formatAttentionSourceText } from '@keeco/shared/attentionSourceText';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { KeeBadge, KeeCard, KeeLoadFailure } from './KeeCard';
+import { KeeActionButton, KeeBadge, KeeCard, KeeLoadFailure } from './KeeCard';
 
 const itemsPath = '/api/v1/owner-items';
 const kinds: Record<OwnerItemKind, string> = {
@@ -64,6 +74,15 @@ export function useOwnerItems(scope: unknown[], states: string, enabled: boolean
     refetchInterval: 30_000,
     retry: false
   });
+}
+
+export function useOwnerItemClock() {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return now;
 }
 
 type OwnerItemChange = { item: OwnerItem } & (
@@ -115,27 +134,29 @@ export function OwnerItemActions({
   change: ReturnType<typeof useOwnerItemChange>;
   reminder?: boolean;
 }) {
-  const act = (state: NonNullable<OwnerItemUpdate['state']>, label: string, primary = false) => (
-    <Button
-      size="small"
-      {...(primary ? { type: 'primary' as const } : {})}
+  const [laterOpen, setLaterOpen] = useState(false);
+  const act = (state: NonNullable<OwnerItemUpdate['state']>, label: string, Icon: LucideIcon) => (
+    <KeeActionButton
+      label={copy(label)}
+      icon={<Icon size={16} aria-hidden />}
       disabled={change.isPending}
       onClick={() => change.mutate({ item, state })}
-    >
-      {copy(label)}
-    </Button>
+    />
   );
   return (
-    <div className="kee-reminder-actions" role="group" aria-label={item.title}>
+    <div className="kee-item-actions" role="group" aria-label={item.title}>
       {item.state === 'candidate' ? (
         <>
-          {act('open', '记下', true)}
-          {act('dismissed', '不用记')}
+          {act('open', '记下', BookmarkPlus)}
+          {act('dismissed', '不用记', X)}
         </>
       ) : item.state === 'open' || item.state === 'waiting' ? (
         <>
-          {act('done', '完成')}
+          {act('done', '完成', Check)}
           <Dropdown
+            autoFocus
+            open={laterOpen}
+            onOpenChange={setLaterOpen}
             trigger={['click']}
             disabled={change.isPending}
             menu={{
@@ -153,24 +174,27 @@ export function OwnerItemActions({
                 })
             }}
           >
-            <Button size="small" aria-label={copy('稍后再看')}>
-              {copy('稍后')}
-            </Button>
+            <KeeActionButton
+              label={copy('稍后再看')}
+              icon={<Clock3 size={16} aria-hidden />}
+              aria-haspopup="menu"
+              aria-expanded={laterOpen}
+              disabled={change.isPending}
+            />
           </Dropdown>
           {reminder ? (
-            <Button
-              size="small"
+            <KeeActionButton
+              label={copy('忽略')}
+              icon={<X size={16} aria-hidden />}
               disabled={change.isPending}
               onClick={() => change.mutate({ item, answer: { response: 'ignore' } })}
-            >
-              {copy('忽略')}
-            </Button>
+            />
           ) : (
-            act('dropped', '放弃')
+            act('dropped', '放弃', CircleSlash)
           )}
         </>
       ) : item.state === 'done' || item.state === 'dropped' ? (
-        act('open', '重新打开')
+        act('open', '重新打开', RotateCcw)
       ) : null}
     </div>
   );
@@ -279,7 +303,7 @@ export function KeeItems({ scope }: { scope: unknown[] }) {
   const selected = search.get('item');
   const list = useOwnerItems(scope, filter.states, true);
   const change = useOwnerItemChange(scope);
-  const now = Date.now();
+  const now = useOwnerItemClock();
 
   function patch(name: 'items' | 'item', value: string | null) {
     setSearch(
@@ -327,10 +351,17 @@ export function KeeItems({ scope }: { scope: unknown[] }) {
         ) : (
           <ul className="kee-card-list">
             {list.data.items.map((item) => {
-              const overdue = !!item.dueAt && Date.parse(item.dueAt) < now;
+              const due = ownerItemDue(item, now);
+              const overdue =
+                live.includes(item.state) && !!item.dueAt && Date.parse(item.dueAt) <= now;
               const open = selected === item.id;
               return (
-                <li key={item.id} className="kee-item" data-selected={open || undefined}>
+                <li
+                  key={item.id}
+                  className="kee-item"
+                  data-attention={due ? (overdue ? 'error' : 'warning') : undefined}
+                  data-selected={open || undefined}
+                >
                   <div className="kee-item-main">
                     <ListItemButton
                       variant="row"
@@ -340,7 +371,11 @@ export function KeeItems({ scope }: { scope: unknown[] }) {
                     >
                       {item.title}
                     </ListItemButton>
-                    {item.remindReason && <p className="kee-item-reason">{item.remindReason}</p>}
+                    {item.remindReason && (
+                      <p className="kee-item-reason">
+                        {formatAttentionSourceText(item.remindReason)}
+                      </p>
+                    )}
                     <div className="kee-card-meta">
                       <KeeBadge tone={item.state === 'candidate' ? 'info' : 'neutral'}>
                         {copy(
@@ -357,8 +392,8 @@ export function KeeItems({ scope }: { scope: unknown[] }) {
                       {live.includes(item.state) && item.ignored >= ownerItemQuietAfter && (
                         <KeeBadge tone="neutral">{copy('不再提醒')}</KeeBadge>
                       )}
-                      {ownerItemDue(item, now) && (
-                        <KeeBadge tone="warning">{copy('该看了')}</KeeBadge>
+                      {due && (
+                        <KeeBadge tone={overdue ? 'error' : 'warning'}>{copy('该看了')}</KeeBadge>
                       )}
                       {item.reviewAt && Date.parse(item.reviewAt) > now && (
                         <time dateTime={item.reviewAt}>

@@ -3,7 +3,7 @@ kind: Agent
 metadata:
   namespace: keeco
   name: kee
-  version: 2.1.0
+  version: 2.2.1
   title: KeeBot
 spec:
   path: agents/kee.json

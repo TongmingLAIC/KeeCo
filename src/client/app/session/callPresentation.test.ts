@@ -179,6 +179,28 @@ function presentRecordedKleinCall(payload: Record<string, unknown>, language?: s
   );
 }
 
+it('shows the rehearsal result independently of its successful transport receipt', () => {
+  const rehearse = (value: unknown, status = 'succeeded') =>
+    presentRecordedKleinCall({
+      tool: 'klein.rehearse',
+      status,
+      receipt: { outcome: 'succeeded', output: { isError: false, value } }
+    });
+  const failure = rehearse({ status: 'failed', node: 'private step', error: 'private page text' });
+  expect(failure).toMatchObject({
+    status: 'succeeded',
+    statusLabel: '演练失败',
+    resultTone: 'error',
+    showsCompletionStatus: true
+  });
+  expect(failure.resultSummary).toBeUndefined();
+  const completed = { status: 'rehearsed', steps: [{ id: 'save', status: 'ready_to_write' }] };
+  expect(rehearse(completed).statusLabel).toBe('演练完成');
+  expect(rehearse({ ...completed, missing: ['email'] }).statusLabel).toBe('演练需要补充输入');
+  expect(rehearse({}).statusLabel).toBe('演练结果待核对');
+  expect(rehearse(completed, 'running').statusLabel).toBe('执行中');
+});
+
 const trialObservation = { path: '/contacts', title: 'Contacts', rows: [['private row']] };
 function nativeTrial(value: unknown, status = 'succeeded') {
   return {

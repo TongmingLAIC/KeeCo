@@ -313,6 +313,16 @@ it('projects readiness independently of the sealed binding and policy revocation
       defs.map((d) => d.id)
     )
   ).toContain('project.process.run');
+  const { preparation: _preparation, ...unprepared } = input;
+  expect(await approve(unprepared)).toMatchObject({
+    kind: 'deny',
+    reason: 'application_call_declaration_required',
+    info: {
+      name: 'CapabilityPolicyError',
+      code: 'APPLICATION_CALL_DECLARATION_REQUIRED',
+      denialBoundary: expect.any(String)
+    }
+  });
   // The sealed binding authorizes the tool; readiness alone withholds it.
   expect(await approve(input)).toMatchObject({ kind: 'allow' });
   await expect(

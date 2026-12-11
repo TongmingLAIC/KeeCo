@@ -82,6 +82,8 @@ import {
 
 /** Local dependencies for the same builtin plugins. No managed-data fallback. */
 export async function mountLocalBuiltinTools(input: {
+  canSearchLocalPaths:
+    ((run: import('@keeco/agent-runtime').RunRecord) => Promise<boolean>) | undefined;
   workspaceOf(
     actor: { tenantId: string; userId: string },
     sessionId: string
@@ -760,7 +762,7 @@ export async function mountLocalBuiltinTools(input: {
     interactionStore,
     directory,
     tools: [
-      ...(localFolders ? [localPathSearchTool(localFolders)] : []),
+      ...(localFolders ? [localPathSearchTool(localFolders, input.canSearchLocalPaths)] : []),
       ...guardedWorkspaceTools,
       ...projectContextTools(() => ({ projects })),
       ...codeProcessTools,

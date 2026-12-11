@@ -670,8 +670,7 @@
   flex-shrink: 0;
   color: var(--keeco-color-warning, #b77a35);
 }
-.sess-failure-description,
-.sess-failure-hint {
+.sess-failure-description {
   margin: 7px 0 0 24px;
   font-size: var(--keeco-font-body);
   line-height: 1.75;
@@ -679,8 +678,21 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.sess-failure-hint {
-  margin-top: 2px;
+.sess-failure-details {
+  margin-inline-start: var(--keeco-space-4);
+  color: var(--sess-muted);
+  font-size: var(--keeco-font-process);
+}
+.sess-failure .sess-failure-details > summary {
+  width: fit-content;
+}
+.sess-failure-diagnostic {
+  margin: 0 0 0 var(--keeco-space-2);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.sess-failure-details .sess-failure-copy.keeco-button {
+  margin: var(--keeco-space-1) 0 0;
 }
 .sess-failure-copy.keeco-button {
   margin: 12px 0 0 17px;
@@ -959,6 +971,94 @@
 .sess-notice-item > .sess-task-handoff-text,
 .sess-notice-item > .sess-task-handoff-reason {
   display: block;
+}
+.sess-task-card {
+  box-sizing: border-box;
+  width: min(100%, 520px);
+  margin: var(--keeco-space-2, 8px) 0 var(--keeco-space-2, 8px) auto;
+  border: 1px solid var(--sess-border);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--sess-surface);
+  color: var(--sess-text);
+  font-size: var(--keeco-font-process, 13px);
+  line-height: 1.6;
+  overflow: hidden;
+}
+.sess-task-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3, 12px);
+  padding: var(--keeco-space-3, 12px) var(--keeco-space-4, 16px);
+}
+.sess-task-card-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--keeco-radius-md);
+  background: var(--sess-subtle);
+  color: var(--sess-accent);
+}
+.sess-task-card[data-rejected] .sess-task-card-icon {
+  color: var(--sess-muted);
+}
+.sess-task-card-title {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.sess-task-card-title > strong {
+  font-size: var(--keeco-font-body);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.sess-task-card-eyebrow,
+.sess-task-card-facts dt {
+  color: var(--sess-muted);
+}
+.sess-task-card-level {
+  flex: none;
+  padding: 0 var(--keeco-space-2, 8px);
+  border-radius: var(--keeco-radius-pill);
+  background: var(--sess-subtle);
+  color: var(--sess-accent);
+}
+.sess-task-card-facts {
+  display: grid;
+  gap: var(--keeco-space-1, 4px);
+  margin: 0;
+  padding: 0 var(--keeco-space-4, 16px) var(--keeco-space-3, 12px);
+}
+.sess-task-card-facts > div {
+  display: grid;
+  grid-template-columns: 5em minmax(0, 1fr);
+  gap: var(--keeco-space-2, 8px);
+}
+.sess-task-card-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.sess-task-card-note {
+  border-top: 1px solid var(--sess-border);
+}
+.sess-task-card-note > .keeco-disclosure-summary {
+  padding-inline-start: var(--keeco-space-4, 16px);
+  border-radius: 0;
+}
+.sess-task-card-material {
+  max-height: 320px;
+  margin: 0;
+  padding: 0 var(--keeco-space-4, 16px) var(--keeco-space-3, 12px);
+  overflow: auto;
+  color: var(--sess-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sess-task-card-material > :is(p, ul) {
+  margin-block: 0 var(--keeco-space-2);
 }
 .sess-task-handoff-copy,
 .sess-task-handoff-copy > span {

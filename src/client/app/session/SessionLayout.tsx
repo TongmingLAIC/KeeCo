@@ -785,7 +785,7 @@ function SessionLayoutHost({
     return (
       <div className="sess-history-content">
         {mobile ? deviceSwitcher : null}
-        {devicePicker && (!mobile || !navigation || !historyDevice) && (
+        {devicePicker && (!historyDevice || !navigation) && (
           <div className="sess-history-tools">
             {!historyDevice && (
               <SidebarLink

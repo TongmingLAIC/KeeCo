@@ -1,11 +1,13 @@
 import { useId, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { BellRing } from 'lucide-react';
 import { ownerItemDue, type OwnerItem } from '@keeco/contracts';
-import { Button } from '@keeco/components/basic';
+import { formatAttentionSourceText } from '@keeco/shared/attentionSourceText';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { KeeBadge, KeeCard, KeeLoadFailure } from './KeeCard';
+import { KeeBadge, KeeCard, KeeFullTextButton, KeeLoadFailure } from './KeeCard';
+import { KeeMarkdown } from './KeeMarkdown';
 import { KeeWaitingList } from './KeeFollowUp';
-import { OwnerItemActions, type useOwnerItemChange } from './KeeItems';
+import { OwnerItemActions, useOwnerItemClock, type useOwnerItemChange } from './KeeItems';
 import { ReminderFeedback } from './KeeReminder';
 import {
   keePath,
@@ -17,7 +19,7 @@ import {
   type WaitingSession
 } from './workspace';
 
-function ReminderRow({
+function ReminderCard({
   reminder,
   time,
   refresh
@@ -30,26 +32,110 @@ function ReminderRow({
   const textId = useId();
   const long = reminder.text.length > 160 || reminder.text.split('\n').length > 3;
   return (
-    <li className="kee-reminder">
-      <p id={textId} className="kee-reminder-text" data-preview={(long && !expanded) || undefined}>
+    <li className="kee-card kee-reminder">
+      <KeeMarkdown
+        attentionSources
+        id={textId}
+        className="kee-reminder-text"
+        data-preview={(long && !expanded) || undefined}
+        onFocus={long ? () => setExpanded(true) : undefined}
+      >
         {reminder.text}
-      </p>
+      </KeeMarkdown>
       <div className="kee-reminder-actions">
         <time dateTime={reminder.updatedAt}>{time.format(new Date(reminder.updatedAt))}</time>
         {long && (
-          <Button
-            type="text"
-            size="small"
-            aria-controls={textId}
-            aria-expanded={expanded}
-            onClick={() => setExpanded(!expanded)}
-          >
-            {copy(expanded ? '收起全文' : '展开全文')}
-          </Button>
+          <KeeFullTextButton
+            bodyId={textId}
+            expanded={expanded}
+            onToggle={() => setExpanded(!expanded)}
+          />
         )}
         <ReminderFeedback item={reminder} onSave={refresh} />
       </div>
     </li>
+  );
+}
+
+function DueItems({
+  items,
+  changeItem,
+  time
+}: {
+  items: OwnerItem[];
+  changeItem: ReturnType<typeof useOwnerItemChange>;
+  time: Intl.DateTimeFormat;
+}) {
+  const now = useOwnerItemClock();
+  const due = items
+    .filter((item) => item.state === 'candidate' || ownerItemDue(item, now))
+    .map((item) => {
+      const candidate = item.state === 'candidate';
+      const overdue = !candidate && !!item.dueAt && Date.parse(item.dueAt) <= now;
+      const at = overdue ? item.dueAt : (item.reviewAt ?? item.dueAt);
+      return { item, candidate, overdue, at };
+    })
+    .sort(
+      (a, b) =>
+        Number(a.candidate) - Number(b.candidate) ||
+        Number(b.overdue) - Number(a.overdue) ||
+        (a.at ? Date.parse(a.at) : Infinity) - (b.at ? Date.parse(b.at) : Infinity)
+    );
+  if (!due.length) return null;
+  return (
+    <section aria-label={copy('该看的事')}>
+      <div className="kee-card-header">
+        <Link to={keePath('items')}>{copy('查看事项')}</Link>
+      </div>
+      <ul className="kee-attention-list">
+        {due.slice(0, 5).map(({ item, candidate, overdue, at }) => (
+          <li
+            key={item.id}
+            className="kee-item kee-attention-item"
+            data-tone={candidate ? undefined : overdue ? 'error' : 'warning'}
+          >
+            <div className="kee-item-main">
+              {candidate ? (
+                <KeeBadge tone="info">{copy('要不要记下')}</KeeBadge>
+              ) : (
+                at && (
+                  <div className="kee-attention-time">
+                    <BellRing size={18} aria-hidden />
+                    <time dateTime={at}>
+                      {copy(
+                        overdue
+                          ? '已逾期 · {{time}}'
+                          : item.reviewAt
+                            ? '跟进时间已到 · {{time}}'
+                            : '截止 {{time}}',
+                        {
+                          time: time.format(new Date(at))
+                        }
+                      )}
+                    </time>
+                  </div>
+                )
+              )}
+              <Link
+                className="kee-item-title"
+                to={keePath('items') + '&item=' + encodeURIComponent(item.id)}
+              >
+                {item.title}
+              </Link>
+              {item.remindReason && (
+                <p className="kee-item-reason">{formatAttentionSourceText(item.remindReason)}</p>
+              )}
+              {!candidate && item.dueAt && item.dueAt !== at && (
+                <time className="kee-item-reason" dateTime={item.dueAt}>
+                  {copy('截止 {{time}}', { time: time.format(new Date(item.dueAt)) })}
+                </time>
+              )}
+            </div>
+            <OwnerItemActions item={item} change={changeItem} reminder />
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -75,6 +161,7 @@ export function KeeToday({
   changeItem: ReturnType<typeof useOwnerItemChange>;
 }) {
   const language = useInterfaceLanguage();
+  const reminderHeadingId = useId();
   const date = new Intl.DateTimeFormat(language, {
     month: 'long',
     day: 'numeric',
@@ -87,9 +174,10 @@ export function KeeToday({
     minute: '2-digit'
   });
   const unanswered = activity
-    ? reminders(activity, resident.homeSessionId).filter(({ rating }) => !rating)
+    ? reminders(activity, resident.homeSessionId)
+        .filter(({ rating }) => !rating)
+        .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
     : [];
-  const due = items.filter((item) => item.state === 'candidate' || ownerItemDue(item, Date.now()));
   const goals = activity?.goals ?? [];
   const activityState = activityFailed ? (
     <KeeLoadFailure title={copy('近况暂时无法加载')} retry={refreshActivity} />
@@ -104,6 +192,7 @@ export function KeeToday({
         <h2>{copy('今天')}</h2>
         <p>{date.format(new Date())}</p>
       </header>
+      <DueItems items={items} changeItem={changeItem} time={time} />
       <KeeCard
         title={copy('等你决定')}
         action={<Link to={keePath('follow-up')}>{copy('查看跟进')}</Link>}
@@ -120,15 +209,19 @@ export function KeeToday({
           </p>
         )}
       </KeeCard>
-      <KeeCard
-        title={copy('提醒')}
-        action={<Link to={keePath('activity')}>{copy('查看近况')}</Link>}
+      <section
+        className={activityState || !unanswered.length ? 'kee-card' : undefined}
+        aria-labelledby={reminderHeadingId}
       >
+        <div className="kee-card-header">
+          <h2 id={reminderHeadingId}>{copy('提醒')}</h2>
+          <Link to={keePath('activity')}>{copy('查看近况')}</Link>
+        </div>
         {activityState ??
           (unanswered.length ? (
-            <ul className="kee-card-list">
+            <ul className="kee-card-grid kee-reminder-grid">
               {unanswered.slice(0, 5).map((reminder) => (
-                <ReminderRow
+                <ReminderCard
                   key={reminder.id}
                   reminder={reminder}
                   time={time}
@@ -141,41 +234,7 @@ export function KeeToday({
               {copy(resident.status === 'paused' ? '后台运行已暂停' : '暂无新的提醒')}
             </p>
           ))}
-      </KeeCard>
-      {due.length > 0 && (
-        <KeeCard
-          title={copy('该看的事')}
-          action={<Link to={keePath('items')}>{copy('查看事项')}</Link>}
-        >
-          <ul className="kee-card-list">
-            {due.slice(0, 5).map((item) => (
-              <li key={item.id} className="kee-item">
-                <div className="kee-item-main">
-                  <Link
-                    className="kee-item-title"
-                    to={keePath('items') + '&item=' + encodeURIComponent(item.id)}
-                  >
-                    {item.title}
-                  </Link>
-                  {item.remindReason && <p className="kee-item-reason">{item.remindReason}</p>}
-                  <div className="kee-card-meta">
-                    {item.state === 'candidate' ? (
-                      <KeeBadge tone="info">{copy('要不要记下')}</KeeBadge>
-                    ) : (
-                      item.dueAt && (
-                        <time dateTime={item.dueAt}>
-                          {copy('截止 {{time}}', { time: time.format(new Date(item.dueAt)) })}
-                        </time>
-                      )
-                    )}
-                  </div>
-                </div>
-                <OwnerItemActions item={item} change={changeItem} reminder />
-              </li>
-            ))}
-          </ul>
-        </KeeCard>
-      )}
+      </section>
       <KeeCard
         title={copy('跟进中')}
         action={<Link to={keePath('follow-up')}>{copy('查看跟进')}</Link>}
