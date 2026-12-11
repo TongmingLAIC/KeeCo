@@ -56,6 +56,7 @@ export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
     matches: (path: string) => path === '/projects'
   },
 
+
   {
     key: 'files',
     get label() {
