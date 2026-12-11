@@ -1,5 +1,5 @@
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { keeAttentionPrompt } from '../attention';
+import { keeAttentionPrompt } from '@keeco/plugins/kee/skills/attention';
 import attention from '../skills/attention/SKILL.md?raw';
 
 const instruction = attention.replace(/^---[\s\S]*?\n---\s*/, '');

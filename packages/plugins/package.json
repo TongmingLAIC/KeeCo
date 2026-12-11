@@ -76,8 +76,17 @@
       "browser": "./src/modules/kee/client/index.tsx",
       "default": "./src/modules/kee/client/index.tsx"
     },
+    "./kee/skills/attention": {
+      "types": "./src/modules/kee/skills/attention/index.ts",
+      "browser": "./src/modules/kee/skills/attention/index.ts",
+      "import": "./dist/modules/kee/skills/attention/index.js"
+    },
     "./kee/keeco.yaml": "./src/modules/kee/keeco.yaml",
-    "./kee/client/taskRequirement": "./src/modules/kee/client/taskRequirement.ts",
+    "./kee/client/taskRequirement": {
+      "types": "./src/modules/kee/client/taskRequirement.ts",
+      "browser": "./src/modules/kee/client/taskRequirement.ts",
+      "default": "./src/modules/kee/client/taskRequirement.ts"
+    },
     "./volcengine-ark/client": {
       "types": "./src/modules/model-services/volcengine-ark/client/index.ts",
       "browser": "./src/modules/model-services/volcengine-ark/client/index.ts",
