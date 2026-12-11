@@ -17,6 +17,7 @@ import {
 import type { SystemCapability } from '../packages/execution-plane/src/system-capability-catalog.js';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 import { AGENT_IDS, RELEASE_DIGESTS } from './execution-binding/fixtures.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 async function fixture(
   readCapability = 'workspace.files.read',
@@ -319,7 +320,8 @@ it('uses session approval for Feishu and other bound connectors independently of
     const policy = createRunToolApprovalPolicy(
       { getRun: async () => f.run, revalidateSessionRun: async () => ({ ok: true }) },
       { waiver: async () => null },
-      f.permissions
+      f.permissions,
+      permissionControl
     );
     const review = vi.fn(async () => ({ choice: 'ask' as const, reason: '请确认本次写入。' }));
     const decide = (tool: SystemCapability) =>

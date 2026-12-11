@@ -179,7 +179,8 @@ export async function composeRunOrchestration(d: {
                 createRunToolApprovalPolicy(
                   approvals.runs,
                   waivers,
-                  approvals.permissions()
+                  approvals.permissions(),
+                  runtime.context.get('permissionControl')
                 )(approvals.admit ? await approvals.admit(input) : input)
             }
           }
