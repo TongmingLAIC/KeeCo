@@ -6498,14 +6498,16 @@ function removeWorkbookExtensionCaches(
     const extPatches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
     let droppedExts = 0;
     for (const ext of exts) {
-      const childElements = ext.children.filter((node) => node.kind === 'element');
+      const childElements = ext.children.filter(
+        (node): node is XmlElement => node.kind === 'element'
+      );
       const groupPatches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
       let droppedGroups = 0;
       for (const group of childElements) {
         if (group.localName !== 'slicerCaches' && group.localName !== 'timelineCaches') continue;
         const entryName = group.localName === 'slicerCaches' ? 'slicerCache' : 'timelineCache';
         const entries = group.children.filter(
-          (node) => node.kind === 'element' && node.localName === entryName
+          (node): node is XmlElement => node.kind === 'element' && node.localName === entryName
         );
         const dropped = entries.filter((entry) => {
           const id = attr(entry, 'id', REL);
