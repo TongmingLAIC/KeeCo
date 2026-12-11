@@ -68,6 +68,7 @@ import {
   applySetTableCellFill,
   applySetTableStyle,
   applySetTableCellAnchor,
+  applySetElementHyperlink,
   applySetTransform,
   tableCell,
   nativeText,
@@ -149,6 +150,8 @@ export interface InspectView {
       cxEmu: number;
       cyEmu: number;
       parentId?: string | undefined;
+      /** External hyperlink target, resolved from a:hlinkClick, when set. */
+      hyperlink?: string | undefined;
       transformEditable: boolean;
       rotationDeg?: number | undefined;
       flipH?: boolean | undefined;
@@ -307,6 +310,16 @@ function readRelationships(bytes: Uint8Array): Array<{ id: string; type: string;
     type: attr(item, 'Type') ?? '',
     target: attr(item, 'Target') ?? ''
   }));
+}
+
+/** The element's external hyperlink target, resolved from its a:hlinkClick r:id. */
+function hyperlinkOf(parts: Map<string, Uint8Array>, element: ElementModel): string | undefined {
+  const cNvPr = elementsByNs(nativeElement(parts, element), NS.presentation, 'cNvPr')[0];
+  const link = cNvPr && directChildren(cNvPr, NS.drawing, 'hlinkClick')[0];
+  const rid = link && attr(link, 'id', NS.relationships);
+  if (!rid) return undefined;
+  const rels = parts.get(relsPath(element.partName));
+  return rels ? readRelationships(rels).find((rel) => rel.id === rid)?.target : undefined;
 }
 
 function loadParts(opened: { zip: ParsedZip; host: KernelHost }): Map<string, Uint8Array> {
@@ -528,10 +541,12 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
         const capacity = occupancyParagraphs.length
           ? textOccupancy(element, occupancyParagraphs)
           : undefined;
+        const hyperlink = hyperlinkOf(opened.parts, element);
         return {
           elementId: element.elementId,
           kind: chart ? ('chart' as const) : cells ? ('table' as const) : element.kind,
           name: element.name,
+          ...(hyperlink ? { hyperlink } : {}),
           capability: chart ? ('editableVerified' as const) : element.capability,
           xEmu: element.xEmu,
           yEmu: element.yEmu,
@@ -1552,6 +1567,8 @@ export function applyCommands(
       applySetTableCellAnchor(parts, model, command);
     } else if (command.type === 'setElementStyle') {
       applySetElementStyle(parts, model, command);
+    } else if (command.type === 'setElementHyperlink') {
+      applySetElementHyperlink(parts, model, command);
     } else if (command.type === 'setTextRangeStyle') {
       commandInverses = applySetTextRangeStyle(parts, model, command);
     } else if (command.type === 'setParagraphProps') {

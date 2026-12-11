@@ -38,6 +38,7 @@ import {
   type SetSlideHiddenCommand,
   type SetSlideBackgroundCommand,
   type SetSlideTransitionCommand,
+  type SetElementHyperlinkCommand,
   type SetTableCellCommand,
   type SetTableCellAnchorCommand,
   type SetTableColumnWidthCommand,
@@ -169,6 +170,28 @@ function addRelationship(parts: PartMap, source: string, target: string, type: s
       '" Target="' +
       esc(relativeTarget(source, target)) +
       '"/>'
+  );
+  return id;
+}
+/** Add an External relationship (used for hyperlinks) and return its rId. */
+function addExternalRelationship(parts: PartMap, source: string, url: string): string {
+  ensureRels(parts, source);
+  const ids = new Set(relationships(parts, source).map((item) => attr(item, 'Id')));
+  let number = 1;
+  while (ids.has('rId' + number)) number++;
+  const id = 'rId' + number;
+  appendRoot(
+    parts,
+    relsPath(source),
+    '<Relationship xmlns="' +
+      NS.packageRelationships +
+      '" Id="' +
+      id +
+      '" Type="' +
+      relType +
+      'hyperlink" Target="' +
+      esc(url) +
+      '" TargetMode="External"/>'
   );
   return id;
 }
@@ -681,6 +704,84 @@ export function applySetSlideTransition(
   parts.set(
     target.partName,
     applyBytePatches(data, [{ start: at, end: at, bytes: utf8Encode(markup) }])
+  );
+  return parts;
+}
+/** Attach or clear an external hyperlink on one element. The link lives on the
+ *  element's a:cNvPr as a:hlinkClick pointing at an External relationship. An
+ *  empty url removes both the hlinkClick and its relationship. */
+export function applySetElementHyperlink(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetElementHyperlinkCommand
+): PartMap {
+  const { element } = findElement(model, command.elementId);
+  const node = nativeElement(parts, element);
+  const cNvPr = elementsByNs(node, NS.presentation, 'cNvPr')[0];
+  if (!cNvPr) throw new OfficeError('unsupportedFeature', 'This element has no cNvPr to link.');
+  const bytes = requirePart(parts, element.partName);
+  const existing = directChildren(cNvPr, NS.drawing, 'hlinkClick')[0];
+  if (command.url === '') {
+    if (!existing) return parts;
+    const rid = attr(existing, 'id', NS.relationships);
+    parts.set(
+      element.partName,
+      applyBytePatches(bytes, [
+        { start: existing.start, end: existing.end, bytes: new Uint8Array() }
+      ])
+    );
+    if (rid) {
+      const relsData = parts.get(relsPath(element.partName));
+      const rel = relsData
+        ? elementsByNs(parseXml(relsData), NS.packageRelationships, 'Relationship').find(
+            (item) => attr(item, 'Id') === rid
+          )
+        : undefined;
+      if (rel) removeNodes(parts, relsPath(element.partName), [rel]);
+    }
+    return parts;
+  }
+  const rid = addExternalRelationship(parts, element.partName, command.url);
+  // Re-parse because the relationship append may have rewritten parts above.
+  const fresh = parseXml(requirePart(parts, element.partName));
+  const freshCNvPr = elementsByNs(nativeElement(parts, element), NS.presentation, 'cNvPr')[0]!;
+  const nsPrefix = (ns: string, fallback: string) => {
+    const match = fresh.attrs.find(
+      (item) => item.value === ns && item.rawName.startsWith('xmlns:')
+    );
+    return match ? match.rawName.slice(6) : fallback;
+  };
+  // a:hlinkClick lives in the DrawingML namespace, not the presentation one.
+  const a = nsPrefix(NS.drawing, 'a');
+  const r = nsPrefix(NS.relationships, 'r');
+  const markup = `<${a}:hlinkClick ${r}:id="${rid}"/>`;
+  if (existing) {
+    parts.set(
+      element.partName,
+      applyBytePatches(requirePart(parts, element.partName), [
+        { start: existing.start, end: existing.end, bytes: utf8Encode(markup) }
+      ])
+    );
+    return parts;
+  }
+  const current = requirePart(parts, element.partName);
+  if (freshCNvPr.openEnd === freshCNvPr.end) {
+    // Self-closing <p:cNvPr/>: expand it so the hlinkClick lands inside.
+    const opening = utf8Decode(current.slice(freshCNvPr.start, freshCNvPr.openEnd));
+    const expanded = `${opening.slice(0, -2)}>${markup}</${freshCNvPr.rawName}>`;
+    parts.set(
+      element.partName,
+      applyBytePatches(current, [
+        { start: freshCNvPr.start, end: freshCNvPr.end, bytes: utf8Encode(expanded) }
+      ])
+    );
+    return parts;
+  }
+  parts.set(
+    element.partName,
+    applyBytePatches(current, [
+      { start: freshCNvPr.openEnd, end: freshCNvPr.openEnd, bytes: utf8Encode(markup) }
+    ])
   );
   return parts;
 }

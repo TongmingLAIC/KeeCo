@@ -112,6 +112,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'bandColumn',
     'bandRow'
   ],
+  setElementHyperlink: ['elementId', 'url'],
   setElementStyle: [
     'elementId',
     'fillColor',
@@ -562,6 +563,12 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         (!integer(command.durationMs) || command.durationMs < 0 || command.durationMs > 60000)
       )
         invalid('durationMs must be an integer between 0 and 60000');
+    }
+    if (command.type === 'setElementHyperlink') {
+      // Empty clears the link; otherwise require an http(s) or mailto target.
+      if (command.url !== '' && !/^(https?:\/\/|mailto:)\S+$/i.test(command.url))
+        invalid('url must be an http(s):// or mailto: address, or empty to remove');
+      if (command.url.length > 2048) invalid('url is too long');
     }
     if (
       command.type === 'setSlideSize' &&

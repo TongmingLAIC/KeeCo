@@ -474,3 +474,107 @@ it('applies a transition to the current slide and to the whole deck from the 切
     { type: 'setSlideTransition', slideId: 'slide-2', effect: 'fade' }
   ]);
 });
+
+it('attaches and clears an external hyperlink from the 插入 tab', () => {
+  const apply = vi.fn();
+  const element: OfficeElement = {
+    elementId: 'shape-1',
+    kind: 'text',
+    name: 'Title',
+    capability: 'editableVerified',
+    text: '标题',
+    paragraphs: []
+  } as unknown as OfficeElement;
+  render(
+    <OfficePptAdvancedTools
+      session={
+        {
+          apply,
+          values: {},
+          document: { result: { inspect: { layouts: ['cover'] } } }
+        } as unknown as OfficeSession
+      }
+      slide={{ slideId: 'slide-1', elements: [element], layout: 'cover' }}
+      pageWidth={9144000}
+      pageHeight={5143500}
+      element={element}
+    />
+  );
+  fireEvent.click(screen.getByRole('tab', { name: '插入' }));
+  fireEvent.click(screen.getByRole('button', { name: '链接' }));
+  const field = screen.getByRole('textbox', { name: '链接地址' });
+  fireEvent.change(field, { target: { value: '  https://keeco.example/a?b=1  ' } });
+  fireEvent.click(screen.getByRole('button', { name: '应用' }));
+  expect(apply).toHaveBeenLastCalledWith('hyperlink:shape-1:https://keeco.example/a?b=1', [
+    { type: 'setElementHyperlink', elementId: 'shape-1', url: 'https://keeco.example/a?b=1' }
+  ]);
+});
+
+it('refuses an invalid hyperlink address without dispatching', () => {
+  const apply = vi.fn();
+  const element: OfficeElement = {
+    elementId: 'shape-1',
+    kind: 'text',
+    name: 'Title',
+    capability: 'editableVerified',
+    text: '标题',
+    paragraphs: []
+  } as unknown as OfficeElement;
+  render(
+    <OfficePptAdvancedTools
+      session={
+        {
+          apply,
+          values: {},
+          document: { result: { inspect: { layouts: ['cover'] } } }
+        } as unknown as OfficeSession
+      }
+      slide={{ slideId: 'slide-1', elements: [element], layout: 'cover' }}
+      pageWidth={9144000}
+      pageHeight={5143500}
+      element={element}
+    />
+  );
+  fireEvent.click(screen.getByRole('tab', { name: '插入' }));
+  fireEvent.click(screen.getByRole('button', { name: '链接' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '链接地址' }), {
+    target: { value: 'javascript:alert(1)' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '应用' }));
+  expect(apply).not.toHaveBeenCalled();
+  expect(screen.getByRole('alert').textContent).toContain('请输入完整的');
+});
+
+it('removes an existing hyperlink', () => {
+  const apply = vi.fn();
+  const element: OfficeElement = {
+    elementId: 'shape-1',
+    kind: 'text',
+    name: 'Title',
+    capability: 'editableVerified',
+    text: '标题',
+    hyperlink: 'https://keeco.example/old',
+    paragraphs: []
+  } as unknown as OfficeElement;
+  render(
+    <OfficePptAdvancedTools
+      session={
+        {
+          apply,
+          values: {},
+          document: { result: { inspect: { layouts: ['cover'] } } }
+        } as unknown as OfficeSession
+      }
+      slide={{ slideId: 'slide-1', elements: [element], layout: 'cover' }}
+      pageWidth={9144000}
+      pageHeight={5143500}
+      element={element}
+    />
+  );
+  fireEvent.click(screen.getByRole('tab', { name: '插入' }));
+  fireEvent.click(screen.getByRole('button', { name: '链接' }));
+  fireEvent.click(screen.getByRole('button', { name: '移除链接' }));
+  expect(apply).toHaveBeenLastCalledWith('hyperlink:shape-1:', [
+    { type: 'setElementHyperlink', elementId: 'shape-1', url: '' }
+  ]);
+});
