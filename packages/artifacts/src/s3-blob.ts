@@ -1,4 +1,4 @@
-import { DOMParser } from '@xmldom/xmldom';
+import { DOMParser, type Element } from '@xmldom/xmldom';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import type { ReadableStream } from 'node:stream/web';
@@ -576,6 +576,11 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
   }
 }
 
+function onS3XmlDiagnostic(level: string, message: string): void {
+  if (level === 'warning' && message.includes('deprecated')) return;
+  throw new Error('Malformed S3 XML response');
+}
+
 // These operations can send HTTP 200 and whitespace before S3 knows the outcome.
 async function confirmS3Result(
   response: Response,
@@ -586,11 +591,10 @@ async function confirmS3Result(
   if (!response.ok)
     throw new Error(`S3 ${operation} failed: ${parseS3ErrorCode(text)} (HTTP ${response.status})`);
   const root = new DOMParser({
-    // `errorHandler` is supported by both the workspace's 0.8.x resolution and
-    // the artifacts package's 0.9.x dependency; throwing keeps malformed S3 XML fail-closed.
-    errorHandler: () => {
-      throw new Error('Malformed S3 XML response');
-    }
+    // xmldom 0.9 reports the legacy `errorHandler` option itself as a warning;
+    // every other diagnostic means the response is not trustworthy XML.
+    onError: onS3XmlDiagnostic,
+    errorHandler: onS3XmlDiagnostic
   }).parseFromString(text.trimStart(), 'application/xml').documentElement;
   if (root?.localName === 'Error')
     throw new Error(`S3 ${operation} failed: ${parseS3ErrorCode(text)}`);
