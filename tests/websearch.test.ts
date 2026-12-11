@@ -12,6 +12,7 @@ import {
   createWebSearchPlugin,
   decodedViews,
   parseSearchResults,
+  blockedMetadata,
   nonPublicAddress,
   normalizeHosts,
   type WebSearchActor,
@@ -635,6 +636,38 @@ describe('P21b DNS/connect, redirect and resource boundaries', () => {
       'example.com',
       'host.test'
     ]);
+  });
+  it('blocks Azure WireServer metadata IP and non-global-unicast IPv6 ranges in SSRF guard', async () => {
+    for (const host of ['168.63.129.16', '::ffff:168.63.129.16']) {
+      expect(blockedMetadata(host)).toBe(true);
+      expect(nonPublicAddress(host)).toBe(true);
+    }
+    for (const ip of ['2001:2::1', '2001:10::1', '2001:20::1', '4000::1', 'f000::1', 'fe00::1'])
+      expect(nonPublicAddress(ip)).toBe(true);
+
+    const transport = new SafeWebTransport({
+      resolver: {
+        async resolve() {
+          return ['168.63.129.16'];
+        }
+      }
+    });
+    for (const url of ['http://168.63.129.16/machine', 'http://rebind.example.test/machine']) {
+      await expect(
+        transport.request({
+          url,
+          tenantId: 't1',
+          limit: 1024,
+          purpose: 'fetch',
+          allowTruncation: false,
+          signal: AbortSignal.timeout(5000),
+          policy: async () => ({
+            internetBlacklist: [],
+            internalWhitelist: ['168.63.129.16', 'rebind.example.test']
+          })
+        })
+      ).rejects.toMatchObject({ code: 'policy_denied', reason: 'ssrf_blocked' });
+    }
   });
 });
 
