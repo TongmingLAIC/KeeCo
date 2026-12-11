@@ -12,6 +12,8 @@ export interface OfficeElement {
   crop?: { left: number; top: number; right: number; bottom: number };
   /** Text column count (a:bodyPr@numCol), when the body flows into >1 column. */
   textColumns?: number;
+  /** Text body direction (a:bodyPr@vert), when it is not the default horizontal. */
+  textDirection?: 'vert' | 'vert270' | 'eaVert';
   paragraphs: {
     paragraphId: string;
     text: string;

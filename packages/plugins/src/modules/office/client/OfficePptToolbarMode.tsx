@@ -16,6 +16,7 @@ import {
   PaintRoller,
   Eraser,
   Columns2,
+  ArrowDownAZ,
   WandSparkles,
   ArrowRightLeft
 } from 'lucide-react';
@@ -123,6 +124,7 @@ export function OfficePptCompactTools({
   lineSpacingAction,
   verticalAlignAction,
   columnsAction,
+  directionAction,
   fillAction,
   fillTransparencyAction,
   outlineAction,
@@ -159,6 +161,7 @@ export function OfficePptCompactTools({
   lineSpacingAction?: ReactNode;
   verticalAlignAction?: ReactNode;
   columnsAction?: ReactNode;
+  directionAction?: ReactNode;
   fillAction?: ReactNode;
   fillTransparencyAction?: ReactNode;
   outlineAction?: ReactNode;
@@ -293,6 +296,14 @@ export function OfficePptCompactTools({
           ) : null}
           {columnsAction ?? (
             <OfficePendingCommand label={interfaceCopy('分栏')} icon={Columns2} compact dropdown />
+          )}
+          {directionAction ?? (
+            <OfficePendingCommand
+              label={interfaceCopy('文字方向')}
+              icon={ArrowDownAZ}
+              compact
+              dropdown
+            />
           )}
           <OfficePptDrawingTools
             fillAction={fillAction}

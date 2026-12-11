@@ -71,6 +71,7 @@ import {
   applySetElementHyperlink,
   applySetPictureCrop,
   applySetTextColumns,
+  applySetTextDirection,
   applySetTransform,
   tableCell,
   nativeText,
@@ -158,6 +159,8 @@ export interface InspectView {
       crop?: { left: number; top: number; right: number; bottom: number } | undefined;
       /** Text column count (a:bodyPr@numCol), when the body flows into >1 column. */
       textColumns?: number | undefined;
+      /** Text body direction (a:bodyPr@vert), when it is not the default horz. */
+      textDirection?: 'vert' | 'vert270' | 'eaVert' | undefined;
       transformEditable: boolean;
       rotationDeg?: number | undefined;
       flipH?: boolean | undefined;
@@ -354,6 +357,18 @@ function textColumnsOf(parts: Map<string, Uint8Array>, element: ElementModel): n
   const bodyPr = body && directChildren(body, NS.drawing, 'bodyPr')[0];
   const count = bodyPr ? Number(attr(bodyPr, 'numCol') ?? 1) : 1;
   return Number.isFinite(count) && count > 1 ? count : undefined;
+}
+
+/** A shape's text direction from a:bodyPr@vert, when it is not the default horz. */
+function textDirectionOf(
+  parts: Map<string, Uint8Array>,
+  element: ElementModel
+): 'vert' | 'vert270' | 'eaVert' | undefined {
+  if (element.kind !== 'shape') return undefined;
+  const body = elementsByNs(nativeElement(parts, element), NS.presentation, 'txBody')[0];
+  const bodyPr = body && directChildren(body, NS.drawing, 'bodyPr')[0];
+  const vert = bodyPr && attr(bodyPr, 'vert');
+  return vert === 'vert' || vert === 'vert270' || vert === 'eaVert' ? vert : undefined;
 }
 
 function loadParts(opened: { zip: ParsedZip; host: KernelHost }): Map<string, Uint8Array> {
@@ -578,6 +593,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
         const hyperlink = hyperlinkOf(opened.parts, element);
         const crop = pictureCropOf(opened.parts, element);
         const textColumns = textColumnsOf(opened.parts, element);
+        const textDirection = textDirectionOf(opened.parts, element);
         return {
           elementId: element.elementId,
           kind: chart ? ('chart' as const) : cells ? ('table' as const) : element.kind,
@@ -585,6 +601,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           ...(hyperlink ? { hyperlink } : {}),
           ...(crop ? { crop } : {}),
           ...(textColumns ? { textColumns } : {}),
+          ...(textDirection ? { textDirection } : {}),
           capability: chart ? ('editableVerified' as const) : element.capability,
           xEmu: element.xEmu,
           yEmu: element.yEmu,
@@ -1611,6 +1628,8 @@ export function applyCommands(
       applySetPictureCrop(parts, model, command);
     } else if (command.type === 'setTextColumns') {
       applySetTextColumns(parts, model, command);
+    } else if (command.type === 'setTextDirection') {
+      applySetTextDirection(parts, model, command);
     } else if (command.type === 'setTextRangeStyle') {
       commandInverses = applySetTextRangeStyle(parts, model, command);
     } else if (command.type === 'setParagraphProps') {

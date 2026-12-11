@@ -115,6 +115,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   setElementHyperlink: ['elementId', 'url'],
   setPictureCrop: ['elementId', 'crop'],
   setTextColumns: ['elementId', 'count', 'spacingEmu'],
+  setTextDirection: ['elementId', 'direction'],
   setElementStyle: [
     'elementId',
     'fillColor',
@@ -171,7 +172,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   ],
   applyTheme: ['theme'],
   insertDrawing: ['slideId', 'layers'],
-  insertTextBox: ['slideId', 'clientRef', 'text', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu', 'vert'],
+  insertTextBox: ['slideId', 'clientRef', 'text', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu', 'direction'],
   deleteElement: ['elementId'],
   setElementOrder: ['elementId', 'order'],
   groupElements: ['slideId', 'elementIds', 'name'],
@@ -267,6 +268,7 @@ const optional = new Set([
   'bandColumn',
   'bandRow',
   'spacingEmu',
+  'direction',
   ...styleFields,
   ...paragraphFields
 ]);
@@ -577,6 +579,16 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         invalid('url must be an http(s):// or mailto: address, or empty to remove');
       if (command.url.length > 2048) invalid('url is too long');
     }
+    if (command.type === 'setTextDirection') {
+      if (!['horz', 'vert', 'vert270', 'eaVert'].includes(command.direction))
+        invalid('direction must be horz, vert, vert270 or eaVert');
+    }
+    if (
+      command.type === 'insertTextBox' &&
+      command.direction !== undefined &&
+      !['vert', 'vert270', 'eaVert'].includes(command.direction)
+    )
+      invalid('direction must be vert, vert270 or eaVert');
     if (command.type === 'setTextColumns') {
       if (!integer(command.count) || command.count < 1 || command.count > 16)
         invalid('count must be an integer from 1 to 16');

@@ -15,6 +15,7 @@ import {
   AlignVerticalJustifyCenter,
   AlignVerticalSpaceAround,
   ArrowDown,
+  ArrowDownAZ,
   ArrowDownToLine,
   ArrowUp,
   ArrowRightToLine,
@@ -231,6 +232,7 @@ export function OfficePptParagraphTools({
   lineSpacingAction,
   verticalAlignAction,
   columnsAction,
+  directionAction,
   inline = false
 }: {
   paragraphActions?: ReactNode;
@@ -240,6 +242,8 @@ export function OfficePptParagraphTools({
   verticalAlignAction?: ReactNode;
   /** Text column layout control; absent keeps 分栏 as a roadmap item. */
   columnsAction?: ReactNode;
+  /** Text direction control; absent keeps 文字方向 as a roadmap item. */
+  directionAction?: ReactNode;
   inline?: boolean;
 }) {
   useInterfaceLanguage();
@@ -291,6 +295,14 @@ export function OfficePptParagraphTools({
           <OfficePendingCommand
             label={interfaceCopy('分栏')}
             icon={Columns2}
+            compact
+            reason={interfaceCopy('请先选中可编辑文字对象')}
+          />
+        )}
+        {directionAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('文字方向')}
+            icon={ArrowDownAZ}
             compact
             reason={interfaceCopy('请先选中可编辑文字对象')}
           />

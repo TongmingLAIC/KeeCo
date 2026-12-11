@@ -7,10 +7,14 @@ import { OfficeChartComposer, type OfficeChartDraft } from './OfficeChartCompose
 
 export function OfficePptTextBoxTools({
   disabled,
-  onInsert
+  onInsert,
+  onInsertVertical
 }: {
   disabled: boolean;
   onInsert: (vert?: 'vert') => void;
+  onInsert: () => void;
+  /** Insert a 竖排文本框; absent keeps it as a roadmap item. */
+  onInsertVertical?: () => void;
 }) {
   useInterfaceLanguage();
   const [open, setOpen] = useState(false);
@@ -60,6 +64,21 @@ export function OfficePptTextBoxTools({
               <ArrowDownAZ size={15} aria-hidden />
               {interfaceCopy('竖排文本框')}
             </Button>
+            {onInsertVertical ? (
+              <Button
+                type="text"
+                disabled={disabled}
+                onClick={() => {
+                  onInsertVertical();
+                  setOpen(false);
+                }}
+              >
+                <ArrowDownAZ size={15} aria-hidden />
+                {interfaceCopy('竖排文本框')}
+              </Button>
+            ) : (
+              <OfficePendingCommand label={interfaceCopy('竖排文本框')} icon={ArrowDownAZ} />
+            )}
           </div>
         }
       >

@@ -1565,6 +1565,25 @@ it('reuses horizontal text insertion from the split menu and inserts a table fro
     (within(directions).getByRole('button', { name: '竖排文本框' }) as HTMLButtonElement).disabled
   ).toBe(false);
   fireEvent.click(within(directions).getByRole('button', { name: '横排文本框' }));
+  fireEvent.click(within(directions).getByRole('button', { name: '竖排文本框' }));
+  expect(session.apply).toHaveBeenCalledWith(
+    expect.any(String),
+    expect.arrayContaining([
+      expect.objectContaining({
+        type: 'insertTextBox',
+        slideId: 'slide-1',
+        text: '输入文字',
+        direction: 'eaVert'
+      })
+    ])
+  );
+  vi.mocked(session.apply).mockClear();
+  fireEvent.click(screen.getByRole('button', { name: '文本框更多选项' }));
+  fireEvent.click(
+    within(await screen.findByRole('group', { name: '文本框方向' })).getByRole('button', {
+      name: '横排文本框'
+    })
+  );
   expect(session.apply).toHaveBeenCalledWith(
     expect.any(String),
     expect.arrayContaining([
