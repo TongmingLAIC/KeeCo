@@ -1,12 +1,14 @@
 import { TaskDelegationManagement } from './task-delegation-management.js';
 import {
-  modeRequiresToolApproval,
   parseConnectorCapability,
-  toolPermissionRule,
   taskDraftCoversOperation,
   type TaskDraftProof,
   toolReviewApprovalPrefix
 } from '@keeco/contracts';
+// The one host library that still asks the plugin's rule a question instead of asking the
+// plugin: whether a level asks for an effect, for an offer shown before the call and for
+// the confirmation rechecked at the resource boundary.
+import { modeRequiresToolApproval, toolPermissionRule } from '@keeco/plugins/permission-control';
 import {
   applicationPolicyCapability,
   applicationCallDependencies,

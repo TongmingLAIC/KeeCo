@@ -1,4 +1,3 @@
-import { toolPermissionRule } from '@keeco/contracts';
 import type { RunStore, ToolApprovalPolicy } from '@keeco/agent-runtime';
 import {
   permissionSource,
@@ -72,12 +71,8 @@ export function withCapabilityApprovalPolicy(
         (await permissions.taskCoversOperation(run, offer, input.arguments))
       )
         return 'session-owned';
-      if (confirmation) return confirmation;
-      // Recheck resource authority at dispatch even when the operation needs no confirmation.
-      const effect = 'sideEffect' in definition ? definition.sideEffect : 'external-unknown';
-      return toolPermissionRule({ mode: input.mode, sideEffect: effect }) === 'allow'
-        ? 'resource-authorized'
-        : null;
+      // Whether the operation still needs a person is the permission policy's to say.
+      return confirmation;
     }
   };
 }
