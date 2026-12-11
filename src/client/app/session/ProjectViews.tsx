@@ -49,7 +49,7 @@ import {
 } from '@keeco/plugins/projects/client/projectApi';
 import { ProjectDeleteDialog } from './ProjectDeleteDialog';
 import { useProjectsCatalog } from './ProjectControls';
-import { useToolPanel } from '../workspace/ToolPanel';
+import { useWorkspaceMainTabs } from '../workspace/WorkspaceMainTabs';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { defaultProjectAppearance, type ProjectAppearance } from '@keeco/contracts';
 import { ProjectAppearancePicker, ProjectMark } from './ProjectAppearance';
@@ -871,7 +871,7 @@ export function ProjectAssignment({
 }) {
   useInterfaceLanguage();
   const catalog = useProjectsCatalog();
-  const panel = useToolPanel();
+  const panel = useWorkspaceMainTabs();
   const [action, setAction] = useState<'choose' | 'remove'>();
   if (!catalog.available) return null;
   return (
@@ -881,11 +881,11 @@ export function ProjectAssignment({
           className="sess-text-button"
           to={projectManagementHref(projectId)}
           onClick={(event) => {
-            // The unified workspace opens the dock panel in place instead of
-            // leaving the conversation for the projects window.
+            // The unified workspace opens the project details main tab in place
+            // instead of leaving the conversation for the projects window.
             if (!panel) return;
             event.preventDefault();
-            panel.openProjects(projectId);
+            panel.openProject(projectId);
           }}
         >
           {catalog.projects.find((project) => project.id === projectId)?.name ??

@@ -117,8 +117,8 @@ export function applicationForLocation(
     if (application) return application;
   }
   let id = 'session';
-  // /projects retired into the session surface's dock panel; the route itself
-  // redirects, so no window identity remains for it.
+  // /projects retired into the session surface's project details main tab; the
+  // route itself redirects, so no window identity remains for it.
   if (pathname === '/settings') id = 'settings';
   else if (pathname === '/authorizations') id = 'settings';
   else if (pathname === '/whiteboards') id = 'whiteboard';
@@ -130,7 +130,7 @@ export function applicationForLocation(
   // Legacy purpose and asset-conversion links redirect into the session surface.
   // Give them the same window identity so the redirect leaves no empty window.
   else if (pathname.startsWith('/aaas/launch') || pathname.startsWith('/workspace')) id = 'agents';
-  // /market retired into the session surface's dock panel (2026-12 三栏布局三期);
+  // /market retired into the session surface's market main tab (2026-12 三栏布局三期);
   // its routes redirect, so no window identity remains for them either.
   return desktopApplications.find((item) => item.id === id)!;
 }

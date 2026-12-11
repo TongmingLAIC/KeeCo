@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
-// The dock panel host pulls the whole session surface; these are pure
-// mapping tests, so the panel is stubbed out of the import graph.
-vi.mock('../workspace/ToolPanel', () => ({ useToolPanel: () => undefined }));
+// The session-window host pulls the whole session surface; these are pure
+// mapping tests, so the main-tab host is stubbed out of the import graph.
+vi.mock('../workspace/WorkspaceMainTabs', () => ({ useWorkspaceMainTabs: () => undefined }));
 const { projectManagementRedirect, projectPanelRequest } = await import('./ProjectSessionEntry');
 
 it('preserves project and view references when retiring the overview', () => {

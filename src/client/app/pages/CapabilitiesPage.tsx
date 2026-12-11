@@ -11,7 +11,7 @@ import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/inter
 import { CapabilitiesWorkspace } from '../workspace/CapabilitiesWorkspace';
 import { capabilitySection } from '../workspace/capabilitySections';
 import { marketPanelHref } from '../workspace/marketPanel';
-import { useToolPanel } from '../workspace/ToolPanel';
+import { useWorkspaceMainTabs } from '../workspace/WorkspaceMainTabs';
 import { capabilityHref, capabilityMarketPath } from './capabilities/capabilityNavigation';
 import { PluginAuthorizationList } from './PluginAuthorizationList';
 import { PluginLibraryPage } from './PluginLibraryPage';
@@ -42,12 +42,12 @@ function CapabilityPageContent({ embedded = false }: { embedded?: boolean }) {
   const { user, status } = useAuth();
   const location = useLocation();
   const [params] = useSearchParams();
-  const panel = useToolPanel();
+  const panel = useWorkspaceMainTabs();
   const owner = user?.kind === 'local-owner' ? user.ownerId : user?.accountId;
   const management = location.pathname.startsWith('/settings/capabilities/');
-  // The market surface retired into the session window's dock panel: a legacy
-  // /market link hands its category and query to the panel, and hosts without
-  // the dock keep rendering the page themselves.
+  // The market surface retired into the session window's market main tab: a
+  // legacy /market link hands its category and query to the session window,
+  // and hosts without the main-tab host keep rendering the page themselves.
   if (!embedded && !management && panel)
     return (
       <Navigate

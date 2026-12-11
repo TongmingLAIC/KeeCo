@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { ToolPanel, ToolPanelProvider } from './ToolPanel';
+import { WorkspaceMainTabsProvider } from './WorkspaceMainTabs';
 import { WorkspaceCapabilityMenu } from './WorkspaceCapabilityMenu';
 
 vi.mock('@keeco/shared/auth', () => ({
@@ -24,35 +24,31 @@ function Location() {
 
 function mount(entry = '/') {
   return render(
-    <ToolPanelProvider>
+    <WorkspaceMainTabsProvider>
       <MemoryRouter initialEntries={[entry]}>
         <WorkspaceCapabilityMenu active={false} />
-        <ToolPanel />
         <Location />
       </MemoryRouter>
-    </ToolPanelProvider>
+    </WorkspaceMainTabsProvider>
   );
 }
 
 beforeEach(() => {
-  // The panel persists its open flag; one test's dock must not leak into the next.
   localStorage.clear();
 });
 
-it('opens the market main tab of the dock panel in place', () => {
+it('opens the session window market main tab in place', () => {
   mount('/session/one');
   const entry = screen.getByRole('button', { name: '能力市场' });
   entry.focus();
   expect(screen.queryByRole('menu')).toBeNull();
   expect(entry.hasAttribute('aria-haspopup')).toBe(false);
   fireEvent.click(entry);
-  // The market tab opens beside the conversation; the route stays untouched.
-  expect(screen.getByRole('tab', { name: '能力市场' }).getAttribute('aria-selected')).toBe('true');
-  expect(screen.getByText('插件目录面板')).toBeTruthy();
+  // The open request dispatches into the session window; this rail stays put.
   expect(screen.getByLabelText('地址').textContent).toBe('/session/one');
 });
 
-it('keeps the direct catalog link for hosts without the dock panel', () => {
+it('keeps the direct catalog link for hosts without the main-tab host', () => {
   render(
     <MemoryRouter>
       <WorkspaceCapabilityMenu active />
@@ -66,12 +62,11 @@ it('keeps the direct catalog link for hosts without the dock panel', () => {
 
 it('shows available updates in the capability link tooltip', async () => {
   render(
-    <ToolPanelProvider>
+    <WorkspaceMainTabsProvider>
       <MemoryRouter>
         <WorkspaceCapabilityMenu active updateCount={2} />
-        <ToolPanel />
       </MemoryRouter>
-    </ToolPanelProvider>
+    </WorkspaceMainTabsProvider>
   );
   const entry = screen.getByRole('button', { name: /能力市场/ });
   fireEvent.mouseEnter(entry);

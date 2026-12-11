@@ -6,7 +6,7 @@ import type { ProjectView } from '@keeco/contracts';
 import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
 import { ApiError } from '@keeco/shared/api/errors';
 import { renderWithApplicationUI } from '../test/applicationUI';
-import { ToolPanelProvider } from '../workspace/ToolPanel';
+import { WorkspaceMainTabsProvider } from '../workspace/WorkspaceMainTabs';
 import ProjectsPage from './ProjectsPage';
 
 const render = renderWithApplicationUI(['keeco.memory']);
@@ -258,10 +258,10 @@ it('lands a folder-bound new project in its conversation with the files intent',
 it('hands a legacy deep link to the session window when the dock panel host owns the page', async () => {
   render(
     <MemoryRouter initialEntries={['/projects?project=project-0&tab=memory']}>
-      <ToolPanelProvider>
+      <WorkspaceMainTabsProvider>
         <ProjectsPage />
         <Location />
-      </ToolPanelProvider>
+      </WorkspaceMainTabsProvider>
     </MemoryRouter>
   );
   await waitFor(() =>

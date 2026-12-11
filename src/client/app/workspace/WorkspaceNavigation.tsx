@@ -1,8 +1,9 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState } from 'react';
-import { useLocation, type Location } from 'react-router-dom';
+import { Link, useLocation, useNavigate, type Location } from 'react-router-dom';
 import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { Tooltip } from '@keeco/components/basic';
+import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
 // (Entry definitions live in ./workspaceNavEntries, shared with the phone bar.)
 import { SidebarLink, SidebarRailButton } from '@keeco/components/advanced/SidebarNavigation';
 import { useAuth } from '@keeco/shared/auth';
@@ -16,6 +17,9 @@ import { workspaceHomeEntry, workspaceNavEntries } from './workspaceNavEntries';
 import { usePluginUpdates } from '../pages/usePluginUpdates';
 import { WorkspaceCapabilityMenu } from './WorkspaceCapabilityMenu';
 import { workspaceRailTooltipProps } from './workspaceRailTooltip';
+import { WorkspaceSidebarHistory } from './WorkspaceSessionSidebar';
+import { PanelLeft, PanelLeftClose, Plus } from 'lucide-react';
+import './WorkspaceSidebar.css';
 
 const railEntries = workspaceNavEntries.filter((entry) => entry.key !== workspaceHomeEntry.key);
 
@@ -30,18 +34,24 @@ export function WorkspaceNavigation({
 }) {
   useInterfaceLanguage();
   const location = useLocation();
+  const navigate = useNavigate();
   const mobile = useCompactViewport();
   const updates = usePluginUpdates(!mobile);
   const { status } = useAuth();
   const { requestLogin } = useAuthChallenge();
+  const { profile: branding } = useBranding();
   const history = useSharedSessionLayout();
-  // The session history column persists on every workspace surface, so the
-  // rail toggle drives it from every application window. Surface category
-  // columns keep their own presentation until their phases rework them.
+  // The rail sidebar absorbs the session column: one bar, expanded by default
+  // on the desktop, a pure icon rail when collapsed.
+  const [expanded, setExpanded] = useState(true);
   const sidebar = history
-    ? { id: history.historyPanelId, open: history.historyOpen, toggle: history.toggleHistory }
+    ? {
+        beforeNavigate: history.beforeNavigate,
+        homeStartupVisible: history.homeStartupVisible,
+        setSidebarPending: history.setSidebarPending,
+        setHistoryFetchPending: history.setHistoryFetchPending
+      }
     : undefined;
-  const sidebarToggleLabel = interfaceCopy(sidebar?.open ? '收起会话侧栏' : '展开会话侧栏');
   const searchLabel = interfaceCopy('搜索全部内容');
   const [searchOpen, setSearchOpen] = useState(false);
   useEffect(() => {
@@ -86,76 +96,188 @@ export function WorkspaceNavigation({
       </>
     );
 
+  // The session window's main tabs (market, project details) render only on a
+  // session page; the agenda page keeps its own surface without a tab strip.
+  const sessionPageSurface = [...surfaces]
+    .reverse()
+    .find(
+      (item) => item.id === 'session' && /^\/session(?:\/[^/]+)?$/.test(item.location.pathname)
+    );
+
+  const renderCapabilityEntry = (expandedEntry: boolean) => {
+    const entry = railEntries.find(({ key }) => key === 'capabilities')!;
+    const retained = [...surfaces]
+      .reverse()
+      .find((item) => entry.matches(item.location.pathname, item.location.search));
+    const active = entry.matches(location.pathname, location.search);
+    return (
+      <WorkspaceCapabilityMenu
+        key={entry.key}
+        active={active}
+        expanded={expandedEntry}
+        to={retained?.location ?? entry.href}
+        state={retained?.location.state}
+        updateCount={updates.data?.packageKeys.length ?? 0}
+        // The market main tab lives in the session window's tab strip; from
+        // another surface the session page comes forward first. Retired
+        // market routes lose their session identity, so a retained surface
+        // only counts when it carries a real session page.
+        onOpenSession={
+          sessionPageSurface &&
+          sessionPageSurface.location.pathname === location.pathname &&
+          sessionPageSurface.location.search === location.search
+            ? undefined
+            : () =>
+                sessionPageSurface
+                  ? activateApplication('session', sessionPageSurface.location.pathname)
+                  : navigate('/session')
+        }
+      />
+    );
+  };
+
   return (
     <>
-      <nav className="workspace-rail" aria-label={interfaceCopy('主导航')}>
-        <div className="workspace-rail-primary">
-          <div className="workspace-rail-sidebar-slot">
-            {sidebar ? (
-              <Tooltip {...workspaceRailTooltipProps} title={sidebarToggleLabel}>
-                <SidebarRailButton
-                  aria-label={sidebarToggleLabel}
-                  aria-controls={sidebar.id}
-                  aria-expanded={sidebar.open}
-                  onClick={sidebar.toggle}
-                >
-                  <NavigationIcon name="workspace-sidebar" active={!sidebar.open} />
-                </SidebarRailButton>
-              </Tooltip>
-            ) : (
-              <NavigationIcon name="workspace-sidebar" />
-            )}
-          </div>
-          <Tooltip {...workspaceRailTooltipProps} title={workspaceHomeEntry.title}>
-            <SidebarLink
-              kind="rail"
-              to={workspaceHomeEntry.href}
-              aria-label={workspaceHomeEntry.title}
-              aria-current={homeActive ? 'page' : undefined}
-              onClick={(event) => {
-                if (
-                  event.button === 0 &&
-                  !event.metaKey &&
-                  !event.ctrlKey &&
-                  !event.shiftKey &&
-                  !event.altKey &&
-                  history?.beforeNavigate?.() === false
-                )
-                  event.preventDefault();
-              }}
-            >
-              <NavigationIcon name="home" active={homeActive} />
-            </SidebarLink>
-          </Tooltip>
-          {railEntries.map(({ key, title, href, icon, matches }) => {
-            const retained = [...surfaces]
-              .reverse()
-              .find((item) => matches(item.location.pathname, item.location.search));
-            const active = matches(location.pathname, location.search);
-            if (key === 'capabilities')
-              return (
-                <WorkspaceCapabilityMenu
-                  key={key}
-                  active={active}
-                  to={retained?.location ?? href}
-                  state={retained?.location.state}
-                  updateCount={updates.data?.packageKeys.length ?? 0}
+      <nav
+        className={`workspace-sidebar${expanded ? '' : ' is-collapsed'}`}
+        aria-label={interfaceCopy('主导航')}
+        data-expanded={expanded || undefined}
+      >
+        <div className="workspace-sidebar-brand">
+          {expanded ? (
+            <>
+              <Link to="/" className="workspace-sidebar-logo" aria-label={interfaceCopy('返回主页')}>
+                <img
+                  className="workspace-sidebar-lockup"
+                  src={resolveBrandingAsset(branding, 'logo', '/logo.svg')}
+                  alt={branding.productName}
+                  draggable={false}
                 />
-              );
-            return (
-              <Tooltip key={key} {...workspaceRailTooltipProps} title={title}>
+              </Link>
+              <SidebarRailButton
+                className="workspace-sidebar-toggle"
+                aria-label={interfaceCopy('收起导航')}
+                aria-expanded={true}
+                onClick={() => setExpanded(false)}
+              >
+                <PanelLeftClose size={16} />
+              </SidebarRailButton>
+            </>
+          ) : (
+            /* Collapsed: the logo itself is the only expansion entry; hover
+               and keyboard focus both reveal the expand glyph on it. */
+            <button
+              type="button"
+              className="workspace-sidebar-logo workspace-sidebar-expand"
+              aria-label={interfaceCopy('展开导航')}
+              aria-expanded={false}
+              onClick={() => setExpanded(true)}
+            >
+              <img
+                className="workspace-sidebar-mark"
+                src={resolveBrandingAsset(branding, 'logo_mark', '/keeco.png')}
+                alt=""
+                draggable={false}
+              />
+              <PanelLeft size={16} className="workspace-sidebar-expand-glyph" aria-hidden />
+            </button>
+          )}
+        </div>
+        {expanded && (
+          <SidebarLink
+            kind="create"
+            className="workspace-sidebar-new-session"
+            to="/"
+            state={{ newConversation: true }}
+            onClick={(event) => {
+              if (history?.beforeNavigate && !history.beforeNavigate()) event.preventDefault();
+            }}
+          >
+            <Plus size={15} />
+            {interfaceCopy('新会话')}
+          </SidebarLink>
+        )}
+        <div className="workspace-rail-primary">
+          {expanded ? (
+            <>
+              <SidebarLink
+                kind="entry"
+                className="workspace-sidebar-entry"
+                to={workspaceHomeEntry.href}
+                aria-current={homeActive ? 'page' : undefined}
+              >
+                <NavigationIcon name={workspaceHomeEntry.icon} active={homeActive} />
+                <span>{workspaceHomeEntry.title}</span>
+              </SidebarLink>
+              {railEntries.map(({ key, title, href, icon, matches }) => {
+                if (key === 'capabilities') return renderCapabilityEntry(true);
+                const retained = [...surfaces]
+                  .reverse()
+                  .find((item) => matches(item.location.pathname, item.location.search));
+                const active = matches(location.pathname, location.search);
+                return (
+                  <SidebarLink
+                    key={key}
+                    kind="entry"
+                    className="workspace-sidebar-entry"
+                    to={retained?.location ?? href}
+                    state={retained?.location.state}
+                    aria-current={active ? 'page' : undefined}
+                  >
+                    <NavigationIcon name={icon} active={active} />
+                    <span>{title}</span>
+                  </SidebarLink>
+                );
+              })}
+            </>
+          ) : (
+            <>
+              <Tooltip {...workspaceRailTooltipProps} title={workspaceHomeEntry.title}>
                 <SidebarLink
                   kind="rail"
-                  to={retained?.location ?? href}
-                  state={retained?.location.state}
-                  aria-label={title}
-                  aria-current={active ? 'page' : undefined}
+                  to={workspaceHomeEntry.href}
+                  aria-label={workspaceHomeEntry.title}
+                  aria-current={homeActive ? 'page' : undefined}
                 >
-                  <NavigationIcon name={icon} active={active} />
+                  <NavigationIcon name="home" active={homeActive} />
                 </SidebarLink>
               </Tooltip>
-            );
-          })}
+              {railEntries.map(({ key, title, href, icon, matches }) => {
+                const retained = [...surfaces]
+                  .reverse()
+                  .find((item) => matches(item.location.pathname, item.location.search));
+                const active = matches(location.pathname, location.search);
+                if (key === 'capabilities') return renderCapabilityEntry(false);
+                return (
+                  <Tooltip key={key} {...workspaceRailTooltipProps} title={title}>
+                    <SidebarLink
+                      kind="rail"
+                      to={retained?.location ?? href}
+                      state={retained?.location.state}
+                      aria-label={title}
+                      aria-current={active ? 'page' : undefined}
+                    >
+                      <NavigationIcon name={icon} active={active} />
+                    </SidebarLink>
+                  </Tooltip>
+                );
+              })}
+            </>
+          )}
+        </div>
+        <div className="workspace-sidebar-history">
+          {/* The session column stays mounted across collapse so its reads
+              and scroll survive; the collapsed rail only hides it. */}
+          {sidebar ? (
+            <WorkspaceSidebarHistory
+              unified
+              hidden={!expanded}
+              beforeNavigate={sidebar.beforeNavigate}
+              homeStartupVisible={sidebar.homeStartupVisible}
+              onSidebarPendingChange={sidebar.setSidebarPending}
+              onFetchPendingChange={sidebar.setHistoryFetchPending}
+            />
+          ) : null}
         </div>
         <div className="workspace-rail-utilities">
           <Tooltip {...workspaceRailTooltipProps} title={searchOpen ? undefined : searchLabel}>

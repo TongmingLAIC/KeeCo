@@ -4,28 +4,35 @@ import { SidebarLink, SidebarRailButton } from '@keeco/components/advanced/Sideb
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { marketPluginsPath } from '@keeco/shared/menu/marketRoutes';
 import { workspaceRailTooltipProps } from './workspaceRailTooltip';
-import { useToolPanel } from './ToolPanel';
+import { useWorkspaceMainTabs } from './WorkspaceMainTabs';
 
 import type { LinkProps } from 'react-router-dom';
 
 /**
- * The unified workspace opens the dock panel's market tab in place; standalone
- * hosts keep the direct catalog link. Categories live inside the capability
- * workspace, never in a hover flyout.
+ * The unified workspace opens the session window's market main tab, bringing
+ * the session surface forward first when another application is active;
+ * standalone hosts keep the direct catalog link. Categories live inside the
+ * capability workspace, never in a hover flyout.
  */
 export function WorkspaceCapabilityMenu({
   active,
+  expanded = false,
   updateCount = 0,
   to = marketPluginsPath,
-  state
+  state,
+  onOpenSession
 }: {
   active: boolean;
+  /** The expanded sidebar itemizes the entry: icon plus label row. */
+  expanded?: boolean;
   updateCount?: number;
   to?: LinkProps['to'];
   state?: LinkProps['state'];
+  /** Brings the session window forward; the host supplies its activation authority. */
+  onOpenSession?: () => void;
 }) {
   useInterfaceLanguage();
-  const panel = useToolPanel();
+  const mainTabs = useWorkspaceMainTabs();
   const label = interfaceCopy('能力市场');
   const updatesLabel = updateCount
     ? interfaceCopy('{{count}} 个插件可更新', { count: updateCount })
@@ -35,14 +42,28 @@ export function WorkspaceCapabilityMenu({
       <NavigationIcon name="capabilities" active={active} />
     </Badge>
   );
-  if (panel)
-    return (
+  if (mainTabs) {
+    const button = (
+      <SidebarRailButton
+        className={expanded ? 'workspace-sidebar-entry' : undefined}
+        aria-label={label}
+        onClick={() => {
+          mainTabs.openMarket();
+          onOpenSession?.();
+        }}
+      >
+        {icon}
+        {expanded ? <span>{label}</span> : null}
+      </SidebarRailButton>
+    );
+    return expanded ? (
+      button
+    ) : (
       <Tooltip {...workspaceRailTooltipProps} title={updatesLabel ? `${label} · ${updatesLabel}` : label}>
-        <SidebarRailButton aria-label={label} onClick={() => panel.openMarket()}>
-          {icon}
-        </SidebarRailButton>
+        {button}
       </Tooltip>
     );
+  }
   return (
     <Tooltip {...workspaceRailTooltipProps} title={updatesLabel ? `${label} · ${updatesLabel}` : label}>
       <SidebarLink

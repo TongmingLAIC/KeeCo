@@ -1,0 +1,267 @@
+import { ContentState } from '@keeco/components/basic';
+import { authSubjectId } from '@keeco/shared/auth/subject';
+import { useAuth } from '@keeco/shared/auth';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { useMeetingAgendaProject } from '@keeco/plugins/agenda/client';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode
+} from 'react';
+import { MemoryRouter, UNSAFE_LocationContext, useLocation, useNavigate } from 'react-router-dom';
+import { ProjectDetails } from '../session/ProjectViews';
+import CapabilitiesPage from '../pages/CapabilitiesPage';
+import { capabilitySection, capabilitySections } from './capabilitySections';
+import type { SessionTab } from './useWorkspaceTabs';
+
+/** The session window's main tabs carry the retired dock panel's surfaces. */
+export const MARKET_TAB_KEY = 'market';
+export const PROJECT_DETAILS_TAB_KEY = 'project-details';
+const MARKET_CATEGORY_DEFAULT = 'plugins';
+
+function isMarketCategory(value: unknown): value is string {
+  return capabilitySections.some((item) => item.key === value);
+}
+
+export type WorkspaceMainTab = Extract<SessionTab, { kind: 'market' | 'project-details' }>;
+
+export type WorkspaceMainTabRequest =
+  | { id: number; kind: 'market'; category?: string; seed?: string }
+  | { id: number; kind: 'project-details'; projectId?: string; tab?: string };
+
+export interface WorkspaceMainTabsApi {
+  /** Deep ?market= links and the rail button open the market main tab. */
+  openMarket: (category?: string, seed?: string) => void;
+  /** The retired /projects surface opens the project details main tab. */
+  openProject: (projectId?: string, tab?: string) => void;
+}
+
+const WorkspaceMainTabsContext = createContext<WorkspaceMainTabsApi | undefined>(undefined);
+const WorkspaceMainTabRequestContext = createContext<WorkspaceMainTabRequest | null>(null);
+
+/** Absent outside the unified workspace: standalone hosts keep their own surfaces. */
+export function useWorkspaceMainTabs() {
+  return useContext(WorkspaceMainTabsContext);
+}
+
+/**
+ * Workspace-level open requests: the rail and retired /market and /projects
+ * deep links dispatch here, and the session window's tab host fulfills them.
+ * The latest request stays pending until a session host consumes it.
+ */
+export function WorkspaceMainTabsProvider({ children }: { children: ReactNode }) {
+  const [request, setRequest] = useState<WorkspaceMainTabRequest | null>(null);
+  const sequence = useRef(0);
+  const api = useMemo<WorkspaceMainTabsApi>(
+    () => ({
+      openMarket: (category, seed) =>
+        setRequest({
+          id: ++sequence.current,
+          kind: 'market',
+          ...(category && isMarketCategory(category) ? { category } : {}),
+          ...(seed !== undefined ? { seed } : {})
+        }),
+      openProject: (projectId, tab) =>
+        setRequest({
+          id: ++sequence.current,
+          kind: 'project-details',
+          ...(projectId ? { projectId } : {}),
+          ...(tab ? { tab } : {})
+        })
+    }),
+    []
+  );
+  return (
+    <WorkspaceMainTabRequestContext.Provider value={request}>
+      <WorkspaceMainTabsContext.Provider value={api}>{children}</WorkspaceMainTabsContext.Provider>
+    </WorkspaceMainTabRequestContext.Provider>
+  );
+}
+
+/** What a session host contributes: its live tab list and the tab write path. */
+export interface WorkspaceMainTabHostWorkspace {
+  tabs: SessionTab[];
+  open: (tab: SessionTab) => void;
+  patchTab: (key: string, patch: (tab: SessionTab) => SessionTab) => void;
+  close: (key: string) => void;
+}
+
+/**
+ * The session page fulfills workspace main-tab open requests as its own main
+ * tabs: opening focuses the existing tab, a repeat open updates it in place.
+ */
+export function useWorkspaceMainTabHost(workspace: WorkspaceMainTabHostWorkspace) {
+  const request = useContext(WorkspaceMainTabRequestContext);
+  const latest = useRef(workspace);
+  latest.current = workspace;
+  useEffect(() => {
+    if (!request) return;
+    if (request.kind === 'market') {
+      const existing = latest.current.tabs.find(
+        (tab): tab is Extract<WorkspaceMainTab, { kind: 'market' }> => tab.kind === 'market'
+      );
+      latest.current.open({
+        key: MARKET_TAB_KEY,
+        kind: 'market',
+        title: interfaceCopy('能力市场'),
+        category:
+          request.category && isMarketCategory(request.category)
+            ? request.category
+            : (existing?.category ?? MARKET_CATEGORY_DEFAULT),
+        // The seed is only a deep link's remount trigger; a plain reopen drops it.
+        ...(request.seed ? { seed: request.seed } : {})
+      });
+      return;
+    }
+    const existing = latest.current.tabs.find(
+      (tab): tab is Extract<WorkspaceMainTab, { kind: 'project-details' }> =>
+        tab.kind === 'project-details'
+    );
+    const projectId = request.projectId ?? existing?.projectId;
+    latest.current.open({
+      key: PROJECT_DETAILS_TAB_KEY,
+      kind: 'project-details',
+      title: interfaceCopy('项目详情'),
+      ...(projectId ? { projectId } : {}),
+      // An explicit project restarts on its sessions view; a bare tab request
+      // moves the project already mounted in the tab.
+      tab: request.projectId
+        ? (request.tab ?? 'sessions')
+        : (request.tab ?? existing?.tab ?? 'sessions')
+    });
+  }, [request]);
+}
+
+/** Project details reuse the same content body as the retired /projects page. */
+export function MainTabProjectDetails({
+  projectId,
+  tab,
+  onTabChange,
+  onUnavailable
+}: {
+  projectId: string;
+  tab: string;
+  onTabChange: (tab: string) => void;
+  onUnavailable: () => void;
+}) {
+  const { user } = useAuth();
+  const contribution = useMeetingAgendaProject(projectId, authSubjectId(user));
+  return (
+    <ProjectDetails
+      projectId={projectId}
+      embedded
+      tab={tab}
+      onTabChange={onTabChange}
+      contribution={contribution}
+      onUnavailable={onUnavailable}
+    />
+  );
+}
+
+/**
+ * The market catalog runs on its own private router: /market links inside the
+ * tab stay in the tab instead of steering the conversation route. The seed
+ * (from a ?market= deep link) is the only external remount trigger.
+ *
+ * React Router forbids a <Router> inside another <Router>; the guard reads
+ * only UNSAFE_LocationContext (useInRouterContext), so nulling that one
+ * context for this subtree composes the private router. Re-check on
+ * react-router upgrades (pinned 7.18.2).
+ */
+/** The router guard only tests context presence (`!= null`), not its value. */
+const OUTSIDE_ROUTER = null as unknown as ComponentProps<
+  typeof UNSAFE_LocationContext
+>['value'];
+
+function MainTabMarket({
+  category,
+  seed,
+  onCategoryChange
+}: {
+  category: string;
+  seed?: string;
+  onCategoryChange: (category: string) => void;
+}) {
+  return (
+    <UNSAFE_LocationContext.Provider value={OUTSIDE_ROUTER}>
+      <MemoryRouter key={seed ?? ''} initialEntries={[`/market/${category}${seed ? '?' + seed : ''}`]}>
+        <CapabilitiesPage embedded />
+        <MarketCategorySync category={category} onCategoryChange={onCategoryChange} />
+      </MemoryRouter>
+    </UNSAFE_LocationContext.Provider>
+  );
+}
+
+/** Keeps the tab's category state and the tab's private router in step. */
+function MarketCategorySync({
+  category,
+  onCategoryChange
+}: {
+  category: string;
+  onCategoryChange: (category: string) => void;
+}) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const current = capabilitySection(location.pathname)?.key;
+  const reported = useRef<string | undefined>(current);
+  const external = useRef<string | undefined>(current);
+  useEffect(() => {
+    if (current && current !== reported.current) {
+      reported.current = current;
+      onCategoryChange(current);
+    }
+  }, [current, onCategoryChange]);
+  // The category prop lags one render behind the tab's own navigation; only a
+  // category the tab itself never navigated to may steer the router, or the
+  // stale prop would navigate the tab back and forth forever.
+  useEffect(() => {
+    if (current && current !== category && category !== external.current) {
+      external.current = category;
+      navigate(`/market/${category}`, { replace: true });
+    }
+  }, [category, current, navigate]);
+  return null;
+}
+
+/**
+ * One session main tab body: the market catalog, or the project details for
+ * the tab's project (an empty state until a project is chosen in the sidebar).
+ */
+export function WorkspaceMainTabView({
+  tab,
+  onCategoryChange,
+  onDetailsTabChange,
+  onUnavailable
+}: {
+  tab: WorkspaceMainTab;
+  onCategoryChange: (category: string) => void;
+  onDetailsTabChange: (tab: string) => void;
+  onUnavailable: () => void;
+}) {
+  if (tab.kind === 'market')
+    return (
+      <MainTabMarket category={tab.category} seed={tab.seed} onCategoryChange={onCategoryChange} />
+    );
+  if (!tab.projectId)
+    return (
+      <ContentState
+        layout="fill"
+        title={interfaceCopy('在会话侧栏选择项目')}
+        description={interfaceCopy('项目与其会话、文件、记忆都在侧栏的项目列表里。')}
+      />
+    );
+  return (
+    <MainTabProjectDetails
+      key={tab.projectId}
+      projectId={tab.projectId}
+      tab={tab.tab ?? 'sessions'}
+      onTabChange={onDetailsTabChange}
+      onUnavailable={onUnavailable}
+    />
+  );
+}

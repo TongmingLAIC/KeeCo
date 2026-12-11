@@ -22,7 +22,7 @@ import DesktopHome from '../desktop/DesktopHome';
 import SessionLayout from '../session/SessionLayout';
 import { HomeSessionOpeningContext } from '../session/HomeSessionOpening';
 import { applicationForLocation, type DesktopApplication } from './applications';
-import { ToolPanel, ToolPanelProvider } from './ToolPanel';
+import { WorkspaceMainTabsProvider } from './WorkspaceMainTabs';
 import { WorkspaceNavigation } from './WorkspaceNavigation';
 import { WorkspaceSidebarProvider, useWorkspaceSidebar } from './WorkspaceSidebarContext';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
@@ -152,12 +152,11 @@ function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
 
   return (
     <LocalFoldersProvider host={readHostBridge()?.localFiles}>
-      <ToolPanelProvider>
+      <WorkspaceMainTabsProvider>
         <SessionLayout
           historyAvailable={homeActive}
           historyPersistent
           routeBackRefusal={routeBackRefusal}
-          toolPanel={<ToolPanel />}
           navigation={
             <WorkspaceNavigation
               surfaces={surfaces}
@@ -193,7 +192,7 @@ function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
             ))}
           </HomeSessionOpeningContext.Provider>
         </SessionLayout>
-      </ToolPanelProvider>
+      </WorkspaceMainTabsProvider>
     </LocalFoldersProvider>
   );
 }

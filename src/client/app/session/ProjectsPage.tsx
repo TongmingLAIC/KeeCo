@@ -15,19 +15,19 @@ import { projectHref } from '@keeco/plugins/projects/client/projectApi';
 import { CreateProjectDialog, useProjectsCatalog } from './ProjectControls';
 import { ProjectMark } from './ProjectAppearance';
 import { ProjectDetails } from './ProjectViews';
-import { useToolPanel } from '../workspace/ToolPanel';
+import { useWorkspaceMainTabs } from '../workspace/WorkspaceMainTabs';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import './ProjectsPage.css';
 
 export default function ProjectsPage() {
   useInterfaceLanguage();
-  const panel = useToolPanel();
+  const mainTabs = useWorkspaceMainTabs();
   const location = useLocation();
   const signedIn = useSignedIn();
   // The unified workspace retired the standalone projects window: a legacy
   // /projects deep link hands its search (project, tab, filters) to the
-  // session window, where the dock panel takes over.
-  if (panel)
+  // session window, where the project details main tab takes over.
+  if (mainTabs)
     return (
       <Navigate to={'/session' + location.search + location.hash} replace state={location.state} />
     );

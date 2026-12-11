@@ -472,6 +472,25 @@ function descriptor(value: unknown): SessionTab | undefined {
     return { key, title, kind, projectId: value.projectId };
   if (kind === 'project-reference' && text(value.projectId) && text(value.materialId))
     return { key, title, kind, projectId: value.projectId, materialId: value.materialId };
+  // Session-window main tabs: single fixed instances; the market deep-link seed
+  // stays ephemeral and never persists.
+  if (kind === 'market' && key === 'market' && text(value.category, 64))
+    return { key, title, kind, category: value.category };
+  if (
+    kind === 'project-details' &&
+    key === 'project-details' &&
+    (value.projectId === undefined || text(value.projectId, 128)) &&
+    (value.tab === undefined || text(value.tab, 64))
+  )
+    return {
+      key,
+      title,
+      kind,
+      ...(typeof value.projectId === 'string' && value.projectId
+        ? { projectId: value.projectId }
+        : {}),
+      ...(typeof value.tab === 'string' && value.tab ? { tab: value.tab } : {})
+    };
   if (kind === 'artifact' && text(value.resourceId) && text(value.versionRef))
     return { key, title, kind, resourceId: value.resourceId, versionRef: value.versionRef };
   if (kind === 'document' && object(value.file) && text(value.file.name, 1024)) {

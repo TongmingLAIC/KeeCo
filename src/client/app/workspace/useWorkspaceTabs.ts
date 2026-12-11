@@ -114,6 +114,9 @@ export type SessionTab =
     }
   | { key: string; kind: 'project-reference'; title: string; projectId: string; materialId: string }
   | { key: string; kind: 'artifact'; title: string; resourceId: string; versionRef: string }
+  // Session-window main tabs (retired dock tool panel): one instance each.
+  | { key: 'market'; kind: 'market'; title: string; category: string; seed?: string }
+  | { key: 'project-details'; kind: 'project-details'; title: string; projectId?: string; tab?: string }
   // Container placeholders occupy the top-level list; nested tabs live in `containers`.
   | { key: string; kind: 'editor-container'; title: string }
   | { key: string; kind: 'browser-container'; title: string }
@@ -530,6 +533,18 @@ export function useWorkspaceTabs(
       ),
     [update]
   );
+  /** In-place payload patch for a mounted tab (main-tab category and details view). */
+  const patchTab = useCallback(
+    (key: string, patch: (tab: SessionTab) => SessionTab) =>
+      update((previous) => {
+        const index = previous.tabs.findIndex((tab) => tab.key === key);
+        if (index < 0) return previous;
+        const tabs = [...previous.tabs];
+        tabs[index] = patch(tabs[index]!);
+        return { ...previous, tabs };
+      }),
+    [update]
+  );
   const updateFileEntry = useCallback(
     (entry: FileEntry) =>
       update((previous) => ({
@@ -923,6 +938,7 @@ export function useWorkspaceTabs(
     hide,
     hideIfActive,
     rename,
+    patchTab,
     updateFileEntry,
     moveProjectFiles,
     select,
