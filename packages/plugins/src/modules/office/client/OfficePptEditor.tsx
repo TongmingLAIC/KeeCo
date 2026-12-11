@@ -99,6 +99,7 @@ import { OfficePptTextColumnsMenu } from './OfficePptTextColumnsMenu';
 import { OfficePptTextDirectionMenu } from './OfficePptTextDirectionMenu';
 import { OfficePptPictureAdjustMenu } from './OfficePptPictureAdjustMenu';
 import { OfficePptPictureTransparencyMenu } from './OfficePptPictureTransparencyMenu';
+import { OfficePptPictureGrayscaleMenu } from './OfficePptPictureGrayscaleMenu';
 import { OfficePptTextAutoFit } from './OfficePptTextAutoFit';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
 import {
@@ -2530,6 +2531,16 @@ export function OfficePptEditor({
         locked={styleDisabled}
       />
     ) : undefined;
+  // Grayscale converts a selected picture; the toggle reads its current state.
+  const pictureGrayscaleAction =
+    element?.kind === 'picture' && !element.parentId ? (
+      <OfficePptPictureGrayscaleMenu
+        key={`gray-${element.elementId}`}
+        session={session}
+        element={element}
+        locked={styleDisabled}
+      />
+    ) : undefined;
   // Transparency fades a selected picture.
   const pictureTransparencyAction =
     element?.kind === 'picture' && !element.parentId ? (
@@ -2565,6 +2576,7 @@ export function OfficePptEditor({
         directionAction={directionAction}
         pictureAdjustAction={pictureAdjustAction}
         pictureTransparencyAction={pictureTransparencyAction}
+        pictureGrayscaleAction={pictureGrayscaleAction}
         toolbarContainer={toolbarContainer}
         onPresent={onPresent}
         onPrint={session.document ? () => setPrinting(true) : undefined}

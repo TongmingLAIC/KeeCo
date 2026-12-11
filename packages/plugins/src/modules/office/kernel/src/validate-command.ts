@@ -94,6 +94,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   setTransform: ['elementId', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu', 'rotationDeg', 'flipH', 'flipV'],
   setPictureLum: ['elementId', 'brightness', 'contrast'],
   setPictureTransparency: ['elementId', 'transparency'],
+  setPictureGrayscale: ['elementId', 'grayscale'],
   duplicateElement: ['elementId', 'clientRef', 'name', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu'],
   insertTableRow: ['elementId', 'row', 'sourceRow'],
   deleteTableRow: ['elementId', 'row'],
@@ -421,6 +422,10 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       // setPictureLum/setPictureTransparency numbers are range-checked below.
       if (field === 'brightness' || field === 'contrast' || field === 'transparency') {
         if (!finite(item)) invalid();
+        continue;
+      }
+      if (field === 'grayscale') {
+        if (typeof item !== 'boolean') invalid('grayscale must be a boolean');
         continue;
       }
       // Boolean opt-out; the literal-true requirement is checked above.

@@ -2958,6 +2958,8 @@
   "亮度与对比度需在 -100% 到 100% 之间。": "Brightness and contrast must be between -100% and 100%.",
   "请先选中图片": "Select a picture first",
   "图片透明度": "Picture transparency",
+  "图片灰度": "Picture grayscale",
+  "图片灰度 · 转为灰度或恢复彩色": "Picture grayscale · convert to gray or restore colour",
   "图片透明度 · 淡化图片": "Picture transparency · fade the image",
   "透明度 %": "Transparency %",
   "透明度百分比": "Transparency percentage",
