@@ -125,6 +125,7 @@ vi.mock('./sessionApi', () => ({
 vi.mock('./SessionComposerAdapter', () => ({
   default: ({
     locked,
+    focusRequest,
     agentId,
     showStart,
     onAgentChange,
@@ -133,6 +134,7 @@ vi.mock('./SessionComposerAdapter', () => ({
     questionPanel
   }: {
     locked: boolean;
+    focusRequest?: string;
     agentId?: string;
     showStart?: boolean;
     attachedTop?: ReactNode;
@@ -146,6 +148,7 @@ vi.mock('./SessionComposerAdapter', () => ({
     <>
       {showStart ? <p>新会话欢迎区</p> : null}
       <span>{locked ? '输入已锁定' : '可以输入'}</span>
+      <output aria-label="composer focus request">{focusRequest ? 'requested' : 'none'}</output>
       <output aria-label="输入框上方面板">
         {questionPanel ?? (attachedTop ? '已拼接' : '独立输入框')}
       </output>
@@ -768,6 +771,29 @@ it('starts a project conversation on the same welcome composer, unlocked once th
   );
   expect(screen.getByText('新会话欢迎区')).toBeTruthy();
   expect(screen.getByText('可以输入')).toBeTruthy();
+});
+
+it('requests composer focus only when the location carries compose=1', async () => {
+  mocks.view.state.session = null;
+  render(
+    <MemoryRouter initialEntries={['/session?project=project-one&compose=1']}>
+      <Routes>
+        <Route path="/session" element={<SessionPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  await screen.findByText('可以输入');
+  expect(screen.getByLabelText('composer focus request').textContent).toBe('requested');
+  cleanup();
+  render(
+    <MemoryRouter initialEntries={['/session?project=project-one']}>
+      <Routes>
+        <Route path="/session" element={<SessionPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  await screen.findByText('可以输入');
+  expect(screen.getByLabelText('composer focus request').textContent).toBe('none');
 });
 
 it('keeps existing conversations on their timeline without homepage scenarios', () => {

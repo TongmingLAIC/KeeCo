@@ -319,6 +319,7 @@ vi.mock('@keeco/components/advanced/ComposerCommandCatalog', () => ({
 }));
 vi.mock('@keeco/components/advanced', () => ({
   AgentInputComposer: ({
+    inputRef,
     value,
     onValueChange,
     onSubmit,
@@ -354,6 +355,7 @@ vi.mock('@keeco/components/advanced', () => ({
     execution,
     alert
   }: {
+    inputRef?: import('react').Ref<HTMLTextAreaElement>;
     permission?: string;
     taskMode?: import('@keeco/components/advanced/TaskModeControl').TaskModeSelection;
     permissionPending?: boolean;
@@ -482,6 +484,7 @@ vi.mock('@keeco/components/advanced', () => ({
       ) : null}
       <textarea
         aria-label="message"
+        ref={inputRef}
         disabled={inputDisabled}
         value={value}
         placeholder={placeholder}
@@ -1192,6 +1195,7 @@ function renderWithProps(
       onRestore: () => void;
     };
     locked?: boolean;
+    focusRequest?: string;
     onSubmitted?: () => void;
     showStart?: boolean;
     scope?: SessionDraftScope;
@@ -1233,6 +1237,7 @@ function renderWithProps(
               renderSurface={props.renderSurface}
               attachedTop={props.attachedTop}
               locked={props.locked}
+              focusRequest={props.focusRequest}
               showStart={props.showStart}
               scope={scope}
               session={session}
@@ -1269,6 +1274,7 @@ function renderWithProps(
                   renderSurface={next.renderSurface}
                   attachedTop={next.attachedTop}
                   locked={next.locked}
+                  focusRequest={next.focusRequest}
                   showStart={next.showStart}
                   scope={next.scope ?? scope}
                   session={session}
@@ -1295,6 +1301,18 @@ function renderWithProps(
 }
 
 const okSubmit = () => vi.fn().mockResolvedValue({ ok: true, sessionId: 's1' });
+it('focuses the composer on a focus request, defers it while locked and resumes after unlock', () => {
+  const rendered = renderWithProps(hookWith(okSubmit()), { focusRequest: 'nav-1' });
+  const input = screen.getByLabelText('message');
+  expect(document.activeElement).toBe(input);
+  input.blur(); // native blur: jsdom resets activeElement to body
+  expect(document.activeElement).not.toBe(input);
+  // A request arriving while the composer is locked stays pending, not consumed.
+  rendered.rerenderWith({ focusRequest: 'nav-2', locked: true });
+  expect(document.activeElement).not.toBe(input);
+  rendered.rerenderWith({ focusRequest: 'nav-2' });
+  expect(document.activeElement).toBe(input);
+});
 it('requests bottom-follow only after a successful send, including queued messages', async () => {
   const submit = vi
     .fn()

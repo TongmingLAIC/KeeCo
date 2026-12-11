@@ -60,7 +60,7 @@ export function workspaceReason(workspace: ProjectWorkspaceResolution): string {
     case 'configured-root':
       return `${interfaceCopy('已配置的工作区根目录')} · ${workspace.root}`;
     case 'd-drive':
-      return free ? interfaceCopy('优先 D 盘（{{v0}}）', { v0: free }) : interfaceCopy('优先 D 盘');
+      return free ? interfaceCopy('D 盘（{{v0}}）', { v0: free }) : interfaceCopy('D 盘');
     case 'largest-drive':
       return free
         ? interfaceCopy('空闲最大的盘 {{v0}}（{{v1}}）', { v0: drive, v1: free })
@@ -153,6 +153,11 @@ export function CreateProjectDialog({
     'loading' | 'available' | 'unavailable' | 'error'
   >('loading');
   const [capabilityRevision, setCapabilityRevision] = useState(0);
+  // A successful create navigates to the project conversation where the composer
+  // takes focus; the dialog's leave-motion focus restore and the caller's
+  // afterClose refocus would fire later and steal it back. Cancel/Esc closes
+  // keep the default restore.
+  const [suppressFocusRestore, setSuppressFocusRestore] = useState(false);
   // Default workspace (feat/project-default-workspace): a prefilled folder name
   // under the host-resolved root. Clearing the name falls back to a plain group.
   const [workspace, setWorkspace] = useState<ProjectWorkspaceResolution | null>(null);
@@ -188,6 +193,7 @@ export function CreateProjectDialog({
     setFolder(undefined);
     setOperation(null);
     working.current = false;
+    setSuppressFocusRestore(false);
     autoName.current = '';
     setWorkspace(null);
     setWorkspaceTouched(false);
@@ -285,6 +291,7 @@ export function CreateProjectDialog({
         : workspace && workspaceFolder.trim()
           ? await createWorkspaceProject({ ...body, folderName: workspaceFolder.trim() })
           : await createProject(body);
+      setSuppressFocusRestore(true);
       announceProjectsChanged();
       if (requestGeneration === generation.current) onCreated(project);
     } catch (cause) {
@@ -302,13 +309,14 @@ export function CreateProjectDialog({
       title={interfaceCopy('创建项目')}
       overlaySize="compact"
       open={open}
-      afterClose={onAfterClose}
+      afterClose={suppressFocusRestore ? undefined : onAfterClose}
       onCancel={() => {
         if (!working.current) onClose();
       }}
       afterOpenChange={(visible) => {
         if (visible) nameInput.current?.focus();
       }}
+      focusable={{ focusTriggerAfterClose: !suppressFocusRestore }}
       mask={{ closable: false }}
       closable={!busy}
       keyboard={!busy}

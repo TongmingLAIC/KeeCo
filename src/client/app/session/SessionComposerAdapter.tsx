@@ -749,10 +749,30 @@ export default function SessionComposerAdapter({
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const handledFocusRequest = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (focusRequest && !locked && handledFocusRequest.current !== focusRequest) {
-      handledFocusRequest.current = focusRequest;
-      composerInput.current?.focus();
-    }
+    const input = composerInput.current;
+    if (!focusRequest || locked || !input || handledFocusRequest.current === focusRequest) return;
+    let frames = 0;
+    let cancelled = false;
+    // The unified workspace keeps an offscreen twin composer mounted, and a
+    // surface/Activity transition can make a single focus() a silent no-op on
+    // a not-yet-focusable subtree. Retry until the focus actually lands; a
+    // hidden twin never lands and stays pending without consuming the request.
+    const attempt = () => {
+      if (cancelled || handledFocusRequest.current === focusRequest) return;
+      if (typeof input.checkVisibility === 'function' && !input.checkVisibility()) {
+        if (++frames > 120) return;
+        requestAnimationFrame(attempt);
+        return;
+      }
+      input.focus();
+      if (document.activeElement === input || ++frames > 120)
+        handledFocusRequest.current = focusRequest;
+      else requestAnimationFrame(attempt);
+    };
+    attempt();
+    return () => {
+      cancelled = true;
+    };
   }, [focusRequest, locked]);
   const models = useSelfExecutionModels({
     enabled: signedIn,
