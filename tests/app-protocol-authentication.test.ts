@@ -917,7 +917,7 @@ describe('machine credential failure log (§5)', () => {
 
 describe('machine credential live account ceiling enforcement', () => {
   it('enforces both account and key endpointScope/ipAllowlist in revalidate without turning disjoint or narrowed sets unrestricted', async () => {
-    const world = makeWorld();
+    const world = await makeWorld();
     const { accountId, keyId } = await mintKey(world, {
       endpointScope: ['/v1/*'],
       ipAllowlist: ['10.0.0.0/8']
@@ -1016,7 +1016,7 @@ describe('machine credential live account ceiling enforcement', () => {
   });
 
   it('enforces live account ipAllowlist and endpointScope in authenticate after account tightening', async () => {
-    const world = makeWorld();
+    const world = await makeWorld();
     const { accountId, token } = await mintKey(world, {
       endpointScope: ['/v1/*'],
       ipAllowlist: ['10.0.0.0/8']
@@ -1064,7 +1064,7 @@ describe('machine credential live account ceiling enforcement', () => {
   });
 
   it('enforces newly added account ipAllowlist and endpointScope in authenticate when key inherited empty restrictions', async () => {
-    const world = makeWorld();
+    const world = await makeWorld();
     const { accountId, token } = await mintKey(world, {
       endpointScope: [],
       ipAllowlist: []

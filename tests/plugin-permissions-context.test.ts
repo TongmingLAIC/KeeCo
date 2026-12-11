@@ -1,4 +1,4 @@
-import type { Pool } from 'pg';
+import type { StorageEngine } from '@keeco/storage';
 import type { RunRecord } from '@keeco/agent-runtime';
 import type {
   CapabilityPermissionPort,
@@ -19,21 +19,21 @@ function createRun(sessionId?: string): RunRecord {
   } as unknown as RunRecord;
 }
 
-function createSharedSessionPool(memberIds: readonly string[]): Pool {
+function createSharedSessionEngine(memberIds: readonly string[]): StorageEngine {
   return {
     async query(sql: string) {
       if (sql.includes('FROM session_memberships')) {
         return {
           rows: memberIds.map((id) => ({ principal_id: id })),
-          rowCount: memberIds.length
+          changes: memberIds.length
         };
       }
       return {
         rows: memberIds.map((id) => ({ id })),
-        rowCount: memberIds.length
+        changes: memberIds.length
       };
     }
-  } as unknown as Pool;
+  } as unknown as StorageEngine;
 }
 
 describe('authorizeContexts revalidate()', () => {
@@ -56,7 +56,7 @@ describe('authorizeContexts revalidate()', () => {
     };
 
     const authorized = await authorizeContexts({
-      pool: createSharedSessionPool([]),
+      engine: createSharedSessionEngine([]),
       permissions,
       run: createRun(),
       capability: 'knowledge.sources.read',
@@ -86,7 +86,7 @@ describe('authorizeContexts revalidate()', () => {
     };
 
     const authorized = await authorizeContexts({
-      pool: createSharedSessionPool([]),
+      engine: createSharedSessionEngine([]),
       permissions,
       run: createRun(),
       capability: 'knowledge.sources.read',
@@ -116,7 +116,7 @@ describe('authorizeContexts revalidate()', () => {
     };
 
     const authorized = await authorizeContexts({
-      pool: createSharedSessionPool(['user-2']),
+      engine: createSharedSessionEngine(['user-2']),
       permissions,
       run: createRun('sess-shared'),
       capability: 'organization.people.search',

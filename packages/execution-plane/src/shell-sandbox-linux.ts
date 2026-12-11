@@ -19,7 +19,7 @@ export function hasBubblewrap() {
 }
 
 // Inside the sandbox every process lives in its own PID namespace; it ends with bwrap.
-export const linuxLauncher = `[ -n "$KEECO_PROCESS_LIMIT" ] && { ulimit -u "$KEECO_PROCESS_LIMIT" 2>/dev/null || :; }
+export const linuxLauncher = `[ -n "$KEECO_PROCESS_LIMIT" ] && { ulimit -u "$KEECO_PROCESS_LIMIT" 2>/dev/null || [ -n "\${BASH_VERSION:-}" ] || ulimit -p "$KEECO_PROCESS_LIMIT" 2>/dev/null || :; }
 unset KEECO_PROCESS_LIMIT
 exec "$@"`;
 

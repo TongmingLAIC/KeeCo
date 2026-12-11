@@ -8677,38 +8677,7 @@ function workbookCalcMode(archive: OoxmlPackage): 'auto' | 'manual' {
 }
 
 function requestWorkbookRecalculation(source: Uint8Array): Uint8Array {
-  const root = parseXml(source);
-  if (root.ns !== SHEET || root.localName !== 'workbook')
-    throw new OfficeError('packageInvalid', 'Workbook root is invalid.');
-  const settings = directChildren(root, SHEET, 'calcPr');
-  if (settings.length > 1)
-    throw new OfficeError('packageInvalid', 'Workbook has multiple calculation settings.');
-  const values = { calcMode: 'auto', fullCalcOnLoad: '1', forceFullCalc: '1' };
-  const existing = settings[0];
-  if (existing) {
-    const open = openMarkup(existing, values);
-    if (existing.children.length === 0) {
-      // Empty element: collapse to self-closing, as before.
-      return applyBytePatches(source, [
-        {
-          start: existing.start,
-          end: existing.end,
-          bytes: new TextEncoder().encode(open.endsWith('/>') ? open : `${open.slice(0, -1)}/>`)
-        }
-      ]);
-    }
-    // Iterative-calculation settings and other calcPr children are meaningful
-    // configuration, not unsupported content: keep them and mark the workbook
-    // dirty. Patch only the opening tag so the children survive the refresh.
-    return applyBytePatches(source, [
-      {
-        start: existing.start,
-        end: existing.openEnd,
-        bytes: new TextEncoder().encode(open)
-      }
-    ]);
-  }
-  return insertWorkbookChild(source, root, 'calcPr', childMarkup(root.prefix, 'calcPr', values));
+  return patchWorkbookCalcMode(source, 'auto', true);
 }
 
 /** Write calcPr@calcMode and, when `markDirty` is set, ask Excel to recompute

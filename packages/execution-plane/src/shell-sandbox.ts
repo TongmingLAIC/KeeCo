@@ -25,7 +25,7 @@ export interface ShellExit {
 // kills this launcher first and then leaves the process group can outlive the run, still
 // confined by the sandbox; the network proxy and scratch directory end with the run.
 export const sandboxLauncher = `trap 'kill -9 -1' TERM
-[ -n "$KEECO_PROCESS_LIMIT" ] && { ulimit -u "$KEECO_PROCESS_LIMIT" 2>/dev/null || :; }
+[ -n "$KEECO_PROCESS_LIMIT" ] && { ulimit -u "$KEECO_PROCESS_LIMIT" 2>/dev/null || [ -n "\${BASH_VERSION:-}" ] || ulimit -p "$KEECO_PROCESS_LIMIT" 2>/dev/null || :; }
 unset KEECO_PROCESS_LIMIT
 "$@" 3>&- &
 wait $!

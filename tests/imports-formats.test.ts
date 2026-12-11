@@ -301,7 +301,9 @@ describe('ecosystem format parsing (P11 batch 1)', () => {
       files: [{ path: 'SKILL.md', content: encoder.encode('---\nname: foo---') }]
     });
     expect(unterminated.ok).toBe(false);
-    expect(unterminated.findings.some((f) => f.code === 'unterminated_frontmatter')).toBe(true);
+    if (!unterminated.ok) {
+      expect(unterminated.findings.some((f) => f.code === 'unterminated_frontmatter')).toBe(true);
+    }
   });
 
   it('fails closed on a bundle whose parser cannot classify anything', () => {

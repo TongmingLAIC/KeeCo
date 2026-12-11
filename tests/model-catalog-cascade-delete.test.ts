@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { InMemoryModelCatalogStore } from '../packages/model-gateway/src/catalog/memory.js';
-import { SqliteModelCatalogStore } from '../packages/model-gateway/src/catalog/sqlite.js';
+import { openSqliteModelCatalogStore } from '../packages/model-gateway/src/catalog/sqlite.js';
 import type { ModelCatalogStore } from '../packages/model-gateway/src/catalog/port.js';
 import type { ModelRecord, ProviderRecord } from '../packages/model-gateway/src/catalog/types.js';
 
@@ -19,8 +19,7 @@ async function createSqliteStore() {
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
   cleanup.push(() => db.close());
-  const store = new SqliteModelCatalogStore(db);
-  await store.initialize();
+  const store = await openSqliteModelCatalogStore(db);
   return { store, db };
 }
 

@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { inspectMcpHttpEndpoint, McpPinnedHttp } from '../packages/protocol-mcp/src/transport.js';
+import { DEFAULT_MCP_LIMITS } from '../packages/protocol-mcp/src/types.js';
 
 it('classifies IPv4-compatible, NAT64-private, and site-local IPv6 endpoints as private', async () => {
   const privateEndpoints = [
@@ -45,7 +46,12 @@ it('classifies cloud metadata, transition/tunneling IPv6, non-global IPv6, and R
 });
 
 it('rejects cloud metadata and IPv6 transition targets in McpPinnedHttp when allowPrivateNetwork is false', async () => {
-  const limits = { maxFrameBytes: 65536, maxResultBytes: 65536, callTimeoutMs: 5000 };
+  const limits = {
+    ...DEFAULT_MCP_LIMITS,
+    maxFrameBytes: 65536,
+    maxResultBytes: 65536,
+    timeoutMs: 5000
+  };
   for (const [url, address] of [
     ['http://168.63.129.16:80/mcp', '168.63.129.16'],
     ['http://[2002:7f00:1::1]:80/mcp', '2002:7f00:1::1'],

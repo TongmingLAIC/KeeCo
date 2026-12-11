@@ -74,7 +74,7 @@ describe('Sessions, sync-replicas, and GenUI SQLite forward-only indexes', () =>
     {
       domain: 'sessions',
       previous: 5,
-      latest: 13,
+      latest: 17,
       open: (db: SqliteDatabase) => ({ initialize: () => migrateSqliteSessions(db) })
     },
     {
@@ -121,7 +121,7 @@ describe('Sessions, sync-replicas, and GenUI SQLite forward-only indexes', () =>
     }
   );
 
-  it('installs v13 sessions, v3 sync-replicas, and v3 genui indexes and EXPLAIN QUERY PLAN uses them', async () => {
+  it('installs v17 sessions, v3 sync-replicas, and v3 genui indexes and EXPLAIN QUERY PLAN uses them', async () => {
     const db = await openDatabase();
     await openSqliteSessionStore(db);
     await openSqliteSyncReplicas(db);
@@ -141,7 +141,7 @@ describe('Sessions, sync-replicas, and GenUI SQLite forward-only indexes', () =>
         (await db.query("SELECT version FROM keeco_schema_versions WHERE domain='sessions'"))
           .rows[0]?.['version']
       )
-    ).toBe(13);
+    ).toBe(17);
     expect(
       Number(
         (await db.query("SELECT version FROM keeco_schema_versions WHERE domain='sync-replicas'"))

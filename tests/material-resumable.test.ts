@@ -306,10 +306,8 @@ it('compares and normalizes offset and second-precision ISO expiresAt timestamps
   });
   const localOwner = await ensureTestLocalOwner(db);
   let now = Date.parse('2026-12-09T12:00:00.500Z');
-  const meta = new SqliteArtifactMetaStore(db);
-  await meta.initialize();
-  const refs = new SqliteArtifactReferenceIndex(db);
-  await refs.initialize();
+  const meta = await openSqliteArtifactMetaStore(db);
+  const refs = await openSqliteArtifactReferenceIndex(db);
   const blobs = new FsBlobStore(join(dir, 'objects'));
   const artifacts = new ArtifactService(meta, blobs);
   const materials = new MaterialTransfer(
