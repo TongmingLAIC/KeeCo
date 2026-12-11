@@ -2285,8 +2285,14 @@ export class CapabilityPermissions {
       confirmationRequired:
         requiresConfirmation ||
         (!this.isSessionInternal(definition, args) &&
-          modeRequiresToolApproval(approvalMode, sideEffect))
+          modeRequiresToolApproval(approvalMode, sideEffect, this.registeredTool(definition)))
     };
+  }
+
+  private registeredTool(definition: { id: string; capability: string }) {
+    return !this.isApplicationCapability(definition.id) && definition.id === definition.capability
+      ? definition.id
+      : undefined;
   }
 
   private isSessionInternal(
@@ -2752,6 +2758,7 @@ export class CapabilityPermissions {
       offer,
       args,
       definition && 'sideEffect' in definition ? definition.sideEffect : 'external-unknown',
+      definition ? this.registeredTool(definition) : undefined,
       completion
     );
     const validOfficeTaskApproval =
@@ -2790,6 +2797,7 @@ export class CapabilityPermissions {
     offer: PermissionOffer,
     args: Record<string, unknown>,
     sideEffect: 'none' | 'idempotent' | 'external-unknown',
+    tool: string | undefined,
     completion?: import('./office-task-permission.js').OfficeTaskCompletion
   ): Promise<'mandatory' | 'operation' | null> {
     if (offer.requiresConfirmation) return 'mandatory';
@@ -2808,6 +2816,7 @@ export class CapabilityPermissions {
     const rule = toolPermissionRule({
       mode,
       sideEffect,
+      tool,
       mandatory: waiver === 'confirmation-required',
       sessionOwned: waiver === 'session-owned' || isOfficeMetadataDiscovery(offer.capability, args),
       taskCoversOperation: await this.taskCoversOperation(run, offer, args, completion)

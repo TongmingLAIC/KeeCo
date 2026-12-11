@@ -353,6 +353,10 @@ export function createRunToolApprovalPolicyCore(
     const verdict = await policy.decide({
       mode,
       revision: approvalRevision,
+      tool:
+        input.toolName === undefined || input.toolName === input.capabilityId
+          ? input.capabilityId
+          : undefined,
       sideEffect,
       risk,
       authorization,

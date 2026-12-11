@@ -13,6 +13,7 @@ import { permissionDisposition, toolPermissionRule } from './rule.js';
 
 /** A host may predict with the rule; only `permissionControl` decides. */
 export { modeRequiresToolApproval, toolPermissionRule } from './rule.js';
+export { toolClass, type ToolClass } from './classification.js';
 
 export type PermissionFacts = ToolDecisionFacts;
 export type PermissionRule = ToolDecisionRule;
@@ -25,6 +26,7 @@ export const permissionControl: ToolDecisionPolicy = Object.freeze({
     const rule = toolPermissionRule({
       mode,
       sideEffect: facts.sideEffect,
+      tool: facts.tool,
       authority: authorization.kind,
       mandatory: !!mandatoryReason,
       sessionOwned: facts.sessionOwned,

@@ -86,7 +86,7 @@
     "test:client": "npm run test:client:node && npm run test -w @keeco/client",
     "test:client:node": "node --test \"packages/plugins/src/modules/**/client/**/*.test.mjs\"",
     "check:documentation": "node scripts/check-documentation-boundaries.mjs",
-    "lint": "npm run check:public-source && npm run check:documentation && eslint . && node scripts/check-boundaries.mjs && node scripts/check-host-routes.mjs && node scripts/check-mobile-routes.mjs && node scripts/check-plugin-platforms.mjs && node scripts/check-platform-branches.mjs && node scripts/check-host-capabilities.mjs && node scripts/check-storage-engines.mjs && node scripts/check-style-tokens.mjs && npm run lint -w @keeco/client && npm run test:node -w @keeco/client",
+    "lint": "npm run check:public-source && npm run check:documentation && eslint . && node scripts/check-boundaries.mjs && node scripts/check-host-routes.mjs && node scripts/check-mobile-routes.mjs && node scripts/check-plugin-platforms.mjs && node scripts/check-platform-branches.mjs && node scripts/check-host-capabilities.mjs && node scripts/check-storage-engines.mjs && node scripts/check-tool-classes.mjs && node scripts/check-style-tokens.mjs && npm run lint -w @keeco/client && npm run test:node -w @keeco/client",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check": "npm run test:ci && npm run bundles:check && npm run lint && npm run typecheck && npm test && npm run test:client && npm run build && npm run format:check",

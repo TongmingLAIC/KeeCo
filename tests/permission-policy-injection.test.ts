@@ -117,6 +117,33 @@ describe('the run approval policy takes its decision from a composed permission 
     expect(await policy(read)).toMatchObject({ kind: 'allow' });
   });
 
+  it('names the registered tool so the policy can class it, and never an aliased one', async () => {
+    const store = { getRun: async () => runWith('on_demand') };
+    const policy = createRunToolApprovalPolicyCore(
+      store,
+      { waiver: async () => null },
+      undefined,
+      undefined,
+      permissionControl
+    );
+    const open = {
+      ...read,
+      toolName: 'browser.open',
+      capabilityId: 'browser.open',
+      arguments: { url: 'https://example.com' },
+      sideEffect: 'external-unknown'
+    } as const;
+    expect(await policy(open)).toMatchObject({ kind: 'allow' });
+    expect(
+      await policy({ ...open, capabilityId: 'browser.act', toolName: 'browser.act' })
+    ).toMatchObject({
+      kind: 'ask'
+    });
+    expect(await policy({ ...open, toolName: 'plugin.native-other' })).toMatchObject({
+      kind: 'ask'
+    });
+  });
+
   it('hands a level it does not recognize to the policy instead of judging it', async () => {
     const decide = vi.fn(permissionControl.decide);
     const policy = createRunToolApprovalPolicyCore(

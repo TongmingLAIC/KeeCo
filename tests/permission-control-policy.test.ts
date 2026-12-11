@@ -4,6 +4,7 @@ import {
   permissionDisposition,
   toolPermissionRule
 } from '../packages/plugins/src/modules/permission-control/rule.js';
+import { toolClass } from '../packages/plugins/src/modules/permission-control/classification.js';
 import { permissionControl } from './helpers/permission-policy.js';
 
 type Effect = 'none' | 'idempotent' | 'external-unknown';
@@ -167,6 +168,62 @@ describe('effectful operations with authorization in place', () => {
       ['on_risk', ['none']],
       ['full_access', ['none', 'idempotent', 'external-unknown']]
     ]);
+  });
+});
+
+describe('a tool is asked about for what it can change', () => {
+  const tools = {
+    observe: 'browser.read',
+    session: 'browser.open',
+    personal: 'todos.create',
+    workspace: 'shell.run',
+    external: 'browser.act'
+  } as const;
+  const quiet = (mode: ToolApprovalMode) =>
+    Object.entries(tools)
+      .filter(
+        ([, tool]) => toolPermissionRule({ mode, sideEffect: 'external-unknown', tool }) === 'allow'
+      )
+      .map(([changes]) => changes);
+
+  it('lets a level through exactly the classes it covers, whatever effect the tool declares', () => {
+    expect(levels.map((mode) => [mode, quiet(mode)])).toEqual([
+      ['always_ask', []],
+      ['on_demand', ['observe', 'session']],
+      ['on_risk', ['observe', 'session']],
+      ['full_access', ['observe', 'session', 'personal', 'workspace', 'external']]
+    ]);
+  });
+
+  it.each([
+    'browser.open',
+    'browser.close',
+    'computer.close',
+    'shell.stop',
+    'session.delegation.cancel',
+    'notifications.markRead'
+  ])('does not interrupt the default level for %s', async (tool) => {
+    const { decision } = await permissionControl.decide(
+      facts({ mode: 'on_demand', sideEffect: 'external-unknown', tool })
+    );
+    expect(decision.kind).toBe('allow');
+  });
+
+  it('classes a tool it has no row for by the declared effect', () => {
+    expect(toolClass('mcp.example.search', 'none')).toBe('observe');
+    expect(toolClass('mcp.example.send', 'idempotent')).toBe('external');
+    expect(toolClass(undefined, 'external-unknown')).toBe('external');
+    expect(toolClass('constructor', 'none')).toBe('observe');
+  });
+
+  it('keeps a missing authorization and a mandatory confirmation above the class', () => {
+    const tool = 'browser.open';
+    expect(
+      toolPermissionRule({ mode: 'on_demand', sideEffect: 'none', tool, mandatory: true })
+    ).toBe('mandatory');
+    expect(
+      toolPermissionRule({ mode: 'on_demand', sideEffect: 'none', tool, authority: 'missing' })
+    ).toBe('delegation');
   });
 });
 
