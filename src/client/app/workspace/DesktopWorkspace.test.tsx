@@ -457,8 +457,8 @@ describe('unified application shell', () => {
     setup();
     await screen.findByRole('button', { name: '新建项目' });
     expect(screen.queryByRole('button', { name: '项目' })).toBeNull();
-    expect(screen.queryByRole('button', { name: '独立会话' })).toBeNull();
-    expect(screen.queryByText('暂无独立会话')).toBeNull();
+    expect(screen.queryByRole('button', { name: '最近会话' })).toBeNull();
+    expect(screen.queryByText('暂无会话')).toBeNull();
     expect(screen.queryByText('将相关会话与资料整理到项目中。')).toBeNull();
   });
 
@@ -501,7 +501,7 @@ describe('unified application shell', () => {
     setup();
     const rail = screen.getByRole('navigation', { name: '主导航' });
     const history = screen.getByRole('navigation', { name: '会话历史' });
-    fireEvent.click(await within(history).findByRole('button', { name: '独立会话' }));
+    fireEvent.click(await within(history).findByRole('button', { name: '最近会话' }));
     for (const name of [applicationCatalog.files.name, '自动化任务']) {
       fireEvent.click(within(rail).getByRole('link', { name }));
       await waitFor(() =>
@@ -512,7 +512,7 @@ describe('unified application shell', () => {
     fireEvent.click(within(rail).getByRole('link', { name: '主页' }));
     await waitFor(() => expect(screen.getByRole('navigation', { name: '会话历史' })).toBe(history));
     expect(
-      within(history).getByRole('button', { name: '独立会话' }).getAttribute('aria-expanded')
+      within(history).getByRole('button', { name: '最近会话' }).getAttribute('aria-expanded')
     ).toBe('false');
     fireEvent.click(within(history).getByRole('link', { name: '新会话' }));
     await screen.findByLabelText('首页草稿');
@@ -566,7 +566,7 @@ describe('unified application shell', () => {
     const history = await screen.findByRole('navigation', { name: '会话历史' });
     const rail = screen.getByRole('navigation', { name: '主导航' });
     expect(screen.getByText('统一首页')).toBeTruthy();
-    fireEvent.click(await within(history).findByRole('button', { name: '独立会话' }));
+    fireEvent.click(await within(history).findByRole('button', { name: '最近会话' }));
     await act(async () => {
       await router.navigate('/session/one');
     });
@@ -575,7 +575,7 @@ describe('unified application shell', () => {
     expect(screen.getByRole('navigation', { name: '会话历史' })).toBe(history);
     expect(screen.getByRole('navigation', { name: '主导航' })).toBe(rail);
     expect(
-      within(history).getByRole('button', { name: '独立会话' }).getAttribute('aria-expanded')
+      within(history).getByRole('button', { name: '最近会话' }).getAttribute('aria-expanded')
     ).toBe('false');
     expect(document.querySelector('.desktop-application-window')).toBeNull();
     expect(screen.queryByRole('navigation', { name: '桌面应用栏' })).toBeNull();

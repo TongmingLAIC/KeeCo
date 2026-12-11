@@ -463,17 +463,25 @@ it('keeps plain K working in the unified shell while its navigation owns Ctrl+K'
   await waitFor(() => expect(locationProbe.where).toBe('/'));
   expect(locationProbe.state).toMatchObject({ newConversation: true });
 });
-it('groups an unassigned scheduled run with its task icon and independent toggle', async () => {
+it('groups an unassigned scheduled run with its task icon and collapsed default', async () => {
   appearance.style = 'web';
   appearance.compact = false;
   historyData.scheduledTask = true;
   render(<Fixture />);
-  const link = await screen.findByRole('link', { name: '测试会话' });
+  const toggle = await screen.findByRole('button', { name: '定时任务运行记录' });
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByRole('link', { name: '测试会话' })).toBeNull();
+  fireEvent.click(toggle);
+  const link = screen.getByRole('link', { name: '测试会话' });
   expect(link.closest('#scheduled-session-list')).not.toBeNull();
   expect(link.querySelector('[title="定时任务"]')).not.toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '独立会话' }));
-  expect(screen.getByRole('link', { name: '测试会话' })).toBe(link);
-  fireEvent.click(screen.getByRole('button', { name: '定时任务运行记录' }));
+  // The recent list stays empty: its heading collapses to an honest notice.
+  expect(screen.getByRole('button', { name: '最近会话' }).getAttribute('aria-expanded')).toBe(
+    'true'
+  );
+  expect(screen.queryByRole('region', { name: '最近会话' })).toBeNull();
+  expect(screen.getByText('暂无会话')).toBeTruthy();
+  fireEvent.click(toggle);
   expect(screen.queryByRole('link', { name: '测试会话' })).toBeNull();
 });
 it('links each occurrence of a recurring task to its own dated conversation', async () => {
@@ -485,6 +493,7 @@ it('links each occurrence of a recurring task to its own dated conversation', as
     { id: 'older', scheduledAt: '2026-11-16T11:30:00.000Z' }
   ];
   render(<Fixture />);
+  fireEvent.click(await screen.findByRole('button', { name: '定时任务运行记录' }));
   const group = await screen.findByRole('region', { name: '定时任务运行记录' });
   const links = within(group).getAllByRole('link', { name: /AI 工程周报/ });
   expect(links.map((link) => link.getAttribute('href'))).toEqual([
@@ -501,7 +510,7 @@ it('collapses unassigned history independently without a separate search entry',
   appearance.compact = false;
   render(<Fixture />);
   await screen.findByRole('link', { name: '测试会话' });
-  const toggle = screen.getByRole('button', { name: '独立会话' });
+  const toggle = screen.getByRole('button', { name: '最近会话' });
   fireEvent.click(toggle);
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
   expect(screen.queryByRole('link', { name: '测试会话' })).toBeNull();

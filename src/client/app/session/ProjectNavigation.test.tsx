@@ -213,26 +213,6 @@ it('shows live activity on a collapsed project and returns it to session rows on
   expect(within(toggle).queryByRole('img', { name: '进行中' })).toBeNull();
 });
 
-it('expands a project in the merged view while keeping the merged preference', async () => {
-  const key = 'keeco.project.navigation.test:test';
-  storage.set(key, JSON.stringify({ mode: 'recent' }));
-  projectApiMock.listProjects.mockResolvedValue({ available: true, projects: [project] });
-  readPageMock.readProjectSessionPage.mockResolvedValue(page([entry('s1', '会话一')]));
-  mount(0);
-
-  const projectButton = await screen.findByRole('button', { name: '示例项目' });
-  expect(projectButton.getAttribute('aria-expanded')).toBe('false');
-  expect(readPageMock.readProjectSessionPage).not.toHaveBeenCalled();
-
-  fireEvent.click(projectButton);
-  expect(await screen.findByRole('link', { name: '会话一' })).toBeTruthy();
-  expect(projectButton.getAttribute('aria-expanded')).toBe('true');
-  expect(JSON.parse(storage.get(key)!).mode).toBe('recent');
-
-  fireEvent.click(projectButton);
-  await waitFor(() => expect(screen.queryByRole('link', { name: '会话一' })).toBeNull());
-});
-
 it('keeps the full preview name and distinguishes the project mark from the folder path', async () => {
   const name = '用于确认长项目名称可以在右侧项目预览中完整查看的示例项目';
   const projectPath = '/workspace/example';
