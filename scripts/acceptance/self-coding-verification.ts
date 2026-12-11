@@ -20,9 +20,11 @@ export async function verifySelfCoding(input: {
   const original = git('show', 'HEAD:' + path);
   const changed = await readFile(join(repository, path), 'utf8');
   assert.notEqual(changed, original);
-  assert(input.tools.includes('project.files.read'));
-  assert(input.tools.includes('project.files.edit') || input.tools.includes('project.files.write'));
-  assert(input.tools.includes('project.git.diff'), 'model must inspect the real working-tree diff');
+  assert(input.tools.includes('workspace.files.read'));
+  assert(
+    input.tools.includes('workspace.files.edit') || input.tools.includes('workspace.files.write')
+  );
+  assert(input.tools.includes('git.diff'), 'model must inspect the real working-tree diff');
   const sourceDiff = git('diff', 'HEAD', '--', path);
   assert(
     input.reply.includes('+++ b/' + path) &&

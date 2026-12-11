@@ -169,13 +169,13 @@ it('keeps an unavailable capability from being enabled by the policy', async () 
     capabilities: [
       {
         ...knowledge,
-        id: 'project.files.read',
+        id: 'workspace.files.read',
         title: '读取项目文件',
         domain: '项目',
         registered: false
       }
     ],
-    policies: [{ ...data.policies[0], capability: 'project.files.read', allowUse: false }]
+    policies: [{ ...data.policies[0], capability: 'workspace.files.read', allowUse: false }]
   });
   render(<CapabilityPolicyPage />);
   expect(await screen.findByText('尚未启用')).toBeTruthy();

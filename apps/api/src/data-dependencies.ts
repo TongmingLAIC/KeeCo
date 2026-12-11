@@ -22,7 +22,10 @@ import {
   validateDataPluginBinding,
   type DataPluginPort
 } from '@keeco/plugins/data/host/plugin-binding';
-import type { DataProjectFilesPort } from '@keeco/plugins/data/host/project-files';
+import {
+  sessionSourceFiles,
+  type DataProjectFilesPort
+} from '@keeco/plugins/data/host/project-files';
 import {
   dataSourceEvidenceSchema,
   validateDataDirectoryEvidence
@@ -110,10 +113,6 @@ export interface DataSourceDependencyOptions {
     permissions: Pick<CapabilityPermissions, 'offer' | 'allows' | 'withApplicationPolicy'>;
   };
   projectFiles?: DataProjectFilesPort;
-  withProjectRead?<T>(
-    actor: { tenantId: string; userId: string },
-    task: () => Promise<T>
-  ): Promise<T>;
   probe(): Promise<unknown>;
 }
 export function dataSourceDependencies(
@@ -414,7 +413,8 @@ export function dataSourceDependencies(
       throw new Error('application_dependency_source_limit');
     const files = options.projectFiles;
     const actorRef = { tenantId: owner.tenantId, userId: owner.userId };
-    let projectId: string | null = null;
+    const sources = files && sessionSourceFiles(files, sessionId);
+    let target: Awaited<ReturnType<DataProjectFilesPort['target']>> | undefined;
     let selected: { generationId: string; fileId: string; path: string }[] = [];
     const visibility: { generationId: string; fileId: string; path: string | null }[] = [];
     for (const row of catalog) {
@@ -423,13 +423,13 @@ export function dataSourceDependencies(
         continue;
       if (row.source.resource.kind !== 'keeco' || row.source.resource.owner !== 'project-file')
         continue;
-      if (!files) throw new Error('application_dependency_source_unavailable');
+      if (!files || !sources) throw new Error('application_dependency_source_unavailable');
       try {
-        projectId ??= (await files.target(actorRef, sessionId)).projectId;
+        target ??= await files.target(actorRef, sessionId);
         const reference = {
           generationId: row.id,
           fileId: row.source.resource.entityId,
-          path: await files.files.sourcePath(actorRef, projectId, row.source.resource.entityId)
+          path: await sources.sourcePath(actorRef, target.projectId, row.source.resource.entityId)
         };
         selected.push(reference);
         visibility.push(reference);
@@ -456,10 +456,11 @@ export function dataSourceDependencies(
       selected = selected.filter((row) => pageIds.has(row.generationId));
     }
     const dependencies = [...new Set(selected.map((row) => row.path))].sort().map((path) => ({
-      capability: 'project.files.read',
+      capability: 'workspace.files.read',
       arguments: { path }
     }));
     if (!dependencies.length && mode !== 'prepare' && mode !== 'archive') return null;
+    const projectId = target?.projectId ?? null;
     const sourceDigest = permissionDigest({
       ownerId: owner.ownerId,
       sessionId,
@@ -514,17 +515,17 @@ export function dataSourceDependencies(
       )
         throw new Error('application_dependency_source_unavailable');
       await options.application.assert(actor, binding);
-      if (
-        projectId &&
-        (!files || (await files.target(actorRef, sessionId)).projectId !== projectId)
-      )
-        throw new Error('application_dependency_source_changed');
+      if (target) {
+        const current = await files!.target(actorRef, sessionId);
+        if (current.projectId !== target.projectId || current.revision !== target.revision)
+          throw new Error('application_dependency_source_changed');
+      }
       // Visibility is evaluated before kind filtering/pagination by the original owner.
       // A formerly hidden entry can shift the page without changing repository metadata.
       for (const row of sourcePage ? visibility : selected) {
         let path: string | null;
         try {
-          path = await files!.files.sourcePath(actorRef, projectId!, row.fileId);
+          path = await sources!.sourcePath(actorRef, projectId!, row.fileId);
         } catch (error) {
           if (!sourcePage || !invisibleProjectSource(error)) throw error;
           path = null;
@@ -550,8 +551,8 @@ export function dataSourceDependencies(
           options.application.withCommit(actor, binding, () =>
             publication ? publication.withRead(read) : read()
           );
-        return dependencies.length && options.withProjectRead
-          ? options.withProjectRead(actorRef, consume)
+        return target && files?.withWorkspaceRead
+          ? files.withWorkspaceRead(actorRef, sessionId, target.projectId, consume)
           : consume();
       }
     };

@@ -778,7 +778,7 @@ try {
             }
           }
           assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-          if (!homeApprovalsScenario && approval.capabilityId === 'project.files.write') {
+          if (!homeApprovalsScenario && approval.capabilityId === 'workspace.files.write') {
             await page.getByRole('button', { name: /写入内容，查看全文/ }).focus();
             await page.locator('.keeco-review-full').waitFor({ state: 'visible' });
             assert((await page.locator('.keeco-review-full').innerText()).length > 0);

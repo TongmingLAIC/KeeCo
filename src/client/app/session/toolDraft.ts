@@ -1,3 +1,4 @@
+import { currentCapabilityId } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 /** Reads a tool call's arguments while the model is still writing them. The
  * text is provisional: the recorded call replaces it, so nothing here is
@@ -213,9 +214,9 @@ export function describeToolDraft(
         'files.write',
         'write_file',
         'apply_patch',
-        'project.files.write',
-        'project.files.edit'
-      ].includes(tool));
+        'workspace.files.write',
+        'workspace.files.edit'
+      ].includes(currentCapabilityId(tool)));
   const target = discovery
     ? undefined
     : facts.documentId && office

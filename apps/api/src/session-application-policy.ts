@@ -6,12 +6,13 @@ import { derivationSourceAllowed, readingPositionOf } from '@keeco/plugins/sessi
 import type { SqliteStatement } from '@keeco/storage';
 import { PluginUnavailableError } from './plugin-errors.js';
 
-/** The four approved Sessions application permissions (task-8 decisions D1/D2). */
 export const SESSION_APPLICATION_PERMISSIONS = [
   'sessions.read',
   'sessions.create',
   'sessions.send',
-  'sessions.manage'
+  'sessions.manage',
+  'sessions.files.read',
+  'sessions.files.write'
 ] as const;
 export type SessionApplicationPermission = (typeof SESSION_APPLICATION_PERMISSIONS)[number];
 

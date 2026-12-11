@@ -112,14 +112,14 @@ it('maintenance source enumeration requires the original reader lifetime and an 
       await f.permissions.assertApplicationMaintenanceSourcePermission(
         request,
         parent.sourceScope,
-        'project.files.read',
+        'workspace.files.read',
         { path: 'reports/input.csv' }
       );
       await expect(
         f.permissions.assertApplicationMaintenanceSourcePermission(
           request,
           { ...parent.sourceScope },
-          'project.files.read',
+          'workspace.files.read',
           { path: 'reports/input.csv' }
         )
       ).rejects.toThrow('session_maintenance_source_scope_required');
@@ -128,7 +128,7 @@ it('maintenance source enumeration requires the original reader lifetime and an 
         f.permissions.assertApplicationMaintenanceSourcePermission(
           request,
           parent.sourceScope,
-          'project.files.read',
+          'workspace.files.read',
           { path: 'reports/input.csv' }
         )
       ).rejects.toThrow('application_maintenance_permission_required');
@@ -138,7 +138,7 @@ it('maintenance source enumeration requires the original reader lifetime and an 
       f.permissions.assertApplicationMaintenanceSourcePermission(
         f.request,
         saved!.sourceScope,
-        'project.files.read',
+        'workspace.files.read',
         { path: 'reports/input.csv' }
       )
     ).rejects.toThrow('session_maintenance_source_scope_required');

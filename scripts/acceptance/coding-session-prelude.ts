@@ -208,7 +208,7 @@ export async function runCodingSessionPrelude(options: {
       check(
         'discussion did not invoke editing or execution tools',
         stage.tools.every(
-          (row) => !['office.use', 'project.files.edit', 'project.process.run'].includes(row.name)
+          (row) => !['office.use', 'workspace.files.edit', 'project.process.run'].includes(row.name)
         )
       );
   }

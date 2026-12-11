@@ -1,4 +1,4 @@
-import { projectFileNativeTools } from '@keeco/plugins/project-files/tools';
+import { projectFileNativeTools } from '@keeco/plugins/workspace-files';
 import { readHostBundle } from '../packages/plugins/src/composition/host-bundle.js';
 import { expect, it } from 'vitest';
 import { DATA_APPLICATION_PERMISSIONS } from '../packages/plugins/src/modules/data/application.js';
@@ -90,15 +90,15 @@ it('maps only the established project tool operations to their application permi
       expect(applicationDomain(`project.${operation}`)).toBe('projects');
     }
   }
-  expect(applicationDomain('project.files.unknown')).toBeUndefined();
-  expect(applicationDomain('project.git.cancel')).toBeUndefined();
+  expect(applicationDomain('workspace.files.unknown')).toBeUndefined();
+  expect(applicationDomain('git.cancel')).toBeUndefined();
   expect(applicationPolicyCapability('session.project.assign')).toBe('sessions.manage');
 });
 
-it('uses the resource declaration of every registered project file operation', () => {
+it('maps each workspace file operation to its session permission', () => {
   for (const tool of projectFileNativeTools(() => null)) {
     expect(applicationPolicyCapability(tool.id)).toBe(
-      tool.sideEffect === 'none' ? 'projects.files.read' : 'projects.files.write'
+      tool.sideEffect === 'none' ? 'sessions.files.read' : 'sessions.files.write'
     );
   }
 });

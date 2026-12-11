@@ -14,7 +14,8 @@ export async function verifyLocalCodingFinish(
     `SELECT provider_or_tool AS tool, json_extract(intent,'$.arguments.path') AS path,
                 json_extract(intent,'$.arguments.destination') AS destination
           FROM agent_call_correlations WHERE run_id=? AND kind='tool'
-          AND provider_or_tool IN ('project.files.write','project.files.edit','project.files.remove',
+          AND provider_or_tool IN ('workspace.files.write','workspace.files.edit','workspace.files.remove',
+            'workspace.files.move','workspace.files.copy','workspace.files.remove_node','project.files.write','project.files.edit','project.files.remove',
             'project.files.move','project.files.copy','project.files.remove_node','project.process.run')
           AND dispatch_state='completed' AND json_extract(receipt,'$.outcome')='succeeded'`,
     [runId]

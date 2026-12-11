@@ -257,7 +257,7 @@ it('rejects a sealed successful tool message with neither original declaration n
   expect(w.consume).not.toHaveBeenCalled();
 });
 it('does not impose data provenance on a ledger-proven non-data tool result', async () => {
-  const w = fixture('project.files.list', { entries: [] });
+  const w = fixture('workspace.files.list', { entries: [] });
   await w.validate(w.run, w.messages);
   expect(w.read).toHaveBeenCalledOnce();
   expect(w.consume).not.toHaveBeenCalled();

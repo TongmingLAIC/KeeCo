@@ -411,7 +411,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
     const refused = { isError: true, error: { info: { code: 'finalization_batch_invalid' } } };
     try {
       const mixed = call('mixed', 'agent.finish');
-      await model([mixed, call('work', 'project.files.read')]);
+      await model([mixed, call('work', 'workspace.files.read')]);
       expect(await execute(mixed)).toMatchObject(refused);
       expect(await execute(mixed)).toMatchObject(refused);
       expect(finishes).toBe(0);
@@ -458,8 +458,8 @@ describe('native tools use durable intent and receipt under the held writer', ()
       },
       {
         ...definition(async () => ({ text: 'source' }), 'none'),
-        name: 'project.files.read',
-        executionPin: { capability: 'project.files.read' }
+        name: 'workspace.files.read',
+        executionPin: { capability: 'workspace.files.read' }
       },
       {
         ...definition(
@@ -504,7 +504,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
       expect(await reminder()).toEqual([]);
       await round('model-1', [
         { id: 'plan-1', name: 'agent.plan', arguments: JSON.stringify({ steps }) },
-        { id: 'read-1', name: 'project.files.read', arguments: '{}' }
+        { id: 'read-1', name: 'workspace.files.read', arguments: '{}' }
       ]);
       expect(await reminder()).toEqual([
         expect.objectContaining({
@@ -607,7 +607,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
         ...definition(
           async () => ({
             toolDiscovery: 'catalog-v2',
-            loadedTools: ['project.files.read', 'unbound.tool']
+            loadedTools: ['workspace.files.read', 'unbound.tool']
           }),
           'none'
         ),
@@ -616,13 +616,13 @@ describe('native tools use durable intent and receipt under the held writer', ()
       },
       {
         ...definition(async () => ({}), 'none'),
-        name: 'project.files.read',
-        executionPin: { capability: 'project.files.read' }
+        name: 'workspace.files.read',
+        executionPin: { capability: 'workspace.files.read' }
       },
       {
         ...definition(async () => ({})),
-        name: 'project.files.write',
-        executionPin: { capability: 'project.files.write' }
+        name: 'workspace.files.write',
+        executionPin: { capability: 'workspace.files.write' }
       }
     ]);
     const prompt = h.run.agent.ctx.systemPrompt;
@@ -638,8 +638,8 @@ describe('native tools use durable intent and receipt under the held writer', ()
       });
       const after = await prompt.assemble(assembleContextFor(h.run.agent));
       expect(after.tools.map((tool) => tool.name).sort()).toEqual([
-        'project.files.read',
-        'tools.load'
+        'tools.load',
+        'workspace.files.read'
       ]);
       const restored = new NativeToolVisibility();
       restored.restore(h.ledger.correlationsOf('tool-run'), String(h.run.agent.id));
@@ -648,7 +648,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
           .project(h.tools.schemas())
           .map((tool) => tool.name)
           .sort()
-      ).toEqual(['project.files.read', 'tools.load']);
+      ).toEqual(['tools.load', 'workspace.files.read']);
     } finally {
       await h.close();
     }
@@ -661,13 +661,13 @@ describe('native tools use durable intent and receipt under the held writer', ()
       const h = await fixture(mode, [
         {
           ...definition(read, 'none'),
-          name: 'project.files.read',
-          executionPin: { capability: 'project.files.read' }
+          name: 'workspace.files.read',
+          executionPin: { capability: 'workspace.files.read' }
         },
         {
           ...definition(write),
           name: 'agent.plan',
-          executionPin: { capability: 'project.files.write' }
+          executionPin: { capability: 'workspace.files.write' }
         }
       ]);
       const execute = (name: string) =>
@@ -679,7 +679,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
           signal: new AbortController().signal
         });
       try {
-        expect((await execute('project.files.read')).isError).toBe(false);
+        expect((await execute('workspace.files.read')).isError).toBe(false);
         const denied = await execute('agent.plan');
         expect(denied.isError).toBe(true);
         expect(write).not.toHaveBeenCalled();
@@ -1287,7 +1287,7 @@ it('passes the original durable writer fence to native target handlers without b
 });
 
 it.each([
-  ['project.files.write', true],
+  ['workspace.files.write', true],
   ['memory.write', true],
   ['memory.write', false]
 ] as const)(

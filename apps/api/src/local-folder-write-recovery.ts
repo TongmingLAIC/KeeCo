@@ -1,3 +1,4 @@
+import { currentCapabilityId } from '@keeco/contracts';
 import {
   executionValueDigest,
   nativeToolDispatchQuery,
@@ -23,7 +24,7 @@ const journal = `SELECT c.call_id,c.attempt_id,c.provider_or_tool,c.writer_fence
    AND r.status='running' AND r.execution_kind='harness' AND json_extract(r.barrier,'$.active')=0
    AND json_extract(r.binding,'$.closureDigest')=j.binding_digest
    AND c.kind='tool' AND c.receipt IS NULL AND c.receipt_recorded_at IS NULL
-   AND json_extract(c.intent,'$.executionPin.capability')='project.files.write'
+   AND json_extract(c.intent,'$.executionPin.capability') IN ('workspace.files.write','project.files.write')
    AND json_extract(c.intent,'$.sideEffect')='external-unknown'
    AND json_type(c.intent,'$.notDispatched') IS NULL`;
 
@@ -178,8 +179,9 @@ export class LocalFolderRunLedger extends LocalRunLedger {
   override async recordReceipt(...[record, receipt]: Parameters<LocalRunLedger['recordReceipt']>) {
     if (
       record.kind === 'tool' &&
-      (record.intent?.executionPin?.capability === 'project.files.write' ||
-        record.providerOrTool === 'project.files.write')
+      (currentCapabilityId(record.intent?.executionPin?.capability ?? '') ===
+        'workspace.files.write' ||
+        currentCapabilityId(record.providerOrTool) === 'workspace.files.write')
     ) {
       const row = (
         await this.db.query(

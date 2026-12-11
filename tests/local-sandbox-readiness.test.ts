@@ -45,7 +45,7 @@ it.each(['docker_missing', 'docker_unavailable', 'image_unavailable'] as const)(
       registered: false
     });
     expect(owner.capabilityAvailability('project.process.review')).toEqual({});
-    expect(owner.capabilityAvailability('project.files.read')).toEqual({});
+    expect(owner.capabilityAvailability('workspace.files.read')).toEqual({});
     const calls = execute.mock.calls.length;
     await Promise.all(Array.from({ length: 20 }, () => owner.refresh()));
     expect(execute).toHaveBeenCalledTimes(calls);
@@ -183,7 +183,7 @@ it('projects readiness independently of the sealed binding and policy revocation
   const defs: SystemCapability[] = [
     'project.process.run',
     'project.process.review',
-    'project.files.read'
+    'workspace.files.read'
   ].map((id) => ({
     id,
     capability: id,
@@ -280,7 +280,7 @@ it('projects readiness independently of the sealed binding and policy revocation
       run,
       defs.map((d) => d.id)
     )
-  ).toEqual(new Set(['project.process.review', 'project.files.read']));
+  ).toEqual(new Set(['project.process.review', 'workspace.files.read']));
   expect(
     (await permissions.snapshot('owner')).capabilities.find((d) => d.id === 'project.process.run')
   ).toMatchObject({ registered: false, unavailableReason: expect.stringContaining('Docker') });

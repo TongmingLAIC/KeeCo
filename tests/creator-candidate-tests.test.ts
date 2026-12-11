@@ -168,7 +168,10 @@ describe('private candidate execution', () => {
     const f = setup();
     const snapshot = {
       ...f.skill.candidate!.snapshot,
-      authoringExecution: { tools: ['project.files.write', 'project.process.run'], maxToolCalls: 4 }
+      authoringExecution: {
+        tools: ['workspace.files.write', 'project.process.run'],
+        maxToolCalls: 4
+      }
     };
     const candidate = { ...f.skill.candidate!, snapshot, digest: creatorDigest(snapshot) };
     const input = {
@@ -179,10 +182,10 @@ describe('private candidate execution', () => {
       operationKey: 'tool-skill'
     };
     f.setOutput('The program returned 100%');
-    f.setToolReceipts([{ tool: 'project.files.write', ok: true }]);
+    f.setToolReceipts([{ tool: 'workspace.files.write', ok: true }]);
     expect((await f.test(input)).passed).toBe(false);
     f.setToolReceipts([
-      { tool: 'project.files.write', ok: true },
+      { tool: 'workspace.files.write', ok: true },
       { tool: 'project.process.run', ok: true, result: { exitCode: 0, stdout: '100%' } }
     ]);
     expect((await f.test({ ...input, operationKey: 'tool-skill-actual' })).passed).toBe(true);

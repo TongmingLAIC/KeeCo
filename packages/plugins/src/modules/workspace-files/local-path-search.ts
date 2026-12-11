@@ -3,7 +3,7 @@ import { join, sep } from 'node:path';
 import { z } from 'zod';
 import { sessionToolContext } from '../tool-context.js';
 import type { BuiltinToolContribution } from '../types.js';
-import type { LocalProjectFolders } from './local-folders.js';
+import type { LocalProjectFolders } from '../projects/local-folders.js';
 
 const search = z.strictObject({
   name: z

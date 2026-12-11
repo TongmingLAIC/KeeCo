@@ -198,6 +198,7 @@ export {
   applicationCallDependencies,
   applicationDomain,
   applicationDomains,
+  workspaceProjectPermission,
   applicationPolicyCapability,
   supportsPeerProjectFileCall,
   type ApplicationDependencyParent,

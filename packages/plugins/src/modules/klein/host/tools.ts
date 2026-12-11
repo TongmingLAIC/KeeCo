@@ -51,6 +51,8 @@ export function kleinTools(options: ProducerToolContext) {
 /** The static analysis goes first: with Klein selected, a session browses project files only
  * after klein.draft or a discovering klein.inspect has succeeded in it. */
 export const kleinAnalysisTools = ['klein.draft', 'klein.inspect'] as const;
+export const kleinAnalysisInstruction =
+  '先用 klein.draft 或 klein.inspect（discover=true）成功分析当前项目，再读取分析指出的源码位置。';
 export function kleinAnalysisPending(
   capabilities: readonly string[],
   calls: readonly { tool: string; arguments: Record<string, unknown> }[]

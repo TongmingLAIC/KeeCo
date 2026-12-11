@@ -16,7 +16,7 @@ const t0 = Date.parse('2026-11-26T00:00:00.000Z');
 
 async function fixture(parentRunId?: string) {
   const definition: ToolDefinition = {
-    name: 'project.files.read',
+    name: 'workspace.files.read',
     description: 'Read a project file',
     sideEffect: 'none',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
@@ -24,7 +24,7 @@ async function fixture(parentRunId?: string) {
       schema: { type: 'object', additionalProperties: true },
       render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }]
     },
-    executionPin: { capability: 'project.files.read' },
+    executionPin: { capability: 'workspace.files.read' },
     execute: async () => ({ text: 'source' })
   };
   const table = new FixtureSessionTable();
@@ -68,7 +68,7 @@ async function fixture(parentRunId?: string) {
       skills: [],
       tools: [
         {
-          capability: 'project.files.read',
+          capability: 'workspace.files.read',
           capabilityVersion: '1.0.0',
           plugin: null,
           operations: []
@@ -128,7 +128,7 @@ async function harness(parentRunId?: string) {
       outcome: 'succeeded',
       result: {
         text,
-        toolCalls: [{ id: `${id}:read`, name: 'project.files.read', arguments: '{}' }]
+        toolCalls: [{ id: `${id}:read`, name: 'workspace.files.read', arguments: '{}' }]
       }
     });
   };

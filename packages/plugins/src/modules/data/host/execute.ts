@@ -269,8 +269,8 @@ export async function executeDataTool(context: DataToolExecution) {
         return {
           status: 'needs_input',
           message: hasProject
-            ? '当前聊天没有上传附件。若文件属于当前项目，请先调用 project.files.list 查找，再用 projectPath 接入本地文件夹中的文件；这不表示项目没有文件。'
-            : '当前聊天没有上传附件，也没有可用的关联项目。不要调用项目文件工具。若任务不依赖已有资料，请直接继续；需要特定资料时再请用户提供。'
+            ? '当前聊天没有上传附件。若文件位于当前工作区，请先调用 workspace.files.list 查找，再用 projectPath 接入该文件。'
+            : '当前聊天没有上传附件，也没有可用的工作区。需要特定资料时，可请用户提供附件或选择工作目录。'
         };
       }
       const selected = [];
