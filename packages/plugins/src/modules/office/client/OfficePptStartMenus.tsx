@@ -24,6 +24,7 @@ import {
   ChevronDown,
   ChevronRight,
   Columns2,
+  Crop,
   Frame,
   Group,
   IndentDecrease,
@@ -343,6 +344,7 @@ export function OfficePptDrawingTools({
   rotateAction,
   lineTransparencyAction,
   textInsetAction,
+  cropAction,
   onAlign,
   alignDisabled = false,
   alignCount = 0,
@@ -381,6 +383,8 @@ export function OfficePptDrawingTools({
   lineTransparencyAction?: ReactNode;
   /** Text-body inner margins control; absent keeps 文本边距 as a roadmap item. */
   textInsetAction?: ReactNode;
+  /** Picture crop control; absent keeps 裁剪 as a roadmap item. */
+  cropAction?: ReactNode;
   /** Align or distribute the selected objects; absent keeps 对齐 as a roadmap
    * placeholder. Distribution needs three or more objects. */
   onAlign?: (kind: PptAlignKind) => void;
@@ -550,6 +554,13 @@ export function OfficePptDrawingTools({
             label={interfaceCopy('文本边距')}
             icon={Frame}
             reason={interfaceCopy('请先选中可编辑形状')}
+          />
+        )}
+        {cropAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('裁剪')}
+            icon={Crop}
+            reason={interfaceCopy('请先选中图片')}
           />
         )}
       </div>

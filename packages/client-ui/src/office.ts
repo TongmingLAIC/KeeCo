@@ -8,6 +8,8 @@ export interface OfficeElement {
   text: string;
   /** External hyperlink target (http(s):// or mailto:), when the element has one. */
   hyperlink?: string;
+  /** Picture crop as percent insets, when the image is cropped. */
+  crop?: { left: number; top: number; right: number; bottom: number };
   paragraphs: {
     paragraphId: string;
     text: string;

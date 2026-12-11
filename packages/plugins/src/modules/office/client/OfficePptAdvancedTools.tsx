@@ -202,6 +202,7 @@ export function OfficePptAdvancedTools({
   rotateAction,
   lineTransparencyAction,
   textInsetAction,
+  cropAction,
   onOrder,
   orderDisabled,
   layersAction,
@@ -258,6 +259,7 @@ export function OfficePptAdvancedTools({
   rotateAction?: ReactNode;
   lineTransparencyAction?: ReactNode;
   textInsetAction?: ReactNode;
+  cropAction?: ReactNode;
   onOrder?: (order: 'forward' | 'backward' | 'front' | 'back') => void;
   orderDisabled?: boolean;
   layersAction?: ReactNode;
@@ -497,6 +499,7 @@ export function OfficePptAdvancedTools({
                     rotateAction={rotateAction}
                     lineTransparencyAction={lineTransparencyAction}
                     textInsetAction={textInsetAction}
+                    cropAction={cropAction}
                     onOrder={onOrder}
                     orderDisabled={orderDisabled}
                     layersAction={layersAction}

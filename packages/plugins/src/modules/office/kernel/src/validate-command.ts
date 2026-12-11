@@ -113,6 +113,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'bandRow'
   ],
   setElementHyperlink: ['elementId', 'url'],
+  setPictureCrop: ['elementId', 'crop'],
   setElementStyle: [
     'elementId',
     'fillColor',
@@ -401,6 +402,8 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         )
       )
         continue;
+      // setPictureCrop's crop object is range-checked in its own branch below.
+      if (field === 'crop') continue;
       if (field === 'expectedMatches') {
         if (!integer(item) || item < 1) invalid();
         continue;
@@ -569,6 +572,27 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       if (command.url !== '' && !/^(https?:\/\/|mailto:)\S+$/i.test(command.url))
         invalid('url must be an http(s):// or mailto: address, or empty to remove');
       if (command.url.length > 2048) invalid('url is too long');
+    }
+    if (command.type === 'setPictureCrop') {
+      const crop = command.crop as Record<string, unknown> | undefined;
+      const sides = ['left', 'top', 'right', 'bottom'];
+      if (
+        typeof crop !== 'object' ||
+        crop === null ||
+        Object.keys(crop).length !== sides.length ||
+        sides.some((side) => !(side in crop))
+      )
+        invalid('crop requires exactly left, top, right and bottom');
+      for (const side of sides) {
+        const value = crop![side];
+        if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 99)
+          invalid('crop insets must be percentages from 0 to 99');
+      }
+      // Each axis must leave at least one percent of the source visible.
+      if ((crop!.left as number) + (crop!.right as number) >= 100)
+        invalid('left plus right crop must leave at least 1 percent visible');
+      if ((crop!.top as number) + (crop!.bottom as number) >= 100)
+        invalid('top plus bottom crop must leave at least 1 percent visible');
     }
     if (
       command.type === 'setSlideSize' &&
