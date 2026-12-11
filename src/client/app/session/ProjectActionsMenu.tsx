@@ -35,6 +35,7 @@ import {
 import { ProjectDeleteDialog } from './ProjectDeleteDialog';
 import { projectMessage } from './ProjectControls';
 import { useSharedSessionLayout } from './SessionLayout';
+import { useToolPanel } from '../workspace/ToolPanel';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 
 /** Project rows expose the same commands through context and keyboard menus. */
@@ -62,6 +63,7 @@ export function ProjectActionsMenu({
   useInterfaceLanguage();
   const navigate = useNavigate();
   const layout = useSharedSessionLayout();
+  const panel = useToolPanel();
   const [modal, modalHolder] = Modal.useModal();
   const [open, setOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -208,7 +210,11 @@ export function ProjectActionsMenu({
             setOpen(false);
             setError('');
             if (key.startsWith('project:') && beforeNavigate()) {
-              navigate(projectManagementHref(key.slice('project:'.length)));
+              const memberId = key.slice('project:'.length);
+              // The unified workspace opens the dock panel in place instead of
+              // swapping to the projects window.
+              if (panel) panel.openProjects(memberId);
+              else navigate(projectManagementHref(memberId));
               onOpen();
               return;
             }
@@ -218,11 +224,9 @@ export function ProjectActionsMenu({
               return;
             }
             if (['compose', 'sessions', 'files', 'memory'].includes(key) && beforeNavigate()) {
-              navigate(
-                key === 'compose'
-                  ? projectHref(project.id) + '&compose=1'
-                  : projectManagementHref(project.id) + '&tab=' + key
-              );
+              if (key === 'compose') navigate(projectHref(project.id) + '&compose=1');
+              else if (panel) panel.openProjects(project.id, key);
+              else navigate(projectManagementHref(project.id) + '&tab=' + key);
               onOpen();
             }
             if (key === 'pin') onPin();
@@ -233,7 +237,8 @@ export function ProjectActionsMenu({
               setRenaming(true);
             }
             if (key === 'settings' && beforeNavigate()) {
-              navigate(projectManagementHref(project.id) + '&tab=settings');
+              if (panel) panel.openProjects(project.id, 'settings');
+              else navigate(projectManagementHref(project.id) + '&tab=settings');
               onOpen();
             }
             if (key === 'archive') {

@@ -22,6 +22,7 @@ import DesktopHome from '../desktop/DesktopHome';
 import SessionLayout from '../session/SessionLayout';
 import { HomeSessionOpeningContext } from '../session/HomeSessionOpening';
 import { applicationForLocation, type DesktopApplication } from './applications';
+import { ToolPanel, ToolPanelProvider } from './ToolPanel';
 import { WorkspaceNavigation } from './WorkspaceNavigation';
 import { WorkspaceSidebarProvider, useWorkspaceSidebar } from './WorkspaceSidebarContext';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
@@ -151,45 +152,48 @@ function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
 
   return (
     <LocalFoldersProvider host={readHostBridge()?.localFiles}>
-      <SessionLayout
-        historyAvailable={homeActive}
-        historyPersistent
-        routeBackRefusal={routeBackRefusal}
-        navigation={
-          <WorkspaceNavigation
-            surfaces={surfaces}
-            homeActive={homeActive}
-            activateApplication={activateApplication}
-          />
-        }
-      >
-        <HomeSessionOpeningContext.Provider value={homeSessionOpening}>
-          {surfaces.map((surface) => (
-            <SurfacePanel
-              key={surface.id}
-              surface={surface}
-              active={surface.id === current.id}
-              visible={openingDestination ? surface.id === 'home' : surface.id === current.id}
-              openingText={
-                surface.id === 'home' && (openingFromHome || openingDestination)
-                  ? opening?.text
-                  : undefined
-              }
-              onOpenFailed={
-                surface.id === 'session' && openingDestination
-                  ? () => completeOpening(openingDestination.sessionId)
-                  : undefined
-              }
-              routes={routes}
+      <ToolPanelProvider>
+        <SessionLayout
+          historyAvailable={homeActive}
+          historyPersistent
+          routeBackRefusal={routeBackRefusal}
+          toolPanel={<ToolPanel />}
+          navigation={
+            <WorkspaceNavigation
+              surfaces={surfaces}
+              homeActive={homeActive}
               activateApplication={activateApplication}
-              onWarning={(warning) => {
-                if (warning) warnings.current.set(surface.id, warning);
-                else warnings.current.delete(surface.id);
-              }}
             />
-          ))}
-        </HomeSessionOpeningContext.Provider>
-      </SessionLayout>
+          }
+        >
+          <HomeSessionOpeningContext.Provider value={homeSessionOpening}>
+            {surfaces.map((surface) => (
+              <SurfacePanel
+                key={surface.id}
+                surface={surface}
+                active={surface.id === current.id}
+                visible={openingDestination ? surface.id === 'home' : surface.id === current.id}
+                openingText={
+                  surface.id === 'home' && (openingFromHome || openingDestination)
+                    ? opening?.text
+                    : undefined
+                }
+                onOpenFailed={
+                  surface.id === 'session' && openingDestination
+                    ? () => completeOpening(openingDestination.sessionId)
+                    : undefined
+                }
+                routes={routes}
+                activateApplication={activateApplication}
+                onWarning={(warning) => {
+                  if (warning) warnings.current.set(surface.id, warning);
+                  else warnings.current.delete(surface.id);
+                }}
+              />
+            ))}
+          </HomeSessionOpeningContext.Provider>
+        </SessionLayout>
+      </ToolPanelProvider>
     </LocalFoldersProvider>
   );
 }

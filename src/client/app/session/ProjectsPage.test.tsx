@@ -6,6 +6,7 @@ import type { ProjectView } from '@keeco/contracts';
 import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
 import { ApiError } from '@keeco/shared/api/errors';
 import { renderWithApplicationUI } from '../test/applicationUI';
+import { ToolPanelProvider } from '../workspace/ToolPanel';
 import ProjectsPage from './ProjectsPage';
 
 const render = renderWithApplicationUI(['keeco.memory']);
@@ -252,4 +253,21 @@ it('lands a folder-bound new project in its conversation with the files intent',
       '/session?project=server-project&compose=1&files=1'
     )
   );
+});
+
+it('hands a legacy deep link to the session window when the dock panel host owns the page', async () => {
+  render(
+    <MemoryRouter initialEntries={['/projects?project=project-0&tab=memory']}>
+      <ToolPanelProvider>
+        <ProjectsPage />
+        <Location />
+      </ToolPanelProvider>
+    </MemoryRouter>
+  );
+  await waitFor(() =>
+    expect(screen.getByRole('status', { name: '地址' }).textContent).toBe(
+      '/session?project=project-0&tab=memory'
+    )
+  );
+  expect(screen.queryByRole('heading', { name: '项目' })).toBeNull();
 });
