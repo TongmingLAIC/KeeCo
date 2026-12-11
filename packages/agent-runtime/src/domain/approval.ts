@@ -181,7 +181,6 @@ export function callApprovalActionable(run: RunRecord, call: CallRecord, now: nu
  */
 export type ApprovalWaiver =
   | 'session-owned'
-  | 'resource-authorized'
   | 'authorization-required'
   | 'authorization-denied'
   | 'confirmation-required';

@@ -91,7 +91,7 @@ it.each([
     } as unknown as import('@keeco/agent-runtime').RunRecord;
     const policy = createRunToolApprovalPolicyCore(
       { getRun: async () => run },
-      { waiver: async () => 'resource-authorized' },
+      { waiver: async () => null },
       {
         definition: () => ({ id: 'plugin.provider', operation, sideEffect: 'idempotent' }) as never,
         offer: async () =>

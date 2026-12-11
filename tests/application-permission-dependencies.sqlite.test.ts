@@ -32,7 +32,7 @@ it('refuses a retired installation pin on declaration, delegation and approval, 
     ).rejects.toThrow('retired_application_binding');
     expect(await permissions.allowsTaskDelegation(f.run, oldOffer)).toBe(false);
     const policy = withCapabilityApprovalPolicy(
-      { waiver: async () => 'resource-authorized' },
+      { waiver: async () => null },
       f.store,
       permissions
     );

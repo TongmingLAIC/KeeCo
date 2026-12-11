@@ -1,17 +1,18 @@
 import { z } from 'zod';
-import { toolApprovalModes } from './permission-control-policy.js';
 export {
-  modeRequiresToolApproval,
-  permissionDisposition,
   taskDraftCoversOperation,
-  toolPermissionRule,
-  toolReviewApprovalPrefix,
   type TaskDraftProof,
-  type TaskDraftRevision,
-  type ToolApprovalMode
-} from './permission-control-policy.js';
+  type TaskDraftRevision
+} from './task-draft.js';
 
+/** The level names a host carries on the wire. What a level means is the permission plugin's rule. */
+export const toolApprovalModes = ['always_ask', 'on_demand', 'on_risk', 'full_access'] as const;
+export type ToolApprovalMode = (typeof toolApprovalModes)[number];
 export const toolApprovalModeSchema = z.enum(toolApprovalModes);
+
+/** Audit identity for a host-reviewed exact call; never impersonates a human approver. */
+export const toolReviewApprovalPrefix = (revision: number, authorityDigest: string) =>
+  `policy:tool-review:${revision}:${authorityDigest}:`;
 /** User task intent. Authorization and approval policy remain independent. */
 export const sessionTaskModeSchema = z.enum(['ask', 'plan', 'execute']);
 export type SessionTaskMode = z.infer<typeof sessionTaskModeSchema>;
