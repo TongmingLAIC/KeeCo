@@ -93,6 +93,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   ],
   setTransform: ['elementId', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu', 'rotationDeg', 'flipH', 'flipV'],
   setPictureLum: ['elementId', 'brightness', 'contrast'],
+  setPictureTransparency: ['elementId', 'transparency'],
   duplicateElement: ['elementId', 'clientRef', 'name', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu'],
   insertTableRow: ['elementId', 'row', 'sourceRow'],
   deleteTableRow: ['elementId', 'row'],
@@ -417,8 +418,8 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       if (paragraphFields.includes(field)) continue;
       // setTransform orientation fields are typed and range-checked below.
       if (field === 'rotationDeg' || field === 'flipH' || field === 'flipV') continue;
-      // setPictureLum brightness/contrast are finite decimals checked below.
-      if (field === 'brightness' || field === 'contrast') {
+      // setPictureLum/setPictureTransparency numbers are range-checked below.
+      if (field === 'brightness' || field === 'contrast' || field === 'transparency') {
         if (!finite(item)) invalid();
         continue;
       }
@@ -891,6 +892,11 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         if (!finite(command[key]) || command[key] < -100 || command[key] > 100) invalid();
       }
     }
+    if (
+      command.type === 'setPictureTransparency' &&
+      (!finite(command.transparency) || command.transparency < 0 || command.transparency > 100)
+    )
+      invalid();
     if (command.type === 'setTableColumnWidth' && command.widthEmu <= 0) invalid();
     if (command.type === 'setTableRowHeight' && command.heightEmu <= 0) invalid();
     if (command.type === 'insertImage') {

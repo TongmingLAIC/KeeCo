@@ -229,6 +229,15 @@ export interface SetPictureLumCommand {
   contrast: number;
 }
 
+/** Fade a picture through a:blip/a:alphaModFix@amt. Transparency is a percent
+ *  in 0..100 (0 opaque, 100 invisible); 0 removes the node. */
+export interface SetPictureTransparencyCommand {
+  type: 'setPictureTransparency';
+  elementId: string;
+  /** Percent opacity to remove: 0 keeps the image opaque, 100 hides it. */
+  transparency: number;
+}
+
 export interface DuplicateElementCommand {
   type: 'duplicateElement';
   elementId: string;
@@ -671,6 +680,7 @@ export type DocumentCommand =
   | SetChartDataCommand
   | SetTransformCommand
   | SetPictureLumCommand
+  | SetPictureTransparencyCommand
   | DuplicateElementCommand
   | TableRowCommand
   | TableColumnCommand
@@ -779,6 +789,11 @@ export const COMMAND_REGISTRY: Record<
     edit: true,
     description:
       'Adjust one picture’s brightness and contrast (a:blip/a:lum). Fields: elementId, brightness and contrast, each a percent in -100..100. Positive brightness lightens, positive contrast deepens; 0 and 0 removes the adjustment. Only pictures are accepted.'
+  },
+  setPictureTransparency: {
+    edit: true,
+    description:
+      'Fade one picture through a:blip/a:alphaModFix@amt. Fields: elementId, transparency as a percent in 0..100 (0 opaque, 100 invisible); 0 removes the fade. Only pictures are accepted.'
   },
   insertTableRow: {
     edit: true,

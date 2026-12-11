@@ -49,6 +49,7 @@ import {
   type SetTableCellFillCommand,
   type SetTableStyleCommand,
   type SetPictureLumCommand,
+  type SetPictureTransparencyCommand,
   type SetTransformCommand
 } from './protocol.js';
 import {
@@ -1395,6 +1396,60 @@ export function applySetPictureLum(
     return parts;
   }
   const at = ext ? ext.start : blip.closeStart;
+  parts.set(
+    element.partName,
+    applyBytePatches(bytes, [{ start: at, end: at, bytes: utf8Encode(markup) }])
+  );
+  return parts;
+}
+
+/** Fade a picture with a:blip/a:alphaModFix@amt. The attribute is the remaining
+ *  opacity in 1/1000 percent, so a 25% transparency writes amt="75000". A 0
+ *  transparency removes the node. alphaModFix follows a:lum and precedes
+ *  a:extLst inside the blip. */
+export function applySetPictureTransparency(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetPictureTransparencyCommand
+): PartMap {
+  const { element } = findElement(model, command.elementId);
+  if (element.kind !== 'picture')
+    throw new OfficeError('targetMissing', 'Only pictures accept a transparency change.');
+  const node = nativeElement(parts, element);
+  const blip = elementsByNs(node, NS.drawing, 'blip')[0];
+  if (!blip) throw new OfficeError('unsupportedFeature', 'Picture has no a:blip.');
+  const bytes = requirePart(parts, element.partName);
+  const existing = directChildren(blip, NS.drawing, 'alphaModFix')[0];
+  if (command.transparency === 0) {
+    if (existing) removeNodes(parts, element.partName, [existing]);
+    return parts;
+  }
+  // amt is the remaining opacity: 100% transparency leaves 0.
+  const amt = Math.round((100 - command.transparency) * 1000);
+  const markup = `<a:alphaModFix amt="${amt}"/>`;
+  if (existing) {
+    parts.set(
+      element.partName,
+      applyBytePatches(bytes, [
+        { start: existing.start, end: existing.end, bytes: utf8Encode(markup) }
+      ])
+    );
+    return parts;
+  }
+  // Insert after a:lum (schema order) and before a:extLst; otherwise inside the
+  // blip. A self-closing <a:blip .../> has no interior, so expand it first.
+  const lum = directChildren(blip, NS.drawing, 'lum')[0];
+  const ext = directChildren(blip, NS.drawing, 'extLst')[0];
+  const opening = utf8Decode(bytes.slice(blip.start, blip.openEnd));
+  if (opening.endsWith('/>')) {
+    const expanded = `${opening.slice(0, -2)}>${markup}</${blip.rawName}>`;
+    parts.set(
+      element.partName,
+      applyBytePatches(bytes, [{ start: blip.start, end: blip.end, bytes: utf8Encode(expanded) }])
+    );
+    return parts;
+  }
+  const at = ext ? ext.start : lum ? lum.end : blip.closeStart;
   parts.set(
     element.partName,
     applyBytePatches(bytes, [{ start: at, end: at, bytes: utf8Encode(markup) }])

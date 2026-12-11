@@ -74,6 +74,7 @@ import {
   applySetTextDirection,
   applySetTransform,
   applySetPictureLum,
+  applySetPictureTransparency,
   tableCell,
   nativeText,
   notesPart,
@@ -168,6 +169,8 @@ export interface InspectView {
       flipV?: boolean | undefined;
       /** Picture brightness/contrast adjustment (a:lum), when set. */
       lum?: { brightness: number; contrast: number } | undefined;
+      /** Picture transparency in percent (a:blip/a:alphaModFix), when faded. */
+      transparency?: number | undefined;
       fillColor?: string | undefined;
       fillTransparency?: number | undefined;
       textColor?: string | undefined;
@@ -598,6 +601,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
         const textColumns = textColumnsOf(opened.parts, element);
         const textDirection = textDirectionOf(opened.parts, element);
         const lum = pictureLumOf(opened.parts, element);
+        const transparency = pictureTransparencyOf(opened.parts, element);
         return {
           elementId: element.elementId,
           kind: chart ? ('chart' as const) : cells ? ('table' as const) : element.kind,
@@ -617,6 +621,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           flipH: element.flipH,
           flipV: element.flipV,
           ...(lum ? { lum } : {}),
+          ...(transparency !== undefined ? { transparency } : {}),
           fillColor: element.fillColor,
           fillTransparency: element.fillTransparency,
           lineColor: element.lineColor,
@@ -744,6 +749,21 @@ function pictureLumOf(
   const brightness = units('bright'),
     contrast = units('contrast');
   return brightness || contrast ? { brightness, contrast } : undefined;
+}
+
+/** A picture's a:blip/a:alphaModFix transparency as a percent, when the image is
+ *  faded. amt is the remaining opacity, so 75000 reads as 25% transparent. */
+function pictureTransparencyOf(
+  parts: Map<string, Uint8Array>,
+  element: ElementModel
+): number | undefined {
+  if (element.kind !== 'picture') return undefined;
+  const blip = elementsByNs(nativeElement(parts, element), NS.drawing, 'blip')[0];
+  const alpha = blip && directChildren(blip, NS.drawing, 'alphaModFix')[0];
+  if (!alpha) return undefined;
+  const amt = Number(attr(alpha, 'amt') ?? 100000);
+  const transparency = Math.round((100000 - amt) / 1000);
+  return transparency > 0 ? transparency : undefined;
 }
 
 function inspectNotes(parts: Map<string, Uint8Array>, slidePart: string): string | undefined {
@@ -1607,6 +1627,8 @@ export function applyCommands(
       applySetTransform(parts, model, command);
     } else if (command.type === 'setPictureLum') {
       applySetPictureLum(parts, model, command);
+    } else if (command.type === 'setPictureTransparency') {
+      applySetPictureTransparency(parts, model, command);
     } else if (command.type === 'duplicateElement') {
       applyDuplicateElement(parts, model, command);
     } else if (command.type === 'insertTableRow' || command.type === 'deleteTableRow') {
@@ -2208,6 +2230,18 @@ function assertF2(
           expected &&
           (Math.abs(lum.brightness - command.brightness) > 0.001 ||
             Math.abs(lum.contrast - command.contrast) > 0.001))
+      )
+        return 'fail';
+    }
+    if (command.type === 'setPictureTransparency') {
+      const { element } = findElement(model, command.elementId);
+      const transparency = pictureTransparencyOf(parts, element);
+      const expected = command.transparency === 0 ? undefined : command.transparency;
+      if ((expected === undefined) !== (transparency === undefined)) return 'fail';
+      if (
+        expected !== undefined &&
+        transparency !== undefined &&
+        Math.abs(transparency - expected) > 0.001
       )
         return 'fail';
     }
