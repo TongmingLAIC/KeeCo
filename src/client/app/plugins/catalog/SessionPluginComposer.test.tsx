@@ -26,12 +26,14 @@ const row = (name: string, inject: string[], provide: string[], configurable = f
 });
 function Entry({
   home,
-  onSubmit
+  onSubmit,
+  initialSelection = []
 }: {
   home: boolean;
   onSubmit: (plugins: SessionPluginSelection[]) => void;
+  initialSelection?: SessionPluginSelection[];
 }) {
-  const [selected, setSelected] = useState<SessionPluginSelection[]>([]);
+  const [selected, setSelected] = useState(initialSelection);
   const plugins = useSessionPlugins(selected, setSelected);
   const [value, setValue] = useState('开始');
   return (
@@ -224,6 +226,44 @@ it('keeps the conversation default out of manual selections while other plugins 
       plugins: [{ cordis: { sourceNamespace: 'test', packageKey: '报告' }, operations: [] }]
     })
   );
+});
+
+it('offers KeeCo Creation in @ while preserving an existing creator reference and a third-party namesake', async () => {
+  const catalogRow = (name: string, packageKey: string, sourceNamespace = 'bundled') => {
+    const cordis = { sourceNamespace, packageKey };
+    return {
+      ...row(name, [], []),
+      packageKey,
+      cordisDocument: { product: cordis },
+      selection: { cordis, operations: [] }
+    };
+  };
+  const agent = catalogRow('智能体创建', 'agent-creator');
+  const skill = catalogRow('技能创建', 'skill-creator');
+  const creation = catalogRow('KeeCo 创作', 'keeco-creation');
+  const imported = {
+    ...catalogRow('团队创建助手', 'agent-creator', 'enterprise'),
+    selection: { installationId: 'custom-agent-creator', controlVersion: 1, operations: [] }
+  };
+  api.get.mockResolvedValue({ items: [agent, skill, creation, imported] });
+  const submit = vi.fn();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Entry home={false} onSubmit={submit} initialSelection={[skill.selection]} />
+    </QueryClientProvider>
+  );
+  const input = screen.getByRole('textbox', { name: '消息输入' });
+  await screen.findByRole('button', { name: '插件：技能创建' });
+  fireEvent.change(input, { target: { value: '请帮我 @' } });
+  expect(await screen.findByRole('option', { name: /KeeCo 创作/ })).toBeTruthy();
+  expect(screen.queryAllByRole('option', { name: /智能体创建|技能创建/ })).toHaveLength(0);
+  fireEvent.change(input, { target: { value: '请帮我 @创建' } });
+  expect(screen.getByRole('option', { name: /团队创建助手/ })).toBeTruthy();
+  expect(screen.queryAllByRole('option', { name: /智能体创建|技能创建/ })).toHaveLength(0);
+  fireEvent.change(input, { target: { value: '请帮我 @KeeCo' } });
+  fireEvent.click(screen.getByRole('option', { name: /KeeCo 创作/ }));
+  fireEvent.click(screen.getByRole('button', { name: /发送/ }));
+  expect(submit).toHaveBeenCalledWith([skill.selection, creation.selection]);
 });
 
 it('moves an @ selection to the toolbar and keeps its details and removal independent of the text', async () => {

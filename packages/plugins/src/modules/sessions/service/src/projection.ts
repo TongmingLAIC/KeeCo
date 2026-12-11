@@ -194,11 +194,9 @@ const ITEM_EVENT_KIND: Record<string, SessionItemKind> = {
   'context.compacted': 'notice',
   // One row per reduction; its later phases update the row in place.
   'context.compaction': 'call',
-  // US07 DC03: a question IS timeline-visible (one stable item per question;
-  // the answer event merges into the same notice row). Delegation lifecycle
-  // events carry no itemId — child work never writes main history.
   'question.asked': 'question',
   'question.answered': 'question',
+  'question.follow_up_refused': 'question',
   'surface.published': 'surface',
   'surface.action': 'surface',
   'artifact.available': 'artifact_version',
@@ -278,6 +276,18 @@ export function pluginHostEventKind(row: AppendEventInput): 'delivery' | 'progre
 
 const runItemPayload = (row: AppendEventInput): Record<string, unknown> => {
   const payload = (row.payload ?? {}) as Record<string, unknown>;
+  if (row.type === 'question.follow_up_refused')
+    return {
+      questionId: payload.questionId,
+      reason: payload.reason,
+      ...(typeof payload.sourceInputSeq === 'number'
+        ? { sourceInputSeq: payload.sourceInputSeq }
+        : {}),
+      ...(typeof payload.askedByRun === 'string' ? { askedByRun: payload.askedByRun } : {}),
+      lastEventType: row.type,
+      status: 'resolved',
+      answered: true
+    };
   return {
     ...payload,
     lastEventType: row.type,
@@ -312,6 +322,18 @@ const inputItemPayload = (row: AppendEventInput): Record<string, unknown> => {
     return {
       ...payload,
       origin: 'task-handoff',
+      ...(row.type === 'input.rejected' ? { rejected: true } : {})
+    };
+  // Only the scheduler's own entry lane can mark an input as a task handoff note.
+  if (
+    row.actor.type === 'service' &&
+    row.actor.id === 'execution-entry' &&
+    typeof payload['scheduledTask'] === 'object' &&
+    payload['scheduledTask'] !== null
+  )
+    return {
+      ...payload,
+      origin: 'scheduled-task',
       ...(row.type === 'input.rejected' ? { rejected: true } : {})
     };
   if (row.type === 'input.rejected') return { ...payload, rejected: true, retrying: false };

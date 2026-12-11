@@ -1,4 +1,5 @@
 import { builtinCapabilityOwner } from '@keeco/plugins/catalog';
+import { localPathSearchAccess } from '@keeco/plugins/workspace-files/local-path-search';
 import { localizedText, parseConnectorCapability } from '@keeco/contracts';
 import { expect, it, vi } from 'vitest';
 import { InMemoryRunStore } from '@keeco/agent-runtime';
@@ -15,12 +16,14 @@ import {
 } from '@keeco/execution-plane';
 import type { SystemCapability } from '../packages/execution-plane/src/system-capability-catalog.js';
 import { evidenceFixture } from './fixtures/session-evidence.js';
+import { AGENT_IDS, RELEASE_DIGESTS } from './execution-binding/fixtures.js';
 
 async function fixture(
   readCapability = 'workspace.files.read',
   otherReadCapability = 'files.read',
   sourceToolDeferral?: () => Promise<string | undefined>,
-  sessionFileScope: () => Promise<'workspace' | 'desktop' | null> = async () => 'workspace'
+  sessionFileScope: () => Promise<'workspace' | 'desktop' | null> = async () => 'workspace',
+  canSearchLocalPaths?: ReturnType<typeof localPathSearchAccess>
 ) {
   const { run } = await evidenceFixture();
   run.status = 'running';
@@ -91,6 +94,7 @@ async function fixture(
     store: new InMemoryRunStore(),
     permissions,
     sessionFileScope,
+    canSearchLocalPaths,
     ...(sourceToolDeferral ? { sourceToolDeferral } : {})
   });
   const tool = agentRuntimeTools({
@@ -167,6 +171,68 @@ it('offers workspace operations only while the session has an authorized directo
     expect(await f.discover({ query: 'read files' })).toMatchObject({
       loadedTools: ['files.read']
     });
+  } finally {
+    await f.native.close();
+  }
+});
+
+it('loads local name search only for the desktop owner or its resident installation in the private home session', async () => {
+  const home = { ...AGENT_IDS, ownerId: 'local-owner', ownerUserId: 'owner' };
+  const folders = { canSearchPaths: vi.fn(async () => true) };
+  const residentFor = vi.fn(async (tenant: string, session: string) =>
+    tenant === 'tenant' && session === 'session' ? home : null
+  );
+  const search = { names: ['local.paths.search'] };
+  const f = await fixture(
+    search.names[0]!,
+    'files.read',
+    undefined,
+    async () => 'desktop',
+    localPathSearchAccess(folders, residentFor)
+  );
+  try {
+    const principal = {
+      ...f.run.input.principal!,
+      source: 'trusted-local' as const,
+      localOwnerAuthentication: {
+        kind: 'local-owner' as const,
+        ownerId: home.ownerId,
+        deviceId: 'device',
+        proof: {
+          kind: 'loopback' as const,
+          channel: 'trusted-host' as const,
+          verifiedAt: new Date().toISOString()
+        }
+      }
+    };
+    f.run.input.principal = principal;
+    f.run.binding = { ...f.run.binding!, principal };
+    await expect(f.discover(search)).resolves.toMatchObject({ loadedTools: search.names });
+    const agent = {
+      ...AGENT_IDS,
+      capabilityPolicy: 'session' as const,
+      installationVersion: 1,
+      revisionDigest: RELEASE_DIGESTS.revision,
+      candidateDigest: RELEASE_DIGESTS.candidate,
+      behaviorDigest: RELEASE_DIGESTS.behavior,
+      compilerVersion: '1'
+    };
+    f.run.binding = { ...f.run.binding, agent };
+    await expect(f.discover(search)).resolves.toMatchObject({ loadedTools: search.names });
+    for (const field of ['ownerId', 'ownerUserId', 'agentId', 'installationId'] as const) {
+      residentFor.mockResolvedValueOnce({ ...home, [field]: 'other' });
+      await expect(f.discover(search)).rejects.toThrow('Only tools currently available');
+    }
+    f.run.input.sessionContext = { ...f.run.input.sessionContext!, sessionId: 'other-session' };
+    await expect(f.discover(search)).rejects.toThrow('Only tools currently available');
+    f.run.input.sessionContext = { ...f.run.input.sessionContext, sessionId: 'session' };
+    folders.canSearchPaths.mockResolvedValueOnce(false);
+    await expect(f.discover(search)).rejects.toThrow('Only tools currently available');
+    f.run.input.principal = { ...principal, source: 'automation' };
+    await expect(f.discover(search)).rejects.toThrow('Only tools currently available');
+    f.run.input.principal = principal;
+    f.run.parentRunId = 'delegating-run';
+    await expect(f.discover(search)).rejects.toThrow('Only tools currently available');
   } finally {
     await f.native.close();
   }

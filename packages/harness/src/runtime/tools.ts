@@ -1972,6 +1972,8 @@ export function toolFailureGuidance(
     return 'Check the original operation status or receipt before attempting another write. If its effect cannot be confirmed, report the uncertainty.';
   if (info?.code === 'INVALID_ARGS')
     return 'Use the declared schema and the reported field violations to correct this call.';
+  if (info?.code === 'APPLICATION_CALL_DECLARATION_REQUIRED')
+    return 'The host could not authorize this call before execution. Changing search terms or requesting approval again cannot fix this check. Continue any independently authorized work. If blocked, tell the user which part of their request is still pending and give one available next step in their language. Do not imply the user denied access or the requested resource was missing.';
   if (info?.name === 'CapabilityPolicyError' || info?.code === 'TOOL_APPROVAL_REJECTED')
     return 'This route is unavailable under the current policy. Explain the blocker once if required for the task. A different tool under the same permission cannot resolve it.';
 }

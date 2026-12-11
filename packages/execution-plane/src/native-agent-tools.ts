@@ -94,6 +94,7 @@ const projectSourceTools = [
 ];
 
 export interface NativeAgentToolOptions {
+  canSearchLocalPaths?: ((run: RunRecord) => Promise<boolean>) | undefined;
   sourceToolDeferral?(run: RunRecord): Promise<string | undefined>;
   sessionFileScope?(
     actor: { tenantId: string; userId: string },
@@ -490,9 +491,18 @@ export class NativeAgentTools implements ExecutionTarget {
     deferred?: Map<string, string>,
     currentCatalog?: readonly SessionCatalogSummary[]
   ): Promise<ReadonlySet<string>> {
-    if (!this.permissions || run.input.principal?.subject.kind !== 'user') return new Set(ids);
-    const visible = new Set(await this.permissions.discoverable(run, ids));
     const principal = run.input.principal;
+    const visible = new Set(
+      this.permissions && principal?.subject.kind === 'user'
+        ? await this.permissions.discoverable(run, ids)
+        : ids
+    );
+    if (
+      visible.has('local.paths.search') &&
+      !(await this.options.canSearchLocalPaths?.(run).catch(() => false))
+    )
+      visible.delete('local.paths.search');
+    if (!this.permissions || principal?.subject.kind !== 'user') return visible;
     const session = run.input.sessionContext;
     const peer = Boolean(principal.peerAccess);
     const workspaceScopes = new Map<
@@ -684,7 +694,6 @@ export class NativeAgentTools implements ExecutionTarget {
                 !session ||
                 run.parentRunId ||
                 session.parentRunId ||
-                run.binding.agent ||
                 run.binding.agentDebug ||
                 run.binding.catalogConsultation ||
                 !principal ||
@@ -694,6 +703,10 @@ export class NativeAgentTools implements ExecutionTarget {
                 !(await this.options.store.revalidateSessionRun?.(runId))?.ok
               )
                 return [];
+              if (run.binding.agent)
+                return (await this.options.canSearchLocalPaths?.(run).catch(() => false))
+                  ? ['local.paths.search']
+                  : [];
               const scope = await fileScope(
                 { tenantId: principal.tenantId, userId: principal.subject.id },
                 session.sessionId,

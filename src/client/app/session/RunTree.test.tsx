@@ -129,6 +129,28 @@ it.each([
   expect(screen.queryByText('工具调用未完成。')).toBeNull();
 });
 
+it('explains a local search that never ran without mistaking denial for an empty search result', () => {
+  render(
+    <RunTree
+      executionRelation
+      item={callItem({
+        tool: 'local.paths.search',
+        status: 'failed',
+        toolDisplay: { operation: '查找本机路径', provider: '会话与消息' },
+        receipt: {
+          output: {
+            isError: true,
+            error: { info: { code: 'APPLICATION_CALL_DECLARATION_REQUIRED' } }
+          }
+        }
+      })}
+    />
+  );
+  const row = screen.getByRole('button', { name: /查找本机路径/ });
+  expect(row.textContent).toContain('KeeCo 未能确认这次查找的权限');
+  expect(row.textContent).not.toContain('未找到');
+});
+
 it.each([
   ['tool_result_not_found', '未找到工具执行结果。'],
   ['unrecognized failure', undefined]

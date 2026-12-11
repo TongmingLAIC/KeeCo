@@ -122,7 +122,10 @@ export type SubmissionDisposition = 'scheduled' | 'queued' | 'steer_pending' | '
  * the human's own words. session_inputs.content stays the authority; this is
  * display-only and never feeds execution. Strings cap at 2000 chars.
  */
-export function inputExcerptOf(content: unknown): { excerpt?: string } {
+export function inputExcerptOf(content: unknown): {
+  excerpt?: string;
+  scheduledTask?: Record<string, unknown>;
+} {
   const text =
     typeof content === 'string'
       ? content
@@ -132,7 +135,13 @@ export function inputExcerptOf(content: unknown): { excerpt?: string } {
         ? (content as { text: string }).text
         : null;
   if (text === null) return {};
-  return { excerpt: text };
+  const scheduledTask = (content as { scheduledTask?: unknown }).scheduledTask;
+  return {
+    excerpt: text,
+    ...(scheduledTask && typeof scheduledTask === 'object'
+      ? { scheduledTask: scheduledTask as Record<string, unknown> }
+      : {})
+  };
 }
 
 export interface DiscussionOrigin {
