@@ -6,7 +6,6 @@ import { Tooltip } from '@keeco/components/basic';
 // (Entry definitions live in ./workspaceNavEntries, shared with the phone bar.)
 import { SidebarLink, SidebarRailButton } from '@keeco/components/advanced/SidebarNavigation';
 import { useAuth } from '@keeco/shared/auth';
-import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { WorkspaceSearch } from '../desktop/WorkspaceSearch';
 import { useSharedSessionLayout } from '../session/SessionLayout';
@@ -17,19 +16,15 @@ import { workspaceHomeEntry, workspaceNavEntries } from './workspaceNavEntries';
 import { usePluginUpdates } from '../pages/usePluginUpdates';
 import { WorkspaceCapabilityMenu } from './WorkspaceCapabilityMenu';
 import { workspaceRailTooltipProps } from './workspaceRailTooltip';
-import { capabilitySection } from './capabilitySections';
-import { useWorkspaceSidebar } from './WorkspaceSidebarContext';
 
 const railEntries = workspaceNavEntries.filter((entry) => entry.key !== workspaceHomeEntry.key);
 
 export function WorkspaceNavigation({
   surfaces,
-  surfaceId,
   homeActive,
   activateApplication
 }: {
   surfaces: { id: string; location: Location }[];
-  surfaceId: string;
   homeActive: boolean;
   activateApplication: (id: string, fallback: string) => void;
 }) {
@@ -37,25 +32,16 @@ export function WorkspaceNavigation({
   const location = useLocation();
   const mobile = useCompactViewport();
   const updates = usePluginUpdates(!mobile);
-  const { status, user } = useAuth();
+  const { status } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const history = useSharedSessionLayout();
-  const surfaceSidebar = useWorkspaceSidebar(
-    surfaceId === 'settings'
-      ? 'settings'
-      : surfaceId === 'files'
-        ? 'materials'
-        : status === 'authenticated' && authSubjectId(user) && capabilitySection(location.pathname)
-          ? 'capabilities'
-          : undefined
-  );
-  const sidebar =
-    homeActive && history
-      ? { id: history.historyPanelId, open: history.historyOpen, toggle: history.toggleHistory }
-      : surfaceSidebar;
-  const sidebarToggleLabel = homeActive
-    ? interfaceCopy(sidebar?.open ? '收起会话侧栏' : '展开会话侧栏')
-    : interfaceCopy(sidebar?.open ? '收起侧栏' : '展开侧栏');
+  // The session history column persists on every workspace surface, so the
+  // rail toggle drives it from every application window. Surface category
+  // columns keep their own presentation until their phases rework them.
+  const sidebar = history
+    ? { id: history.historyPanelId, open: history.historyOpen, toggle: history.toggleHistory }
+    : undefined;
+  const sidebarToggleLabel = interfaceCopy(sidebar?.open ? '收起会话侧栏' : '展开会话侧栏');
   const searchLabel = interfaceCopy('搜索全部内容');
   const [searchOpen, setSearchOpen] = useState(false);
   useEffect(() => {

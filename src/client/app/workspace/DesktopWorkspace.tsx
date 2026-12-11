@@ -153,11 +153,11 @@ function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
     <LocalFoldersProvider host={readHostBridge()?.localFiles}>
       <SessionLayout
         historyAvailable={homeActive}
+        historyPersistent
         routeBackRefusal={routeBackRefusal}
         navigation={
           <WorkspaceNavigation
             surfaces={surfaces}
-            surfaceId={current.id}
             homeActive={homeActive}
             activateApplication={activateApplication}
           />
