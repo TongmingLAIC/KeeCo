@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { BrowserContainerView, EditorContainerView, TerminalContainerView } from './ContainerViews';
+import type { SessionTab } from './useWorkspaceTabs';
 import type {
   BrowserContainerLayout,
   EditorContainerLayout,
