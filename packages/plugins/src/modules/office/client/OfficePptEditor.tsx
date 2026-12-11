@@ -98,6 +98,7 @@ import { OfficePptPictureCropMenu } from './OfficePptPictureCropMenu';
 import { OfficePptTextColumnsMenu } from './OfficePptTextColumnsMenu';
 import { OfficePptTextDirectionMenu } from './OfficePptTextDirectionMenu';
 import { OfficePptPictureAdjustMenu } from './OfficePptPictureAdjustMenu';
+import { OfficePptPictureTransparencyMenu } from './OfficePptPictureTransparencyMenu';
 import { OfficePptTextAutoFit } from './OfficePptTextAutoFit';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
 import {
@@ -2529,6 +2530,16 @@ export function OfficePptEditor({
         locked={styleDisabled}
       />
     ) : undefined;
+  // Transparency fades a selected picture.
+  const pictureTransparencyAction =
+    element?.kind === 'picture' && !element.parentId ? (
+      <OfficePptPictureTransparencyMenu
+        key={`alpha-${element.elementId}`}
+        session={session}
+        element={element}
+        locked={styleDisabled}
+      />
+    ) : undefined;
   return (
     <div
       className="office-ppt-editor office-content-surface"
@@ -2553,6 +2564,7 @@ export function OfficePptEditor({
         columnsAction={columnsAction}
         directionAction={directionAction}
         pictureAdjustAction={pictureAdjustAction}
+        pictureTransparencyAction={pictureTransparencyAction}
         toolbarContainer={toolbarContainer}
         onPresent={onPresent}
         onPrint={session.document ? () => setPrinting(true) : undefined}

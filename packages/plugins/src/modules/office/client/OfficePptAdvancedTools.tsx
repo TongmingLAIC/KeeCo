@@ -206,6 +206,7 @@ export function OfficePptAdvancedTools({
   textInsetAction,
   cropAction,
   pictureAdjustAction,
+  pictureTransparencyAction,
   onOrder,
   orderDisabled,
   layersAction,
@@ -266,6 +267,8 @@ export function OfficePptAdvancedTools({
   textInsetAction?: ReactNode;
   cropAction?: ReactNode;
   pictureAdjustAction?: ReactNode;
+  /** Picture transparency picker; absent keeps 图片透明度 as a roadmap item. */
+  pictureTransparencyAction?: ReactNode;
   onOrder?: (order: 'forward' | 'backward' | 'front' | 'back') => void;
   orderDisabled?: boolean;
   layersAction?: ReactNode;
@@ -435,6 +438,7 @@ export function OfficePptAdvancedTools({
             lineTransparencyAction={lineTransparencyAction}
             textInsetAction={textInsetAction}
             pictureAdjustAction={pictureAdjustAction}
+            pictureTransparencyAction={pictureTransparencyAction}
             backgroundAction={backgroundAction}
             slideSize={slideSize}
             onSlideSize={onSlideSize}
@@ -513,6 +517,7 @@ export function OfficePptAdvancedTools({
                     textInsetAction={textInsetAction}
                     cropAction={cropAction}
                     pictureAdjustAction={pictureAdjustAction}
+                    pictureTransparencyAction={pictureTransparencyAction}
                     onOrder={onOrder}
                     orderDisabled={orderDisabled}
                     layersAction={layersAction}

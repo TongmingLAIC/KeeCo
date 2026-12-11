@@ -59,6 +59,8 @@ export interface OfficeElement {
   /** Picture brightness/contrast adjustment (a:lum) as percent offsets in
    *  -100..100, when the image carries one. */
   lum?: { brightness: number; contrast: number };
+  /** Picture transparency in percent (a:blip/a:alphaModFix), 0..100, when faded. */
+  transparency?: number;
   fillColor?: string;
   /** Solid fill transparency in percent; undefined when opaque or absent. */
   fillTransparency?: number;
