@@ -297,7 +297,9 @@ export class ViewLaneSession {
   private async control(message: ControlInputMessage): Promise<void> {
     const settled = await this.deps.control.submit({
       token: message.controllerToken,
-      action: message.action
+      action: message.action,
+      expectedSubjectId: this.deps.subjectId,
+      expectedResourceId: message.resourceId
     });
     // Receipt AND boundary refusal are both settled domain answers; the
     // wire carries which one, never a promise of later delivery.
