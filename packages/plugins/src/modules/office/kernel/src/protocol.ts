@@ -383,6 +383,15 @@ export interface SetElementStyleCommand {
   autoFit?: 'none' | 'shrinkText' | 'resizeShape';
 }
 
+/** Attach or clear an external hyperlink on one slide element. The link lives on
+ *  the element's a:cNvPr as an a:hlinkClick pointing at an External relationship. */
+export interface SetElementHyperlinkCommand {
+  type: 'setElementHyperlink';
+  elementId: string;
+  /** http(s):// or mailto: target; an empty string removes the hyperlink. */
+  url: string;
+}
+
 /** Set the OOXML baseline shift on an exact Unicode-scalar range of shape text. */
 export interface SetTextRangeStyleCommand {
   type: 'setTextRangeStyle';
@@ -628,6 +637,7 @@ export type DocumentCommand =
   | SetTableCellFillCommand
   | SetTableStyleCommand
   | SetElementStyleCommand
+  | SetElementHyperlinkCommand
   | SetTextRangeStyleCommand
   | SetParagraphPropsCommand
   | InsertTableCommand
@@ -767,6 +777,11 @@ export const COMMAND_REGISTRY: Record<
     edit: true,
     description:
       'Change explicit shape fill and text style without replacing its text or geometry. Fields: fillColor, fillTransparency (0..100 percent; 0 opaque, 100 fully transparent; needs an explicit solid fill), lineColor (#rrggbb, or "none" to remove the outline), lineWidthPt (0.25..20), lineDash (solid/dash/dot/sysDash/sysDot/sysDashDot/sysDashDotDot/lgDash/lgDashDot/lgDashDotDot), lineStartArrow, lineEndArrow (triangular line arrowheads; need a visible line), lineTransparency (0..100 percent outline opacity; needs a visible line), glow (true adds a default glow, false removes it), textColor (#rrggbb, or "" to remove the explicit fill and inherit), highlightColor (#rrggbb or transparent to reset), fontSizePt, bold, italic, underline, strike, characterSpacingPt (-20 to 100 pt; 0 standard), baseline (-100000..100000; 0 standard), align, fontLatin, fontEa, textAnchor (top/center/bottom vertical anchor of the text body), textInsets ({left,right,top,bottom} inner margins in EMU; each 0..914400), autoFit (none/shrinkText/resizeShape: how the text body fits its frame), shadow (true adds a default outer shadow, false removes it), softEdgePt (soft-edge blur radius in points; 0 removes it).'
+  },
+  setElementHyperlink: {
+    edit: true,
+    description:
+      'Attach or clear an external hyperlink on one slide element. Fields: elementId, url (http(s):// or mailto:; an empty string removes the link). The link is written to the element a:cNvPr as a:hlinkClick plus an External relationship on the slide part.'
   },
   setTextRangeStyle: {
     edit: true,

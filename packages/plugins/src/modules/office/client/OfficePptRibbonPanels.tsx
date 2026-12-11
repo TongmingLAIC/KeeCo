@@ -144,6 +144,7 @@ export function OfficePptRibbonPanels({
   shapeAction,
   backgroundAction,
   themeAction,
+  linkAction,
   slideSize,
   onSlideSize,
   slideSizeDisabled = false,
@@ -176,6 +177,8 @@ export function OfficePptRibbonPanels({
   shapeAction?: (inline?: boolean) => ReactNode;
   backgroundAction?: ReactNode;
   themeAction?: ReactNode;
+  /** Attaches or clears an external hyperlink on the selected element. */
+  linkAction?: ReactNode;
   slideSize?: 'standard' | 'widescreen';
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
   slideSizeDisabled?: boolean;
@@ -232,7 +235,7 @@ export function OfficePptRibbonPanels({
           <OfficePendingCommand label={interfaceCopy('音频')} icon={Music} />
           <OfficePendingCommand label={interfaceCopy('视频')} icon={Video} />
           {tableAction?.() ?? <OfficePptTableMenu />}
-          <OfficePendingCommand label={interfaceCopy('链接')} icon={Link} />
+          {linkAction ?? <OfficePendingCommand label={interfaceCopy('链接')} icon={Link} />}
           {chartAction?.() ?? <OfficePptChartMenu />}
           <OfficePendingCommand label={interfaceCopy('页脚')} icon={PanelBottom} />
         </>
