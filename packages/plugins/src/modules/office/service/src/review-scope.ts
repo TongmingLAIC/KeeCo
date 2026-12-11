@@ -128,6 +128,7 @@ const PPTX_ELEMENT_COMMANDS = new Set([
   'setElementStyle',
   'setParagraphProps',
   'setTransform',
+  'setPictureLum',
   'deleteElement',
   'insertTableRow',
   'deleteTableRow',

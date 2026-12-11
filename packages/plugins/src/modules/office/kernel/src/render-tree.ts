@@ -99,6 +99,8 @@ export interface DisplayItem {
   table?: DisplayTable | undefined;
   imageUrl?: string | undefined;
   crop?: DisplayCrop | undefined;
+  /** Picture brightness/contrast adjustment (a:lum) as percent offsets. */
+  lum?: { brightness: number; contrast: number } | undefined;
   shadow?: { dx: number; dy: number; blur: number; color: string } | undefined;
   glow?: { blur: number; color: string } | undefined;
   softEdge?: number | undefined;
@@ -457,6 +459,18 @@ function srcRectOf(host: XmlElement): DisplayCrop | undefined {
   const crop = { l: read('l'), t: read('t'), r: read('r'), b: read('b') };
   if (crop.l === 0 && crop.t === 0 && crop.r === 0 && crop.b === 0) return undefined;
   return crop;
+}
+
+/** a:blip/a:lum brightness and contrast, as percent offsets (OOXML 1/1000 of a
+ *  percent), when the picture carries a non-zero adjustment. */
+function lumOf(host: XmlElement): { brightness: number; contrast: number } | undefined {
+  const blip = elementsByNs(host, NS.drawing, 'blip')[0];
+  const lum = blip && directChildren(blip, NS.drawing, 'lum')[0];
+  if (!lum) return undefined;
+  const read = (name: string) => Math.round(Number(attr(lum, name) ?? '0') / 1000);
+  const brightness = read('bright'),
+    contrast = read('contrast');
+  return brightness || contrast ? { brightness, contrast } : undefined;
 }
 
 // a:prstDash values are multipliers of the line width in the schema; the
@@ -2130,6 +2144,7 @@ function collectShapes(
         imageUrl: media.imageUrl,
         vectorSvg: media.vectorSvg,
         crop: srcRectOf(node),
+        lum: lumOf(node),
         missingMedia: media.imageUrl || media.vectorSvg ? undefined : true
       });
       return;

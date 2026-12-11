@@ -73,6 +73,7 @@ import {
   applySetTextColumns,
   applySetTextDirection,
   applySetTransform,
+  applySetPictureLum,
   tableCell,
   nativeText,
   notesPart,
@@ -165,6 +166,8 @@ export interface InspectView {
       rotationDeg?: number | undefined;
       flipH?: boolean | undefined;
       flipV?: boolean | undefined;
+      /** Picture brightness/contrast adjustment (a:lum), when set. */
+      lum?: { brightness: number; contrast: number } | undefined;
       fillColor?: string | undefined;
       fillTransparency?: number | undefined;
       textColor?: string | undefined;
@@ -594,6 +597,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
         const crop = pictureCropOf(opened.parts, element);
         const textColumns = textColumnsOf(opened.parts, element);
         const textDirection = textDirectionOf(opened.parts, element);
+        const lum = pictureLumOf(opened.parts, element);
         return {
           elementId: element.elementId,
           kind: chart ? ('chart' as const) : cells ? ('table' as const) : element.kind,
@@ -612,6 +616,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           rotationDeg: element.rotationDeg,
           flipH: element.flipH,
           flipV: element.flipV,
+          ...(lum ? { lum } : {}),
           fillColor: element.fillColor,
           fillTransparency: element.fillTransparency,
           lineColor: element.lineColor,
@@ -723,6 +728,22 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
     ...(tableStyles.length > 0 ? { tableStyles } : {}),
     ...(chartStyle !== undefined ? { chartStyle } : {})
   };
+}
+
+/** A picture's a:blip/a:lum brightness and contrast as percent offsets, when
+ *  the image carries a non-zero adjustment. */
+function pictureLumOf(
+  parts: Map<string, Uint8Array>,
+  element: ElementModel
+): { brightness: number; contrast: number } | undefined {
+  if (element.kind !== 'picture') return undefined;
+  const blip = elementsByNs(nativeElement(parts, element), NS.drawing, 'blip')[0];
+  const lum = blip && directChildren(blip, NS.drawing, 'lum')[0];
+  if (!lum) return undefined;
+  const units = (name: string) => Math.round(Number(attr(lum, name) ?? 0) / 1000);
+  const brightness = units('bright'),
+    contrast = units('contrast');
+  return brightness || contrast ? { brightness, contrast } : undefined;
 }
 
 function inspectNotes(parts: Map<string, Uint8Array>, slidePart: string): string | undefined {
@@ -1584,6 +1605,8 @@ export function applyCommands(
       applySetChartData(parts, model, command);
     } else if (command.type === 'setTransform') {
       applySetTransform(parts, model, command);
+    } else if (command.type === 'setPictureLum') {
+      applySetPictureLum(parts, model, command);
     } else if (command.type === 'duplicateElement') {
       applyDuplicateElement(parts, model, command);
     } else if (command.type === 'insertTableRow' || command.type === 'deleteTableRow') {
@@ -2174,6 +2197,19 @@ function assertF2(
         return 'fail';
       if (command.flipH !== undefined && Boolean(element.flipH) !== command.flipH) return 'fail';
       if (command.flipV !== undefined && Boolean(element.flipV) !== command.flipV) return 'fail';
+    }
+    if (command.type === 'setPictureLum') {
+      const { element } = findElement(model, command.elementId);
+      const lum = pictureLumOf(parts, element);
+      const expected = command.brightness === 0 && command.contrast === 0 ? undefined : command;
+      if (
+        (expected === undefined) !== (lum === undefined) ||
+        (lum &&
+          expected &&
+          (Math.abs(lum.brightness - command.brightness) > 0.001 ||
+            Math.abs(lum.contrast - command.contrast) > 0.001))
+      )
+        return 'fail';
     }
     if (command.type === 'setElementStyle') {
       const element = findElement(model, command.elementId).element;
