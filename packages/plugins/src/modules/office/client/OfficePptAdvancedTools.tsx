@@ -185,6 +185,7 @@ export function OfficePptAdvancedTools({
   tableAction,
   chartAction,
   themeAction,
+  rearrangeThemeAction,
   shapeAction,
   clearFormatAction,
   formatPainterAction,
@@ -246,6 +247,8 @@ export function OfficePptAdvancedTools({
   tableAction?: (inline?: boolean) => ReactNode;
   chartAction?: (inline?: boolean) => ReactNode;
   themeAction?: ReactNode;
+  /** The 更换主题 command: swaps master, layouts and theme (rearrangeTheme). */
+  rearrangeThemeAction?: ReactNode;
   shapeAction?: (inline?: boolean) => ReactNode;
   clearFormatAction?: ReactNode;
   formatPainterAction?: ReactNode;
@@ -556,6 +559,7 @@ export function OfficePptAdvancedTools({
                 tableAction={tableAction}
                 chartAction={chartAction}
                 themeAction={themeAction}
+                rearrangeThemeAction={rearrangeThemeAction}
                 shapeAction={shapeAction}
                 backgroundAction={backgroundAction}
                 linkAction={
