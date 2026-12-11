@@ -67,10 +67,11 @@ export class LoginThrottle {
 
   /** Record one failed attempt; returns the resulting budget (possibly locked). */
   recordFailure(key: string): { locked: boolean; attempt: LoginAttemptInfo } {
-    this.evictIfNeeded();
     const current = this.status(key);
     if (current.locked) return current;
-    const state = this.failures.get(key) ?? { count: 0, lockedUntil: 0 };
+    const existing = this.failures.get(key);
+    if (!existing) this.evictIfNeeded();
+    const state = existing ?? { count: 0, lockedUntil: 0 };
     state.count += 1;
     if (state.count >= this.maximum) state.lockedUntil = this.now() + this.lockoutMs;
     this.failures.set(key, state);

@@ -11,6 +11,7 @@ import {
   DuplicateEmailError,
   IdentityService,
   InMemoryIdentityStore,
+  LoginThrottle,
   PgIdentityStore,
   hashPassword,
   verifyPassword,
@@ -129,3 +130,38 @@ if (existsSync(databaseConfig)) {
     return { store: new PgIdentityStore(pool), pool, cleanup };
   });
 }
+
+describe('LoginThrottle', () => {
+  it('does not self-evict a locked or accumulating key when the map is at capacity', () => {
+    const now = BASE_MS;
+    const throttle = new LoginThrottle({ maxAttempts: 2, lockoutMs: 60_000, now: () => now });
+
+    // Lock the oldest key, then fill the remaining 9,999 slots.
+    throttle.recordFailure('victim-locked');
+    expect(throttle.recordFailure('victim-locked').locked).toBe(true);
+    for (let i = 0; i < 9_999; i += 1) {
+      throttle.recordFailure(`spray-${i}`);
+    }
+
+    // Retrying the locked oldest key must stay locked, not self-evict and unlock.
+    const retryLocked = throttle.recordFailure('victim-locked');
+    expect(retryLocked.locked).toBe(true);
+    expect(retryLocked.attempt.remaining).toBe(0);
+
+    // Same for an existing key one failure away from lockout at map capacity.
+    const throttle2 = new LoginThrottle({ maxAttempts: 2, lockoutMs: 60_000, now: () => now });
+    expect(throttle2.recordFailure('victim-pending').locked).toBe(false);
+    for (let i = 0; i < 9_999; i += 1) {
+      throttle2.recordFailure(`spray-${i}`);
+    }
+    const secondFailure = throttle2.recordFailure('victim-pending');
+    expect(secondFailure.locked).toBe(true);
+    expect(secondFailure.attempt.remaining).toBe(0);
+
+    // Retrying a locked non-oldest key must not evict an unrelated active key.
+    throttle2.recordFailure('spray-0');
+    expect(throttle2.status('spray-0').locked).toBe(true);
+    expect(throttle2.recordFailure('spray-0').locked).toBe(true);
+    expect(throttle2.status('victim-pending').locked).toBe(true);
+  });
+});
