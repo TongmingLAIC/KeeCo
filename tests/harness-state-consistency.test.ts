@@ -421,9 +421,9 @@ it.each([
     const bootstrap = new HarnessBootstrap({
       role: 'worker',
       ownerId: 'holder',
-      sessionPersistence: createSqliteSessionPersistencePlugin(db)
+      sessionPersistence: createSessionPersistencePlugin(exclusiveFileSessionPersistence(db))
     });
-    const ledger = new SqliteRunLedgerPort(db);
+    const ledger = localRunLedger(db);
     const owner = new AgentRunOrchestrator({ bootstrap, ledger });
     const client = new GatedGovernedClient([]);
     try {
@@ -497,7 +497,8 @@ it.each([
           throw fail();
         }
       });
-      const verdicts: Awaited<ReturnType<SqliteRunLedgerPort['settleBridgedRun']>>[] = [];
+      const verdicts: Awaited<ReturnType<ReturnType<typeof localRunLedger>['settleBridgedRun']>>[] =
+        [];
       const settled = vi.fn(async (id: string, held: { writerFence: string }) => {
         const result = await ledger.settleBridgedRun(id, {
           output: null,
@@ -990,9 +991,9 @@ it('recovers a batch whose later call was aborted before dispatch and never reac
   const bootstrap = new HarnessBootstrap({
     role: 'worker',
     ownerId: 'holder',
-    sessionPersistence: createSqliteSessionPersistencePlugin(db)
+    sessionPersistence: createSessionPersistencePlugin(exclusiveFileSessionPersistence(db))
   });
-  const ledger = new SqliteRunLedgerPort(db);
+  const ledger = localRunLedger(db);
   const owner = new AgentRunOrchestrator({ bootstrap, ledger });
   const client = new GatedGovernedClient([]);
   const firstId = newEntityId();
