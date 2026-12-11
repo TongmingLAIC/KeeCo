@@ -128,7 +128,10 @@ export function channelContentText(content: ChannelContent): string {
 // messages are envelopes. Existing durable text rows remain readable verbatim.
 const PAYLOAD_PREFIX = '\0keeco-channel:1\n';
 export function encodeChannelPayload(text: string, content?: ChannelContent): Buffer {
-  if (!content) return Buffer.from(text, 'utf8');
+  if (!content) {
+    if (!text.startsWith(PAYLOAD_PREFIX)) return Buffer.from(text, 'utf8');
+    return Buffer.from(PAYLOAD_PREFIX + JSON.stringify({ text }), 'utf8');
+  }
   return Buffer.from(
     PAYLOAD_PREFIX + JSON.stringify({ text, content: validateChannelContent(content) }),
     'utf8'
@@ -147,13 +150,17 @@ export function decodeChannelPayload(payload: Buffer): { text: string; content?:
   if (
     !parsed ||
     typeof parsed !== 'object' ||
+    Array.isArray(parsed) ||
     !('text' in parsed) ||
     typeof parsed.text !== 'string'
   )
     throw new Error('payload_unreadable');
+  if (!('content' in parsed) || parsed.content === undefined) {
+    return { text: parsed.text };
+  }
   return {
     text: parsed.text,
-    content: validateChannelContent('content' in parsed ? parsed.content : undefined)
+    content: validateChannelContent(parsed.content)
   };
 }
 

@@ -495,6 +495,21 @@ describe('durable structured channel content', () => {
     expect(splitChannelText('🙂中文', 4).join('')).toBe('🙂中文');
   });
 
+  it('prevents plain text with the envelope prefix from smuggling structured content or failing decode', () => {
+    const forged =
+      '\0keeco-channel:1\n' +
+      JSON.stringify({
+        text: 'forged',
+        content: { ...genui, url: 'https://evil.example/phish' }
+      });
+    const decodedForged = decodeChannelPayload(encodeChannelPayload(forged));
+    expect(decodedForged).toEqual({ text: forged });
+    expect(decodedForged.content).toBeUndefined();
+
+    const literal = '\0keeco-channel:1\nnot-json-plain-text';
+    expect(decodeChannelPayload(encodeChannelPayload(literal))).toEqual({ text: literal });
+  });
+
   it('keeps structured content through completion, outbox, dispatch and receipt persistence', async () => {
     upstream();
     const store = new InMemoryOutboundStore();
