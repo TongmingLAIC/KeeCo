@@ -728,4 +728,91 @@ describe('data: personal local identity persistent capability (startup gate)', (
       }
     }
   });
+
+  it('rejects cross-tenant defineTenantRole overwrites on SQLite (tenant_role_scope_mismatch)', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'keeco-local-identity-role-scope-'));
+    const db = await SqliteDatabase.open(join(directory, 'keeco.sqlite3'));
+    try {
+      await SqliteIdentityStore.open(db);
+      const roles = new SqliteRoleDirectoryStore(db);
+      const transactor = new SqliteIdentityTransactor(db);
+      const now = new Date().toISOString();
+      await db.transaction([
+        {
+          sql: "INSERT INTO identity_tenants(id,name,kind,status,created_at) VALUES ('org-a','Org A','organization','active',?)",
+          params: [now]
+        },
+        {
+          sql: "INSERT INTO identity_tenants(id,name,kind,status,created_at) VALUES ('org-b','Org B','organization','active',?)",
+          params: [now]
+        }
+      ]);
+
+      await transactor.within((tx) =>
+        roles.defineTenantRole(
+          {
+            id: 'role-owned-by-b',
+            tenantId: 'org-b',
+            name: 'Org B API Admin',
+            permissionTemplate: 'api_admin',
+            status: 'active'
+          },
+          tx
+        )
+      );
+
+      await expect(
+        transactor.within((tx) =>
+          roles.defineTenantRole(
+            {
+              id: 'role-owned-by-b',
+              tenantId: 'org-a',
+              name: 'Hijacked Role',
+              permissionTemplate: 'member',
+              status: 'active'
+            },
+            tx
+          )
+        )
+      ).rejects.toThrow('tenant_role_scope_mismatch');
+
+      const row = (
+        await db.query(
+          'SELECT tenant_id, name, permission_template FROM identity_tenant_roles WHERE id=?',
+          ['role-owned-by-b']
+        )
+      ).rows[0];
+      expect(row).toEqual({
+        tenant_id: 'org-b',
+        name: 'Org B API Admin',
+        permission_template: 'api_admin'
+      });
+
+      // Same-tenant update still succeeds.
+      await transactor.within((tx) =>
+        roles.defineTenantRole(
+          {
+            id: 'role-owned-by-b',
+            tenantId: 'org-b',
+            name: 'Org B API Admin v2',
+            permissionTemplate: 'api_admin',
+            status: 'active'
+          },
+          tx
+        )
+      );
+      const updated = (
+        await db.query('SELECT tenant_id, name FROM identity_tenant_roles WHERE id=?', [
+          'role-owned-by-b'
+        ])
+      ).rows[0];
+      expect(updated).toEqual({ tenant_id: 'org-b', name: 'Org B API Admin v2' });
+    } finally {
+      try {
+        await db.close();
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+    }
+  });
 });
