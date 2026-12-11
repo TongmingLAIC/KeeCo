@@ -67,9 +67,7 @@ export function goJsonString(value: string): string {
 /** Go RFC3339Nano for a UTC instant (JS precision is milliseconds). */
 export function goJsonTime(value: Date): string {
   const iso = value.toISOString(); // 2026-01-02T03:04:05.678Z
-  const fraction = iso.slice(19, -1); // .678
-  const trimmed = fraction.replace(/0+$/, '');
-  return `"${iso.slice(0, 19)}${trimmed}Z"`;
+  return `"${iso.replace(/\.?0+Z$/, 'Z')}"`;
 }
 
 function goJsonStringArray(values: string[]): string {

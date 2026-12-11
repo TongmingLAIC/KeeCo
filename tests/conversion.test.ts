@@ -25,7 +25,9 @@ import {
   createToolName,
   evaluateReplay,
   experienceConstructionPrompt,
+  encodeExperienceJson,
   experiencePrompt,
+  goJsonTime,
   extractSkillCandidate,
   isValidExperience,
   parseCreateIdempotencyKey,
@@ -158,6 +160,32 @@ describe('experience sealing (legacy digest vector)', () => {
     expect(sealed.digest).toBe(fixture.expected.digest);
     expect(sealed.version).toBe(1);
     expect(isValidExperience(sealed)).toBe(true);
+  });
+
+  it('formats whole-second UTC timestamps without a dangling dot in goJsonTime and encoded snapshots', () => {
+    expect(goJsonTime(new Date('2026-01-02T03:04:05.000Z'))).toBe('"2026-01-02T03:04:05Z"');
+    expect(goJsonTime(new Date('2026-01-02T03:04:05.600Z'))).toBe('"2026-01-02T03:04:05.6Z"');
+    expect(goJsonTime(new Date('2026-01-02T03:04:05.060Z'))).toBe('"2026-01-02T03:04:05.06Z"');
+    expect(goJsonTime(new Date('2026-01-02T03:04:05.678Z'))).toBe('"2026-01-02T03:04:05.678Z"');
+
+    const wholeSecond = sealExperience({
+      ...fixtureSnapshot(),
+      acceptance: {
+        ...fixtureSnapshot().acceptance,
+        occurredAt: new Date('2026-01-02T03:04:05.000Z')
+      }
+    });
+    const encoded = encodeExperienceJson(wholeSecond, 'camel');
+    const parsed = JSON.parse(encoded) as { acceptance: { occurredAt: string } };
+    expect(parsed.acceptance.occurredAt).toBe('2026-01-02T03:04:05Z');
+    const roundTripped = new Date(parsed.acceptance.occurredAt);
+    expect(Number.isNaN(roundTripped.getTime())).toBe(false);
+    expect(
+      isValidExperience({
+        ...wholeSecond,
+        acceptance: { ...wholeSecond.acceptance, occurredAt: roundTripped }
+      })
+    ).toBe(true);
   });
 
   it('detects tampering and rejects incomplete evidence', () => {
