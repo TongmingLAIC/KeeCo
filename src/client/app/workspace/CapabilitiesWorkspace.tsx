@@ -1,10 +1,12 @@
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useId, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
 import { Badge } from '@keeco/components/basic';
 import { ContentLoadingIsolation } from '@keeco/components/basic/ContentLoadingBoundary';
 import { Bot, Layers, Plug, Puzzle, Sparkles, SquarePen, Workflow } from 'lucide-react';
+import { ViewTabs } from '@keeco/components/basic/ViewTabs';
+import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { capabilitySection, capabilitySections } from './capabilitySections';
 import { useMobileCapabilitySections } from './useMobileCapabilitySections';
@@ -68,14 +70,18 @@ export function CapabilitySidebarContent({ children }: { children: ReactNode }) 
 }
 export function CapabilitiesWorkspace({
   children,
-  editor
+  editor,
+  embedded = false
 }: {
   children: ReactNode;
   editor?: 'agents' | 'workflows';
+  /** Dock-panel mode: category navigation becomes a horizontal tab row. */
+  embedded?: boolean;
 }) {
   const [heading, setHeading] = useState<HTMLDivElement | null>(null);
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const [runtimeSlot, setRuntimeSlot] = useState<HTMLDivElement | null>(null);
+  const tabsId = useId();
   useInterfaceLanguage();
   const location = useLocation();
   const navigate = useNavigate();
@@ -106,6 +112,41 @@ export function CapabilitiesWorkspace({
       aria-hidden
     />
   );
+  if (embedded)
+    return (
+      <div className="capabilities-workspace" data-embedded>
+        <div className="capabilities-main">
+          <nav className="capabilities-panel-nav" aria-label={interfaceCopy('能力分类')}>
+            <ViewTabs
+              id={tabsId}
+              label={interfaceCopy('能力分类')}
+              value={selected?.key ?? 'plugins'}
+              onChange={(key) => navigate(`/market/${key}`)}
+              items={capabilitySections.map(({ key, label }) => ({
+                key,
+                label:
+                  key === 'plugins' ? (
+                    <>
+                      {interfaceCopy(label)}
+                      {updateBadge}
+                    </>
+                  ) : (
+                    interfaceCopy(label)
+                  )
+              }))}
+            />
+          </nav>
+          <div ref={setHeading} />
+          <div className="capabilities-content">
+            <ContentLoadingIsolation>
+              <HeadingSlot.Provider value={heading}>
+                <SidebarSlot.Provider value={slot}>{children}</SidebarSlot.Provider>
+              </HeadingSlot.Provider>
+            </ContentLoadingIsolation>
+          </div>
+        </div>
+      </div>
+    );
   return (
     <div
       className="capabilities-workspace"

@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ProjectView } from '@keeco/contracts';
+import { ApiError } from '@keeco/shared/api';
 import { renderWithApplicationUI } from '../test/applicationUI';
 import { ToolPanel, ToolPanelProvider, useToolPanel } from './ToolPanel';
 import { ProjectSessionEntry } from '../session/ProjectSessionEntry';
@@ -17,7 +18,10 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('@keeco/shared/auth/useSignedIn', () => ({ useSignedIn: () => true }));
 vi.mock('@keeco/shared/auth', () => ({
-  useAuth: () => ({ status: 'authenticated', user: { id: 'owner', tenantId: 'local' } })
+  useAuth: () => ({
+    status: 'authenticated',
+    user: { id: 'owner', accountId: 'owner', tenantId: 'local' }
+  })
 }));
 vi.mock('@keeco/plugins/agenda/client', () => ({ useMeetingAgendaProject: () => undefined }));
 vi.mock('@keeco/plugins/projects/client/projectApi', async (original) => ({
@@ -29,6 +33,12 @@ vi.mock('@keeco/plugins/projects/client/projectApi', async (original) => ({
 }));
 vi.mock('@keeco/plugins/projects/client/api/projectMemory', () => ({
   projectMemoryApi: { read: api.memory }
+}));
+vi.mock('../pages/usePluginUpdates', () => ({
+  usePluginUpdates: () => ({ data: { packageKeys: [] } })
+}));
+vi.mock('../pages/PluginLibraryPage', () => ({
+  PluginLibraryPage: () => <div>插件目录面板</div>
 }));
 
 const project: ProjectView = {
@@ -100,14 +110,29 @@ it('opens the project details main tab in place without leaving the conversation
   expect(screen.getByRole('status', { name: '地址' }).textContent).toBe('/session/one');
 });
 
+it('closes the project tab once the project is gone instead of retrying the dead API', async () => {
+  mount('/session/one');
+  api.get.mockRejectedValue(new ApiError(404, '项目不存在'));
+  fireEvent.click(screen.getByRole('button', { name: '打开项目面板' }));
+  await screen.findByRole('tab', { name: '项目详情' });
+  // One authoritative 404 retires the tab; no silent retry storm follows.
+  await waitFor(() => expect(screen.queryByRole('tab', { name: '项目详情' })).toBeNull());
+  expect(api.get).toHaveBeenCalledTimes(1);
+});
+
 it('keeps main tabs side by side and collapses after the last tab closes', async () => {
   mount();
   fireEvent.click(screen.getByRole('button', { name: '打开项目面板' }));
   await screen.findByRole('heading', { name: '个人产品' });
   fireEvent.click(screen.getByRole('button', { name: '打开市场面板' }));
-  // Market is a declared placeholder until the next phase fills it.
-  expect(screen.getByText('能力市场即将进入工具面板。')).toBeTruthy();
+  // The market tab renders the real catalog with its horizontal category row.
+  expect(await screen.findByText('插件目录面板')).toBeTruthy();
   expect(screen.getByRole('tab', { name: '能力市场' }).getAttribute('aria-selected')).toBe('true');
+  expect(screen.getByRole('tab', { name: '插件' })).toBeTruthy();
+  // Category tabs steer the tab's private router, never the conversation route.
+  fireEvent.click(screen.getByRole('tab', { name: '技能' }));
+  expect(screen.getByRole('tab', { name: '技能' }).getAttribute('aria-selected')).toBe('true');
+  expect(screen.getByRole('status', { name: '地址' }).textContent).toBe('/session/one');
   // Closing acts on the active tab only.
   fireEvent.click(screen.getByRole('button', { name: '关闭能力市场' }));
   expect(screen.queryByRole('tab', { name: '能力市场' })).toBeNull();

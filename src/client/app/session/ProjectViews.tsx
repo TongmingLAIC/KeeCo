@@ -72,6 +72,7 @@ export function ProjectDetails({
   projectId,
   contribution,
   onAvailability,
+  onUnavailable,
   backHref = '/projects',
   embedded = false,
   tab: controlledTab,
@@ -80,6 +81,8 @@ export function ProjectDetails({
   projectId: string;
   backHref?: string;
   onAvailability?: (ready: boolean) => void;
+  /** First authoritative 404/403 on the project read: the host retires the view. */
+  onUnavailable?: () => void;
   contribution?: { key: string; label: string; content: ReactNode };
   /** Dock-panel mode: view state comes from the host tab instead of the URL. */
   embedded?: boolean;
@@ -167,13 +170,16 @@ export function ProjectDetails({
       })
       .catch((error) => {
         if (!active) return;
-        if (error instanceof ApiError && [401, 403].includes(error.status)) setProject(undefined);
         setError(message(error));
+        if (error instanceof ApiError && [401, 403].includes(error.status)) setProject(undefined);
+        // A deleted or access-revoked project must not retry-storm from the
+        // dock panel; the host closes the tab on the first authoritative read.
+        if (error instanceof ApiError && error.status === 404) onUnavailable?.();
       });
     return () => {
       active = false;
     };
-  }, [projectId, reload, onAvailability]);
+  }, [projectId, reload, onAvailability, onUnavailable]);
   useEffect(() => {
     let active = true;
     setSessionsLoading(true);

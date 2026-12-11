@@ -24,6 +24,8 @@ import { ConfigProvider, ContentState } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { CapabilitiesWorkspace, CapabilityCatalogHeader } from '../workspace/CapabilitiesWorkspace';
 import { capabilitySection } from '../workspace/capabilitySections';
+import { marketPanelHref } from '../workspace/marketPanel';
+import { useToolPanel } from '../workspace/ToolPanel';
 import { capabilityHref, capabilityMarketPath } from './capabilities/capabilityNavigation';
 import { PluginAuthorizationList } from './PluginAuthorizationList';
 import { PluginLibraryPage } from './PluginLibraryPage';
@@ -42,10 +44,11 @@ const CreatorCenterPage = lazy(() =>
 
 const overlayPresentation = { classNames: { root: 'capability-overlay keeco-sectioned-overlay' } };
 
-export default function CapabilitiesPage() {
+/** Dock-panel mode: the market renders inside a tool panel tab. */
+export default function CapabilitiesPage({ embedded = false }: { embedded?: boolean }) {
   return (
     <ConfigProvider modal={overlayPresentation} drawer={overlayPresentation}>
-      <CapabilityPageContent />
+      <CapabilityPageContent embedded={embedded} />
     </ConfigProvider>
   );
 }
@@ -57,6 +60,7 @@ function CapabilityPageContent() {
   const mobile = useMobileForm() || native;
   const location = useLocation();
   const [params] = useSearchParams();
+  const panel = useToolPanel();
   const owner = authSubjectId(user);
   if (status === 'unauthenticated')
     return <GuestAccessEmpty description={t('auth.catalogAfterLogin')} />;
@@ -77,7 +81,6 @@ function CapabilityPageContent() {
     if (!session || entityIdSchema.safeParse(session).success)
       return <Navigate replace to={`/session${session ? '/' + session : ''}?${query}`} />;
   }
-  const management = location.pathname.startsWith('/settings/capabilities/');
   if (
     native &&
     (location.pathname === '/market/templates' || params.get('section') === 'templates')
@@ -85,9 +88,8 @@ function CapabilityPageContent() {
     return <TemplateUnavailable />;
   const pluginPage =
     !management && (memoryMarketRoute(location, params) ?? officeMarketRoute(location, params));
-  if (pluginPage) return <CapabilitiesWorkspace>{pluginPage}</CapabilitiesWorkspace>;
-  if (mobile && location.pathname === marketRootPath && !params.has('plugin'))
-    return <MobileCapabilities key={JSON.stringify([owner, user?.tenantId])} />;
+  if (pluginPage)
+    return <CapabilitiesWorkspace embedded={embedded}>{pluginPage}</CapabilitiesWorkspace>;
   const category = capabilitySection(capabilityMarketPath(location.pathname))?.key;
   if (!category && !management) {
     const workspace = bundledCatalogWorkspaces.find(({ path }) => path === location.pathname);
@@ -145,7 +147,7 @@ function CapabilityPageContent() {
     // The creator center is a workspace of its own and has no management view.
     if (management) return <Navigate replace to="/market/creator" />;
     return (
-      <CapabilitiesWorkspace>
+      <CapabilitiesWorkspace embedded={embedded}>
         <Suspense fallback={<ContentState layout="fill" busy title={copy('正在读取目录')} />}>
           <CreatorCenterPage key={JSON.stringify([owner, user?.tenantId])} />
         </Suspense>
@@ -166,7 +168,7 @@ function CapabilityPageContent() {
         />
       );
     return (
-      <CapabilitiesWorkspace>
+      <CapabilitiesWorkspace embedded={embedded}>
         <HostFeatureBoundary feature="workflowCatalog">
           <Suspense fallback={<ContentState layout="fill" busy title={copy('正在读取工作流')} />}>
             <WorkflowLibraryPage key={JSON.stringify([owner, user?.tenantId])} />
@@ -215,5 +217,5 @@ function CapabilityPageContent() {
       management={management}
     />
   );
-  return management ? page : <CapabilitiesWorkspace>{page}</CapabilitiesWorkspace>;
+  return management ? page : <CapabilitiesWorkspace embedded={embedded}>{page}</CapabilitiesWorkspace>;
 }
