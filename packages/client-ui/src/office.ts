@@ -6,6 +6,8 @@ export interface OfficeElement {
   name: string;
   capability: string;
   text: string;
+  /** External hyperlink target (http(s):// or mailto:), when the element has one. */
+  hyperlink?: string;
   paragraphs: {
     paragraphId: string;
     text: string;

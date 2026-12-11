@@ -21,7 +21,6 @@ import {
   FilePlus,
   Printer,
   WandSparkles,
-  Link,
   Music,
   Video
 } from 'lucide-react';
@@ -39,6 +38,7 @@ import { OfficeToolbarTabs, OfficePendingCommand } from './OfficeToolbarChrome';
 import type { PptAlignKind } from './OfficePptAlign';
 import { OfficePptRibbonPanels } from './OfficePptRibbonPanels';
 import { OfficePptFindReplace } from './OfficePptFindReplace';
+import { OfficePptLinkMenu } from './OfficePptLinkMenu';
 import {
   OfficePptTableMenu,
   OfficePptChartMenu,
@@ -387,7 +387,7 @@ export function OfficePptAdvancedTools({
       <OfficePendingCommand label={interfaceCopy('音频')} icon={Music} />
       <OfficePendingCommand label={interfaceCopy('视频')} icon={Video} />
       {tableAction?.(true) ?? <OfficePptTableMenu inline />}
-      <OfficePendingCommand label={interfaceCopy('链接')} icon={Link} />
+      <OfficePptLinkMenu session={session} element={element} locked={locked} inline />
       <OfficePendingCommand label={interfaceCopy('页脚')} icon={PanelBottom} />
       {chartAction?.(true) ?? <OfficePptChartMenu inline />}
     </div>
@@ -535,6 +535,9 @@ export function OfficePptAdvancedTools({
                 themeAction={themeAction}
                 shapeAction={shapeAction}
                 backgroundAction={backgroundAction}
+                linkAction={
+                  <OfficePptLinkMenu session={session} element={element} locked={locked} />
+                }
                 slideSize={slideSize}
                 onSlideSize={onSlideSize}
                 slideSizeDisabled={locked}
