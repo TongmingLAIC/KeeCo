@@ -36,7 +36,8 @@ const BOOLEAN_FIELDS = new Set([
   'firstColumn',
   'lastColumn',
   'bandColumn',
-  'bandRow'
+  'bandRow',
+  'grayscale'
 ]);
 const STRING_ARRAY_FIELDS = new Set(['bullets', 'categories', 'elementIds']);
 const JSON_FIELDS = new Set(['paragraphs', 'colors', 'series', 'range']);
