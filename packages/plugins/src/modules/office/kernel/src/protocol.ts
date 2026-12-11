@@ -240,6 +240,15 @@ export interface DuplicateElementCommand {
   cyEmu?: number;
 }
 
+/** Swap a shape's geometry preset (a:prstGeom@prst). The shape keeps its
+ *  position, size, fill, line and text; only the outline changes. */
+export interface SetShapePresetCommand {
+  type: 'setShapePreset';
+  elementId: string;
+  /** An OOXML preset geometry name the editor can draw, e.g. "ellipse". */
+  preset: string;
+}
+
 export type TableRowCommand = {
   elementId: string;
   /** Zero-based row after which to insert, or which to remove. */
@@ -671,6 +680,7 @@ export type DocumentCommand =
   | SetChartDataCommand
   | SetTransformCommand
   | SetPictureLumCommand
+  | SetShapePresetCommand
   | DuplicateElementCommand
   | TableRowCommand
   | TableColumnCommand
@@ -779,6 +789,11 @@ export const COMMAND_REGISTRY: Record<
     edit: true,
     description:
       'Adjust one picture’s brightness and contrast (a:blip/a:lum). Fields: elementId, brightness and contrast, each a percent in -100..100. Positive brightness lightens, positive contrast deepens; 0 and 0 removes the adjustment. Only pictures are accepted.'
+  },
+  setShapePreset: {
+    edit: true,
+    description:
+      'Swap one shape’s geometry preset (a:prstGeom@prst) while keeping its frame, fill, line and text. Fields: elementId, preset as an OOXML preset geometry name the editor can draw (e.g. "ellipse", "roundRect", "star5"). Only ungrouped shapes are accepted.'
   },
   insertTableRow: {
     edit: true,

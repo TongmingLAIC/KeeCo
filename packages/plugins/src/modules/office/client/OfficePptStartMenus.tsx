@@ -41,6 +41,7 @@ import {
   RectangleHorizontal,
   RotateCw,
   Scaling,
+  Shapes,
   Square,
   Ungroup,
   SunMedium,
@@ -369,6 +370,7 @@ export function OfficePptDrawingTools({
   textInsetAction,
   cropAction,
   pictureAdjustAction,
+  shapePresetAction,
   onAlign,
   alignDisabled = false,
   alignCount = 0,
@@ -411,6 +413,8 @@ export function OfficePptDrawingTools({
   cropAction?: ReactNode;
   /** Picture brightness/contrast control; absent keeps 图片校正 as a roadmap item. */
   pictureAdjustAction?: ReactNode;
+  /** Shape geometry preset picker; absent keeps 更改形状 as a roadmap item. */
+  shapePresetAction?: ReactNode;
   /** Align or distribute the selected objects; absent keeps 对齐 as a roadmap
    * placeholder. Distribution needs three or more objects. */
   onAlign?: (kind: PptAlignKind) => void;
@@ -594,6 +598,13 @@ export function OfficePptDrawingTools({
             label={interfaceCopy('图片校正')}
             icon={SunMedium}
             reason={interfaceCopy('请先选中图片')}
+          />
+        )}
+        {shapePresetAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('更改形状')}
+            icon={Shapes}
+            reason={interfaceCopy('请先选中可编辑形状')}
           />
         )}
       </div>

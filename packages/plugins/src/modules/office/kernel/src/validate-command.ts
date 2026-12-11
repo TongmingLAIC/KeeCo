@@ -1,5 +1,5 @@
 import { isPicturePlacement } from './picture.js';
-import { isCanvasHeadline, validateDrawing } from './drawing.js';
+import { DRAWING_KINDS, isCanvasHeadline, validateDrawing } from './drawing.js';
 import {
   OFFICE_CHART_KINDS,
   validateTableCells,
@@ -93,6 +93,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   ],
   setTransform: ['elementId', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu', 'rotationDeg', 'flipH', 'flipV'],
   setPictureLum: ['elementId', 'brightness', 'contrast'],
+  setShapePreset: ['elementId', 'preset'],
   duplicateElement: ['elementId', 'clientRef', 'name', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu'],
   insertTableRow: ['elementId', 'row', 'sourceRow'],
   deleteTableRow: ['elementId', 'row'],
@@ -891,6 +892,13 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         if (!finite(command[key]) || command[key] < -100 || command[key] > 100) invalid();
       }
     }
+    if (
+      command.type === 'setShapePreset' &&
+      (!DRAWING_KINDS.includes(command.preset as (typeof DRAWING_KINDS)[number]) ||
+        command.preset === 'path' ||
+        command.preset === 'text')
+    )
+      invalid('preset must be a drawable OOXML geometry name');
     if (command.type === 'setTableColumnWidth' && command.widthEmu <= 0) invalid();
     if (command.type === 'setTableRowHeight' && command.heightEmu <= 0) invalid();
     if (command.type === 'insertImage') {

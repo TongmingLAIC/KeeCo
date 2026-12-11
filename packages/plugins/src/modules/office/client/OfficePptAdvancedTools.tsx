@@ -206,6 +206,7 @@ export function OfficePptAdvancedTools({
   textInsetAction,
   cropAction,
   pictureAdjustAction,
+  shapePresetAction,
   onOrder,
   orderDisabled,
   layersAction,
@@ -266,6 +267,7 @@ export function OfficePptAdvancedTools({
   textInsetAction?: ReactNode;
   cropAction?: ReactNode;
   pictureAdjustAction?: ReactNode;
+  shapePresetAction?: ReactNode;
   onOrder?: (order: 'forward' | 'backward' | 'front' | 'back') => void;
   orderDisabled?: boolean;
   layersAction?: ReactNode;
@@ -436,6 +438,7 @@ export function OfficePptAdvancedTools({
             textInsetAction={textInsetAction}
             pictureAdjustAction={pictureAdjustAction}
             backgroundAction={backgroundAction}
+            shapePresetAction={shapePresetAction}
             slideSize={slideSize}
             onSlideSize={onSlideSize}
             locked={locked}
@@ -513,6 +516,7 @@ export function OfficePptAdvancedTools({
                     textInsetAction={textInsetAction}
                     cropAction={cropAction}
                     pictureAdjustAction={pictureAdjustAction}
+                    shapePresetAction={shapePresetAction}
                     onOrder={onOrder}
                     orderDisabled={orderDisabled}
                     layersAction={layersAction}
