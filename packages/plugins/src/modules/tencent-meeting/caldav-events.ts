@@ -8,14 +8,15 @@ export function parseCaldavEvents(documents: string[], now: string) {
     cancelledIds: string[] = [];
   const seen = new Set<string>();
   for (const source of documents) {
-    if (source.length > 2 * 1024 * 1024 || (source.match(/^BEGIN:/gm)?.length ?? 0) > 10000)
+    if (source.length > 2 * 1024 * 1024 || (source.match(/^BEGIN:/gim)?.length ?? 0) > 10000)
       throw new Error('日历内容超过读取限制');
     let depth = 0;
     for (const line of source.split(/\r?\n/)) {
-      if (line.startsWith('BEGIN:')) depth++;
-      if (line.startsWith('END:')) depth--;
+      if (/^BEGIN:/i.test(line)) depth++;
+      if (/^END:/i.test(line)) depth--;
       if (depth < 0 || depth > 8) throw new Error('日历内容无效');
     }
+    if (depth !== 0) throw new Error('日历内容无效');
     const calendar = new ICAL.Component(ICAL.parse(source));
     if (calendar.name !== 'vcalendar' || calendar.getFirstPropertyValue('version') !== '2.0')
       throw new Error('日历格式不支持');
@@ -66,9 +67,11 @@ export function parseCaldavEvents(documents: string[], now: string) {
       const start = time('dtstart');
       if (!start) throw new Error('日程缺少开始时间');
       let end = time('dtend');
-      const duration = property('duration')?.getFirstValue();
-      if (end && duration) throw new Error('日程结束时间冲突');
-      if (!end && duration instanceof ICAL.Duration) {
+      const durationProp = property('duration');
+      if (end && durationProp) throw new Error('日程结束时间冲突');
+      if (!end && durationProp) {
+        const duration = durationProp.getFirstValue();
+        if (!(duration instanceof ICAL.Duration)) throw new Error('日程缺少有效结束时间');
         end = start.clone();
         end.addDuration(duration);
       }
