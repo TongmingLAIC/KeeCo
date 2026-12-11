@@ -18,6 +18,7 @@ import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
 import {
   Button,
   ContentState,
+  Drawer,
   GlobalTagList,
   IconButton,
   Popover,
@@ -37,8 +38,10 @@ import {
   isLocalSkillPackage
 } from '@keeco/contracts';
 import {
+  CommunityAuthorization,
   CommunityPluginDirectory,
-  useCommunityConnection
+  useCommunityConnection,
+  useCommunityTime
 } from '../plugins/catalog/communityContributions';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import { ApiError } from '@keeco/shared/api/errors';
@@ -239,6 +242,7 @@ export function PluginLibraryPage({
   const requestedPackage = params.get('plugin');
   const connection = useCommunityConnection(!management && category !== 'mcp');
   const canBrowseCommunity = !connection.isError && canAccessCommunityMarkets(connection.data);
+  const communityNow = useCommunityTime();
   const community = !requestedPackage && !management && params.get('view') === 'community';
   const frameworkOwner =
     category === 'skills' && user?.kind === 'local-owner' && !management
@@ -282,6 +286,7 @@ export function PluginLibraryPage({
   const externalDirectory = useExternalAgentDirectory(category === 'agents', externalSelected);
   const frameworkOrigin = frameworkBookmark ? params.get('origin') : null;
   const [importing, setImporting] = useState(false);
+  const [communityDrawer, setCommunityDrawer] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [source, setSource] = useState(false);
@@ -1363,16 +1368,8 @@ export function PluginLibraryPage({
     );
   const communityAction = {
     label: canBrowseCommunity ? '浏览灵玑社区' : '关联社区账号',
-    run: () =>
-      go(
-        canBrowseCommunity
-          ? viewHref('community')
-          : capabilityHref(
-              new URLSearchParams(),
-              { plugin: '@keeco/plugins/linkee-community' },
-              '/market/plugins'
-            )
-      )
+    // An unlinked account authorizes in place; browsing the community still changes views.
+    run: () => (canBrowseCommunity ? go(viewHref('community')) : setCommunityDrawer(true))
   };
   const sourceOptions = [
     { value: '', label: copy('全部') },
@@ -2246,6 +2243,35 @@ export function PluginLibraryPage({
           }}
         />
       )}
+      <Drawer
+        open={communityDrawer}
+        overlaySize="standard"
+        title={copy('灵玑社区账号')}
+        onClose={() => setCommunityDrawer(false)}
+      >
+        {communityDrawer &&
+          (connection.data?.enabled ? (
+            <CommunityAuthorization
+              key={JSON.stringify([
+                connection.data.attribution,
+                connection.data.account?.id,
+                connection.data.settingsUrl
+              ])}
+              status={connection.data}
+              now={communityNow}
+              reload={connection.refetch}
+            />
+          ) : connection.isError ? (
+            <LoadFailure title={copy('无法读取社区授权状态')} onRetry={connection.refetch} />
+          ) : (
+            <ContentState
+              busy={connection.isLoading}
+              title={copy(
+                connection.isLoading ? '正在读取社区授权状态' : '请先在插件中心启用灵玑社区。'
+              )}
+            />
+          ))}
+      </Drawer>
     </ProPageContainer>
   );
   if (management) return page;

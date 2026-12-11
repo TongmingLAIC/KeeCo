@@ -1,5 +1,6 @@
 export { CommunityHome } from './CommunityHome';
 export { CommunityPluginDirectory } from './CommunityDirectory';
+export { CommunityAuthorization } from './CommunityAuthorization';
 export {
   useCommunityConnection,
   useCommunityTime,
