@@ -358,6 +358,74 @@ it('automatically selects an available issuer, isolates pending requests and res
   }
 });
 
+it('exchanges an approved grant directly after a 409 conflict', async () => {
+  const vault = new InMemoryCredentialStore();
+  const actor = { tenantId: newEntityId(), subjectId: newEntityId() };
+  const service = new LinkeeCommunity({ origin: primary }, vault, new AbortController().signal);
+  const user = { id: newEntityId(), username: 'author' };
+  const expiresAt = new Date(Date.now() + 86400000).toISOString();
+  let behavior: 'approved' | 'pending' | 'denied' | 'expired' = 'approved';
+  let conflict = true;
+  const remote = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = new URL(String(input));
+    const body = init?.body ? JSON.parse(String(init.body)) : {};
+    if (url.pathname.endsWith('/authorization')) {
+      if (conflict) return new Response(null, { status: 409 });
+      return Response.json({ requestId: 'request_' + 'e'.repeat(64), expiresAt });
+    }
+    if (url.pathname.endsWith('/token')) {
+      if (body.grantType !== 'device_authorization') return new Response(null, { status: 403 });
+      if (behavior === 'pending') {
+        conflict = false;
+        return Response.json({ pending: true });
+      }
+      if (behavior === 'denied') return new Response(null, { status: 403 });
+      if (behavior === 'expired') return new Response(null, { status: 410 });
+      return Response.json({
+        connectionId: newEntityId(),
+        user,
+        expiresAt,
+        accessExpiresAt: expiresAt,
+        accessToken: 'lkaccess_' + 'e'.repeat(64),
+        refreshToken: 'lkrefresh_' + 'e'.repeat(64)
+      });
+    }
+    if (url.pathname.endsWith('/identity'))
+      return Response.json({ user, canPublish: true, token: { scopes: ['skills:publish'] } });
+    return Response.json({ ok: true });
+  });
+  try {
+    expect(await service.beginAuthorization(actor)).toEqual({ attached: true });
+    expect(await service.status(actor, false)).toMatchObject({
+      account: user,
+      authorizationNotice: null,
+      authorizationRequest: null
+    });
+    behavior = 'pending';
+    conflict = true;
+    expect(await service.beginAuthorization(actor)).toEqual({
+      url: primaryOps + '/admin/publish/tokens?keeco=request_' + 'e'.repeat(64),
+      expiresAt
+    });
+    await service.disconnect(actor);
+    behavior = 'expired';
+    conflict = true;
+    await expect(service.beginAuthorization(actor)).rejects.toMatchObject({ status: 410 });
+    expect(await service.status(actor, false)).toMatchObject({
+      account: null,
+      authorizationNotice: 'expired',
+      authorizationRequest: null
+    });
+    await service.disconnect(actor);
+    behavior = 'denied';
+    await expect(service.beginAuthorization(actor)).rejects.toMatchObject({ status: 403 });
+    expect(await service.status(actor, false)).toMatchObject({ authorizationNotice: 'denied' });
+  } finally {
+    remote.mockRestore();
+    await service.close();
+  }
+});
+
 it('uses only Linkee credentials and accepts only session-scoped authorization requests', async () => {
   const vault = new InMemoryCredentialStore(),
     actor = { tenantId: newEntityId(), subjectId: newEntityId(), subjectKind: 'user' as const };

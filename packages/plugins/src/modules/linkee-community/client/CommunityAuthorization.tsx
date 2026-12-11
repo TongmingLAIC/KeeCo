@@ -39,11 +39,23 @@ export function CommunityAuthorization({
   const [reviewOpenFailed, setReviewOpenFailed] = useState(false);
   const phase = connectionPhase(status, now);
   const launch = useMutation({
-    mutationFn: async (popup: ReturnType<typeof reserveAuthorizationWindow>) => {
+    mutationFn: async (
+      popup: ReturnType<typeof reserveAuthorizationWindow>
+    ): Promise<
+      { kind: 'attached' } | { kind: 'opened' } | { kind: 'review'; settingsUrl: string }
+    > => {
       try {
-        const request = await apiCommand<{ url: string }>(communityPath + '/authorize', {});
+        const request = await apiCommand<{ url: string } | { attached: true }>(
+          communityPath + '/authorize',
+          {}
+        );
+        // 'attached' means the pending grant was exchanged directly; nothing to open.
+        if ('attached' in request) {
+          popup.cancel();
+          return { kind: 'attached' };
+        }
         popup.navigate(request.url);
-        return null;
+        return { kind: 'opened' };
       } catch (error) {
         const settingsUrl =
           error instanceof ApiError &&
@@ -58,12 +70,12 @@ export function CommunityAuthorization({
         // An untrusted identity asks for review on the site, not for a grant;
         // report it in place instead of reusing the reserved tab.
         if (!settingsUrl) throw error;
-        return settingsUrl;
+        return { kind: 'review', settingsUrl };
       }
     },
-    onSuccess: (settingsUrl) => {
+    onSuccess: (result) => {
       setReviewOpenFailed(false);
-      if (!settingsUrl) return reload();
+      if (result.kind !== 'review') return reload();
     }
   });
   const disconnect = useMutation({
@@ -89,14 +101,16 @@ export function CommunityAuthorization({
   const connect = () => launch.mutate(reserveAuthorizationWindow());
   const firstConnection = pluginView && phase === 'unpaired' && !request && !status.account;
   const canAuthorize = ['unpaired', 'expired', 'reconnect'].includes(phase);
-  const reviewUrl = typeof launch.data === 'string' ? launch.data : null;
+  const reviewUrl = launch.data?.kind === 'review' ? launch.data.settingsUrl : null;
   const needsIdentityReview = canAuthorize && !request && !!reviewUrl;
   const identityStatus = copy(
     request
       ? '网页授权中，请前往网页操作。'
-      : needsIdentityReview
-        ? '社区尚未信任当前 KeeCo 身份，请先在社区完成实名核验。'
-        : guidance[phase]
+      : launch.isPending
+        ? '正在核验社区授权…'
+        : needsIdentityReview
+          ? '社区尚未信任当前 KeeCo 身份，请先在社区完成实名核验。'
+          : guidance[phase]
   );
   const openReview = () => {
     if (!reviewUrl) return;
@@ -137,6 +151,11 @@ export function CommunityAuthorization({
         </div>
       )}
       <div className="community-account-body">
+        {launch.data?.kind === 'attached' && phase !== 'active' && (
+          <StatusNotice as="p" tone="info" role="status">
+            {copy('检测到待使用的社区授权，已直接换取凭据。')}
+          </StatusNotice>
+        )}
         {status.authorizationNotice && !needsIdentityReview && (
           <StatusNotice
             as="p"

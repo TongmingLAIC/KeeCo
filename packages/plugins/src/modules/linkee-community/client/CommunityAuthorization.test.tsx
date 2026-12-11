@@ -137,6 +137,36 @@ it('cancels the reserved window and reports an authorize request that failed', a
   expect((await screen.findByRole('alert')).textContent).toBe('无法连接灵玑运营站。');
 });
 
+it('attaches to the pending grant and reloads without opening the window', async () => {
+  vi.mocked(apiCommand).mockResolvedValue({ attached: true });
+  const { reload } = mount(unpaired, true);
+  fireEvent.click(authorizeButton());
+  await waitFor(() => expect(popup.cancel).toHaveBeenCalledOnce());
+  expect(popup.navigate).not.toHaveBeenCalled();
+  expect(await screen.findByText('检测到待使用的社区授权，已直接换取凭据。')).toBeTruthy();
+  await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+});
+
+it('reopens the normal authorization window when the pending grant is gone', async () => {
+  vi.mocked(apiCommand).mockResolvedValue({
+    url: requestUrl,
+    expiresAt: new Date(now + 600000).toISOString()
+  });
+  const { reload } = mount(unpaired, true);
+  fireEvent.click(authorizeButton());
+  await waitFor(() => expect(popup.navigate).toHaveBeenCalledOnce());
+  expect(popup.navigate.mock.calls[0]![0]).toBe(requestUrl);
+  await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+});
+
+it('reports an expired pending grant when the direct exchange is refused', async () => {
+  vi.mocked(apiCommand).mockRejectedValue(new ApiError(410, '社区授权请求已过期，请重新发起。'));
+  mount(unpaired, true);
+  fireEvent.click(authorizeButton());
+  await waitFor(() => expect(popup.cancel).toHaveBeenCalledOnce());
+  expect((await screen.findByRole('alert')).textContent).toBe('社区授权请求已过期，请重新发起。');
+});
+
 it('shows the pending web authorization with continue and copy actions', () => {
   mount({
     ...unpaired,
