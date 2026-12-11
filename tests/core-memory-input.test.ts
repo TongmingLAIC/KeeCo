@@ -573,7 +573,7 @@ describe('memory input source guard', () => {
     const content = '字😀x'.repeat(2432);
     const source: RunToolEvidence = {
       callId: 'tool:project-read',
-      tool: 'project.files.read',
+      tool: 'workspace.files.read',
       arguments: null,
       result: { content, encoding: 'text' }
     };

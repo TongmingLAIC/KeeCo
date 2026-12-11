@@ -2272,7 +2272,7 @@ describe('SessionTimeline', () => {
           sourceInputSeq: 1,
           reasoningSummary: '正在比对项目资料。'
         }),
-        item('search', 'call', { runId: 'r1', tool: 'project.files.search', status: 'failed' }),
+        item('search', 'call', { runId: 'r1', tool: 'workspace.files.search', status: 'failed' }),
         item('plan', 'plan', { runId: 'r1', steps: [{ text: '阅读发布文档', status: 'pending' }] })
       ];
       const props = { presentation, draft: false, onSurfaceApplied: vi.fn() };
@@ -2335,7 +2335,7 @@ describe('SessionTimeline', () => {
       });
       const rows = [
         item('request', 'user_message', { text: '审阅发布文档', inputSeq: 1 }),
-        item('parent', 'call', { runId: 'r1', tool: 'project.files.search', status: 'failed' }),
+        item('parent', 'call', { runId: 'r1', tool: 'workspace.files.search', status: 'failed' }),
         {
           ...item('child', 'call', {
             runId: 'r1',
@@ -2404,7 +2404,7 @@ describe('SessionTimeline', () => {
       });
     const state = stateWith([
       item('request', 'user_message', { inputSeq: 1, text: '处理文件' }),
-      item('step', 'call', { runId: 'r1', tool: 'project.files.read', status: 'succeeded' }),
+      item('step', 'call', { runId: 'r1', tool: 'workspace.files.read', status: 'succeeded' }),
       failure('provider_stream_interrupted'),
       item('next', 'user_message', { inputSeq: 2, text: '继续' })
     ]);
@@ -2521,7 +2521,7 @@ describe('SessionTimeline', () => {
               item('call:early-write', 'call', {
                 runId: 'r1',
                 answeringInputSeq: 1,
-                tool: 'project.files.write',
+                tool: 'workspace.files.write',
                 status: 'succeeded'
               }),
               item('r1-answer', 'agent_message', {
@@ -2656,14 +2656,14 @@ describe('SessionTimeline', () => {
     const state = stateWith(
       [
         item('request', 'user_message', { text: '写方案' }),
-        item('write', 'call', call('project.files.write', { ...saved, version: 1 })),
-        item('edit', 'call', call('project.files.edit', saved)),
+        item('write', 'call', call('workspace.files.write', { ...saved, version: 1 })),
+        item('edit', 'call', call('workspace.files.edit', saved)),
         item(
           'failed',
           'call',
-          call('project.files.write', { ...saved, path: '失败.md' }, 'failed')
+          call('workspace.files.write', { ...saved, path: '失败.md' }, 'failed')
         ),
-        item('read', 'call', call('project.files.read', { ...saved, path: '只读.md' })),
+        item('read', 'call', call('workspace.files.read', { ...saved, path: '只读.md' })),
         item('answer', 'agent_message', {
           runId: 'r1',
           phase: 'final_answer',
@@ -2758,7 +2758,7 @@ describe('SessionTimeline', () => {
         item('call:' + id, 'call', {
           runId: 'r' + seq,
           answeringInputSeq: seq,
-          tool: 'project.files.write',
+          tool: 'workspace.files.write',
           status: 'succeeded',
           receipt: { output: { isError: false, value: { file: versions[id - 1] } } }
         });

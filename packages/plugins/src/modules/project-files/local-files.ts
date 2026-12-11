@@ -265,7 +265,7 @@ export class LocalCodeFiles implements ProjectFileStore {
   ) {
     let tree: LocalCodeTree | undefined;
     try {
-      return await this.folders.withApplicationPermission(actor, permission, () =>
+      return await this.folders.withFolderPermission(actor, id, permission, () =>
         this.withDirectory(actor, id, permission, async (access) => {
           tree = new LocalCodeTree(access, {
             path: (owner, path, parents) => this.path(owner, path, parents),
@@ -669,7 +669,7 @@ export class LocalCodeFiles implements ProjectFileStore {
     version: number,
     update: (text: string | null) => string | null
   ) {
-    return this.folders.withApplicationPermission(actor, 'projects.files.write', () =>
+    return this.folders.withFolderPermission(actor, id, 'projects.files.write', () =>
       this.withDirectory(actor, id, 'projects.files.write', async (access) => {
         const found = await this.bytes(access, path);
         const previous = await this.observe(id, path, found?.bytes ?? null);
@@ -752,7 +752,7 @@ export class LocalCodeFiles implements ProjectFileStore {
   ) {
     if (Buffer.byteLength(input.content) > MAX_FILE)
       throw new ProjectError('project_file_too_large', '文件超过 1 MiB 写入上限。');
-    return this.folders.withApplicationPermission(actor, 'projects.files.write', () =>
+    return this.folders.withFolderPermission(actor, id, 'projects.files.write', () =>
       this.withDirectory(actor, id, 'projects.files.write', async (access) => {
         await dispatch.validate();
         const pending =

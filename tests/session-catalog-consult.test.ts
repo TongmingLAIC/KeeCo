@@ -44,7 +44,7 @@ it('pins an installed consultation target and limits the child to the parent mod
     principal,
     agent: null,
     model,
-    tools: [tool('catalog.consult'), tool('project.files.read')],
+    tools: [tool('catalog.consult'), tool('workspace.files.read')],
     skills: [],
     catalogCandidates: [{ kind: skill.kind, id: skill.id, digest: executionValueDigest(skill) }],
     budget: { maxCalls: 5, maxAttemptsPerCall: 1, runDeadlineMs: 60000 },
@@ -73,7 +73,7 @@ it('pins an installed consultation target and limits the child to the parent mod
       revalidateSessionRun: async () => ({ ok: true })
     } satisfies Pick<RunStore, 'getRun' | 'revalidateSessionRun'>,
     workspaceId: principal.workspaceId,
-    nativeTools: ['catalog.consult', 'project.files.read'],
+    nativeTools: ['catalog.consult', 'workspace.files.read'],
     catalogDelegates: async () => [installed]
   });
   const request = {

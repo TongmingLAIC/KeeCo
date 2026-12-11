@@ -159,7 +159,7 @@ export class SqlProjectFiles implements ProjectFileStore, ProjectWorkspaceFileSt
   }
 
   /** The project the actor's own live session is linked to. */
-  async target(actor: ProjectActor, sessionId: string) {
+  async sessionProject(actor: ProjectActor, sessionId: string) {
     const row = (
       await this.engine.query(
         `SELECT ps.project_id FROM project_sessions ps JOIN sessions s ON s.id=ps.session_id AND s.tenant_id=ps.tenant_id
@@ -168,7 +168,11 @@ export class SqlProjectFiles implements ProjectFileStore, ProjectWorkspaceFileSt
       )
     ).rows[0];
     if (!row) throw new Error('project_session_required');
-    const project = await this.projects.get(actor, String(row['project_id']));
+    return this.projects.get(actor, String(row['project_id']));
+  }
+
+  async target(actor: ProjectActor, sessionId: string) {
+    const project = await this.sessionProject(actor, sessionId);
     return { projectId: project.id, lifecycle: project.lifecycle };
   }
 

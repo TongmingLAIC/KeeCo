@@ -59,7 +59,8 @@ describe('project context contributor', () => {
     const plainRequest = { runId: 'run', principal, scope, sessionId: 'plain' };
     const plain = await contributor.contribute(plainRequest);
     expect(JSON.parse(plain!)).toMatchObject({ projectId: null });
-    expect(plain).toContain('不要调用 project.files');
+    expect(plain).toContain('会话已授权的工作区');
+    expect(plain).not.toContain('project.files');
     await expect(contributor.validate!(plainRequest, plain!)).resolves.toBeUndefined();
     await expect(
       contributor.validate!({ ...plainRequest, sessionId: 'linked' }, plain!)

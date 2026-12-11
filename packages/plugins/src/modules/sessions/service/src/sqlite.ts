@@ -747,18 +747,34 @@ export async function migrateSqliteSessions(database: SessionSqliteDatabase): Pr
           sql: 'CREATE INDEX IF NOT EXISTS session_inputs_advance_idx ON session_inputs(session_id,tenant_id,status,queue_position,claim)'
         }
       ]);
-    await database.migrate('sessions', 16, [
+    if (version <= 16)
+      await database.migrate('sessions', 16, [
+        generated(
+          'session_items',
+          'project_file_receipt',
+          'INTEGER',
+          jsonTest(
+            'payload',
+            "kind = 'call' AND json_extract(payload, '$.status') = 'succeeded' AND json_extract(payload, '$.tool') IN ('project.files.write','project.files.edit')"
+          )
+        ),
+        {
+          sql: 'CREATE INDEX session_project_file_receipt_idx ON session_items(tenant_id,session_id,through_seq) WHERE project_file_receipt'
+        }
+      ]);
+    await database.migrate('sessions', 17, [
+      { sql: 'DROP INDEX session_project_file_receipt_idx' },
       generated(
         'session_items',
-        'project_file_receipt',
+        'workspace_file_receipt',
         'INTEGER',
         jsonTest(
           'payload',
-          "kind = 'call' AND json_extract(payload, '$.status') = 'succeeded' AND json_extract(payload, '$.tool') IN ('project.files.write','project.files.edit')"
+          "kind = 'call' AND json_extract(payload, '$.status') = 'succeeded' AND json_extract(payload, '$.tool') IN ('workspace.files.write','workspace.files.edit','project.files.write','project.files.edit')"
         )
       ),
       {
-        sql: 'CREATE INDEX session_project_file_receipt_idx ON session_items(tenant_id,session_id,through_seq) WHERE project_file_receipt'
+        sql: 'CREATE INDEX session_workspace_file_receipt_idx ON session_items(tenant_id,session_id,through_seq) WHERE workspace_file_receipt'
       }
     ]);
   });

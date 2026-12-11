@@ -64,7 +64,7 @@ export interface NativeProcessScenario {
   hasTool: boolean;
   mixedTools?: boolean;
   resourceRetry?: 'allow' | 'deny' | 'correction';
-  resourceCapability?: 'project.files.write' | 'memory.write' | 'agent.executePlan';
+  resourceCapability?: 'workspace.files.write' | 'memory.write' | 'agent.executePlan';
   planCompaction?: boolean;
   coordinateResponse?: boolean;
   partialToolArguments?: boolean;

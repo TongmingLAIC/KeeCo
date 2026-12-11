@@ -1,6 +1,36 @@
 import type { LocalProjectFolders, ProjectApplicationGuard } from '@keeco/plugins/projects';
 import type { ProjectContextSource } from '@keeco/execution-plane';
 import type { SqlProjects, SqlProjectFiles, SqlProjectMaterials } from '@keeco/plugins/sessions';
+import type { SqliteStatement } from '@keeco/storage';
+
+export interface LocalWorkspaceTarget {
+  kind: 'session-folder' | 'project';
+  rootId: string;
+  revision: number;
+}
+
+/** Fence the queries that open or modify the exact workspace selected for this call. */
+export function localWorkspaceTargetGuard(
+  sessionId: string,
+  target: LocalWorkspaceTarget,
+  hasSessionFolders: boolean
+): SqliteStatement {
+  if (target.kind === 'session-folder')
+    return {
+      sql: 'SELECT 1 FROM session_coding_folders WHERE session_id=? AND root_id=?',
+      params: [sessionId, target.rootId],
+      expectRows: 1,
+      beforeCommit: true
+    };
+  return {
+    sql: `SELECT 1 FROM project_sessions ps JOIN projects p ON p.id=ps.project_id
+      WHERE ps.session_id=? AND ps.project_id=? AND p.folder_revision=?
+      ${hasSessionFolders ? 'AND NOT EXISTS (SELECT 1 FROM session_coding_folders f WHERE f.session_id=ps.session_id)' : ''}`,
+    params: [sessionId, target.rootId, target.revision],
+    expectRows: 1,
+    beforeCommit: true
+  };
+}
 
 export function localSessionWorkspaceTargets(
   localFolders: Pick<LocalProjectFolders, 'sessionFolder' | 'has'> | undefined,
@@ -58,12 +88,6 @@ export function localProjectContextSource(options: {
     signal?.throwIfAborted();
     const folder = await options.sessionFolder?.(actor, sessionId);
     if (folder) {
-      if (options.application)
-        await options.application.withPermissions(
-          actor,
-          ['projects.files.read'],
-          async () => undefined
-        );
       const historicalOperations = await options.sessionCheckpoint?.(actor, folder.id, sessionId);
       return {
         format: 'keeco.session-folder.v1' as const,
@@ -71,7 +95,7 @@ export function localProjectContextSource(options: {
         ...(historicalOperations === undefined ? {} : { historicalOperations }),
         folderRevision: 1,
         instructions: [
-          'The user selected a local directory for this conversation. Use the authorized file tools with paths relative to this directory. The folder can be empty or outside Git. Preserve changes made by the user.',
+          'The user selected a local directory for this conversation. File paths are relative to this directory. Follow the selected plugin’s workflow and use the file operations available at the current step. The folder can be empty or outside Git. Preserve changes made by the user.',
           ...(historicalOperations === undefined
             ? []
             : [
@@ -129,7 +153,7 @@ export function localProjectContextSource(options: {
           storage: project.localFolder ? ('local-folder' as const) : ('managed' as const),
           folderRevision: project.folderRevision ?? 0,
           instructions:
-            '当前会话属于此项目。项目文件与聊天附件、已接入资料是不同来源；附件或资料为空不能说明项目没有文件。优先使用所选插件返回的源码位置。已知路径可直接用 project.files.read，按行读取可传 lines={start,count}。按文件名或路径模式查找用 project.files.glob，例如 *employee* 或 test/**/*.js。按正文关键字查找用 project.files.search 定位；未知目录结构时按需用 project.files.list。本地文件夹中的 PPTX、PDF、DOCX、XLSX 可用 data.ingest({projectPath:实际相对路径}) 接入，再用 data.query 分析。仅在实际查找后报告未找到，权限或读取失败须说明真实原因；目录截断不等于完整清单。'
+            '当前会话属于此项目。项目文件、聊天附件和已接入资料各有独立来源；附件或资料为空不能说明项目没有文件。按所选插件的工作流程使用当前步骤可用的工具。若插件要求先分析源码，先完成分析，再按它返回的位置补读。已知相对路径时可直接按行读取；路径未知时可按文件名或路径模式查找、按正文关键字定位，或按需列出目录。仅在实际查找后报告未找到；目录结果截断时只说明已查范围，权限或读取失败时说明原因。资料工具可用时，本地文件夹中的 PPTX、PDF、DOCX、XLSX 可用 data.ingest({projectPath:实际相对路径}) 接入，再用 data.query 分析。'
         }
       };
     };

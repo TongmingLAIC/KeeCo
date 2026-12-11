@@ -1607,7 +1607,7 @@ export class SqlSessionStore implements SessionStore, SessionProjectionStore, Se
     const recovery = recoveryFilter(await this.conversationRecovery(sessionId));
     const { rows } = await this.engine.query(
       `SELECT ${ITEM_COLUMNS} FROM session_items
-       WHERE tenant_id=? AND session_id=? AND project_file_receipt ${recovery.sql} ORDER BY through_seq`,
+       WHERE tenant_id=? AND session_id=? AND workspace_file_receipt ${recovery.sql} ORDER BY through_seq`,
       [scope.tenantId, sessionId, ...recovery.params]
     );
     return rows.map((row) => ({
@@ -2138,7 +2138,7 @@ export const sessionItemsTable = defineTable({
     approval_status: { type: 'text', nullable: true, generated: true },
     plugin_state: { type: 'text', nullable: true, generated: true },
     needs_attention: { type: 'boolean', nullable: true, generated: true },
-    project_file_receipt: { type: 'boolean', nullable: true, generated: true }
+    workspace_file_receipt: { type: 'boolean', nullable: true, generated: true }
   }
 });
 

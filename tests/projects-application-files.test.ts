@@ -7,7 +7,7 @@ import {
   LocalCodeExecution,
   isTestCommand
 } from '../packages/plugins/dist/modules/project-files/local-execution.js';
-import { LocalProjectGit } from '../packages/plugins/dist/modules/project-files/local-git.js';
+import { LocalWorkspaceGit } from '../packages/plugins/dist/modules/git/local-git.js';
 import { link, mkdtemp, mkdir, realpath, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -261,7 +261,7 @@ it('refuses text and tree mutations while preserving the original file', async (
 
 it('refuses Git index changes without the Git application permission', async () => {
   const w = await world();
-  const git = new LocalProjectGit(w.folders, w.files);
+  const git = new LocalWorkspaceGit(w.folders, w.files);
   try {
     await promisify(execFile)('git', ['init', '-q'], { cwd: w.repository });
     const review = await git.indexReview(w.actor, w.project.id);

@@ -5,7 +5,11 @@ import {
   registerRuntimeCatalog,
   type SessionCatalogSummary
 } from './harness/tool-visibility.js';
-import { isBoundResourceRead } from './application-permission-port.js';
+import {
+  isBoundResourceRead,
+  supportsPeerProjectFileCall,
+  workspaceProjectPermission
+} from './application-permission-port.js';
 import { resolveBoundToolCall } from './bound-tool-call.js';
 import { withAgentBindingUse, type AgentBindingUseGuard } from './agent-binding-use.js';
 import { capabilityDisplay } from './capability-presentation.js';
@@ -46,15 +50,17 @@ export interface NativeSessionCapabilities {
   >;
   delegations: SessionDelegation;
   resources: SessionResources;
+  readProjectMaterial?: NonNullable<
+    import('@keeco/plugins/sessions').SessionRuntimeHost['readProjectMaterial']
+  >;
   genui: GenuiService;
   titles?: Pick<SessionTitles, 'rename'>;
   evidence?: Pick<import('./session-evidence.js').SessionEvidenceReader, 'read' | 'readCallResult'>;
   officeRunEvidence?: import('./run-evidence.js').RunEvidenceAuthorizer;
   /** Project materials/search; absent = the tools fail closed with a clear error. */
   projects?: import('./project-tools.js').ProjectToolsAccess;
-  /** Project file workspace; absent = the file tools fail closed. */
-  projectFiles?: import('@keeco/plugins/project-files').ProjectFileToolsPort;
-  projectGit?: import('./project-process-tools.js').ProjectGitToolsAccess;
+  projectFiles?: import('@keeco/plugins/workspace-files').ProjectFileToolsPort;
+  git?: import('./project-process-tools.js').ProjectGitToolsAccess;
   projectProcess?: import('./project-process-tools.js').ProjectProcessToolsAccess;
 }
 import type {
@@ -80,13 +86,20 @@ import type { SkillsAdmin } from '@keeco/plugins/skills';
 import type { AgentMemoryContexts, AgentMemorySource } from '@keeco/plugins/memory';
 import type { MemoryCommands } from '@keeco/plugins/memory';
 
+const projectSourceTools = [
+  'workspace.files.list',
+  'workspace.files.glob',
+  'workspace.files.search',
+  'workspace.files.read'
+];
+
 export interface NativeAgentToolOptions {
-  /** True while a selected plugin has to analyse the project before its files are browsed.
-   * The file tools are neither offered nor discoverable until it turns false. */
-  sourceToolsDeferred?(run: RunRecord): Promise<boolean>;
+  sourceToolDeferral?(run: RunRecord): Promise<string | undefined>;
   sessionFileScope?(
     actor: { tenantId: string; userId: string },
-    sessionId: string
+    sessionId: string,
+    projectPermission: NonNullable<ReturnType<typeof workspaceProjectPermission>>,
+    peer: boolean
   ): Promise<'workspace' | 'desktop' | null>;
   workspaceSkills?(
     authorize: (run: RunRecord, capability: string, args: Record<string, unknown>) => Promise<void>
@@ -474,18 +487,40 @@ export class NativeAgentTools implements ExecutionTarget {
   async filterDiscoverable(
     run: RunRecord,
     ids: readonly string[],
+    deferred?: Map<string, string>,
     currentCatalog?: readonly SessionCatalogSummary[]
   ): Promise<ReadonlySet<string>> {
     if (!this.permissions || run.input.principal?.subject.kind !== 'user') return new Set(ids);
     const visible = new Set(await this.permissions.discoverable(run, ids));
-    if (await this.options.sourceToolsDeferred?.(run))
-      for (const id of [
-        'project.files.list',
-        'project.files.glob',
-        'project.files.search',
-        'project.files.read'
-      ])
+    const principal = run.input.principal;
+    const session = run.input.sessionContext;
+    const peer = Boolean(principal.peerAccess);
+    const workspaceScopes = new Map<
+      NonNullable<ReturnType<typeof workspaceProjectPermission>>,
+      boolean
+    >();
+    for (const id of visible) {
+      const permission = workspaceProjectPermission(id);
+      if (!permission) continue;
+      if (peer && !supportsPeerProjectFileCall(id)) {
         visible.delete(id);
+        continue;
+      }
+      if (!workspaceScopes.has(permission)) {
+        const scope =
+          session &&
+          (await this.options
+            .sessionFileScope?.(
+              { tenantId: principal.tenantId, userId: principal.subject.id },
+              session.sessionId,
+              permission,
+              peer
+            )
+            .catch(() => null));
+        workspaceScopes.set(permission, scope === 'workspace');
+      }
+      if (!workspaceScopes.get(permission)) visible.delete(id);
+    }
     if (
       this.options.runtimeCatalog &&
       (visible.has('skill.read') || visible.has('catalog.consult'))
@@ -514,6 +549,13 @@ export class NativeAgentTools implements ExecutionTarget {
         );
         for (const [id, capability] of candidates) if (!allowed.has(capability)) visible.delete(id);
       }
+    }
+    if (projectSourceTools.some((id) => visible.has(id))) {
+      const reason = await this.options.sourceToolDeferral?.(run);
+      if (reason)
+        for (const id of projectSourceTools) {
+          if (visible.delete(id)) deferred?.set(id, reason);
+        }
     }
     return visible;
   }
@@ -654,17 +696,12 @@ export class NativeAgentTools implements ExecutionTarget {
                 return [];
               const scope = await fileScope(
                 { tenantId: principal.tenantId, userId: principal.subject.id },
-                session.sessionId
-              );
-              if (scope === 'workspace' && (await this.options.sourceToolsDeferred?.(run)))
-                return [];
+                session.sessionId,
+                'projects.files.read',
+                Boolean(principal.peerAccess)
+              ).catch(() => null);
               if (scope === 'workspace')
-                return [
-                  'project.files.list',
-                  'project.files.glob',
-                  'project.files.search',
-                  'project.files.read'
-                ];
+                return (await this.options.sourceToolDeferral?.(run)) ? [] : projectSourceTools;
               return scope === 'desktop' &&
                 principal.localOwnerAuthentication &&
                 !principal.peerAccess
@@ -700,7 +737,7 @@ export class NativeAgentTools implements ExecutionTarget {
               !(await this.options.store.revalidateSessionRun?.(runId))?.ok
             )
               return new Set();
-            return this.filterDiscoverable(run, names, catalog);
+            return this.filterDiscoverable(run, names, undefined, catalog);
           });
         }
         const retract = input.register(definitions);
@@ -814,7 +851,10 @@ export class NativeAgentTools implements ExecutionTarget {
     // writer can read these resources or receive their asynchronous results.
     const guardedDispatch =
       current.executionKind === 'harness' &&
-      (isBoundResourceRead(id) || id === 'project.files.write' || id === 'memory.write');
+      (isBoundResourceRead(id) ||
+        id === 'workspace.files.write' ||
+        id === 'project.files.write' ||
+        id === 'memory.write');
     const checkResourceDispatch = async () => {
       const invalid = isBoundResourceRead(id)
         ? 'native_read_dispatch_invalid'

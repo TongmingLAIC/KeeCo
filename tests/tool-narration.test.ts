@@ -46,24 +46,24 @@ it('discovers project directory tools from Chinese purpose queries without expan
   const catalog = definitions.map((tool) => ({ id: tool.name, description: tool.description }));
   for (const query of ['列出项目文件列表 目录结构', '浏览项目目录', 'list project files']) {
     expect(searchToolCatalog(catalog, { query, limit: 5 }).loadedTools).toContain(
-      'project.files.list'
+      'workspace.files.list'
     );
   }
   expect(
     searchToolCatalog(catalog, { query: '列出项目文件列表 目录结构', limit: 5 }).loadedTools[0]
-  ).toBe('project.files.list');
+  ).toBe('workspace.files.list');
   expect(searchToolCatalog(catalog, { query: '读取项目文件', limit: 5 }).loadedTools).toContain(
-    'project.files.read'
+    'workspace.files.read'
   );
   expect(
     searchToolCatalog(
-      catalog.filter((tool) => tool.id !== 'project.files.list'),
+      catalog.filter((tool) => tool.id !== 'workspace.files.list'),
       {
         query: '列出项目文件列表 目录结构',
         limit: 20
       }
     ).loadedTools
-  ).not.toContain('project.files.list');
+  ).not.toContain('workspace.files.list');
   expect(definitions.map((tool) => tool.name)).toEqual(specs.map((tool) => tool.id));
 });
 

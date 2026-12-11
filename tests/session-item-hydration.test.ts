@@ -62,7 +62,7 @@ describe('Session item fact hydration', () => {
     const reads = sources();
     const declaration = {
       id: 'declaration',
-      capability: 'project.files.read',
+      capability: 'workspace.files.read',
       destination: '本机项目与代码'
     };
     const correlation = {

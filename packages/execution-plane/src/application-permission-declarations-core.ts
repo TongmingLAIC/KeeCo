@@ -1,3 +1,4 @@
+import { currentCapabilityId } from '@keeco/contracts';
 import { sha256Hex } from '@keeco/contracts/sha256';
 import { ownsExecution, type EngineStatement, type StorageEngine } from '@keeco/storage/driver';
 import type { CommitGuard, LifecycleCommitFence } from './application-commit-fence.js';
@@ -43,6 +44,7 @@ import {
   type ApplicationDependencyResolver,
   type ApplicationDependencyResolution,
   applicationDomain,
+  type ApplicationWorkspaceTarget,
   isApplicationPermission,
   supportsPeerProjectFileCall
 } from './application-permission-port.js';
@@ -62,6 +64,9 @@ export interface ApplicationPermissionScope {
   versionId: string;
   controlRevision: number;
   destination: string;
+  workspace?: ApplicationWorkspaceTarget & {
+    project?: ApplicationPermissionScope;
+  };
 }
 export type ApplicationInstallationPredicates = (
   capability: string,
@@ -687,7 +692,7 @@ export class ApplicationPermissionDeclarations {
     // A reviewed folder-write takeover retains its immutable original declaration.
     // The normal policy and target still evaluate permissions for this invocation.
     const recovered =
-      definition.id === 'project.files.write'
+      currentCapabilityId(definition.id) === 'workspace.files.write'
         ? await this.originalFolderWrite?.(run.id, run.leaseGeneration, args, reference.callId)
         : undefined;
     if (recovered) {
@@ -873,13 +878,14 @@ export class ApplicationPermissionDeclarations {
     capability: string,
     args: Record<string, unknown>,
     offer: PermissionOffer,
-    callId?: string
+    callId?: string,
+    workspace?: ApplicationWorkspaceTarget
   ) {
     if (!run.binding || offer.executorKey !== 'builtin:assistant') return false;
     // Nested resource operations may only be declared on their parent. Without a
     // direct declaration there is no task delegation to validate for this call.
     const recovery =
-      capability === 'project.files.write'
+      currentCapabilityId(capability) === 'workspace.files.write'
         ? await this.originalFolderWrite?.(run.id, run.leaseGeneration, args, callId)
         : undefined;
     if (recovery) callId = recovery.callId;
@@ -922,6 +928,12 @@ export class ApplicationPermissionDeclarations {
     for (const row of rows.rows) {
       const record = JSON.parse(String(row['record_json'])) as ApplicationCallDeclaration;
       if (record.argumentsDigest !== permissionDigest(args)) continue;
+      if (
+        workspace &&
+        (record.scope.workspace?.rootId !== workspace.rootId ||
+          record.scope.workspace.revision !== workspace.revision)
+      )
+        continue;
       const permission = documentDeclarationScope(
         capability,
         args,

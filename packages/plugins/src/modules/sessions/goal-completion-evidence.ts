@@ -62,7 +62,7 @@ export async function goalCompletionEvidence(
       // reviewed. Keep that as an observation, not successful completion.
       if (
         !observation &&
-        receipt.tool === 'project.git.review' &&
+        currentCapabilityId(receipt.tool) === 'git.review' &&
         typeof data.unavailableReason === 'string' &&
         data.unavailableReason.trim()
       )

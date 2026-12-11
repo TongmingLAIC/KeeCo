@@ -623,7 +623,7 @@ export async function mountLocalDataChat(options: {
           await options.permissions.assertApplicationDependency(
             run,
             call.parent,
-            operation === 'list' ? 'project.files.list' : 'project.files.read',
+            operation === 'list' ? 'workspace.files.list' : 'workspace.files.read',
             operation === 'list' ? { prefix: path } : { path }
           );
         }
@@ -1129,7 +1129,7 @@ export async function mountLocalDataChat(options: {
             authorizeProject: async (path, operation = 'read') => {
               await validate();
               await assertDependency(
-                operation === 'list' ? 'project.files.list' : 'project.files.read',
+                operation === 'list' ? 'workspace.files.list' : 'workspace.files.read',
                 operation === 'list' ? { prefix: path } : { path }
               );
             }

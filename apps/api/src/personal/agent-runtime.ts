@@ -1,4 +1,8 @@
-import { kleinAnalysisPending, kleinAnalysisTools } from '@keeco/plugins/klein/host/tools';
+import {
+  kleinAnalysisInstruction,
+  kleinAnalysisPending,
+  kleinAnalysisTools
+} from '@keeco/plugins/klein/host/tools';
 import {
   createModelMediaOperation,
   modelToolContributions,
@@ -78,6 +82,7 @@ import {
   SqliteCapabilityPermissionStorage,
   applicationDomain,
   applicationDomains,
+  workspaceProjectPermission,
   applicationPolicyCapability,
   supportsPeerProjectFileCall,
   coreMemoryInputGuard,
@@ -131,9 +136,9 @@ import {
 } from '@keeco/plugins/memory';
 import { createPeerFilesPlugin } from '@keeco/plugins/project-files';
 import {
-  ProjectError,
   SessionItemProjection,
   SessionPreviewHub,
+  sqliteProjectFiles,
   SessionTitles,
   effectiveRole
 } from '@keeco/plugins/sessions';
@@ -182,7 +187,7 @@ import { mountLocalInteraction } from '../local-interaction.js';
 import { openLocalMemory } from '../local-memory.js';
 import { createLocalOfficePublicationReview } from '../local-office-publication-review.js';
 import { officeUseRunReader, officeUseSessionReader } from '../office-use-writes.js';
-import { localProjectContextSource } from '../local-project-context.js';
+import { localProjectContextSource, localWorkspaceTargetGuard } from '../local-project-context.js';
 import { LocalRevisionTasks } from '../local-revision-tasks.js';
 import { officeUseAuthorizer } from '@keeco/plugins/documents';
 import { createLocalSkillServices, openLocalSkills } from '../local-skills.js';
@@ -329,6 +334,29 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
   const later = d as unknown as Later;
   if (d.runtime.context.personalLocalRuns && meetingSkillService) {
     const runs = d.runtime.context.personalLocalRuns;
+    const linkedWorkspace = sqliteProjectFiles(d.database);
+    const workspaceOf = async (actor: { tenantId: string; userId: string }, sessionId: string) => {
+      const folder = await localFolders?.sessionFolder(actor, sessionId);
+      if (folder)
+        return {
+          kind: 'session-folder' as const,
+          rootId: folder.id,
+          revision: 1,
+          lifecycle: 'active' as const
+        };
+      try {
+        const project = await linkedWorkspace.sessionProject(actor, sessionId);
+        return {
+          kind: 'project' as const,
+          rootId: project.id,
+          revision: project.folderRevision ?? 0,
+          lifecycle: project.lifecycle
+        };
+      } catch (error) {
+        if (error instanceof Error && error.message === 'project_session_required') return null;
+        throw error;
+      }
+    };
     d.localPermissionStorage = await SqliteCapabilityPermissionStorage.open(
       d.database,
       runs.store,
@@ -345,14 +373,11 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         return result;
       },
       async (actor, sessionId) => {
-        const folder = await localFolders?.sessionFolder(actor, sessionId);
-        if (folder) return folder.id;
-        const projectId = (await projects.sessionProjects(actor, [sessionId]))[sessionId];
-        if (!projectId) return null;
-        const project = await projects.get(actor, projectId);
-        if (project.lifecycle !== 'active') return null;
-        // A project may be rebound to another local directory during a run.
-        return `project:${project.id}:${project.folderRevision ?? 0}`;
+        const workspace = await workspaceOf(actor, sessionId);
+        if (!workspace || workspace.lifecycle !== 'active') return null;
+        return workspace.kind === 'session-folder'
+          ? workspace.rootId
+          : `project:${workspace.rootId}:${workspace.revision}`;
       }
     );
     const declaredPermissions = [
@@ -534,12 +559,48 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       principal: import('@keeco/agent-runtime').ExecutionPrincipal,
       capability: string,
       retained?: ApplicationPermissionScope,
-      exact = false
+      exact = false,
+      sessionId?: string
     ) => {
       if (!(await localExecutionOwnerActive(principal))) return null;
       const domain = applicationDomain(capability);
       const ownerId = principal.localOwnerAuthentication?.ownerId;
       if (!ownerId || !domain || !(domain in pluginScopes)) return null;
+      const projectPermission = workspaceProjectPermission(capability);
+      if (projectPermission) {
+        if (!sessionId || principal.subject.kind !== 'user') return null;
+        const actor = { tenantId: principal.tenantId, userId: principal.subject.id };
+        const target = await workspaceOf(actor, sessionId);
+        if (!target || (target.kind === 'session-folder' && principal.peerAccess)) return null;
+        const { rootId, revision } = target;
+        if (
+          retained &&
+          (retained.workspace?.rootId !== rootId || retained.workspace.revision !== revision)
+        )
+          return null;
+        const sessionScope = await pluginScopes.sessions.current(
+          ownerId,
+          capability,
+          retained,
+          exact
+        );
+        if (!sessionScope) return null;
+        const workspace: NonNullable<ApplicationPermissionScope['workspace']> = {
+          rootId,
+          revision
+        };
+        if (target.kind === 'project') {
+          const scope = await pluginScopes.projects.current(
+            ownerId,
+            projectPermission,
+            retained?.workspace?.project,
+            exact
+          );
+          if (!scope || (retained && !retained.workspace?.project)) return null;
+          workspace.project = scope;
+        } else if (retained?.workspace?.project) return null;
+        return { ...sessionScope, workspace };
+      }
       return pluginScopes[domain as keyof typeof pluginScopes]!.current(
         ownerId,
         capability,
@@ -556,7 +617,13 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       const principal = run.binding?.principal;
       if (!principal || (principal.peerAccess && !supportsPeerProjectFileCall(capability)))
         return null;
-      return currentApplicationScope(principal, capability, retained, exact);
+      return currentApplicationScope(
+        principal,
+        capability,
+        retained,
+        exact,
+        run.input.sessionContext?.sessionId
+      );
     };
     const applicationDeclarations = await SqliteApplicationPermissionDeclarations.open(
       d.database,
@@ -575,12 +642,27 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       async (request, capability, retained) =>
         request.principal.peerAccess
           ? null
-          : currentApplicationScope(request.principal, capability, retained)
+          : currentApplicationScope(
+              request.principal,
+              capability,
+              retained,
+              false,
+              request.sessionId
+            )
     );
     applicationDeclarations.bindInstallationPredicates(async (capability, scope) => {
       const domain = applicationDomain(capability);
       if (!domain || !(domain in pluginScopes)) throw new Error('plugin_contribution_unavailable');
-      return pluginScopes[domain as keyof typeof pluginScopes]!.predicates(capability, scope);
+      const guards = await pluginScopes[domain as keyof typeof pluginScopes]!.predicates(
+        capability,
+        scope
+      );
+      const permission = workspaceProjectPermission(capability);
+      if (permission && scope.workspace?.project)
+        guards.push(
+          ...(await pluginScopes.projects.predicates(permission, scope.workspace.project))
+        );
+      return guards;
     });
     applicationDeclarations.bindReadRecovery((run, capability, original) =>
       runApplicationScope(run, capability, original, true)
@@ -686,6 +768,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
           }
         : undefined;
     const localBuiltins = await mountLocalBuiltinTools({
+      workspaceOf,
       ...(nativeBrowser ? { nativeBrowser } : {}),
       ...(d.projectApplicationGuard ? { projectApplication: d.projectApplicationGuard } : {}),
       ...(d.sessionApplicationGuard ? { sessionApplication: d.sessionApplicationGuard } : {}),
@@ -1465,52 +1548,62 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         return host;
       }
     });
-    const projectFilesOwner = () => {
-      const files = d.runtime.context.get('workspaceFiles');
-      if (!files) throw new ProjectError('project_unavailable', '工作区文件服务已停用。');
-      return files;
-    };
-    const withProjectRead = <T>(
+    const readWorkspace = async (
       actor: { tenantId: string; userId: string },
-      task: () => Promise<T>
+      sessionId: string
     ) => {
-      if (!d.projectApplicationGuard) throw new Error('project_application_unavailable');
-      return d.projectApplicationGuard.withPermissions(actor, ['projects.files.read'], task);
+      const target = await workspaceOf(actor, sessionId);
+      if (!target) throw new Error('project_session_required');
+      return target;
     };
-    // Keep one original application fence around each actual source operation.
-    // Its nested folder/path checks still revalidate current permissions and host life.
-    const dataProjectFiles: DataProjectFilesPort | undefined = d.runtime.context.get(
-      'workspaceFiles'
-    )
-      ? {
-          hasProject: async (actor, sessionId) => {
-            try {
-              await localBuiltins.projectFileTarget(actor, sessionId);
-              return true;
-            } catch (error) {
-              if (
-                typeof error === 'object' &&
-                error !== null &&
-                'message' in error &&
-                error.message === 'project_session_required'
-              )
-                return false;
-              throw error;
+    const workspaceReadTarget: DataProjectFilesPort['target'] = async (actor, sessionId) => {
+      const { rootId, revision } = await readWorkspace(actor, sessionId);
+      return { projectId: rootId, revision };
+    };
+    const withWorkspaceRead: NonNullable<DataProjectFilesPort['withWorkspaceRead']> = async (
+      actor,
+      sessionId,
+      expectedId,
+      task
+    ) => {
+      if (!d.sessionApplicationGuard) throw new Error('session_application_unavailable');
+      return d.sessionApplicationGuard.withPermissions(actor, ['sessions.files.read'], async () => {
+        const target = await readWorkspace(actor, sessionId);
+        if (expectedId !== undefined && expectedId !== target.rootId)
+          throw new Error('data_project_changed');
+        const consume = () =>
+          d.database.withCommitGuard(
+            [localWorkspaceTargetGuard(sessionId, target, Boolean(localFolders))],
+            async () => {
+              const result = await task();
+              const current = await readWorkspace(actor, sessionId);
+              if (current.rootId !== target.rootId || current.revision !== target.revision)
+                throw new Error('data_project_changed');
+              return result;
             }
-          },
-          files: {
-            readBytes: (...args) =>
-              withProjectRead(args[0], () => projectFilesOwner().readBytes(...args)),
-            sourcePath: (...args) =>
-              withProjectRead(args[0], () => projectFilesOwner().sourcePath(...args)),
-            list: (...args) => withProjectRead(args[0], () => projectFilesOwner().list(...args))
-          },
-          target: (...args) =>
-            withProjectRead(args[0], () => localBuiltins.projectFileTarget(...args)),
-          extract: localDocuments.extractFileText,
-          withCachedExtraction: localDocuments.withCachedFileText
-        }
-      : undefined;
+          );
+        if (localFolders)
+          return localFolders.withFolderPermission(
+            actor,
+            target.rootId,
+            'projects.files.read',
+            consume
+          );
+        if (!d.projectApplicationGuard) throw new Error('project_application_unavailable');
+        return d.projectApplicationGuard.withPermissions(actor, ['projects.files.read'], consume);
+      });
+    };
+    const workspaceReads = {
+      target: workspaceReadTarget,
+      files: localBuiltins.workspaceSourceFiles,
+      withWorkspaceRead
+    };
+    const dataProjectFiles: DataProjectFilesPort = {
+      ...workspaceReads,
+      hasProject: async (actor, sessionId) => Boolean(await workspaceOf(actor, sessionId)),
+      extract: localDocuments.extractFileText,
+      withCachedExtraction: localDocuments.withCachedFileText
+    };
     d.revisionTasks = new LocalRevisionTasks({
       db: d.database,
       runs: runs.store,
@@ -1522,16 +1615,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       read: createDelegationSourceReader({
         runs: runs.store,
         permissions: d.localPermissions!,
-        projects: {
-          target: (...args) =>
-            withProjectRead(args[0], () => localBuiltins.projectFileTarget(...args)),
-          files: {
-            readBytes: (...args) =>
-              withProjectRead(args[0], () => localBuiltins.revisionProjectFiles.readBytes(...args)),
-            sourcePath: (...args) =>
-              withProjectRead(args[0], () => localBuiltins.revisionProjectFiles.sourcePath(...args))
-          }
-        },
+        projects: workspaceReads,
         documents: d.sessionDocuments!,
         access: documentAccess,
         extract: localDocuments.extractFileText,
@@ -1565,7 +1649,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       documents: localBuiltins.documents,
       attachments: d.sessionAttachments,
       extractAttachmentText: localDocuments.extractAttachmentText,
-      ...(dataProjectFiles ? { projectFiles: dataProjectFiles } : {}),
+      projectFiles: dataProjectFiles,
       runs: runs.store,
       permissions: d.localPermissions,
       workspaceId: config.runtime.workspaceId,
@@ -1939,8 +2023,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       runs: runs.store,
       owners: d.owners,
       application: d.dataPlugin,
-      withProjectRead,
-      ...(dataProjectFiles ? { projectFiles: dataProjectFiles } : {}),
+      projectFiles: dataProjectFiles,
       probe: async () => {
         if (
           d.localData !== dependencyDataHost ||
@@ -2634,11 +2717,13 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
       instructions: () => d.localBindingAuthority ?? null,
       workspaceSkills: (authorize) => workspaceSkillProvider(localBuiltins.projectFiles, authorize),
       sessionFileScope: localBuiltins.sessionFileScope,
-      sourceToolsDeferred: async (run) =>
+      sourceToolDeferral: async (run) =>
         kleinAnalysisPending(
           run.binding?.tools.map((tool) => tool.capability) ?? [],
           (await runs.store.listSessionNativeToolCalls?.(run.id, kleinAnalysisTools)) ?? []
-        ),
+        )
+          ? kleinAnalysisInstruction
+          : undefined,
       availableAutomaticTools: (binding, capabilities) =>
         d.localBindingAuthority?.availableAutomaticTools(binding, capabilities) ??
         Promise.resolve(new Set()),
@@ -2687,6 +2772,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         d.localSessionCapabilities
           ? {
               ...d.localSessionCapabilities,
+              readProjectMaterial: localBuiltins.readProjectMaterial,
               ...(d.revisionTasks ? { revisionTasks: d.revisionTasks } : {}),
               remoteDelegation: {
                 continuation: async (run, input) => {

@@ -46,7 +46,7 @@ describe('bookkeeping lookups leave the conversation', () => {
     expect(waiting.visibility).toBeUndefined();
   });
   it('leaves work the user follows in the conversation', () => {
-    for (const tool of ['project.files.read', 'project.files.edit', 'session.delegations'])
+    for (const tool of ['workspace.files.read', 'workspace.files.edit', 'session.delegations'])
       expect(projectSessionProcess(call({ tool, status: 'succeeded' })).visibility).toBeUndefined();
   });
   it('covers every lookup whose step publishes no reply', () => {

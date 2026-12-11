@@ -11,7 +11,11 @@ import { sessionItemEvidence, type SessionItemEvidence } from './item-evidence.j
 import type { MembershipChangeAudit } from './ports.js';
 import { newEntityId } from '@keeco/ids';
 import { assertCurrentAliasKind } from './historical-context.js';
-import { sessionImportOriginSchema, type SessionItemView } from '@keeco/contracts';
+import {
+  currentCapabilityId,
+  sessionImportOriginSchema,
+  type SessionItemView
+} from '@keeco/contracts';
 import { SessionError, sameForkOrigin, effectiveRole, roleAllows } from './domain.js';
 import type {
   PrincipalType,
@@ -1149,7 +1153,10 @@ export class InMemorySessionStore
         return (
           row.kind === 'call' &&
           payload?.status === 'succeeded' &&
-          (payload.tool === 'project.files.write' || payload.tool === 'project.files.edit') &&
+          typeof payload.tool === 'string' &&
+          ['workspace.files.write', 'workspace.files.edit'].includes(
+            currentCapabilityId(payload.tool)
+          ) &&
           !itemInRecovery(session.conversationRecovery, row.payload, row.throughSeq)
         );
       })
