@@ -123,15 +123,20 @@ export class McpStdioTransport implements Transport {
   }
 }
 
-function privateIpv4Octets(a: number, b: number): boolean {
+function privateIpv4Octets(a: number, b: number, c: number, d: number): boolean {
   return (
     a === 0 ||
     a === 10 ||
     a === 127 ||
     a >= 224 ||
+    (a === 168 && b === 63 && c === 129 && d === 16) || // Azure WireServer / IMDS
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 0 && (c === 0 || c === 2)) || // 192.0.0.0/24, 192.0.2.0/24 (TEST-NET-1)
     (a === 192 && b === 168) ||
+    (a === 198 && (b === 18 || b === 19)) || // 198.18.0.0/15 (Benchmarking)
+    (a === 198 && b === 51 && c === 100) || // 198.51.100.0/24 (TEST-NET-2)
+    (a === 203 && b === 0 && c === 113) || // 203.0.113.0/24 (TEST-NET-3)
     (a === 100 && b >= 64 && b <= 127)
   );
 }
@@ -169,10 +174,11 @@ function parseIpv6Groups(address: string): number[] | null {
 }
 
 function privateAddress(address: string): boolean {
-  if (isIP(address) === 6) {
+  const family = isIP(address);
+  if (family === 6) {
     const groups = parseIpv6Groups(address);
     if (!groups) return true;
-    const [g0, g1, g2, g3, g4, g5, g6] = groups as [
+    const [g0, g1, g2, g3, g4, g5, g6, g7] = groups as [
       number,
       number,
       number,
@@ -182,19 +188,21 @@ function privateAddress(address: string): boolean {
       number,
       number
     ];
-    if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && (g5 === 0 || g5 === 0xffff))
-      return true;
-    if ((g0 & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
-    if ((g0 & 0xffc0) === 0xfe80 || (g0 & 0xffc0) === 0xfec0) return true; // link-local / site-local
-    if ((g0 & 0xff00) === 0xff00) return true; // multicast
-    if (g0 === 0x0100 && g1 === 0 && g2 === 0 && g3 === 0) return true; // 100::/64 discard-only
-    if (g0 === 0x0064 && g1 === 0xff9b && g2 === 0x0001) return true; // 64:ff9b:1::/48 local NAT64
     if (g0 === 0x0064 && g1 === 0xff9b && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0)
-      return privateIpv4Octets(g6 >> 8, g6 & 0xff); // 64:ff9b::/96 well-known NAT64
+      return privateIpv4Octets(g6 >> 8, g6 & 0xff, g7 >> 8, g7 & 0xff); // 64:ff9b::/96 well-known NAT64
+    if ((g0 & 0xe000) !== 0x2000) return true; // non-global-unicast (::/96, ::ffff:0:0/96, 100::/64, 64:ff9b:1::/48, fc00::/7, fe80::/10, fec0::/10, ff00::/8, etc.)
+    if (g0 === 0x2002) return true; // 2002::/16 6to4
+    if (g0 === 0x2001 && g1 === 0x0000) return true; // 2001::/32 Teredo
+    if (g0 === 0x2001 && g1 === 0x0002 && g2 === 0x0000) return true; // 2001:2::/48 benchmarking
+    if (g0 === 0x2001 && ((g1 & 0xfff0) === 0x0010 || (g1 & 0xfff0) === 0x0020)) return true; // 2001:10::/28 ORCHID, 2001:20::/28 ORCHIDv2
+    if (g0 === 0x2001 && g1 === 0x0db8) return true; // 2001:db8::/32 documentation
     return false;
   }
-  const [a = 0, b = 0] = address.split('.').map(Number);
-  return privateIpv4Octets(a, b);
+  if (family !== 4) return true;
+  const octets = address.split('.').map(Number);
+  if (octets.length !== 4 || octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255))
+    return true;
+  return privateIpv4Octets(octets[0]!, octets[1]!, octets[2]!, octets[3]!);
 }
 /** Address inspection only: no HTTP request, credentials, MCP connection or tool call. */
 export async function inspectMcpHttpEndpoint(endpoint: string) {
