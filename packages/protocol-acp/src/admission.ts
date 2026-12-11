@@ -193,11 +193,10 @@ export class AcpAdmissionAuthority {
   /** Drops expired entries (cheap sweep; revocation always removes eagerly). */
   sweep(): number {
     const at = this.now().getTime();
-    if (!Number.isFinite(at)) return 0;
     let removed = 0;
     for (const [handle, live] of this.grants) {
       const expiresAtMs = live.grant.expiresAt.getTime();
-      if (!Number.isFinite(expiresAtMs) || at >= expiresAtMs) {
+      if (!Number.isFinite(expiresAtMs) || (Number.isFinite(at) && at >= expiresAtMs)) {
         this.grants.delete(handle);
         removed += 1;
       }
