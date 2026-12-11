@@ -151,6 +151,8 @@ export class AcpAdmissionAuthority {
     if (!live || live.revoked) return { ok: false, reason: live ? 'revoked' : 'unknown-handle' };
     if (!live.claimed) return { ok: false, reason: 'connection-mismatch' };
     if (live.boundConnectionId !== null) return { ok: false, reason: 'connection-mismatch' };
+    if (this.now().getTime() >= live.grant.expiresAt.getTime())
+      return { ok: false, reason: 'expired' };
     live.boundConnectionId = connectionId;
     return { ok: true, grant: live.grant };
   }
