@@ -102,4 +102,41 @@ describe('gateway request body limits', () => {
       }
     }
   );
+
+  it('serializes request bodies at most once in securityPolicyRefusal', () => {
+    let toJsonCalls = 0;
+    const body = {
+      toJSON() {
+        toJsonCalls += 1;
+        return { model: 'model', messages: [{ role: 'user', content: 'hello' }] };
+      }
+    };
+    const defaultPolicy = gatewaySecurityPolicySchema.parse({});
+    expect(securityPolicyRefusal(defaultPolicy, { body, mtls: false })).toBeNull();
+    expect(toJsonCalls).toBe(1);
+
+    toJsonCalls = 0;
+    const dlpWafPolicy = gatewaySecurityPolicySchema.parse({
+      dlpEnabled: true,
+      dlpRules: [{ name: 'secret', pattern: 'canary-secret', kind: 'contains' }],
+      wafEnabled: true,
+      wafRules: [{ name: 'waf', pattern: 'blocked-token', kind: 'contains' }]
+    });
+    expect(securityPolicyRefusal(dlpWafPolicy, { body, mtls: false })).toBeNull();
+    expect(toJsonCalls).toBe(1);
+
+    toJsonCalls = 0;
+    expect(securityPolicyRefusal(dlpWafPolicy, { body, mtls: false, output: 'safe' })).toBeNull();
+    expect(toJsonCalls).toBe(0);
+  });
+
+  it('evaluates DLP and WAF rules without throwing when body serializes to undefined', () => {
+    const policy = gatewaySecurityPolicySchema.parse({
+      dlpEnabled: true,
+      dlpRules: [{ name: 'secret', pattern: 'canary', kind: 'contains' }],
+      wafEnabled: true,
+      wafRules: [{ name: 'waf', pattern: 'blocked', kind: 'contains' }]
+    });
+    expect(securityPolicyRefusal(policy, { body: undefined, mtls: false })).toBeNull();
+  });
 });

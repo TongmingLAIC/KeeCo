@@ -92,10 +92,11 @@ export function securityPolicyRefusal(
     output?: string;
   }
 ): string | null {
+  let serializedBody: string | undefined;
   if (input.output === undefined) {
     if (policy.clientMtlsRequired && !input.mtls) return 'client_mtls_required';
-    const text = JSON.stringify(input.body);
-    if (utf8ByteLength(text ?? '') > (policy.maxBodyBytes || DEFAULT_GATEWAY_MAX_BODY_BYTES))
+    serializedBody = JSON.stringify(input.body) ?? '';
+    if (utf8ByteLength(serializedBody) > (policy.maxBodyBytes || DEFAULT_GATEWAY_MAX_BODY_BYTES))
       return 'body_too_large';
     if (
       !policy.allowTools &&
@@ -107,11 +108,12 @@ export function securityPolicyRefusal(
     )
       return 'tools_forbidden';
   }
-  const text = input.output ?? JSON.stringify(input.body);
   const rules = [
     ...(policy.dlpEnabled ? policy.dlpRules : []),
     ...(policy.wafEnabled && input.output === undefined ? policy.wafRules : [])
   ];
+  if (!rules.length) return null;
+  const text = input.output ?? serializedBody ?? JSON.stringify(input.body) ?? '';
   return rules.some((item) =>
     item.kind === 'exact' ? text === item.pattern : text.includes(item.pattern)
   )
