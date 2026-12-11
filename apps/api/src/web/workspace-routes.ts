@@ -1748,6 +1748,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
         }
       : null;
     const delegationCommands = new DelegationCommands(postgresEngine(pool, { detached: true }));
+    const projectTools = documentStore ? createProjectToolsAccess(pool, documentStore) : undefined;
     d.nativeSessionCapabilities = {
       planRuntime: {
         store: runStore!,
@@ -1802,7 +1803,9 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
       // Phase 2 material tools: pinned reads + cross-session search, both
       // rechecking owner access per call. Without the document authority the
       // tools fail closed instead of guessing.
-      ...(documentStore ? { projects: createProjectToolsAccess(pool, documentStore) } : {}),
+      ...(projectTools
+        ? { projects: projectTools, readProjectMaterial: projectTools.readMaterial }
+        : {}),
       // Phase 3 file workspace: listing/read/search plus versioned
       // conditional writes, resolved per call from the session's project.
       ...(pool
@@ -1813,7 +1816,7 @@ export async function mountWorkspaceRoutes(d: PublicRoutesScope) {
       ...(projectWorkspace
         ? {
             projectProcess: createProjectProcessToolsAccess(projectWorkspace),
-            projectGit: createProjectGitToolsAccess(projectWorkspace)
+            git: createProjectGitToolsAccess(projectWorkspace)
           }
         : {})
     };

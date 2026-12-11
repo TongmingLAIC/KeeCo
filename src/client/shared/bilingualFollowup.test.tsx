@@ -57,25 +57,28 @@ it('switches a pinned bilingual skill receipt without losing its name or stringi
   expect(row.textContent).not.toContain('[object Object]');
   expect(JSON.stringify(payload)).toBe(original);
 });
-it('localizes an approval without changing its digest, target, raw input or authority', async () => {
-  await i18n.changeLanguage('en-US');
-  const payload = {
-    tool: 'project.files.write',
-    runId: 'run',
-    callId: 'call:1',
-    status: 'intended',
-    approval: { status: 'pending', requestDigest: 'a'.repeat(64), mode: 'always_ask' },
-    receipt: { parameters: { path: '原始文件.md', content: '保持原文' } }
-  };
-  const original = JSON.stringify(payload);
-  const request = describeApproval(item(payload), [item(payload)]);
-  expect(request?.action).toBe('Write project file');
-  expect(request?.requestDigest).toBe('a'.repeat(64));
-  expect(request?.target).toBe('原始文件.md');
-  expect(request?.changes.join(' ')).toContain('保持原文');
-  expect(JSON.stringify(payload)).toBe(original);
-  expect(presentCall(payload, 'en-US').statusLabel).toBe('Awaiting response');
-});
+it.each(['workspace.files.write', 'project.files.write'])(
+  'localizes a %s approval without changing its digest, target, raw input or authority',
+  async (tool) => {
+    await i18n.changeLanguage('en-US');
+    const payload = {
+      tool,
+      runId: 'run',
+      callId: 'call:1',
+      status: 'intended',
+      approval: { status: 'pending', requestDigest: 'a'.repeat(64), mode: 'always_ask' },
+      receipt: { parameters: { path: '原始文件.md', content: '保持原文' } }
+    };
+    const original = JSON.stringify(payload);
+    const request = describeApproval(item(payload), [item(payload)]);
+    expect(request?.action).toBe('Write workspace file');
+    expect(request?.requestDigest).toBe('a'.repeat(64));
+    expect(request?.target).toBe('原始文件.md');
+    expect(request?.changes.join(' ')).toContain('保持原文');
+    expect(JSON.stringify(payload)).toBe(original);
+    expect(presentCall(payload, 'en-US').statusLabel).toBe('Awaiting response');
+  }
+);
 it('translates known errors at display time while preserving raw evidence and unknown errors', async () => {
   const body = { code: 'terminal_control_lost', message: '原始服务端错误' };
   const error = new ApiError(409, body.message, body);

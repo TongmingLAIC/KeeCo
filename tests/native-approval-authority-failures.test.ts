@@ -24,7 +24,7 @@ it.each(['always_ask', 'on_demand', 'on_risk', 'full_access'] as const)(
     const result = await policy({
       runId: run.id,
       tenantId: run.tenantId,
-      capabilityId: 'project.files.list',
+      capabilityId: 'workspace.files.list',
       arguments: {},
       sideEffect: 'none',
       signal: new AbortController().signal
@@ -54,7 +54,7 @@ it('identifies a revoked waiver as an authorization refusal for the failure loop
     await policy({
       runId: run.id,
       tenantId: run.tenantId,
-      capabilityId: 'project.files.list',
+      capabilityId: 'workspace.files.list',
       arguments: {},
       sideEffect: 'none',
       signal: new AbortController().signal
@@ -82,7 +82,7 @@ it('identifies a revoked Session before offering or declaring a tool operation',
     await policy({
       runId: run.id,
       tenantId: run.tenantId,
-      capabilityId: 'project.files.list',
+      capabilityId: 'workspace.files.list',
       arguments: {},
       sideEffect: 'none',
       signal: new AbortController().signal

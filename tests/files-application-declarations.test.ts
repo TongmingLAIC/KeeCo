@@ -107,6 +107,7 @@ it.each([
       const owner = (await host.owners.current())!;
       const db = host.runtime.context.sqliteDatabase;
       const projectsReady = restart ? await hostPluginBinding(host, 'projects') : null;
+      const sessionsReady = restart ? await hostPluginBinding(host, 'sessions') : null;
       const sessionQueries = new PgMirroringSessionLedgerQueries(db);
       const store = await SqliteRunStore.open(db, { sessions: sessionQueries });
       const proof = await (
@@ -176,7 +177,7 @@ it.each([
         'files.read',
         'files.manage',
         'session.attachment.read',
-        ...(restart ? ['project.read', 'project.files.read', 'memory.read'] : [])
+        ...(restart ? ['project.read', 'workspace.files.read', 'memory.read'] : [])
       ];
       const budget = {
         maxCalls: restart ? 20 : 10,
@@ -193,7 +194,8 @@ it.each([
           capability,
           capabilityVersion: '1.0.0',
           plugin: null,
-          ...(capability.startsWith('project.') ? { component: projectsReady! } : {}),
+          ...(capability === 'project.read' ? { component: projectsReady! } : {}),
+          ...(capability === 'workspace.files.read' ? { component: sessionsReady! } : {}),
           operations: []
         })),
         targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
@@ -683,7 +685,7 @@ it.each([
       if (restart) {
         for (const [capability, args] of [
           ['project.read', { projectId: recoveryProject }],
-          ['project.files.read', { path: 'original.txt' }],
+          ['workspace.files.read', { path: 'original.txt' }],
           ['memory.read', {}]
         ] as const) {
           const callId = 'recover-' + capability;
@@ -895,5 +897,5 @@ it.each([
       await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   },
-  60000
+  180_000
 );

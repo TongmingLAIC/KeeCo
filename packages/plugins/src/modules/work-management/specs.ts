@@ -92,7 +92,7 @@ export const workManagementSpecs = [
     schema: z.strictObject({ ...project, offset: page.offset, limit: page.limit }),
     read: true,
     guidance:
-      'List project reference materials before choosing one. Metadata only, not file contents. 项目 资料 目录。'
+      'List project references and their pinned versions. In a session belonging to that project, pass the selected materialId to session.resource.read for content. 项目 资料 目录。'
   },
   {
     id: 'project.materials.add',

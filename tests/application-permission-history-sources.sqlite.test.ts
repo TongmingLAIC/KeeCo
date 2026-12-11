@@ -11,7 +11,7 @@ it.each(['static-file', 'static-metadata'] as const)(
         declarationBasis: 'static' as const,
         dependencies:
           mode === 'static-file'
-            ? [{ capability: 'project.files.read', arguments: { path: 'reports/input.csv' } }]
+            ? [{ capability: 'workspace.files.read', arguments: { path: 'reports/input.csv' } }]
             : [],
         sourceDigest: createHash('sha256').update(mode).digest('hex'),
         withRead: async (task) => task()
@@ -53,7 +53,7 @@ it.each(['legacy-dynamic', 'missing-static', 'dynamic'] as const)(
         ...(mode !== 'legacy-dynamic' ? { declarationBasis: 'static' as const } : {}),
         dependencies:
           mode === 'missing-static'
-            ? [{ capability: 'project.files.read', arguments: { path: 'reports/input.csv' } }]
+            ? [{ capability: 'workspace.files.read', arguments: { path: 'reports/input.csv' } }]
             : [],
         sourceDigest: 'retained source',
         withRead: async (task) => task()
@@ -94,13 +94,18 @@ it.each(['omit', 'replace', 'extend'] as const)(
             ? []
             : [
                 {
-                  capability: 'project.files.read',
+                  capability: 'workspace.files.read',
                   arguments: {
                     path: change === 'replace' ? 'reports/other.csv' : 'reports/input.csv'
                   }
                 },
                 ...(change === 'extend'
-                  ? [{ capability: 'project.files.read', arguments: { path: 'reports/other.csv' } }]
+                  ? [
+                      {
+                        capability: 'workspace.files.read',
+                        arguments: { path: 'reports/other.csv' }
+                      }
+                    ]
                   : [])
               ],
         sourceDigest: 'retained source',
@@ -138,7 +143,7 @@ it('passes only the authenticated original declaration source shape to the histo
     selected = (args as unknown[])[6];
     return {
       dependencies: [
-        { capability: 'project.files.read', arguments: { path: 'reports/input.csv' } }
+        { capability: 'workspace.files.read', arguments: { path: 'reports/input.csv' } }
       ],
       sourceDigest: 'retained source',
       withRead: async (task) => task()

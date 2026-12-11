@@ -50,19 +50,19 @@ const lineChangesSchema = z.object({
 });
 
 /** Files a whole-content write creates or replaces, and anchors a precise edit applies. */
-const WRITE_TOOLS = ['files.write', 'write_file', 'project.files.write'];
-const EDIT_TOOLS = ['project.files.edit', 'apply_patch'];
-const REMOVE_TOOLS = ['project.files.remove', 'project.files.remove_node'];
+const WRITE_TOOLS = ['files.write', 'write_file', 'workspace.files.write'];
+const EDIT_TOOLS = ['workspace.files.edit', 'apply_patch'];
+const REMOVE_TOOLS = ['workspace.files.remove', 'workspace.files.remove_node'];
 
 /** KeeCo project tools keep their meaning when a live payload carries no session activity
  * yet and DSH files them under generic tool use. */
 const CHANGE_TOOLS = [...WRITE_TOOLS, ...EDIT_TOOLS, ...REMOVE_TOOLS];
 const EXPLORE_TOOLS = [
-  'project.files.read',
+  'workspace.files.read',
   'project.material.read',
-  'project.files.list',
-  'project.files.glob',
-  'project.files.search'
+  'workspace.files.list',
+  'workspace.files.glob',
+  'workspace.files.search'
 ];
 const RUN_TOOLS = ['project.process.run'];
 /** Receipts recorded before these producers declared their activity. */
@@ -103,7 +103,7 @@ export function callFileCategory(
 ): 'read' | 'edit' | undefined {
   if (callClause(view)?.clause === 'change') return 'edit';
   return view.category === 'read' ||
-    ['project.files.read', 'project.material.read'].includes(view.identity)
+    ['workspace.files.read', 'project.material.read'].includes(view.identity)
     ? 'read'
     : undefined;
 }
@@ -133,7 +133,7 @@ export function callVerb(view: ReturnType<typeof presentCall>, language = i18n.l
         : phrase('正在编辑', '已编辑');
   if (clause.clause === 'run') return phrase('正在执行', '已执行');
   // Browsing a folder keeps its own name: it lists a place rather than looks something up.
-  if (view.identity === 'project.files.list') return view.label;
+  if (view.identity === 'workspace.files.list') return view.label;
   if (view.category === 'web') return phrase('正在抓取', '网页抓取');
   if (view.category === 'search') return phrase('正在搜索', '已搜索');
   return phrase('正在读取', '已读取');
@@ -221,18 +221,18 @@ const names: Record<string, string> = {
   'project.search': '查找项目',
   'project.materials.list': '查看项目资料',
   'project.material.read': '读取项目资料',
-  'project.files.list': '浏览项目文件',
-  'project.files.read': '读取项目文件',
-  'project.files.glob': '按模式查找项目文件',
-  'project.files.search': '搜索项目内容',
-  'project.files.write': '写入项目文件',
-  'project.files.edit': '修改项目文件',
-  'project.files.observe': '检查项目目录版本',
-  'project.files.mkdir': '新建项目文件夹',
-  'project.files.move': '移动项目文件',
-  'project.files.copy': '复制项目文件',
-  'project.files.remove': '删除项目文件',
-  'project.files.remove_node': '删除项目文件与目录',
+  'workspace.files.list': '浏览工作区文件',
+  'workspace.files.read': '读取工作区文件',
+  'workspace.files.glob': '按模式查找工作区文件',
+  'workspace.files.search': '搜索工作区内容',
+  'workspace.files.write': '写入工作区文件',
+  'workspace.files.edit': '修改工作区文件',
+  'workspace.files.observe': '检查工作区目录版本',
+  'workspace.files.mkdir': '新建工作区文件夹',
+  'workspace.files.move': '移动工作区文件',
+  'workspace.files.copy': '复制工作区文件',
+  'workspace.files.remove': '删除工作区文件',
+  'workspace.files.remove_node': '删除工作区文件与目录',
   'project.process.run': '运行项目命令',
   'project.process.review': '查看项目执行记录',
   'agenda.events.read': '读取日程',
@@ -249,11 +249,12 @@ const names: Record<string, string> = {
 };
 /** The conversation label of a built-in capability. Tools that name themselves on each call stay unnamed. */
 export function capabilityName(identity: string | undefined): string | undefined {
-  const name = identity ? names[identity] : undefined;
+  const name = identity ? names[currentCapabilityId(identity)] : undefined;
   return name ? interfaceCopy(name) : undefined;
 }
 function readableToolName(name: string | undefined, language: string): string | undefined {
-  if (name && names[name]) return interfaceCopy(names[name], {}, language);
+  const known = name && names[currentCapabilityId(name)];
+  if (known) return interfaceCopy(known, {}, language);
   const alias = officeProviderName(name);
   if (alias) return alias;
   if (!name || /^(?:plugin\.|[\w-]+:)|^[a-z0-9]+(?:[._-][a-z0-9]+)+$/i.test(name)) return undefined;
@@ -393,7 +394,7 @@ export function presentCall(value: unknown, language = i18n.language) {
   const identity =
     payload.kind === 'model' || receipt?.kind === 'model'
       ? 'model.generate'
-      : (operation ?? tool ?? title ?? interfaceCopy('调用', {}, language));
+      : currentCapabilityId(operation ?? tool ?? title ?? interfaceCopy('调用', {}, language));
   const humanTitle =
     title && (!opaqueTool || !title.includes(opaqueTool)) && /[\u3400-\u9fff]/u.test(title)
       ? (names[title] ?? title.trim().slice(0, 80))
@@ -515,7 +516,7 @@ export function presentCall(value: unknown, language = i18n.language) {
                                 'shell.run',
                                 'shell.wait',
                                 'shell.stop'
-                              ].includes(currentCapabilityId(identity))
+                              ].includes(identity)
                             ? 'command'
                             : raw === 'waiting_question'
                               ? 'question'
@@ -717,7 +718,7 @@ export function presentCall(value: unknown, language = i18n.language) {
     const query = activity?.query ?? inputFields?.pattern ?? inputFields?.query;
     fileSubject =
       typeof query === 'string' ? [scope, `“${query}”`].filter(Boolean).join(' ') : scope;
-    if (!fileSubject && identity === 'project.files.list') fileSubject = '.';
+    if (!fileSubject && identity === 'workspace.files.list') fileSubject = '.';
     if (status === 'succeeded' || status === 'completed') {
       const range = record(resultFields?.lineRange);
       if (
@@ -733,14 +734,14 @@ export function presentCall(value: unknown, language = i18n.language) {
         fileSubject = scope + ':' + range.start + (range.end > range.start ? '–' + range.end : '');
       }
       const matches =
-        identity === 'project.files.glob'
+        identity === 'workspace.files.glob'
           ? resultFields?.paths
-          : identity === 'project.files.search'
+          : identity === 'workspace.files.search'
             ? resultFields?.hits
             : undefined;
       if (Array.isArray(matches)) {
         matchSummary =
-          identity === 'project.files.glob'
+          identity === 'workspace.files.glob'
             ? interfaceCopy('{{v0}} 个文件', { v0: matches.length }, language)
             : interfaceCopy('{{v0}} 个匹配{{v1}}', { v0: matches.length, v1: '' }, language);
         if (resultFields?.truncated === true)

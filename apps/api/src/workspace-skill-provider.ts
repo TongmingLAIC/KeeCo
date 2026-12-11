@@ -4,7 +4,7 @@ import {
   skillInvocationMetadata,
   STANDARD_SKILL_NAME_PATTERN
 } from '@keeco/imports';
-import type { ProjectFileToolsPort } from '@keeco/plugins/project-files';
+import type { ProjectFileToolsPort } from '@keeco/plugins/workspace-files';
 
 const prefix = '.agents/skills';
 const sizeLimit = 64 * 1024;
@@ -48,7 +48,7 @@ export function workspaceSkillProvider(
     if (!ctx) return;
     const path = prefix + '/' + name + '/SKILL.md';
     const lines = { start: 1, count: 48 };
-    await authorize(run, 'project.files.read', { path, lines });
+    await authorize(run, 'workspace.files.read', { path, lines });
     const page = await files.read({ ...ctx, path, offset: 0, lines });
     if (page.formatClass !== 'text' || page.file.sizeBytes > sizeLimit) return;
     const parsed = parseAgentSkill(new TextEncoder().encode(page.text), name);
@@ -68,7 +68,7 @@ export function workspaceSkillProvider(
   return async (run: RunRecord) => {
     const ctx = context(run);
     if (!ctx) return [];
-    await authorize(run, 'project.files.list', { prefix });
+    await authorize(run, 'workspace.files.list', { prefix });
     const directory = await files.list({ ...ctx, prefix });
     const names = directory.entries
       .filter(
@@ -84,7 +84,7 @@ export function workspaceSkillProvider(
       if (row) rows.push(row);
     }
     if (rows.length) {
-      await authorize(run, 'project.files.list', { prefix });
+      await authorize(run, 'workspace.files.list', { prefix });
       if ((await files.list({ ...ctx, prefix })).projectId !== directory.projectId) return [];
     }
     return rows;

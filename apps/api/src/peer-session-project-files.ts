@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  currentCapabilityId,
   projectFilePathSchema,
   PEER_RESOURCE_MAX_BYTES,
   SESSION_PROJECT_FILE_PREFIX,
@@ -59,7 +60,8 @@ function receiptFile(value: unknown) {
     row.externalActivity ||
     (row.lastEventType !== undefined && row.lastEventType !== 'call.updated') ||
     row.status !== 'succeeded' ||
-    (row.tool !== 'project.files.write' && row.tool !== 'project.files.edit')
+    typeof row.tool !== 'string' ||
+    !['workspace.files.write', 'workspace.files.edit'].includes(currentCapabilityId(row.tool))
   )
     return;
   const receipt = object(row.receipt ?? row.detail);

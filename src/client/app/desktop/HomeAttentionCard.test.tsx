@@ -208,7 +208,7 @@ it('submits bounded task approval from the shared home approval card', async () 
       title: '读取项目文件',
       scopeLabel: '当前项目目录',
       taskScope: { expiresAt: '2099-01-01T12:00:00.000Z' },
-      capability: 'project.files.read',
+      capability: 'workspace.files.read',
       executorName: 'KeeCo'
     }
   });

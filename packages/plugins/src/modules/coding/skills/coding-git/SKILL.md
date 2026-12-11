@@ -11,11 +11,11 @@ metadata:
 
 # Git 版本管理
 
-从当前项目读取 Git 状态、分支、变更和历史；按需发现 project.git.status/diff/log 及当前实际提供的写操作。目录名、UI 标签、模型摘要都不能替代真实仓库状态。区分已暂存、未暂存、未跟踪、重命名、删除、冲突和游离 HEAD；文件名按原样处理，不从显示箭头或空格切分路径。
+从会话选定的仓库或项目默认仓库读取 Git 状态、分支、变更和历史；按需发现 git.status/diff/log 及当前实际提供的写操作。目录名、UI 标签、模型摘要都不能替代真实仓库状态。区分已暂存、未暂存、未跟踪、重命名、删除、冲突和游离 HEAD；文件名按原样处理，不从显示箭头或空格切分路径。
 
-暂存与提交使用共享的条件操作：先调用 project.git.review，view=index 查看可暂存／取消暂存路径，以其 revision 调用 project.git.index_update；再用 view=commit 读取实际暂存范围、身份和限制，以新 revision、已观察或用户提供的作者调用 project.git.commit_staged。后者只提交已暂存内容，不自动选择文件；暂存区若含无关改动，先向用户核对范围。不要猜作者、将旧 revision 用于另一操作，或退回自动暂存并提交的兼容工具绕过检查。
+暂存与提交使用共享的条件操作：先调用 git.review，view=index 查看可暂存／取消暂存路径，以其 revision 调用 git.index_update；再用 view=commit 读取实际暂存范围、身份和限制，以新 revision、已观察或用户提供的作者调用 git.commit_staged。后者只提交已暂存内容，不自动选择文件；暂存区若含无关改动，先向用户核对范围。不要猜作者、将旧 revision 用于另一操作，或退回自动暂存并提交的兼容工具绕过检查。
 
-分支先用 view=branches 读取，再按同一 revision 调用 project.git.branch_change。冲突先用 view=conflict 和精确 path 读取三方及已保存内容，用版本化文件工具完成编辑后重新读取，再用 project.git.conflict_resolve 确认；保留冲突标记必须有明确意图。进行中的操作用 view=operation 复核，以 project.git.operation 继续或取消；取消会影响列出的文件，必须在用户授权范围内明确确认。paused／unknown、同步冲突、拒绝路径或截断均不能报告为完成，先读取现状，不自动重试写入。
+分支先用 view=branches 读取，再按同一 revision 调用 git.branch_change。冲突先用 view=conflict 和精确 path 读取三方及已保存内容，用版本化文件工具完成编辑后重新读取，再用 git.conflict_resolve 确认；保留冲突标记必须有明确意图。进行中的操作用 view=operation 复核，以 git.operation 继续或取消；取消会影响列出的文件，必须在用户授权范围内明确确认。paused／unknown、同步冲突、拒绝路径或截断均不能报告为完成，先读取现状，不自动重试写入。
 
 执行前确定用户要求的范围。只审阅时不修改暂存区或仓库。暂存、取消暂存、提交和切换分支使用当前可用的受控操作及最新观察版本；能力缺失时明确说明，不能退回未经授权的 shell。技能本身不授权推送、强制更新、重置、清理、删除分支或改变提交历史。
 

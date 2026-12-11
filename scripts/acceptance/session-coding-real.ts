@@ -338,11 +338,11 @@ try {
         for (const a of approvals.filter((a) => a.actionable && a.status === 'pending')) {
           assert(
             [
-              'project.files.read',
-              'project.files.list',
-              'project.files.glob',
-              'project.files.search',
-              'project.git.status'
+              'workspace.files.read',
+              'workspace.files.list',
+              'workspace.files.glob',
+              'workspace.files.search',
+              'git.status'
             ].includes(a.capabilityId)
           );
           await api(
@@ -579,18 +579,16 @@ try {
           (a.arguments.fileRootId ?? a.arguments.projectId) === folderId();
         assert(
           (task === 'self' &&
-            ['project.git.diff', 'project.git.status', 'project.environment.review'].includes(
-              a.capabilityId
-            )) ||
+            ['git.diff', 'git.status', 'project.environment.review'].includes(a.capabilityId)) ||
             scopedShell ||
             [
-              'project.files.list',
-              'project.files.read',
-              'project.files.glob',
-              'project.files.search',
-              'project.files.write',
-              'project.files.edit',
-              'project.files.mkdir',
+              'workspace.files.list',
+              'workspace.files.read',
+              'workspace.files.glob',
+              'workspace.files.search',
+              'workspace.files.write',
+              'workspace.files.edit',
+              'workspace.files.mkdir',
               'project.process.run'
             ].includes(a.capabilityId),
           'unexpected approval ' + a.capabilityId
@@ -688,10 +686,10 @@ try {
     );
     if (task === 'workspace-skill') {
       const marker = Object.values(initial)[0]!.match(/[0-9a-f]{20}$/)![0];
-      const read = rows.rows.find((row) => row.provider_or_tool === 'project.files.read');
+      const read = rows.rows.find((row) => row.provider_or_tool === 'workspace.files.read');
       assert(read && String(read.receipt).includes(marker), 'no verified workspace manifest read');
       assert(
-        !report.receipts.includes('project.files.list'),
+        !report.receipts.includes('workspace.files.list'),
         'directory traversal instead of manifest discovery'
       );
       assert(
@@ -764,13 +762,13 @@ try {
     const offeredFiles = provider.calls.find((c) => c.tools)?.offeredTools ?? [];
     for (const operation of ['list', 'glob', 'search', 'read'])
       assert(
-        offeredFiles.includes('project_files_' + operation),
+        offeredFiles.includes('workspace_files_' + operation),
         'missing initial workspace ' + operation
       );
     assert(
-      names.includes('project.files.read') &&
+      names.includes('workspace.files.read') &&
         names.some((n) =>
-          ['project.files.glob', 'project.files.list', 'project.files.search'].includes(n)
+          ['workspace.files.glob', 'workspace.files.list', 'workspace.files.search'].includes(n)
         )
     );
     assert(
@@ -781,10 +779,10 @@ try {
           'agent.result',
           'agent.finish',
           'session.evidence.read',
-          'project.files.list',
-          'project.files.read',
-          'project.files.glob',
-          'project.files.search'
+          'workspace.files.list',
+          'workspace.files.read',
+          'workspace.files.glob',
+          'workspace.files.search'
         ].includes(n)
       ),
       'unexpected specialist ' + names

@@ -368,8 +368,8 @@ try {
           names: [
             'project.materials.add',
             'project.materials.list',
-            'project.material.read',
-            'project.files.write'
+            'session.resource.read',
+            'workspace.files.write'
           ]
         }
       },
@@ -382,16 +382,16 @@ try {
           return { projectId: project.id };
         }
       },
-      { id: 'project.material.read', args: { materialId: 'placeholder' } },
+      { id: 'session.resource.read', args: { materialId: 'placeholder' } },
       {
-        id: 'project.files.write',
+        id: 'workspace.files.write',
         args: (body) => {
           assert.match(lastTool(body).text, /登记任务/);
           return { path: 'requirements.md', content: lastTool(body).text, expectedVersion: 0 };
         }
       }
     ].map((step) =>
-      step.id === 'project.material.read'
+      step.id === 'session.resource.read'
         ? { ...step, args: () => ({ materialId: material.id }) }
         : step
     ),
@@ -411,18 +411,18 @@ try {
         id: 'tools.load',
         args: {
           names: [
-            'project.files.read',
-            'project.files.edit',
-            'project.files.search',
-            'project.files.list',
-            'project.files.write',
-            'project.files.remove'
+            'workspace.files.read',
+            'workspace.files.edit',
+            'workspace.files.search',
+            'workspace.files.list',
+            'workspace.files.write',
+            'workspace.files.remove'
           ]
         }
       },
-      { id: 'project.files.read', args: { path: 'requirements.md' } },
+      { id: 'workspace.files.read', args: { path: 'requirements.md' } },
       {
-        id: 'project.files.edit',
+        id: 'workspace.files.edit',
         args: (body) => ({
           path: 'requirements.md',
           oldString: '交付内容',
@@ -431,25 +431,25 @@ try {
         })
       },
       {
-        id: 'project.files.search',
+        id: 'workspace.files.search',
         args: (body) => {
           assert.equal(lastTool(body).replacements, 1);
           return { query: '验收目标' };
         }
       },
       {
-        id: 'project.files.list',
+        id: 'workspace.files.list',
         args: (body) => {
           assert.ok(lastTool(body).hits.length);
           return {};
         }
       },
       {
-        id: 'project.files.write',
+        id: 'workspace.files.write',
         args: { path: 'temporary.txt', content: '临时文件', expectedVersion: 0 }
       },
       {
-        id: 'project.files.remove',
+        id: 'workspace.files.remove',
         args: (body) => ({ path: 'temporary.txt', expectedVersion: lastTool(body).file.version })
       }
     ],
@@ -483,7 +483,7 @@ try {
             'browser.read',
             'browser.observe',
             'browser.close',
-            'project.files.write'
+            'workspace.files.write'
           ]
         }
       },
@@ -517,7 +517,7 @@ try {
         }
       },
       {
-        id: 'project.files.write',
+        id: 'workspace.files.write',
         args: (body) => {
           assert.match(lastTool(body).text, /LOCAL-42/);
           return { path: 'delivery.md', content: lastTool(body).text, expectedVersion: 0 };
@@ -557,16 +557,16 @@ try {
   await execute(
     host,
     [
-      { id: 'tools.load', args: { names: ['project.files.write'] } },
+      { id: 'tools.load', args: { names: ['workspace.files.write'] } },
       {
-        id: 'project.files.write',
+        id: 'workspace.files.write',
         args: { path: 'denied.txt', content: '禁止', expectedVersion: 0 }
       }
     ],
     '校验拒绝文件写入审批。',
     project.id,
     undefined,
-    'project.files.write'
+    'workspace.files.write'
   );
   assert.match(JSON.stringify(lastTool(seen.at(-1))), /denied|允许|授权|permission/i);
   await request(host, `/api/v1/projects/${project.id}/files/entry?path=denied.txt`, undefined, {
@@ -629,11 +629,11 @@ try {
     [
       {
         id: 'tools.load',
-        args: { names: ['project.material.read', 'project.files.read'] }
+        args: { names: ['session.resource.read', 'workspace.files.read'] }
       },
-      { id: 'project.material.read', args: { materialId: material.id } },
+      { id: 'session.resource.read', args: { materialId: material.id } },
       {
-        id: 'project.files.read',
+        id: 'workspace.files.read',
         args: (body) => {
           assert.match(lastTool(body).text, /登记任务/);
           return { path: 'delivery.md' };
@@ -680,9 +680,9 @@ try {
   await page.getByRole('menuitemradio', { name: /变更前确认/ }).click();
   scenario = {
     steps: [
-      { id: 'tools.load', args: { names: ['project.files.write'] } },
+      { id: 'tools.load', args: { names: ['workspace.files.write'] } },
       {
-        id: 'project.files.write',
+        id: 'workspace.files.write',
         args: { path: 'ui-delivery.txt', content: '由会话页面发起并实际保存', expectedVersion: 0 }
       }
     ]

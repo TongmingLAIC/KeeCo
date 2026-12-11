@@ -62,7 +62,7 @@ it('confirms the specified test command and only the mutable project path', () =
   ).toBe(true);
   expect(
     codingApprovalAllowed(
-      'project.files.edit',
+      'workspace.files.edit',
       {
         path: 'ranges.mjs',
         expectedVersion: 1,
@@ -83,14 +83,14 @@ it.each([
     { command: ['node', '--test', 'ranges.test.mjs'], env: { NODE_OPTIONS: '--import=other' } }
   ],
   [
-    'project.files.edit',
+    'workspace.files.edit',
     { path: 'ranges.test.mjs', expectedVersion: 1, oldString: 'before', newString: 'after' }
   ],
   [
-    'project.files.edit',
+    'workspace.files.edit',
     { path: '../ranges.mjs', expectedVersion: 1, oldString: 'before', newString: 'after' }
   ],
-  ['project.files.remove', { path: 'ranges.mjs', expectedVersion: 1 }],
+  ['workspace.files.remove', { path: 'ranges.mjs', expectedVersion: 1 }],
   ['office.use', { operation: 'create', arguments: { title: 'arbitrary' } }],
   ['project.environment.prepare', { expectedDigest: 'arbitrary' }]
 ])('leaves operations outside the scenario pending: %s %j', (capability, input) => {

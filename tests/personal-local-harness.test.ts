@@ -322,7 +322,7 @@ describe('personal-local harness ledger (SQLite owner)', () => {
     });
     const { ownership } = await claimRun(run.id);
     const intent: ToolDispatchIntent = {
-      executionPin: { capability: 'project.files.read' },
+      executionPin: { capability: 'workspace.files.read' },
       schemaDigest: 'sha256:' + 'a'.repeat(64),
       sideEffect: 'none',
       arguments: { path: 'source.ts' }
@@ -331,7 +331,7 @@ describe('personal-local harness ledger (SQLite owner)', () => {
       runId: run.id,
       callId: 'tool:failure-page',
       attemptId: 'failure-attempt',
-      providerOrTool: 'project.files.read',
+      providerOrTool: 'workspace.files.read',
       kind: 'tool' as const,
       intent,
       dispatchState: 'in-flight' as const,

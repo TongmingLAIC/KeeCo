@@ -18,6 +18,7 @@ import {
 import type { DataPluginBinding, DataPluginPort } from '@keeco/plugins/data/host/plugin-binding';
 import {
   localDataProjectFiles,
+  sessionSourceFiles,
   type DataProjectFilesPort
 } from '@keeco/plugins/data/host/project-files';
 import { dataSourceScope } from '@keeco/plugins/data/host/source-evidence';
@@ -55,10 +56,6 @@ export async function selectAppStoreDataDirectoryDependencies(
       assertCurrent?(): void;
     };
     probe(): Promise<unknown>;
-    withProjectRead?<T>(
-      actor: { tenantId: string; userId: string },
-      task: () => Promise<T>
-    ): Promise<T>;
   }
 ): Promise<ApplicationDependencyResolution> {
   const { owner, binding, invocation: inv, projectFiles: originalFiles } = options;
@@ -166,6 +163,7 @@ export async function selectAppStoreDataDirectoryDependencies(
       throw new Error('data_directory_scope_changed');
     await authorize('data.directory.sync', options.args);
   };
+  let declaredTarget: Awaited<ReturnType<DataProjectFilesPort['target']>> | undefined;
   const withAccess = async <T>(task: () => Promise<T>): Promise<T> => {
     options.completion?.assertCurrent?.();
     const consume = () =>
@@ -178,7 +176,9 @@ export async function selectAppStoreDataDirectoryDependencies(
           task
         )
       );
-    return options.withProjectRead ? options.withProjectRead(actor, consume) : consume();
+    return files.withWorkspaceRead
+      ? files.withWorkspaceRead(actor, inv.sessionId!, declaredTarget?.projectId, consume)
+      : consume();
   };
   const project = localDataProjectFiles({
     port: files,
@@ -189,25 +189,32 @@ export async function selectAppStoreDataDirectoryDependencies(
     authorize: async (path, operation = 'read') => {
       await assertInvocation(inv);
       await authorize(
-        operation === 'list' ? 'project.files.list' : 'project.files.read',
+        operation === 'list' ? 'workspace.files.list' : 'workspace.files.read',
         operation === 'list' ? { prefix: path } : { path }
       );
     }
   });
+  const scopedFiles = sessionSourceFiles(files, inv.sessionId!);
   const port: DataDirectoryPort = {
     assertInvocation,
     target: async () => {
       await assertInvocation(inv);
       const target = await files.target(actor, inv.sessionId!);
+      declaredTarget ??= target;
+      if (
+        target.projectId !== declaredTarget.projectId ||
+        target.revision !== declaredTarget.revision
+      )
+        throw new Error('data_project_changed');
       await assertInvocation(inv);
       return target;
     },
     list: async (path) => {
       await assertInvocation(inv);
-      await authorize('project.files.list', { prefix: path });
+      await authorize('workspace.files.list', { prefix: path });
       const { projectId } = await files.target(actor, inv.sessionId!);
-      const listed = await files.files.list(actor, projectId, path);
-      await authorize('project.files.list', { prefix: path });
+      const listed = await scopedFiles.list(actor, projectId, path);
+      await authorize('workspace.files.list', { prefix: path });
       if ((await files.target(actor, inv.sessionId!)).projectId !== projectId)
         throw new Error('data_project_changed');
       await assertInvocation(inv);
@@ -235,11 +242,11 @@ export async function selectAppStoreDataDirectoryDependencies(
   return {
     dependencies: [
       ...observed.listing.directories.map((prefix) => ({
-        capability: 'project.files.list',
+        capability: 'workspace.files.list',
         arguments: { prefix }
       })),
       ...observed.listing.paths.map((path) => ({
-        capability: 'project.files.read',
+        capability: 'workspace.files.read',
         arguments: { path }
       }))
     ],

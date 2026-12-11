@@ -4,10 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
+import { createProjectToolsAccess } from '@keeco/execution-plane';
+import type { RunRecord } from '@keeco/agent-runtime';
 import { documentDigest } from '@keeco/document';
 import { newEntityId } from '@keeco/ids';
 import {
   openSqliteProjectMaterials,
+  sessionRuntimeTools,
   sqliteProjectMaterials,
   sqliteProjects
 } from '@keeco/plugins/sessions';
@@ -169,6 +172,36 @@ it('searches only the owner’s other project sessions and resolves materials th
     { documentId, commandKey: 'search-material' },
     (id) => runtime.runtime.context.document.store.readDocument(actor, id, 0)
   );
+  const access = createProjectToolsAccess(
+    {
+      materialForRead: materials.forRead.bind(materials),
+      searchSessions: materials.searchSessions.bind(materials)
+    },
+    runtime.runtime.context.document.store
+  );
+  const tool = sessionRuntimeTools({
+    resolve: () => ({ readProjectMaterial: access.readMaterial }) as never,
+    interactions: []
+  }).find((entry) => entry.id === 'session.resource.read')!;
+  const readPinned = () =>
+    tool.run(
+      tool.schema.parse({ materialId: material.id }),
+      {
+        workspaceId: 'default',
+        input: {
+          principal: { tenantId: actor.tenantId, subject: { kind: 'user', id: actor.userId } },
+          sessionContext: { sessionId: current.id }
+        }
+      } as RunRecord,
+      undefined,
+      { callId: 'read-fixed-material' }
+    );
+  await commit(documentId, 'Changed', 'later');
+  await expect(readPinned()).resolves.toMatchObject({
+    text: 'Pinned',
+    source: 'revised',
+    pinnedVersion: 1
+  });
   expect(await materials.forRead(actor, current.id, material.id)).toEqual({
     project: { id: project.id, lifecycle: 'active' },
     material: {
@@ -184,6 +217,7 @@ it('searches only the owner’s other project sessions and resolves materials th
     await materials.forRead({ ...actor, userId: newEntityId() }, current.id, material.id)
   ).toBeNull();
   await materials.remove(actor, project.id, material.id);
+  await expect(readPinned()).rejects.toThrow('material_removed');
   expect(await materials.forRead(actor, current.id, material.id)).toEqual({
     unavailable: 'material_removed'
   });

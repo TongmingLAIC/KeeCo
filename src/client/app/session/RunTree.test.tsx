@@ -26,12 +26,12 @@ it('shows the recorded project-relative path and actual lines in a conversation 
     <RunTree
       executionRelation
       item={callItem({
-        tool: 'project.files.read',
+        tool: 'workspace.files.read',
         status: 'succeeded',
         activity: {
           version: 1,
           action: 'fileRead',
-          identity: 'project.files.read',
+          identity: 'workspace.files.read',
           source: 'call',
           target: 'test/acceptance.js'
         },
@@ -83,7 +83,7 @@ it('leads with the action and keeps the provider as text in expanded details', (
     <RunTree
       executionRelation
       item={callItem({
-        tool: 'project.files.list',
+        tool: 'workspace.files.list',
         status: 'succeeded',
         toolDisplay: { provider: '项目文件与执行环境', operation: '浏览项目文件' }
       })}
@@ -92,7 +92,7 @@ it('leads with the action and keeps the provider as text in expanded details', (
   expect(screen.queryByText('项目文件与执行环境')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /浏览项目文件/ }));
   expect(screen.getByLabelText('工具来源').textContent).toContain('项目文件与执行环境');
-  expect(screen.queryByText('project.files.list')).toBeNull();
+  expect(screen.queryByText('workspace.files.list')).toBeNull();
 });
 it('presents the actual discovery operation without relabeling a completed call as preparation', () => {
   render(
@@ -119,7 +119,7 @@ it.each([
     <RunTree
       executionRelation
       item={callItem({
-        tool: 'project.files.list',
+        tool: 'workspace.files.list',
         status: 'failed',
         detail: JSON.stringify({ reason })
       })}
@@ -212,7 +212,7 @@ it('shows the actual file tool and failure before expansion, with its callable n
   render(
     <RunTree
       item={callItem({
-        tool: 'project.files.read',
+        tool: 'workspace.files.read',
         status: 'failed',
         detail: JSON.stringify({
           parameters: JSON.stringify({ path: 'README.md' }),
@@ -225,10 +225,10 @@ it('shows the actual file tool and failure before expansion, with its callable n
       })}
     />
   );
-  const row = screen.getByRole('button', { name: '读取项目文件 README.md，执行失败' });
+  const row = screen.getByRole('button', { name: '读取工作区文件 README.md，执行失败' });
   expect(screen.getByText('本地文件不存在。')).toBeTruthy();
   fireEvent.click(row);
-  expect(screen.getByLabelText('调用工具').textContent).toContain('project.files.read');
+  expect(screen.getByLabelText('调用工具').textContent).toContain('workspace.files.read');
   expect(screen.getByRole('region', { name: '执行输出' }).textContent).not.toContain('isError');
 });
 
@@ -939,8 +939,8 @@ describe('tool permission record', () => {
   });
 
   it.each([
-    ['project.files.read', '本机项目与代码'],
-    ['project.files.edit', '本机项目与代码'],
+    ['workspace.files.read', '本机项目与代码'],
+    ['workspace.files.edit', '本机项目与代码'],
     ['agenda.events.read', '本机个人日程'],
     ['plugin.example.action', '插件资源']
   ])('uses the same permission record for %s', async (capability, destination) => {
@@ -1002,7 +1002,7 @@ describe('tool permission record', () => {
   it.each([undefined, 'pending', 'rejected', 'cancelled'])(
     'shows no permission status for a declaration with approval %s',
     (approvalStatus) => {
-      const capability = 'project.files.read';
+      const capability = 'workspace.files.read';
       render(
         <RunTree
           executionRelation

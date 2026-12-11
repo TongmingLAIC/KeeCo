@@ -201,7 +201,8 @@ function describeApprovalDetails(
     };
   }
   if (
-    payload.tool === 'project.files.write' &&
+    typeof payload.tool === 'string' &&
+    currentCapabilityId(payload.tool) === 'workspace.files.write' &&
     typeof file?.path === 'string' &&
     typeof file.content === 'string' &&
     typeof file.expectedVersion === 'number'

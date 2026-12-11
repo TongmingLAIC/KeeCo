@@ -177,7 +177,7 @@ describe('describeApproval', () => {
     const request = (expectedVersion: number) =>
       describeApproval(
         item('write', {
-          tool: 'project.files.write',
+          tool: 'workspace.files.write',
           status: 'intended',
           runId: 'run',
           callId: 'write',

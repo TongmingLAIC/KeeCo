@@ -117,7 +117,7 @@ export async function fixture(
     const capability = history?.capability ?? (dynamic ? 'data.query' : 'data.ingest');
     const capabilities = [
       capability,
-      'project.files.read',
+      'workspace.files.read',
       ...(history?.realData ? ['agent.result'] : [])
     ];
     const composition = history?.realData
@@ -126,7 +126,7 @@ export async function fixture(
           operations: [capability]
         })
       : undefined;
-    const projectComponent = await hostPluginBinding(host, 'projects');
+    const workspaceInstallation = await hostPluginBinding(host, 'sessions');
     const binding = buildExecutionBinding({
       principal,
       agent: null,
@@ -137,7 +137,7 @@ export async function fixture(
         capability,
         capabilityVersion: '1.0.0',
         plugin: null,
-        ...(capability.startsWith('project.') ? { component: projectComponent } : {}),
+        ...(capability === 'workspace.files.read' ? { component: workspaceInstallation } : {}),
         operations: []
       })),
       ...(composition ? { pluginComposition: composition.composition } : {}),
@@ -222,18 +222,13 @@ export async function fixture(
     ).toBe(true);
     const ownership = (await ledger.resolveRunForSession(runtimeSessionId))!,
       run = (await store.getRun(runId))!;
-    const data = await hostPluginBinding(host, 'data'),
-      projects = await hostPluginBinding(host, 'projects');
+    const data = await hostPluginBinding(host, 'data');
     await db.query('CREATE TABLE test_dependency_source(revision INTEGER NOT NULL)');
     await db.query('INSERT INTO test_dependency_source VALUES (1)');
     const dataScope = hostPluginScope(host, 'data', history?.realData ? '本机资料与数据' : 'data');
-    const projectScope = hostPluginScope(
-      host,
-      'projects',
-      history?.realData ? '本机项目与代码' : 'projects'
-    );
+    const workspaceScope = hostPluginScope(host, 'sessions', '会话工作区');
     const currentApplicationScope = (capability: string, retained?: ApplicationPermissionScope) =>
-      (capability.startsWith('data.') ? dataScope : projectScope).current(
+      (capability.startsWith('data.') ? dataScope : workspaceScope).current(
         owner.ownerId,
         capability,
         retained
@@ -244,7 +239,7 @@ export async function fixture(
       async (_run, capability, retained) => currentApplicationScope(capability, retained),
       [
         { ownerId: owner.ownerId, itemId: data.installationId, domain: 'data' },
-        { ownerId: owner.ownerId, itemId: projects.installationId, domain: 'projects' }
+        { ownerId: owner.ownerId, itemId: workspaceInstallation.installationId, domain: 'sessions' }
       ],
       dynamic || history?.resolve || history?.maintenance
         ? Object.assign(
@@ -255,7 +250,7 @@ export async function fixture(
               );
               return {
                 dependencies: Array.from({ length: dependencyCount }, (_, index) => ({
-                  capability: 'project.files.read',
+                  capability: 'workspace.files.read',
                   arguments: {
                     path: dependencyCount === 1 ? 'reports/input.csv' : `reports/input-${index}.csv`
                   }
@@ -290,7 +285,7 @@ export async function fixture(
     declarations.bindInstallationPredicates((capability, scope) =>
       capability.startsWith('data.')
         ? dataScope.predicates(capability, scope)
-        : projectScope.predicates(capability, scope)
+        : workspaceScope.predicates(capability, scope)
     );
     const catalog = [
       ...host.runtime.harness.capabilityCatalog.list(),
@@ -316,10 +311,10 @@ export async function fixture(
               .some((registered) => registered.id === c.id)
         ),
       {
-        id: 'projects.files.read',
-        capability: 'projects.files.read',
-        title: '读取项目文件',
-        domain: '项目与代码',
+        id: 'sessions.files.read',
+        capability: 'sessions.files.read',
+        title: '读取工作区文件',
+        domain: '会话',
         sideEffect: 'none' as const,
         schema: { type: 'object', properties: {} },
         registered: true
@@ -358,7 +353,7 @@ export async function fixture(
       return definition;
     };
     const grant = async (mode: 'allow' | 'deny') => {
-      await setHostPluginEnabled(host, projects.installationId, mode === 'allow');
+      await setHostPluginEnabled(host, workspaceInstallation.installationId, mode === 'allow');
     };
     const prepare = () =>
       permissions.declareApplicationCall(reference, run, capability, args, offer);
@@ -407,6 +402,7 @@ export async function fixture(
           capability,
           capabilityVersion: '1.0.0',
           plugin: null,
+          ...(capability === 'workspace.files.read' ? { component: workspaceInstallation } : {}),
           operations: []
         })),
         ...(composition ? { pluginComposition: composition.composition } : {}),
@@ -485,7 +481,7 @@ export async function fixture(
       prepare,
       dispatch,
       data,
-      projects,
+      workspaceInstallation,
       catalog,
       close: async () => {
         await host.close();
@@ -507,6 +503,8 @@ export async function historicalFixture(
     | 'static-file'
     | 'static-metadata'
     | 'legacy-dynamic'
+    | 'project-file-static'
+    | 'project-file-dynamic'
     | 'missing-static'
     | 'root-metadata'
     | 'root-content' = 'dynamic',
@@ -514,7 +512,8 @@ export async function historicalFixture(
   automaticSummary: boolean | 'twice' = false,
   maintenance?: ApplicationDependencyResolver['maintenance']
 ) {
-  const dynamic = mode === 'dynamic';
+  const legacyFile = mode === 'project-file-static' || mode === 'project-file-dynamic';
+  const dynamic = mode === 'dynamic' || mode === 'project-file-dynamic';
   const capability =
     mode === 'root-content'
       ? 'data.addText'
@@ -522,7 +521,7 @@ export async function historicalFixture(
         ? 'data.collection.list'
         : mode === 'static-metadata'
           ? 'data.methods.search'
-          : mode === 'dynamic' || mode === 'legacy-dynamic'
+          : dynamic || mode === 'legacy-dynamic'
             ? 'data.query'
             : 'data.ingest';
   const args =
@@ -550,12 +549,21 @@ export async function historicalFixture(
     }
     if (declare) await f.prepare();
     let callId = f.reference.callId;
-    if (mode === 'missing-static') {
+    if (mode === 'missing-static' || legacyFile) {
       const [original] = await f.declarations.list(f.owner.ownerId, 'builtin:assistant');
-      const { dependencies: _dependencies, ...legacy } = {
-        ...original!,
+      const { dependencies, ...parent } = original!;
+      const legacy = {
+        ...parent,
         id: newEntityId(),
-        callId: 'tool:legacy-static'
+        callId: 'tool:legacy-static',
+        ...(legacyFile
+          ? {
+              dependencies: dependencies!.map((dependency) => ({
+                ...dependency,
+                capability: 'project.files.read'
+              }))
+            }
+          : {})
       };
       await f.db.query(
         'INSERT INTO capability_call_declarations(id,owner_id,run_id,call_id,generation,binding_digest,writer_digest,capability,executor_key,record_json) VALUES(?,?,?,?,?,?,?,?,?,?)',
@@ -912,7 +920,9 @@ export async function historicalFixture(
 
 export async function maintenanceFixture(
   resolver: NonNullable<ApplicationDependencyResolver['maintenance']> = async () => ({
-    dependencies: [{ capability: 'project.files.read', arguments: { path: 'reports/input.csv' } }],
+    dependencies: [
+      { capability: 'workspace.files.read', arguments: { path: 'reports/input.csv' } }
+    ],
     sourceDigest: 'original-dynamic',
     withRead: async (task) => task()
   }),

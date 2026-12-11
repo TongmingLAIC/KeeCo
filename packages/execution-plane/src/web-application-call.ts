@@ -9,25 +9,31 @@ import {
 import type { NativeToolDispatchReference, NativeToolPreparationReference } from '@keeco/contracts';
 import { permissionDigest } from '@keeco/plugin-permissions';
 import { workManagementSpecs } from '@keeco/plugins/work-management';
-import { projectFileDeclaration } from '@keeco/plugins/project-files/tools';
+import { projectFileDeclaration, workspaceFileDeclaration } from '@keeco/plugins/workspace-files';
 import { sessionAttachmentReader } from '@keeco/plugins/sessions';
+import { gitToolDeclaration } from '@keeco/plugins/git';
 import { readResourceIdentity } from '@keeco/identity';
 import { directorySearchSchema } from '@keeco/plugins/directory/capabilities';
 import type { Pool } from 'pg';
 import { pgExecutor, pgResourceMutation, requirePgResourceResult } from '@keeco/storage';
 import { personalTodoToolSchemas } from '@keeco/plugins/todos';
-import { applicationDomain } from './application-permission-port.js';
+import { applicationDomain, workspaceProjectPermission } from './application-permission-port.js';
 
 const scopedReaders = new Map<
   string,
   { schema: typeof sessionAttachmentReader.schema; webDomains: readonly string[] }
 >([[sessionAttachmentReader.id, sessionAttachmentReader]]);
 
+const isFileWrite = (id: string) => id === 'workspace.files.write' || id === 'project.files.write';
+const fileDeclaration = (id: string) => workspaceFileDeclaration(id) ?? projectFileDeclaration(id);
+
 function webToolSchema(capability: string) {
-  const file = projectFileDeclaration(capability);
+  const file = fileDeclaration(capability);
   // The web mutation adapter currently implements only the fenced single-file write.
-  if (file?.resourcePermission === 'projects.files.read' || capability === 'project.files.write')
+  if (file?.resourcePermission === 'projects.files.read' || isFileWrite(capability))
     return file?.schema;
+  const git = gitToolDeclaration(capability);
+  if (git?.sideEffect === 'none') return git.schema;
   const reader = scopedReaders.get(capability);
   if (reader) return reader.schema;
   if (Object.hasOwn(personalTodoToolSchemas, capability))
@@ -54,6 +60,7 @@ export async function webApplicationMode(pool: Pool, run: RunRecord, capability:
   // The host authorizes core file access. Only installed plugins have lifecycle state to check.
   if (domain !== 'files') domains.add(domain);
   if (capability.startsWith('project.')) domains.add('sessions');
+  if (workspaceProjectPermission(capability)) domains.add('projects');
   if (Object.hasOwn(personalTodoToolSchemas, capability)) {
     const pin = run.binding?.tools.find((tool) => tool.capability === capability)?.component;
     if (!pin || pin.packageKey !== '@keeco/plugins/todos') return 'deny';
@@ -89,6 +96,7 @@ export async function webApplicationCall(pool: Pool, check: Check): Promise<bool
   const live = await runs.getRun(run.id);
   const principal = live?.input.principal;
   const auth = principal?.accountAuthentication;
+  const workspace = workspaceProjectPermission(capability) || fileDeclaration(capability);
   if (
     !live?.binding ||
     !isBindingIntact(live.binding) ||
@@ -100,17 +108,17 @@ export async function webApplicationCall(pool: Pool, check: Check): Promise<bool
     principal.tenantId !== live.tenantId ||
     principal.workspaceId !== live.workspaceId ||
     live.status !== 'running' ||
-    (capability === 'project.files.write' && live.executionKind !== 'harness') ||
+    (isFileWrite(capability) && live.executionKind !== 'harness') ||
     live.barrier.active ||
     live.leaseGeneration !== run.leaseGeneration ||
     live.binding.closureDigest !== run.binding?.closureDigest ||
     permissionDigest(principal) !== permissionDigest(live.binding.principal) ||
     !((runDeadlineAt(live) ?? Infinity) > Date.now()) ||
-    (capability.startsWith('project.files.') && !live.input.sessionContext?.sessionId) ||
+    (workspace && !live.input.sessionContext?.sessionId) ||
     !(
       await runs.revalidateSessionRun(
         run.id,
-        capability.startsWith('project.files.') ? live.input.sessionContext?.sessionId : undefined
+        workspace ? live.input.sessionContext?.sessionId : undefined
       )
     ).ok
   )
@@ -198,7 +206,7 @@ export async function webApplicationCall(pool: Pool, check: Check): Promise<bool
 
 /** The resource mutation and these locks share the project store transaction.
  * The supplied fence belongs to the worker that actually entered the tool. */
-export function withWebProjectFileWrite<T>(
+export async function withWebProjectFileWrite<T>(
   pool: Pool,
   ref: NativeToolDispatchReference,
   actor: { tenantId: string; userId: string },
@@ -206,8 +214,10 @@ export function withWebProjectFileWrite<T>(
   args: Record<string, unknown>,
   save: () => Promise<T>
 ): Promise<T> {
-  return pgResourceMutation(pool, 'project.files.write', ref, async (db) => {
-    const runs = new PgRunStore(pool);
+  const runs = new PgRunStore(pool);
+  const capability = (await runs.readNativeToolDispatch(ref))?.capabilityId;
+  if (!capability || !isFileWrite(capability)) throw new Error('project_write_dispatch_invalid');
+  return pgResourceMutation(pool, capability, ref, async (db) => {
     const run = await runs.getRun(ref.runId);
     const auth = run?.input.principal?.accountAuthentication;
     if (
@@ -237,7 +247,7 @@ export function withWebProjectFileWrite<T>(
     ]);
     const original = await runs.readNativeToolDispatch(ref, true);
     if (
-      original?.capabilityId !== 'project.files.write' ||
+      original?.capabilityId !== capability ||
       permissionDigest(original.arguments) !== permissionDigest(args)
     )
       throw new Error('project_write_dispatch_invalid');
@@ -246,7 +256,7 @@ export function withWebProjectFileWrite<T>(
     if (
       !(await webApplicationCall(pool, {
         run,
-        capability: 'project.files.write',
+        capability,
         args,
         callId
       }))

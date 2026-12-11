@@ -87,7 +87,7 @@ it.each([2, undefined])(
     });
     const tool = item('files', 'call', {
       runId,
-      tool: 'project.files.read',
+      tool: 'workspace.files.read',
       status: 'succeeded',
       sourceInputSeq: 1,
       answeringInputSeq: 2
