@@ -237,7 +237,7 @@
 
 /* Narrow windows show the editor area only; the tree returns through the strip
    entry (显示文件树), matching the breakpoint where resize handles hide. */
-@media (max-width: 800px) {
+@container app-content (max-width: 800px) {
   .workspace-container-tree {
     display: none;
   }
