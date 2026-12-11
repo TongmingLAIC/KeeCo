@@ -179,6 +179,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   setSlideSize: ['size'],
   setSlideHidden: ['slideId', 'hidden'],
   setSlideBackground: ['slideId', 'color'],
+  setSlideTransition: ['slideId', 'effect', 'durationMs'],
   setBrandMark: ['assetId'],
   setSlideLayout: ['slideId', 'layout'],
   rearrangeTheme: ['theme', 'variant'],
@@ -224,6 +225,7 @@ const paragraphFields = [
   'bulletNumberType'
 ];
 const optional = new Set([
+  'durationMs',
   'picture',
   'sourceRow',
   'sourceColumn',
@@ -430,7 +432,8 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
           'rows',
           'columns',
           'widthEmu',
-          'heightEmu'
+          'heightEmu',
+          'durationMs'
         ].includes(field)
       ) {
         if (
@@ -549,6 +552,17 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       !(command.color === 'transparent' || command.color === 'inherit' || hex(command.color))
     )
       invalid();
+    if (command.type === 'setSlideTransition') {
+      if (
+        !['none', 'fade', 'push', 'wipe', 'cover', 'zoom', 'flip', 'cut'].includes(command.effect)
+      )
+        invalid('effect must be one of none, fade, push, wipe, cover, zoom, flip or cut');
+      if (
+        command.durationMs !== undefined &&
+        (!integer(command.durationMs) || command.durationMs < 0 || command.durationMs > 60000)
+      )
+        invalid('durationMs must be an integer between 0 and 60000');
+    }
     if (
       command.type === 'setSlideSize' &&
       command.size !== 'standard' &&

@@ -516,6 +516,19 @@ export interface SetSlideBackgroundCommand {
   color: string;
 }
 
+/** Built-in slide-show transition effects. "none" removes the transition so
+ *  the slide advances instantly. */
+export type SlideTransitionEffect =
+  'none' | 'fade' | 'push' | 'wipe' | 'cover' | 'zoom' | 'flip' | 'cut';
+
+export interface SetSlideTransitionCommand {
+  type: 'setSlideTransition';
+  slideId: string;
+  effect: SlideTransitionEffect;
+  /** Transition duration in milliseconds (0..60000); omitted uses the deck default. */
+  durationMs?: number;
+}
+
 export interface SetBrandMarkCommand {
   type: 'setBrandMark';
   /** Owner-authorized PNG or JPEG. Bytes never travel in the command. */
@@ -625,6 +638,7 @@ export type DocumentCommand =
   | SetSlideSizeCommand
   | SetSlideHiddenCommand
   | SetSlideBackgroundCommand
+  | SetSlideTransitionCommand
   | SetBrandMarkCommand
   | SetSlideLayoutCommand
   | RearrangeThemeCommand
@@ -803,6 +817,11 @@ export const COMMAND_REGISTRY: Record<
     edit: true,
     description:
       "Set one slide's background override: '#rrggbb', 'transparent', or 'inherit' to drop the override and follow the layout/master. Fields: slideId, color. Unlike setMasterBackground this affects only the chosen slide."
+  },
+  setSlideTransition: {
+    edit: true,
+    description:
+      "Set one slide's show transition (p:transition). Fields: slideId, effect (none/fade/push/wipe/cover/zoom/flip/cut), and optional durationMs (0..60000). 'none' removes the transition so the slide advances instantly; the duration lands on p:transition@spd and p:sldTransition@dur."
   },
   setBrandMark: {
     edit: true,
