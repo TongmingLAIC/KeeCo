@@ -129,8 +129,10 @@
 }
 .unified-workspace .sess-history-tools {
   gap: 8px;
-  margin: 0 0 14px;
-  min-height: 40px;
+  margin: 0 0 var(--keeco-space-3);
+  /* Matches the keeco-editor-tab-header baseline so the sidebar toolbar and a
+     container top bar sit flush when both views are open. */
+  min-height: 46px;
 }
 .unified-workspace .sess-history-tools .sess-new-session {
   min-height: 40px;

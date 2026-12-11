@@ -14,17 +14,26 @@
   display: flex;
   flex-direction: column;
 }
+/* Panel top bar sits on the keeco-editor-tab-header baseline (46px); the nav
+   owns the rule line, so the tabs' own margin-bottom and underline are off. */
 .capabilities-workspace[data-embedded] .capabilities-panel-nav {
-  flex: 0 0 auto;
+  flex: 0 0 46px;
   display: flex;
   align-items: center;
   gap: var(--keeco-space-2, 8px);
-  padding: var(--keeco-space-2) var(--keeco-space-3);
+  padding: 0 var(--keeco-space-3);
   border-bottom: 1px solid var(--sess-border, var(--keeco-color-border));
   overflow-x: auto;
 }
 .capabilities-workspace[data-embedded] .capabilities-panel-nav .keeco-view-tabs {
   min-width: 0;
+  height: 100%;
+  margin-block-end: 0;
+  border-bottom: 0;
+}
+.capabilities-workspace[data-embedded] .capabilities-panel-nav .keeco-view-tab {
+  align-self: stretch;
+  min-height: 0;
 }
 .capabilities-workspace[data-embedded] .capabilities-content {
   padding: var(--keeco-space-3) var(--keeco-space-3) var(--keeco-space-8);
