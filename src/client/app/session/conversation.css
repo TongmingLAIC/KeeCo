@@ -122,7 +122,6 @@
     justify-self: start;
     width: 44px;
     min-height: 44px;
-    padding: 0;
   }
   .sess-conversation-actions:has(> .sess-mobile-detail-back) {
     grid-template-columns: minmax(62px, 1fr) minmax(0, auto) minmax(62px, 1fr);

@@ -141,7 +141,7 @@
   display: grid;
   gap: 16px;
 }
-.local-peer-form label:not(.ant-checkbox-wrapper) {
+.local-peer-form > label {
   display: grid;
   gap: 8px;
 }
@@ -293,7 +293,7 @@
   .local-peer-connect-result > .keeco-button {
     min-height: var(--keeco-touch-target, 44px);
   }
-  .peer-connect-actions > .ant-btn-primary {
+  .peer-connect-actions > .keeco-button:last-child {
     flex: 1 1 auto;
   }
 }

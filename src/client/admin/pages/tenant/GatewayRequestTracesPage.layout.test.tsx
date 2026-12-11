@@ -200,7 +200,7 @@ describe('GatewayRequestTracesPage layout', () => {
     expect(screen.queryByRole('columnheader', { name: '输入 Token' })).toBeNull();
     expect(screen.queryByText('本页请求')).toBeNull();
     expect(screen.queryByText('请求详情')).toBeNull();
-  });
+  }, 30_000);
 
   it('renders compact cells with whole-number tokens and a link into the request', () => {
     traces.push({

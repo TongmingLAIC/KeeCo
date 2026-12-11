@@ -1,4 +1,9 @@
-import { forwardRef, type ButtonHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import {
+  forwardRef,
+  type ButtonHTMLAttributes,
+  type SVGProps,
+  type TextareaHTMLAttributes
+} from 'react';
 import './CanvasControls.css';
 
 /** Transparent hit target over a canvas object; selection and dragging remain with the editor. */
@@ -29,3 +34,31 @@ export const KeyboardCapture = forwardRef<
     />
   );
 });
+
+/** Interactive SVG group target with keyboard activation owned by the shared library. */
+export function SvgSelectionTarget({
+  onActivate,
+  onClick,
+  onKeyDown,
+  ...props
+}: Omit<SVGProps<SVGGElement>, 'role' | 'tabIndex'> & {
+  onActivate: () => void;
+}) {
+  return (
+    <g
+      {...props}
+      role="button"
+      tabIndex={0}
+      onClick={(event) => {
+        onClick?.(event);
+        onActivate();
+      }}
+      onKeyDown={(event) => {
+        onKeyDown?.(event);
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        onActivate();
+      }}
+    />
+  );
+}

@@ -4204,8 +4204,6 @@
 .workflow-canvas-command-group .keeco-button {
   min-height: var(--keeco-space-8);
   gap: var(--keeco-space-2);
-  padding-inline: var(--keeco-space-2);
-  font-size: var(--keeco-font-label);
   white-space: nowrap;
 }
 
@@ -4244,7 +4242,6 @@
 
   .workflow-canvas-command-group .keeco-button:has(.workflow-canvas-command-label) {
     width: var(--keeco-space-8);
-    padding: 0;
     gap: 0;
   }
 }

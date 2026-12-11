@@ -32,7 +32,11 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Pool, QueryResultRow } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { createPool, postgresEngine } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {

@@ -161,7 +161,6 @@
 
 .workflow-settings-footer > button {
   margin-inline-start: calc(-1 * var(--keeco-space-2));
-  padding-inline: var(--keeco-space-2);
 }
 
 .workflow-settings-footer p {

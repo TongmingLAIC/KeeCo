@@ -8,7 +8,11 @@ import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate, pgTransaction, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { managementCookie } from './helpers/account-world.js';
-import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { hashPassword, hashSessionToken, newSessionToken, SqlIdentityStore } from '@keeco/identity';
 import { InMemoryBlobStore } from '@keeco/artifacts';
 import { createWorkingCheckpoint, SqlWorkingCheckpointStore } from '@keeco/agent-runtime';

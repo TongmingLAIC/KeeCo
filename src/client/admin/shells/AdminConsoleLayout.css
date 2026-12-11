@@ -295,7 +295,6 @@ html:has(.console-frame) {
   :is(.console-sidebar-collapse, .console-app-menu-trigger.keeco-button) {
   justify-content: center;
   min-height: calc(var(--keeco-space-12) - var(--keeco-space-1));
-  padding-inline: 0;
 }
 .console-sidebar[data-collapsed='true'] :is(.console-app-menu-label, .console-app-menu-chevron) {
   display: none;

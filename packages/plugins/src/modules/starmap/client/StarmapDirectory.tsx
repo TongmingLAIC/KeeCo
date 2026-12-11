@@ -11,7 +11,7 @@ import {
   Pencil,
   Plus
 } from 'lucide-react';
-import { Button, IconButton } from '@keeco/components/basic';
+import { Button, IconButton, ListItemButton } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import {
   topologyRoles,
@@ -50,8 +50,7 @@ function ConnectionLines({
   return (
     <div className="starmap-dir-links">
       {entry.edges.map((edge) => (
-        <button
-          type="button"
+        <ListItemButton
           key={edge.id}
           className="starmap-dir-link"
           aria-pressed={selection?.kind === 'edge' && selection.id === edge.id}
@@ -73,7 +72,7 @@ function ConnectionLines({
             <i aria-hidden />
             {copy(edge.status)}
           </span>
-        </button>
+        </ListItemButton>
       ))}
     </div>
   );
@@ -152,8 +151,7 @@ export function StarmapDirectory({
                     className="starmap-dir-group-row"
                     data-selected={pressed(group) || undefined}
                   >
-                    <button
-                      type="button"
+                    <ListItemButton
                       className="starmap-dir-pick"
                       aria-pressed={pressed(group)}
                       aria-expanded={open}
@@ -165,7 +163,7 @@ export function StarmapDirectory({
                       <strong>{group.name}</strong>
                       <small>{copy('{{v0}} 位成员', { v0: group.childCount ?? 0 })}</small>
                       {disclosure(group)}
-                    </button>
+                    </ListItemButton>
                     {open && edit && (
                       <IconButton
                         label={copy('编辑智能体群')}
@@ -183,15 +181,14 @@ export function StarmapDirectory({
                     <ul className="starmap-dir-members" aria-label={copy('群成员')}>
                       {members.map(({ node: member }) => (
                         <li key={member.id}>
-                          <button
-                            type="button"
+                          <ListItemButton
                             className="starmap-dir-member"
                             aria-pressed={pressed(member)}
                             onClick={() => select(member)}
                           >
                             <TopologyNodeIcon kind={member.kind} size={16} />
                             <span>{member.name}</span>
-                          </button>
+                          </ListItemButton>
                         </li>
                       ))}
                     </ul>
@@ -217,8 +214,7 @@ export function StarmapDirectory({
           data-selected={pressed(node) || undefined}
           data-open={expanded.has(node.id) || undefined}
         >
-          <button
-            type="button"
+          <ListItemButton
             className="starmap-dir-identity"
             onClick={() => select(node)}
             aria-expanded={node.expandable ? expanded.has(node.id) : undefined}
@@ -243,7 +239,7 @@ export function StarmapDirectory({
                   ))}
               </small>
             </span>
-          </button>
+          </ListItemButton>
           <ConnectionLines entry={entry} selection={selection} onSelect={onSelect} />
           {!agent && (
             <IconButton
@@ -268,8 +264,7 @@ export function StarmapDirectory({
     <ul className="starmap-directory" aria-label={copy('节点列表')}>
       <li className="starmap-dir-origin">
         <div className="starmap-dir-origin-bar">
-          <button
-            type="button"
+          <ListItemButton
             className="starmap-dir-origin-pick"
             aria-expanded={expanded.has(current.id)}
             aria-pressed={pressed(current)}
@@ -289,13 +284,13 @@ export function StarmapDirectory({
                 {disclosure(current)}
               </small>
             </span>
-          </button>
+          </ListItemButton>
           {sections.length > 0 && (
             <nav className="starmap-dir-index" aria-label={copy('连接关系')}>
               {sections.map(({ role, entries, icon: Icon }) => (
-                <button
-                  type="button"
+                <ListItemButton
                   key={role}
+                  className="starmap-dir-index-item"
                   onClick={() => {
                     const heading = document.getElementById(prefix + role);
                     heading?.focus({ preventScroll: true });
@@ -307,7 +302,7 @@ export function StarmapDirectory({
                     {copy(topologyRoles[role])}
                   </span>
                   <strong>{entries.length}</strong>
-                </button>
+                </ListItemButton>
               ))}
             </nav>
           )}

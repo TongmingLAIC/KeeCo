@@ -6,7 +6,11 @@ import { loadConfig } from '@keeco/config';
 import { createPool, postgresEngine } from '@keeco/storage';
 import { SqlAgentPlatformStore } from '@keeco/agent-platform';
 import { SqlAppStoreCatalog } from '@keeco/plugin-platform/resources';
-import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { agentStoreSourceContract } from './helpers/app-store-agent-source.js';
 const schema = `store_agent_${randomBytes(6).toString('hex')}`;
 let pool: Pool;

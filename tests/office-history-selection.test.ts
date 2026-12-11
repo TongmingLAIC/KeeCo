@@ -34,7 +34,7 @@ it.each([
   ['a selection of a later revision', [selection]],
   ['a selection of another document', [{ ...selection, documentId: 'other' }]]
 ] as const)('reads whole-document history from %s', async (_name, current) => {
-  const f = await world(structuredClone(current) as ReviewScope[]);
+  const f = await world(structuredClone(current) as unknown as ReviewScope[]);
   expect(await f.access(f.run, [f.evidence])).toEqual([true]);
 });
 

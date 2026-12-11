@@ -73,14 +73,8 @@
   align-items: center;
   min-inline-size: 0;
   min-block-size: 42px;
-  padding: var(--keeco-space-2);
   margin: 0;
   overflow-wrap: anywhere;
-}
-
-.starmap-editor-members > .starmap-editor-member:hover,
-.starmap-editor-members > .starmap-editor-member:focus-within {
-  background: var(--keeco-color-bg-fill);
 }
 
 .starmap-editor-empty {

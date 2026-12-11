@@ -16,8 +16,10 @@
 !migrations-sqlite
 !scripts
 scripts/*
+!scripts/build-model-services.mjs
 !scripts/build-plugin-bundles.mjs
 !scripts/check-container.mjs
+!scripts/check-plugin-platforms.mjs
 !scripts/prepare-terminal-runtime.mjs
 !scripts/reconcile-plugin-releases.mjs
 !scripts/release-manifest.mjs

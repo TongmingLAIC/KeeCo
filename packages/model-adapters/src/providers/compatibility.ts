@@ -24,10 +24,7 @@ function declares(models: readonly string[] | undefined, model: string, wire: Mo
 }
 
 /** Compatible servers may use the same field for replay-only data; only a declared model publishes reasoning. */
-export function publishesChatReasoning(
-  wire: ModelRouteWire | undefined,
-  model?: string
-): boolean {
+export function publishesChatReasoning(wire: ModelRouteWire | undefined, model?: string): boolean {
   return wire && model ? declares(wire.chatReasoningModels, model, wire) : false;
 }
 

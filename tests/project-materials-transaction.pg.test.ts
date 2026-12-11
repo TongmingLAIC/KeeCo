@@ -9,7 +9,11 @@ import { loadConfig } from '@keeco/config';
 import { createPool, pgTransaction, postgresEngine } from '@keeco/storage';
 import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
 import { pgProjects, pgProjectMaterials } from '@keeco/session';
-import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

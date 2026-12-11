@@ -42,7 +42,19 @@ it('refuses display data of the wrong shape or size', () => {
 });
 
 it('draws the capsule, opens a card for a new remark and returns the chosen intents', async () => {
-  const { JSDOM } = await import('jsdom');
+  const jsdomModule = 'jsdom';
+  const { JSDOM } = (await import(jsdomModule)) as {
+    JSDOM: new (
+      html: string,
+      options: { runScripts: string }
+    ) => {
+      window: {
+        eval(code: string): unknown;
+        document: Document;
+        [key: string]: unknown;
+      };
+    };
+  };
   const { companionPageScript } = await import('../apps/desktop/src/listening-window.js');
   const page = new JSDOM('<body><div id="root"></div></body>', { runScripts: 'outside-only' });
   const labels = new Proxy({}, { get: (_target, key) => String(key) }) as Record<string, string>;

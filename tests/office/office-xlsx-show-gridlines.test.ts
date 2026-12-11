@@ -56,9 +56,7 @@ test('shows gridlines on an existing view without dropping its pane', () => {
   const source = fixture(
     '<sheetViews><sheetView workbookViewId="0" showGridLines="0"><pane xSplit="1" topLeftCell="B1" activePane="topRight" state="frozen"/></sheetView></sheetViews>'
   );
-  const saved = engine.apply(source, [
-    { type: 'setSheetGridlines', sheetId: 's1', show: true }
-  ]);
+  const saved = engine.apply(source, [{ type: 'setSheetGridlines', sheetId: 's1', show: true }]);
   expect(gridOf(saved.document)).toBe(true);
   const xml = sheetXml(saved.document);
   expect(xml).toContain('showGridLines="1"');

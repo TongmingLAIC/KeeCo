@@ -60,9 +60,6 @@
   font-size: var(--keeco-font-label);
   font-weight: var(--keeco-weight-medium);
 }
-.connection-scan-field textarea {
-  font-weight: var(--keeco-weight-regular);
-}
 .connection-scan-dialog .connection-scan-actions {
   border-block-start: 1px solid var(--keeco-color-split);
   padding-block-start: var(--keeco-space-4);

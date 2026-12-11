@@ -14,12 +14,12 @@
   margin: 0;
   padding: 0;
 }
-.starmap-directory :where(button:not(.keeco-button)) {
+.starmap-directory .keeco-list-item-button {
   font: inherit;
   color: inherit;
 }
 .starmap-dir-origin-pick,
-.starmap-dir-index button,
+.starmap-dir-index-item,
 .starmap-dir-identity,
 .starmap-dir-link,
 .starmap-dir-pick,
@@ -29,7 +29,7 @@
   cursor: pointer;
   text-align: start;
 }
-.starmap-directory button:focus-visible,
+.starmap-directory .keeco-list-item-button:focus-visible,
 .starmap-dir-section-head h3:focus-visible {
   outline: 2px solid var(--keeco-color-tag);
   outline-offset: -2px;
@@ -123,7 +123,7 @@
   justify-self: end;
   gap: var(--keeco-space-2) var(--keeco-space-6);
 }
-.starmap-dir-index button {
+.starmap-dir-index-item {
   display: inline-flex;
   align-items: center;
   gap: var(--keeco-space-3);
@@ -132,12 +132,12 @@
   border-inline-start: 1px solid var(--keeco-color-border);
   font-size: var(--keeco-font-label);
 }
-.starmap-dir-index button > span {
+.starmap-dir-index-item > span {
   display: inline-flex;
   align-items: center;
   gap: var(--keeco-space-2);
 }
-.starmap-dir-index button:is(:hover, :focus-visible) {
+.starmap-dir-index-item:is(:hover, :focus-visible) {
   background: var(--keeco-color-tag-soft);
 }
 .starmap-dir-index svg {
@@ -438,7 +438,7 @@
     justify-self: start;
     gap: var(--keeco-space-2);
   }
-  .starmap-dir-index button {
+  .starmap-dir-index-item {
     min-height: 40px;
     gap: var(--keeco-space-2);
     border-inline-start: 0;
@@ -479,7 +479,7 @@
   }
 }
 @media (pointer: coarse) {
-  .starmap-directory button {
+  .starmap-directory .keeco-list-item-button {
     min-height: 44px;
   }
 }

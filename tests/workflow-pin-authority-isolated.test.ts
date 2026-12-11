@@ -39,7 +39,11 @@ import {
   type WorkflowExecutionStore
 } from '@keeco/execution-plane';
 import { PgRunStore, SqliteRunStore, type RunStore } from '@keeco/agent-runtime';
-import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import {
   definition,
   fixtures,

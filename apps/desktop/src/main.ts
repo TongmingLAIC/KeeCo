@@ -52,6 +52,8 @@ import { mkdir, readFile, stat } from 'node:fs/promises';
 import { basename, extname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const hostPlatform = process.platform;
+
 import {
   BackendSupervisor,
   buildBackendEnvironment,
@@ -263,7 +265,7 @@ class DesktopHost {
   private vaultSnapshot: VaultSnapshot = {
     state: 'unavailable',
     backend: 'none',
-    platform: process.platform,
+    platform: hostPlatform,
     keyCount: 0,
     reason: 'vault_not_initialized'
   };
@@ -695,7 +697,7 @@ class DesktopHost {
 
   private async prepareWorkspaceConfig(): Promise<void> {
     await this.refreshVault();
-    if (process.platform === 'darwin' && this.vaultSnapshot.reason === 'os_keychain_unavailable') {
+    if (hostPlatform === 'darwin' && this.vaultSnapshot.reason === 'os_keychain_unavailable') {
       // A denied Keychain prompt must not start another reader in the managed backend.
       throw new Error('host_key_unavailable');
     }
@@ -716,7 +718,7 @@ class DesktopHost {
             `cookieName: keeco_desktop_acceptance_${createHash('sha256').update(this.args.dataRoot!).digest('hex').slice(0, 16)}`
           )
         : templateText,
-      platform: process.platform
+      platform: hostPlatform
     });
     this.origin = this.config.origin;
   }
@@ -1359,7 +1361,7 @@ class DesktopHost {
     }
 
     const platform =
-      process.platform === 'darwin' ? 'macOS' : process.platform === 'win32' ? 'Windows' : 'Linux';
+      hostPlatform === 'darwin' ? 'macOS' : hostPlatform === 'win32' ? 'Windows' : 'Linux';
     const report: StartupReport = {
       diagnostic,
       time: new Date(),

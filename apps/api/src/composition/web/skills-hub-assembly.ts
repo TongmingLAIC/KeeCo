@@ -16,8 +16,8 @@ import type { StandardPluginService } from '@keeco/plugin-platform';
 import type { SecretsBox } from '@keeco/secrets';
 import { postgresEngine, postgresIsolatedEngine, type createPool } from '@keeco/storage';
 import { DNSAddressResolver, SafeWebTransport } from '@keeco/websearch';
+import { currentHostPlatform } from '@keeco/connections';
 import type { FastifyInstance } from 'fastify';
-import { platform as hostPlatform } from 'node:os';
 import { installedMemoryGuide } from '../../memory-guide.js';
 import { publicSkillSource } from '../../public-skill-network.js';
 import type { StandardMcpSession } from '../../standard-mcp-session.js';
@@ -101,7 +101,7 @@ export function assembleSkillsHub(deps: SkillsHubAssemblyDeps): SkillsHubAssembl
     runtime.context.pluginResources.attachSkillSource(skillStoreSource);
   }
   const skillHubStore = pool ? new SqlSkillHubStore(postgresIsolatedEngine(pool)) : null;
-  const skillHubPlatform = hostPlatform();
+  const skillHubPlatform = currentHostPlatform();
   const skillHubTarget = {
     operatingSystem:
       skillHubPlatform === 'darwin' || skillHubPlatform === 'win32'

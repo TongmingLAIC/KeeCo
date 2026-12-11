@@ -34,7 +34,7 @@ COPY deploy/container.yaml deploy/container.yaml
 COPY deploy/Dockerfile deploy/Dockerfile
 COPY deploy/project-runtime.Dockerfile deploy/project-runtime.Dockerfile
 COPY .dockerignore .prettierrc.json ./
-COPY scripts/release-manifest.mjs scripts/check-container.mjs scripts/build-plugin-bundles.mjs scripts/reconcile-plugin-releases.mjs scripts/
+COPY scripts/release-manifest.mjs scripts/check-container.mjs scripts/check-plugin-platforms.mjs scripts/build-model-services.mjs scripts/build-plugin-bundles.mjs scripts/reconcile-plugin-releases.mjs scripts/
 # CI typechecks the system in its required source-checks job. Both modes build
 # the complete shipped bundle. Standalone images also run the full client typecheck.
 ARG KEECO_IMAGE_BUILD=build

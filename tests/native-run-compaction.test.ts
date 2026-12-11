@@ -828,7 +828,7 @@ describe('native run compaction', () => {
 
   it('summarizes shortened results when the full history exceeds the fragment limit, keeping every original locatable', async () => {
     const f = await fixture(() => ({ text: 'x'.repeat(600000) }), { failedSteps: [] });
-    const progress: Record<string, unknown>[] = [];
+    const progress: Array<{ phase: string; sourceBytes?: number; resultBytes?: number }> = [];
     expect(
       await createNativeRunCompaction(f.runs, f.call, capacity, (event) => progress.push(event))(
         f.input

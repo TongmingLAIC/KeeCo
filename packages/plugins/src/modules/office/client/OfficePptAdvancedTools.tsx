@@ -4,6 +4,8 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import {
   Select as AntSelect,
   Button as TextButton,
+  Checkbox,
+  ListItemButton,
   Popover,
   Tooltip
 } from '@keeco/components/basic';
@@ -636,9 +638,9 @@ export function OfficePptAdvancedTools({
               {PPT_TABLE_STYLES.map((style) => {
                 const active = element.tableStyle?.styleId === style.styleId;
                 return (
-                  <button
+                  <ListItemButton
                     key={style.styleId}
-                    type="button"
+                    variant="option"
                     className="office-ppt-table-style-swatch"
                     aria-label={interfaceCopy(style.name)}
                     aria-pressed={active}
@@ -661,15 +663,14 @@ export function OfficePptAdvancedTools({
                     <span className="office-ppt-table-style-swatch-name">
                       {interfaceCopy(style.name)}
                     </span>
-                  </button>
+                  </ListItemButton>
                 );
               })}
             </div>
             <div className="office-ppt-table-style-options">
               {PPT_TABLE_STYLE_OPTIONS.map(([field, label]) => (
                 <label key={field}>
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={element.tableStyle?.[field] ?? false}
                     disabled={locked}
                     aria-label={interfaceCopy(label)}

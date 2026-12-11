@@ -9,7 +9,11 @@ import { newEntityId } from '@keeco/ids';
 import { createPool, postgresEngine } from '@keeco/storage';
 import { AuthorizationPortService, SqlAuthorizationAuditStore } from '@keeco/identity';
 import { EgressService, SqlEgressAuditStore } from '@keeco/connections';
-import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
 const test = existsSync(configPath) ? it : it.skip;

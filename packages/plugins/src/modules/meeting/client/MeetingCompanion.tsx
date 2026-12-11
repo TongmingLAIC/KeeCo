@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronUp, X } from 'lucide-react';
 import { Button, IconButton } from '@keeco/components/basic/Controls';
+import { ListItemButton } from '@keeco/components/basic/ListItemButton';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { TextInput as Input } from '@keeco/components/basic/TextFields';
 import { formatMeetingClock } from './transcription';
@@ -142,8 +143,7 @@ export function MeetingCompanionView({
   if (!open)
     return (
       <div className="ys-companion ys-collapsed">
-        <button
-          type="button"
+        <ListItemButton
           className="ys-capsule"
           aria-label="展开友声面板"
           aria-expanded={false}
@@ -156,7 +156,7 @@ export function MeetingCompanionView({
           <strong>{state}</strong>
           {model.topic ? <span className="ys-capsule-topic">{model.topic}</span> : null}
           <time>{formatMeetingClock(model.elapsedMs)}</time>
-        </button>
+        </ListItemButton>
         {card && latest ? (
           <section className="ys-card" aria-label="友声回应" role="status">
             <header>

@@ -26,7 +26,13 @@ async function fixture() {
     getHistorySource: vi.fn(async () => origin),
     readToolEvidence: vi.fn(async () => receipt)
   };
-  const authorize = vi.fn(async () => []);
+  const authorize = vi.fn(
+    async (_input: {
+      runId: string;
+    }): Promise<
+      Array<{ documentId: string; version: number; digest: string; format: string }>
+    > => []
+  );
   return { ...f, entry, origin, receipt, history, authorize };
 }
 it('retains an authenticated default choice across a theme-selection turn without granting document access', async () => {

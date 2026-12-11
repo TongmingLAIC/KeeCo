@@ -89,7 +89,7 @@
 }
 .starmap-trail ol,
 .starmap-trail li,
-.starmap-trail li > :is(button, span),
+.starmap-trail li > :is(.starmap-trail-link, span),
 .starmap-view-actions {
   display: flex;
   align-items: center;
@@ -104,7 +104,7 @@
   gap: var(--keeco-space-1);
   color: var(--keeco-color-text-tertiary);
 }
-.starmap-trail li > :is(button, span) {
+.starmap-trail li > :is(.starmap-trail-link, span) {
   display: inline-flex;
   align-items: center;
   gap: var(--keeco-space-2);
@@ -120,10 +120,10 @@
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
-.starmap-trail li > button {
+.starmap-trail li > .starmap-trail-link {
   cursor: pointer;
 }
-.starmap-trail li > button:hover {
+.starmap-trail li > .starmap-trail-link:hover {
   color: var(--keeco-color-tag);
   background: var(--keeco-color-tag-soft);
 }
@@ -131,7 +131,7 @@
   font-weight: var(--keeco-weight-strong);
   color: var(--keeco-color-text-heading);
 }
-.starmap-trail li > button:focus-visible {
+.starmap-trail li > .starmap-trail-link:focus-visible {
   outline: 2px solid var(--keeco-color-primary);
   outline-offset: -2px;
 }
@@ -141,9 +141,6 @@
 .starmap-view-actions {
   flex: none;
   gap: var(--keeco-space-3);
-}
-.starmap-search-trigger {
-  color: var(--keeco-color-text-secondary);
 }
 .starmap-result-kind {
   color: var(--keeco-color-text-secondary);
@@ -827,7 +824,7 @@
   .starmap-search-trigger {
     min-width: 44px;
   }
-  .starmap-trail li > button {
+  .starmap-trail li > .starmap-trail-link {
     min-height: 36px;
   }
 }

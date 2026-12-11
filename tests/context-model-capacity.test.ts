@@ -421,8 +421,10 @@ describe('native history projection capacity bridge (four-module separation D-1/
   }
 
   type CapacityInput = {
-    modelCatalogId: string;
+    identifier: string;
+    modelCatalogId: string | null;
     principal: { tenantId: string; userId: string } | null;
+    signal?: AbortSignal;
   };
 
   /**

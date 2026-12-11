@@ -352,7 +352,7 @@ it('blocks path traversal, encoded dot segments, and malformed percent-encoding 
   }
   expect(get).not.toHaveBeenCalled();
 
-  const ghScoped = scopeRepositoryRequests(protocol, { kind: 'github-installation' }, get);
+  const ghScoped = scopeRepositoryRequests(protocol, { kind: 'github-app' }, get);
   await expect(ghScoped('/repos/%E0%A4%A/allowed/pulls')).rejects.toMatchObject({
     code: 'repository_access_denied'
   });

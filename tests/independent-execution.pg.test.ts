@@ -3,7 +3,12 @@ import { existsSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig, type DatabaseConfig } from '@keeco/config';
-import { acquireRuntimeAdmission, createPool, databaseStatus, postgresEngine } from '@keeco/storage';
+import {
+  acquireRuntimeAdmission,
+  createPool,
+  databaseStatus,
+  postgresEngine
+} from '@keeco/storage';
 import {
   AgentRunService,
   EchoModelAdapter,

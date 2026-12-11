@@ -1,4 +1,5 @@
 import { ChevronDown, ChevronRight, CircleDot, Info, Network, Pencil, Plus } from 'lucide-react';
+import { ListItemButton, SvgSelectionTarget } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import {
   topologyNodeKinds,
@@ -232,9 +233,7 @@ function OwnershipEdge({
 } & Pick<EntityData, 'selection' | 'onSelect'>) {
   const activate = () => onSelect({ kind: 'edge', id: edge.id });
   return (
-    <g
-      role="button"
-      tabIndex={0}
+    <SvgSelectionTarget
       className="starmap-ownership-edge nopan nodrag"
       data-kind={edge.kind}
       data-membership-edge={edge.id}
@@ -243,16 +242,11 @@ function OwnershipEdge({
         v0: child.name,
         v1: copy(topologyRelationship(edge))
       })}
-      onClick={activate}
-      onKeyDown={(event) => {
-        if (event.key !== 'Enter' && event.key !== ' ') return;
-        event.preventDefault();
-        activate();
-      }}
+      onActivate={activate}
     >
       <path d={path} className="starmap-edge-hit" />
       <path d={path} className="starmap-edge-ink" />
-    </g>
+    </SvgSelectionTarget>
   );
 }
 
@@ -325,8 +319,7 @@ function AgentCluster({
           );
         })}
       </svg>
-      <button
-        type="button"
+      <ListItemButton
         className="starmap-hub nodrag nopan"
         data-stacked={stackedLabel || undefined}
         data-orbit={members.length > 0 || undefined}
@@ -347,13 +340,12 @@ function AgentCluster({
             {node.expandable && <Disclosure size={12} aria-hidden />}
           </span>
         </span>
-      </button>
+      </ListItemButton>
       {expanded && !node.childCount && (
         <div className="starmap-cluster-empty">{groupDirectoryMessage(node)}</div>
       )}
       {edit && (
-        <button
-          type="button"
+        <ListItemButton
           aria-label={copy('编辑智能体群')}
           title={copy('编辑智能体群')}
           className="starmap-inline-action starmap-edit-group nodrag nopan"
@@ -361,11 +353,10 @@ function AgentCluster({
           onClick={edit}
         >
           <Pencil size={15} aria-hidden />
-        </button>
+        </ListItemButton>
       )}
       {members.map(({ entry, point, width: memberWidth }) => (
-        <button
-          type="button"
+        <ListItemButton
           key={entry.node.id}
           className="starmap-member nodrag nopan"
           aria-label={topologyNodeLabel(entry.node)}
@@ -376,7 +367,7 @@ function AgentCluster({
         >
           <TopologyNodeIcon kind={entry.node.kind} size={16} />
           <span>{entry.node.name}</span>
-        </button>
+        </ListItemButton>
       ))}
     </div>
   );
@@ -417,8 +408,7 @@ export function StarmapEntityNode(data: EntityData) {
             <path d="M 41 0 V 4 Q 41 9 36 9 H 15 Q 9 9 9 15 V 18" />
           </svg>
         )}
-        <button
-          type="button"
+        <ListItemButton
           className="starmap-entity-button nodrag nopan"
           aria-label={topologyNodeLabel(node)}
           aria-expanded={open}
@@ -436,17 +426,16 @@ export function StarmapEntityNode(data: EntityData) {
               {open !== undefined && <Disclosure size={13} aria-hidden />}
             </small>
           </span>
-        </button>
+        </ListItemButton>
         {onInspect && (
-          <button
-            type="button"
+          <ListItemButton
             className="starmap-inline-action nodrag nopan"
             aria-label={copy('节点详情')}
             title={copy('节点详情')}
             onClick={() => onInspect(node)}
           >
             <Info size={17} aria-hidden />
-          </button>
+          </ListItemButton>
         )}
       </div>
       {open && (
@@ -471,10 +460,10 @@ export function StarmapEntityNode(data: EntityData) {
           )}
           {create && (
             <div className="starmap-entity-footer">
-              <button type="button" onClick={create} className="starmap-create-group nodrag nopan">
+              <ListItemButton onClick={create} className="starmap-create-group nodrag nopan">
                 <Plus size={16} aria-hidden />
                 {copy('新建智能体群')}
-              </button>
+              </ListItemButton>
             </div>
           )}
         </>

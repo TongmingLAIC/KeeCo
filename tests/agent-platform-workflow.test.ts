@@ -1,6 +1,10 @@
 import { migrateAssetRecord } from '@keeco/contracts';
 import { randomBytes } from 'node:crypto';
-import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { openThrowawaySqliteAgentPlatform } from './helpers/sqlite-agent-platform.js';
 
 import { existsSync } from 'node:fs';

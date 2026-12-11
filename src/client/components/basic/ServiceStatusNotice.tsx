@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { retryServiceNow, useServiceUnavailable } from '../../shared/api/serviceAvailability';
 import { readHostBridge, type HostBackendPhase } from '../../shared/host/hostBridge';
-import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
+import { hostCapability } from '../../shared/host/hostCapabilities';
 import { Button } from './Controls';
 import { StatusNotice } from './StatusNotice';
 import './ServiceStatusNotice.css';
@@ -59,7 +59,7 @@ export function ServiceStatusNotice() {
     ? copy('本机服务未在运行，请重新打开应用。')
     : phase === 'starting' || phase === 'restarting'
       ? copy('本机服务正在重启，恢复后会自动继续。')
-      : hasMobileNativeCarrier()
+      : hostCapability('deviceActions')
         ? copy('手机运行服务暂不可用，恢复后会自动继续。')
         : offline
           ? copy('网络已断开，恢复后会自动重新连接。')

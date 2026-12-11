@@ -7,7 +7,11 @@ import { loadConfig } from '@keeco/config';
 import { createPool } from '@keeco/storage';
 import { SqlAuthorizationAuditStore } from '@keeco/identity';
 import { SqlAgentPlatformStore } from '@keeco/agent-platform';
-import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { serviceLicenseContract, licenseFixture } from './helpers/agent-service-license.js';
 import { serviceLicenseDelegationContract } from './helpers/agent-service-license-delegation.js';
 describe.skipIf(!existsSync('.local/test-database.yaml'))(

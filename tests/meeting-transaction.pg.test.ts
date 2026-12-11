@@ -7,7 +7,11 @@ import { newEntityId } from '@keeco/ids';
 import { pgSessionStore } from '@keeco/session';
 import { emptyMeetingDraft, type SessionMeeting } from '@keeco/contracts';
 import { createMeetingStore } from '@keeco/plugins/meeting';
-import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

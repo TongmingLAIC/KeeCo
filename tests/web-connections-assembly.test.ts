@@ -73,7 +73,7 @@ function harness(overrides: { pool: Pool | null; credentials?: boolean }) {
     repositoryHosting: undefined,
     feishuChannel: undefined,
     secretsBox: null,
-    captureFeishu: async () => null,
+    captureFeishu: async () => Object.assign(async () => {}, { key: 'test-feishu-capture' }),
     runtimePluginControls: null,
     runStore: {} as never,
     runActorActive: async () => true,

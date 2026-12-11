@@ -3201,8 +3201,8 @@
   margin-block-start: var(--keeco-space-2);
 }
 
-.sess-remote-files .ant-drawer-body .content-loading-boundary,
-.sess-remote-files .ant-drawer-body .content-loading-body,
+.sess-remote-files .content-loading-boundary,
+.sess-remote-files .content-loading-body,
 .sess-remote-file-list,
 .sess-remote-document {
   height: 100%;
@@ -3227,35 +3227,6 @@
   max-height: none;
   background: var(--keeco-color-bg-container);
 }
-.sess-remote-files .ant-drawer-header-title {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 44px;
-  align-items: center;
-}
-.sess-remote-files .ant-drawer-close {
-  width: 44px;
-  height: 44px;
-  margin: 0;
-  border: 0;
-  background: transparent;
-}
-.sess-remote-files .ant-drawer-title {
-  overflow: hidden;
-  text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .sess-remote-files .sess-artifact-row {
   min-height: 48px;
-}
-@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
-  .sess-remote-files .ant-drawer-section {
-    padding: var(--keeco-safe-top) var(--keeco-safe-right) var(--keeco-safe-bottom)
-      var(--keeco-safe-left);
-    border-radius: 0;
-    background: var(--keeco-color-bg-container);
-  }
-  .sess-remote-files .ant-drawer-header {
-    padding: 2px 8px;
-  }
 }

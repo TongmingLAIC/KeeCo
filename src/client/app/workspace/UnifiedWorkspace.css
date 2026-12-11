@@ -475,27 +475,12 @@
   }
   .unified-workspace > .sess-history .sess-project-heading h2 {
     margin: 0;
-  }
-  .unified-workspace > .sess-history .sess-project-heading h2,
-  .unified-workspace
-    > .sess-history
-    .sess-project-heading
-    .sess-section-toggle.keeco-button.ant-btn {
     font-size: var(--keeco-font-caption);
     font-weight: 500;
     color: var(--ant-color-text-tertiary);
   }
-  .unified-workspace
-    > .sess-history
-    .sess-project-heading
-    .sess-section-toggle.keeco-button.ant-btn {
+  .unified-workspace > .sess-history .sess-project-heading .sess-section-toggle {
     min-height: 28px;
-  }
-  .unified-workspace
-    > .sess-history
-    .sess-project-heading
-    .sess-section-toggle.keeco-button.ant-btn:is(:hover, :focus-visible) {
-    color: var(--ant-color-text-secondary);
   }
   .unified-workspace > .sess-history .sess-project-tree-item {
     margin-block-end: var(--keeco-space-2);

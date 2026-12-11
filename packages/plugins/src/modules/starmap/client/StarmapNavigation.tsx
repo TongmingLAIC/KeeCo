@@ -36,10 +36,15 @@ export function StarmapTrail({
       <ol>
         <li>
           {canReset ? (
-            <button onClick={reset} title={copy('返回网络全景')}>
+            <ListItemButton
+              variant="navigation"
+              className="starmap-trail-link"
+              onClick={reset}
+              title={copy('返回网络全景')}
+            >
               <Waypoints size={17} aria-hidden />
               {copy('网络全景')}
-            </button>
+            </ListItemButton>
           ) : (
             <span aria-current="location">
               <Waypoints size={17} aria-hidden />
@@ -55,9 +60,14 @@ export function StarmapTrail({
                 {node.name}
               </span>
             ) : (
-              <button title={node.name} onClick={() => visit(node)}>
+              <ListItemButton
+                variant="navigation"
+                className="starmap-trail-link"
+                title={node.name}
+                onClick={() => visit(node)}
+              >
                 {node.name}
-              </button>
+              </ListItemButton>
             )}
           </li>
         ))}

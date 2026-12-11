@@ -7,7 +7,11 @@ import { newEntityId } from '@keeco/ids';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { dispatched, principal } from './helpers/run-connection-binding.js';
 import { SessionItemProjection, pgSessionStore } from '@keeco/session';
-import { boundedTestDatabase, dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 const test = existsSync('.local/test-database.yaml') ? it : it.skip;
 test('PostgreSQL attention filtering and cursor use isolated persisted records', async () => {

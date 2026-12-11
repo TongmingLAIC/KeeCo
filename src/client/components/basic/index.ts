@@ -111,7 +111,7 @@ export { Disclosure } from './Disclosure';
 export { ResizeHandle, type ResizeHandleProps, type ResizeHandleCorner } from './ResizeHandle';
 export { SplitHandle, type SplitHandleProps } from './SplitHandle';
 export { ActionSurface, type ActionSurfaceProps } from './ActionSurface';
-export { CanvasSelectionTarget, KeyboardCapture } from './CanvasControls';
+export { CanvasSelectionTarget, KeyboardCapture, SvgSelectionTarget } from './CanvasControls';
 export { AnchoredPanel, type AnchoredPanelProps } from './AnchoredPanel';
 export { UnitInputNumber, type UnitInputNumberProps } from './UnitInputNumber';
 
