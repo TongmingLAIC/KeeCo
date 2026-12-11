@@ -46,6 +46,11 @@ export interface BoardActor {
   signal?: AbortSignal;
   invocation?: ApplicationInvocation;
 }
+function isScopeActive(expiresAt: string, nowMs = Date.now()): boolean {
+  const parsed = Date.parse(expiresAt);
+  return Number.isFinite(parsed) && parsed > nowMs;
+}
+
 export class WhiteboardService {
   private active = true;
   private pending = new Set<Promise<unknown>>();
@@ -127,10 +132,7 @@ export class WhiteboardService {
   private scope(actor: BoardActor, board: Whiteboard): BoardScope | undefined {
     if (actor.source === 'human') return;
     const scope = board.scopes.find(
-      (s) =>
-        s.id === actor.scopeId &&
-        s.sessionId === actor.sessionId &&
-        s.expiresAt > new Date().toISOString()
+      (s) => s.id === actor.scopeId && s.sessionId === actor.sessionId && isScopeActive(s.expiresAt)
     );
     if (!scope) throw boardError(403, '请先在白板中选择内容并交给当前会话。');
     return scope;
@@ -288,7 +290,7 @@ export class WhiteboardService {
         for (const row of rows) {
           const board = await this.owned(actor, row.id);
           for (const s of board.scopes.filter(
-            (s) => s.sessionId === actor.sessionId && s.expiresAt > new Date().toISOString()
+            (s) => s.sessionId === actor.sessionId && isScopeActive(s.expiresAt)
           ))
             await this.snapshot({ ...actor, scopeId: s.id }, board, async () =>
               result.push({
@@ -500,7 +502,7 @@ export class WhiteboardService {
         return o;
       });
       board.scopes = board.scopes.filter(
-        (s) => s.sessionId !== command.sessionId && s.expiresAt > new Date().toISOString()
+        (s) => s.sessionId !== command.sessionId && isScopeActive(s.expiresAt)
       );
       board.scopes.push({
         createdAtBoardVersion: board.version + 1,
