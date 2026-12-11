@@ -505,7 +505,22 @@ it('keeps plain K working in the unified shell while its navigation owns Ctrl+K'
   render(
     <MemoryRouter initialEntries={['/session/one']}>
       <Routes>
-        <Route element={<SessionLayout navigation={<nav aria-label="工作区导航" />} />}>
+        <Route
+          element={
+            <SessionLayout
+              // The unified host composes the whole left bar, history column
+              // included; mirror that here.
+              navigation={
+                <nav aria-label="工作区导航">
+                  <WorkspaceSidebarHistory
+                    available
+                    beforeNavigate={() => true}
+                  />
+                </nav>
+              }
+            />
+          }
+        >
           <Route
             path="/session"
             element={
