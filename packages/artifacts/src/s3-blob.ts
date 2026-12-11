@@ -90,34 +90,55 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
     const key = stagingKeyForId(stagingId);
     const hash = createHash('sha256');
     let sizeBytes = 0;
-    let buffer: Buffer = Buffer.alloc(0);
+    let chunks: Buffer[] = [];
+    let bufferedBytes = 0;
     let uploadId: string | null = null;
     const parts: CompletedPart[] = [];
+    const flushBuffered = (): Buffer => {
+      if (bufferedBytes === 0) return Buffer.alloc(0);
+      const merged = chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks, bufferedBytes);
+      chunks = [];
+      bufferedBytes = 0;
+      return merged;
+    };
     try {
       for await (const chunk of content) {
+        if (chunk.byteLength === 0) continue;
         hash.update(chunk);
         sizeBytes += chunk.byteLength;
-        buffer = buffer.byteLength === 0 ? Buffer.from(chunk) : Buffer.concat([buffer, chunk]);
-        while (buffer.byteLength >= this.partSizeBytes) {
-          uploadId ??= await this.createMultipartUpload(key);
-          parts.push(
-            await this.uploadPart(
-              key,
-              uploadId,
-              parts.length + 1,
-              buffer.subarray(0, this.partSizeBytes)
-            )
-          );
-          buffer = buffer.subarray(this.partSizeBytes);
+        // Copy incoming chunks so callers that reuse a single scratch buffer
+        // cannot overwrite buffered bytes before a part is uploaded.
+        chunks.push(Buffer.from(chunk));
+        bufferedBytes += chunk.byteLength;
+        if (bufferedBytes >= this.partSizeBytes) {
+          let pending = flushBuffered();
+          while (pending.byteLength >= this.partSizeBytes) {
+            uploadId ??= await this.createMultipartUpload(key);
+            parts.push(
+              await this.uploadPart(
+                key,
+                uploadId,
+                parts.length + 1,
+                pending.subarray(0, this.partSizeBytes)
+              )
+            );
+            pending = pending.subarray(this.partSizeBytes);
+          }
+          if (pending.byteLength > 0) {
+            // Detach the remainder from the larger part buffer so it can be GC'd.
+            chunks.push(Buffer.from(pending));
+            bufferedBytes = pending.byteLength;
+          }
         }
       }
+      const remaining = flushBuffered();
       if (uploadId === null) {
         // Below one part (or zero bytes): a plain PUT — multipart is never
         // started, so nothing can leak on the provider.
-        await this.putObject(key, buffer);
+        await this.putObject(key, remaining);
       } else {
-        if (buffer.byteLength > 0) {
-          parts.push(await this.uploadPart(key, uploadId, parts.length + 1, buffer));
+        if (remaining.byteLength > 0) {
+          parts.push(await this.uploadPart(key, uploadId, parts.length + 1, remaining));
         }
         await this.completeMultipartUpload(key, uploadId, parts);
       }

@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import { S3ObjectStore, type S3StoreConfig } from '@keeco/storage';
 import {
@@ -330,6 +330,55 @@ describe('S3ArtifactBlobStore', () => {
     expect(staged.sizeBytes).toBe(0);
     const blobKey = await store.commit('st-empty', staged.digestHex);
     expect((await collect(await store.openRead(blobKey))).byteLength).toBe(0);
+  });
+
+  it('batches small stream chunks without quadratic Buffer.concat per chunk', async () => {
+    const chunkedStore = new S3ArtifactBlobStore({
+      endpoint,
+      region: 'us-east-1',
+      bucket: 'blob-bucket',
+      prefix: 'pfx',
+      forcePathStyle: true,
+      accessKeyId: 'test-ak',
+      secretAccessKey: 'test-sk',
+      timeoutMs: 5_000,
+      partSizeBytes: 64 * 1024
+    });
+    const content = randomBytes(200 * 1024); // 3 full 64 KiB parts + 8 KiB final part
+    const concatSpy = vi.spyOn(Buffer, 'concat');
+    try {
+      const staged = await chunkedStore.putStaging(
+        'st-many-chunks',
+        reusedUploadChunks(content, 512)
+      );
+      expect(staged.sizeBytes).toBe(content.byteLength);
+      expect(staged.digestHex).toBe(sha256Hex(content));
+      // 400 incoming chunks should consolidate per part (plus server-side body reads),
+      // never once per incoming chunk.
+      expect(concatSpy.mock.calls.length).toBeLessThan(32);
+      const blobKey = await chunkedStore.commit('st-many-chunks', staged.digestHex);
+      expect((await collect(await chunkedStore.openRead(blobKey))).equals(content)).toBe(true);
+    } finally {
+      concatSpy.mockRestore();
+    }
+  });
+
+  it('handles interleaved empty chunks and multi-part chunks cleanly', async () => {
+    const content = randomBytes(53); // 3 full 16-byte parts + 5-byte tail
+    async function* mixedChunks(): AsyncIterable<Uint8Array> {
+      yield Buffer.alloc(0);
+      yield content.subarray(0, 35); // spans >2 parts in one chunk
+      yield Buffer.alloc(0);
+      yield content.subarray(35, 48);
+      yield Buffer.alloc(0);
+      yield content.subarray(48, 53);
+      yield Buffer.alloc(0);
+    }
+    const staged = await store.putStaging('st-mixed-chunks', mixedChunks());
+    expect(staged.sizeBytes).toBe(content.byteLength);
+    expect(staged.digestHex).toBe(sha256Hex(content));
+    const blobKey = await store.commit('st-mixed-chunks', staged.digestHex);
+    expect((await collect(await store.openRead(blobKey))).equals(content)).toBe(true);
   });
 
   it('keeps different publication generations separate for delayed-delete fencing', async () => {
