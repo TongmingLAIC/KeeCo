@@ -38,6 +38,32 @@ describe('remote node pairing and revocation (WP10 steps 1–2)', () => {
     expect(refused).toEqual({ status: 'refused', reason: 'credential_unknown' });
   });
 
+  it('refuses 64-character non-hex proofs without throwing RangeError from timingSafeEqual', async () => {
+    const { authority, claims, secret } = await pairedCredential();
+    const nonce = 'nonce-non-hex';
+    const valid = possessionProof(secret, nonce);
+
+    for (const badProof of ['z'.repeat(valid.length), `${valid.slice(0, -2)}zz`]) {
+      expect(
+        authority.verifyPossession({
+          nodeId: claims.nodeId,
+          nonce,
+          proof: badProof,
+          now: 2_000
+        })
+      ).toEqual({ status: 'refused', reason: 'credential_unknown' });
+
+      expect(
+        authority.verifyDelegation({
+          nodeId: claims.nodeId,
+          material: nonce,
+          proof: badProof,
+          now: 2_000
+        })
+      ).toEqual({ status: 'refused', reason: 'credential_unknown' });
+    }
+  });
+
   it('revocation refuses possession and moves the account epoch', async () => {
     const { authority, claims, secret } = await pairedCredential();
     const before = await authority.accountEpoch(claims.accountId);

@@ -41,6 +41,20 @@ export function computeDelegationProof(secret: string, material: string): string
   return createHmac('sha256', secret).update(material).digest('hex');
 }
 
+/** Constant-time equality for hex-encoded HMAC proofs; rejects malformed/non-hex inputs without throwing. */
+export function hexProofsEqual(expected: string, actual: string): boolean {
+  if (
+    typeof expected !== 'string' ||
+    typeof actual !== 'string' ||
+    expected.length !== actual.length ||
+    !/^[0-9a-f]+$/i.test(actual)
+  )
+    return false;
+  const expectedBytes = Buffer.from(expected, 'hex');
+  const actualBytes = Buffer.from(actual, 'hex');
+  return expectedBytes.length === actualBytes.length && timingSafeEqual(expectedBytes, actualBytes);
+}
+
 /**
  * Node-side hello proof: possession of the credential secret over a fresh
  * per-connection nonce (design §14 mutual identity confirmation).
@@ -415,10 +429,7 @@ export class PairingAuthority {
     const secret = this.secrets.load(input.nodeId);
     if (secret === null) return { status: 'refused', reason: 'credential_unknown' };
     const expected = computeDelegationProof(secret, input.nonce);
-    if (
-      expected.length !== input.proof.length ||
-      !timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(input.proof, 'hex'))
-    )
+    if (!hexProofsEqual(expected, input.proof))
       return { status: 'refused', reason: 'credential_unknown' };
     return { status: 'verified', claims: record.claims };
   }
