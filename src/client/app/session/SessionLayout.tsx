@@ -200,9 +200,7 @@ function SessionLayoutHost({
   const mobile = useCompactViewport();
   // The unified desktop workspace keeps the history column on every surface;
   // compact viewports keep it to the surfaces historyAvailable describes.
-  const historyColumnAvailable = mobile
-    ? historyAvailable
-    : historyAvailable || historyPersistent;
+  const historyColumnAvailable = mobile ? historyAvailable : historyAvailable || historyPersistent;
   const { user, status } = useAuth();
   const desktopWindow = useDesktopWindow();
   const activeId = location.pathname.startsWith('/session/')
@@ -236,7 +234,10 @@ function SessionLayoutHost({
   );
   const [historyResizing, setHistoryResizing] = useState(false);
   const maxHistoryWidth = useCallback(() => {
-    const hostWidth = historyPanel.current?.parentElement?.getBoundingClientRect().width ?? 0;
+    // The row the bar shares with the main area, not the bar's own width —
+    // the unified left bar contains both the rail and this column.
+    const hostWidth =
+      historyPanel.current?.closest('.sess-root')?.getBoundingClientRect().width ?? 0;
     if (hostWidth < HISTORY_WIDTH_MIN + HISTORY_WIDTH_MAIN_RESERVE) return HISTORY_WIDTH_MAX;
     return Math.min(
       HISTORY_WIDTH_MAX,
@@ -822,7 +823,6 @@ function SessionLayoutHost({
               }
             }}
           >
-            {!mobile && navigation}
             {mobile ? (
               <aside
                 ref={sidebarRef}
@@ -842,82 +842,87 @@ function SessionLayoutHost({
                 )}
               </aside>
             ) : (
-              <SidebarNavigation
-                ref={historyPanel}
-                compact={Boolean(navigation)}
-                id={historyPanelId}
-                className="sess-history sess-history-column"
-                aria-label={interfaceCopy('会话历史')}
-                aria-hidden={!historyVisible}
-                inert={!historyVisible}
-                hidden={!historyColumnAvailable}
-                data-resizing={historyResizing || undefined}
-                style={{
-                  width: historyWidth,
-                  flexBasis: historyWidth,
-                  marginInlineEnd: historyVisible ? 0 : -historyWidth
-                }}
-              >
-                {historyVisible ? (
-                  <SplitHandle
-                    edge="right"
-                    active={historyResizing}
-                    aria-label={interfaceCopy('调整会话列表宽度')}
-                    aria-valuemin={HISTORY_WIDTH_FLOOR}
-                    aria-valuemax={HISTORY_WIDTH_MAX}
-                    aria-valuenow={historyWidth}
-                    title={interfaceCopy('拖动调整宽度；双击恢复默认比例')}
-                    onDoubleClick={resetHistoryWidth}
-                    onKeyDown={(event) => {
-                      const step = event.shiftKey ? 80 : 24;
-                      const next =
-                        event.key === 'ArrowRight'
-                          ? historyWidth + step
-                          : event.key === 'ArrowLeft'
-                            ? historyWidth - step
-                            : event.key === 'Home'
-                              ? HISTORY_WIDTH_FLOOR
-                              : event.key === 'End'
-                                ? maxHistoryWidth()
-                                : undefined;
-                      if (next === undefined) return;
-                      event.preventDefault();
-                      applyHistoryWidth(next);
-                    }}
-                    onPointerDown={(event) => {
-                      if (event.button !== 0) return;
-                      event.preventDefault();
-                      historyDrag.current = {
-                        x: event.clientX,
-                        width: historyPanel.current?.getBoundingClientRect().width || historyWidth
-                      };
-                      setHistoryResizing(true);
-                      event.currentTarget.setPointerCapture(event.pointerId);
-                    }}
-                    onPointerMove={(event) => {
-                      if (!historyDrag.current) return;
-                      applyHistoryWidth(
-                        historyDrag.current.width + event.clientX - historyDrag.current.x
-                      );
-                    }}
-                    onPointerUp={(event) => {
-                      historyDrag.current = null;
-                      setHistoryResizing(false);
-                      if (event.currentTarget.hasPointerCapture(event.pointerId))
-                        event.currentTarget.releasePointerCapture(event.pointerId);
-                    }}
-                    onPointerCancel={() => {
-                      historyDrag.current = null;
-                      setHistoryResizing(false);
-                    }}
-                    onLostPointerCapture={() => {
-                      historyDrag.current = null;
-                      setHistoryResizing(false);
-                    }}
-                  />
-                ) : null}
-                {historyContent()}
-              </SidebarNavigation>
+              /* One unified left bar: the icon rail and the session history
+                 column share a single container, background and edge. */
+              <div className="workspace-leftbar">
+                {navigation}
+                <SidebarNavigation
+                  ref={historyPanel}
+                  compact={Boolean(navigation)}
+                  id={historyPanelId}
+                  className="sess-history sess-history-column"
+                  aria-label={interfaceCopy('会话历史')}
+                  aria-hidden={!historyVisible}
+                  inert={!historyVisible}
+                  hidden={!historyColumnAvailable}
+                  data-resizing={historyResizing || undefined}
+                  style={{
+                    width: historyWidth,
+                    flexBasis: historyWidth,
+                    marginInlineEnd: historyVisible ? 0 : -historyWidth
+                  }}
+                >
+                  {historyVisible ? (
+                    <SplitHandle
+                      edge="right"
+                      active={historyResizing}
+                      aria-label={interfaceCopy('调整会话列表宽度')}
+                      aria-valuemin={HISTORY_WIDTH_FLOOR}
+                      aria-valuemax={HISTORY_WIDTH_MAX}
+                      aria-valuenow={historyWidth}
+                      title={interfaceCopy('拖动调整宽度；双击恢复默认比例')}
+                      onDoubleClick={resetHistoryWidth}
+                      onKeyDown={(event) => {
+                        const step = event.shiftKey ? 80 : 24;
+                        const next =
+                          event.key === 'ArrowRight'
+                            ? historyWidth + step
+                            : event.key === 'ArrowLeft'
+                              ? historyWidth - step
+                              : event.key === 'Home'
+                                ? HISTORY_WIDTH_FLOOR
+                                : event.key === 'End'
+                                  ? maxHistoryWidth()
+                                  : undefined;
+                        if (next === undefined) return;
+                        event.preventDefault();
+                        applyHistoryWidth(next);
+                      }}
+                      onPointerDown={(event) => {
+                        if (event.button !== 0) return;
+                        event.preventDefault();
+                        historyDrag.current = {
+                          x: event.clientX,
+                          width: historyPanel.current?.getBoundingClientRect().width || historyWidth
+                        };
+                        setHistoryResizing(true);
+                        event.currentTarget.setPointerCapture(event.pointerId);
+                      }}
+                      onPointerMove={(event) => {
+                        if (!historyDrag.current) return;
+                        applyHistoryWidth(
+                          historyDrag.current.width + event.clientX - historyDrag.current.x
+                        );
+                      }}
+                      onPointerUp={(event) => {
+                        historyDrag.current = null;
+                        setHistoryResizing(false);
+                        if (event.currentTarget.hasPointerCapture(event.pointerId))
+                          event.currentTarget.releasePointerCapture(event.pointerId);
+                      }}
+                      onPointerCancel={() => {
+                        historyDrag.current = null;
+                        setHistoryResizing(false);
+                      }}
+                      onLostPointerCapture={() => {
+                        historyDrag.current = null;
+                        setHistoryResizing(false);
+                      }}
+                    />
+                  ) : null}
+                  {historyContent()}
+                </SidebarNavigation>
+              </div>
             )}
             <main
               key={identity}

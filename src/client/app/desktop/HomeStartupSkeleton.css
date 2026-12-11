@@ -19,7 +19,14 @@
   border-inline-end: 1px solid var(--keeco-color-split);
 }
 .home-startup-rail {
+  /* The bar is one surface: the rail strip is its transparent leading edge. */
   inline-size: calc(var(--keeco-space-12) + var(--keeco-space-2));
+  background: transparent;
+  border-inline-end: 0;
+}
+.home-startup-history {
+  /* Match the unified left bar's single tinted surface. */
+  background: color-mix(in srgb, var(--keeco-color-primary) 4%, var(--keeco-color-bg-container));
 }
 .home-startup-history {
   padding: var(--keeco-space-4) var(--keeco-space-3);

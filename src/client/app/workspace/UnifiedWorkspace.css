@@ -93,7 +93,34 @@
   padding-top: 14px;
   border-top: 1px solid var(--sess-border);
 }
-.unified-workspace > .sess-history {
+.unified-workspace > .sess-main {
+  overflow: hidden;
+}
+/*
+ * One unified left bar: the icon rail and the session history column share
+ * a single container with one background and one edge. The session column
+ * folds behind the rail inside the same bar; without the rail (web session
+ * routes) the wrapper is a passive pass-through.
+ */
+.workspace-leftbar {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  min-width: 0;
+}
+.workspace-leftbar:has(.workspace-rail) {
+  position: relative;
+  z-index: 3;
+  background: color-mix(in srgb, var(--sess-accent) 4%, var(--sess-surface));
+  border-right: 1px solid var(--sess-border);
+}
+.workspace-leftbar:has(.workspace-rail) .workspace-rail {
+  background: transparent;
+  border-right: 0;
+}
+.workspace-leftbar:has(.workspace-rail) > .sess-history {
+  background: transparent;
+  border-right: 0;
   /* Same proportion as preferredHistoryWidth, with the unified floor of 260px. */
   --sess-history-width: clamp(260px, 22vw, 440px);
   flex-basis: var(--sess-history-width);
@@ -108,9 +135,6 @@
 .unified-workspace .sess-history-tools .sess-new-session {
   min-height: 40px;
   margin: 0;
-}
-.unified-workspace > .sess-main {
-  overflow: hidden;
 }
 .unified-surface {
   display: flex;
@@ -418,40 +442,37 @@
 }
 
 @media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
-  .unified-workspace > .sess-history {
-    background: color-mix(in srgb, var(--sess-accent) 3%, var(--sess-surface));
-  }
-  .unified-workspace > .sess-history .sess-history-scroll {
+  .workspace-leftbar:has(.workspace-rail) > .sess-history .sess-history-scroll {
     padding-top: 0;
   }
-  .unified-workspace > .sess-history .sess-project-nav {
+  .workspace-leftbar:has(.workspace-rail) > .sess-history .sess-project-nav {
     padding: var(--keeco-space-1) 0 var(--keeco-space-2);
   }
-  .unified-workspace > .sess-history .sess-project-heading {
+  .workspace-leftbar:has(.workspace-rail) > .sess-history .sess-project-heading {
     padding-inline: var(--keeco-space-2);
   }
-  .unified-workspace > .sess-history .sess-project-heading h2 {
+  .workspace-leftbar:has(.workspace-rail) > .sess-history .sess-project-heading h2 {
     margin: 0;
   }
-  .unified-workspace > .sess-history .sess-project-tree-item {
+  .workspace-leftbar:has(.workspace-rail) > .sess-history .sess-project-tree-item {
     margin-block-end: var(--keeco-space-2);
   }
-  .unified-workspace > .sess-history .sess-project-tree-row {
+  .workspace-leftbar:has(.workspace-rail) > .sess-history .sess-project-tree-row {
     min-height: var(--keeco-space-8);
     gap: 0;
     padding: 0;
   }
-  .unified-workspace > .sess-history .sess-project-tree-mark {
+  .workspace-leftbar:has(.workspace-rail) > .sess-history .sess-project-tree-mark {
     inline-size: var(--keeco-space-4);
   }
-  .unified-workspace > .sess-history .sess-project-tree-row .sess-project-hover-actions {
+  .workspace-leftbar:has(.workspace-rail) > .sess-history .sess-project-tree-row .sess-project-hover-actions {
     inset-inline-end: 0;
   }
-  .unified-workspace > .sess-history .sess-project-children {
+  .workspace-leftbar:has(.workspace-rail) > .sess-history .sess-project-children {
     padding-inline: 0;
     margin-block: 0;
   }
-  .unified-workspace > .sess-history .sess-project-nav .sess-history-pagination {
+  .workspace-leftbar:has(.workspace-rail) > .sess-history .sess-project-nav .sess-history-pagination {
     margin-inline-start: calc(var(--keeco-sidebar-entry-indent) - var(--keeco-space-2));
   }
 }

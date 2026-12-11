@@ -890,7 +890,7 @@ it('resizes the history column in both directions and restores the default width
     expect(history.style.width).toBe('300px');
     const separator = screen.getByRole('separator', { name: '调整会话列表宽度' });
     vi.spyOn(history, 'getBoundingClientRect').mockReturnValue({ width: 300 } as DOMRect);
-    vi.spyOn(history.parentElement!, 'getBoundingClientRect').mockReturnValue({
+    vi.spyOn(document.querySelector('.sess-root')!, 'getBoundingClientRect').mockReturnValue({
       width: 1200
     } as DOMRect);
     fireEvent.keyDown(separator, { key: 'ArrowRight' });
