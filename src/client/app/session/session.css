@@ -153,7 +153,7 @@
   height: 30px;
   margin: 0;
   padding: 0 8px;
-  border-radius: 7px;
+  border-radius: var(--keeco-radius-sm);
   color: var(--sess-muted);
   background: color-mix(in srgb, var(--sess-surface) 70%, transparent);
 }
@@ -2196,7 +2196,7 @@
   height: 30px;
   flex-shrink: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--keeco-radius-sm);
   background: transparent;
   color: #737981;
   cursor: pointer;
