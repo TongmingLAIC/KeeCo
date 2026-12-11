@@ -69,6 +69,7 @@ import {
   applySetTableStyle,
   applySetTableCellAnchor,
   applySetElementHyperlink,
+  applySetPictureCrop,
   applySetTransform,
   tableCell,
   nativeText,
@@ -152,6 +153,8 @@ export interface InspectView {
       parentId?: string | undefined;
       /** External hyperlink target, resolved from a:hlinkClick, when set. */
       hyperlink?: string | undefined;
+      /** Picture crop as percent insets (a:srcRect), when the image is cropped. */
+      crop?: { left: number; top: number; right: number; bottom: number } | undefined;
       transformEditable: boolean;
       rotationDeg?: number | undefined;
       flipH?: boolean | undefined;
@@ -320,6 +323,25 @@ function hyperlinkOf(parts: Map<string, Uint8Array>, element: ElementModel): str
   if (!rid) return undefined;
   const rels = parts.get(relsPath(element.partName));
   return rels ? readRelationships(rels).find((rel) => rel.id === rid)?.target : undefined;
+}
+
+/** A picture's a:srcRect crop as percent insets, when it has a non-zero crop. */
+function pictureCropOf(
+  parts: Map<string, Uint8Array>,
+  element: ElementModel
+): { left: number; top: number; right: number; bottom: number } | undefined {
+  if (element.kind !== 'picture') return undefined;
+  const blipFill = elementsByNs(nativeElement(parts, element), NS.presentation, 'blipFill')[0];
+  const src = blipFill && directChildren(blipFill, NS.drawing, 'srcRect')[0];
+  if (!src) return undefined;
+  const units = (name: string) => Math.round(Number(attr(src, name) ?? 0) / 1000);
+  const crop = {
+    left: units('l'),
+    top: units('t'),
+    right: units('r'),
+    bottom: units('b')
+  };
+  return crop.left || crop.top || crop.right || crop.bottom ? crop : undefined;
 }
 
 function loadParts(opened: { zip: ParsedZip; host: KernelHost }): Map<string, Uint8Array> {
@@ -542,11 +564,13 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           ? textOccupancy(element, occupancyParagraphs)
           : undefined;
         const hyperlink = hyperlinkOf(opened.parts, element);
+        const crop = pictureCropOf(opened.parts, element);
         return {
           elementId: element.elementId,
           kind: chart ? ('chart' as const) : cells ? ('table' as const) : element.kind,
           name: element.name,
           ...(hyperlink ? { hyperlink } : {}),
+          ...(crop ? { crop } : {}),
           capability: chart ? ('editableVerified' as const) : element.capability,
           xEmu: element.xEmu,
           yEmu: element.yEmu,
@@ -1569,6 +1593,8 @@ export function applyCommands(
       applySetElementStyle(parts, model, command);
     } else if (command.type === 'setElementHyperlink') {
       applySetElementHyperlink(parts, model, command);
+    } else if (command.type === 'setPictureCrop') {
+      applySetPictureCrop(parts, model, command);
     } else if (command.type === 'setTextRangeStyle') {
       commandInverses = applySetTextRangeStyle(parts, model, command);
     } else if (command.type === 'setParagraphProps') {

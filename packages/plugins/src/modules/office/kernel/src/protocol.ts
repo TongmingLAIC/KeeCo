@@ -392,6 +392,17 @@ export interface SetElementHyperlinkCommand {
   url: string;
 }
 
+/** Crop a picture to a sub-rectangle of its source, expressed as edge insets in
+ *  percent (a:srcRect). The visible frame keeps the shape's geometry; the image
+ *  inside is scaled so the remaining rectangle fills it. */
+export interface SetPictureCropCommand {
+  type: 'setPictureCrop';
+  elementId: string;
+  /** Percent of the source image trimmed from each edge, 0..99. The four insets
+   *  together must leave at least one percent of the source visible. */
+  crop: { left: number; top: number; right: number; bottom: number };
+}
+
 /** Set the OOXML baseline shift on an exact Unicode-scalar range of shape text. */
 export interface SetTextRangeStyleCommand {
   type: 'setTextRangeStyle';
@@ -638,6 +649,7 @@ export type DocumentCommand =
   | SetTableStyleCommand
   | SetElementStyleCommand
   | SetElementHyperlinkCommand
+  | SetPictureCropCommand
   | SetTextRangeStyleCommand
   | SetParagraphPropsCommand
   | InsertTableCommand
@@ -782,6 +794,11 @@ export const COMMAND_REGISTRY: Record<
     edit: true,
     description:
       'Attach or clear an external hyperlink on one slide element. Fields: elementId, url (http(s):// or mailto:; an empty string removes the link). The link is written to the element a:cNvPr as a:hlinkClick plus an External relationship on the slide part.'
+  },
+  setPictureCrop: {
+    edit: true,
+    description:
+      'Crop a picture to a sub-rectangle of its source. Fields: elementId, crop {left,top,right,bottom} as percent insets (0..99 each; the four must leave at least 1 percent visible). The visible frame keeps the picture geometry; the source is trimmed with a:srcRect. All-zero insets remove the crop.'
   },
   setTextRangeStyle: {
     edit: true,
