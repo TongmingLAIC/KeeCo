@@ -7,6 +7,23 @@ import { CreateProjectDialog, ProjectPicker } from './ProjectControls';
 const layout = vi.hoisted(() => ({ openProjectFiles: vi.fn() }));
 vi.mock('./SessionLayoutContext', () => ({ useSharedSessionLayout: () => layout }));
 
+/** The dialog's own focus-close contract, per Modal render, in render order. */
+const modalSpy = vi.hoisted(() => ({
+  captures: [] as { focusable?: unknown; hasAfterClose: boolean }[]
+}));
+vi.mock('@keeco/components/basic', async (importOriginal) => {
+  const actual = (await importOriginal()) as typeof import('@keeco/components/basic');
+  const ActualModal = actual.Modal;
+  const ModalSpy = (props: import('react').ComponentProps<typeof ActualModal>) => {
+    modalSpy.captures.push({
+      focusable: props.focusable,
+      hasAfterClose: typeof props.afterClose === 'function'
+    });
+    return <ActualModal {...props} />;
+  };
+  return { ...actual, Modal: Object.assign(ModalSpy, ActualModal) };
+});
+
 const api = vi.hoisted(() => ({
   list: vi.fn(),
   choose: vi.fn(),
@@ -415,6 +432,7 @@ it('submits with Enter, ignores IME confirmation and does not reset a draft when
   const { rerender } = render(
     <CreateProjectDialog open initialName="原始搜索" onClose={vi.fn()} onCreated={onCreated} />
   );
+
   fireEvent.change(screen.getByLabelText('项目名称'), { target: { value: '我的项目' } });
   rerender(
     <CreateProjectDialog open initialName="刷新搜索" onClose={vi.fn()} onCreated={onCreated} />
@@ -428,6 +446,34 @@ it('submits with Enter, ignores IME confirmation and does not reset a draft when
   expect(api.create).not.toHaveBeenCalled();
   fireEvent.keyDown(screen.getByLabelText('项目名称'), { key: 'Enter', keyCode: 13 });
   await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ id: 'server', name: '我的项目' }));
+  expect(api.create).toHaveBeenCalledWith(expect.objectContaining({ name: '我的项目' }));
+});
+
+it('suppresses the dialog focus restore only for a created close, keeping it for cancel', async () => {
+  const lastCapture = () => modalSpy.captures.at(-1);
+  modalSpy.captures.length = 0;
+  api.create.mockResolvedValue({ project: { id: 'plain-project', name: '项目' } });
+  const onCreated = vi.fn();
+  const props = { onClose: vi.fn(), onCreated, onAfterClose: vi.fn() };
+  const { rerender } = render(<CreateProjectDialog open {...props} />);
+  await screen.findByLabelText('项目名称');
+  expect(lastCapture()?.focusable).toMatchObject({ focusTriggerAfterClose: true });
+  expect(lastCapture()?.hasAfterClose).toBe(true);
+  fireEvent.change(screen.getByLabelText('项目名称'), { target: { value: '项目' } });
+  fireEvent.click(screen.getByRole('button', { name: '创建项目' }));
+  await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ id: 'plain-project', name: '项目' }));
+  // The parent closes in the created batch; that close must not refocus a trigger.
+  rerender(<CreateProjectDialog open={false} {...props} />);
+  expect(lastCapture()?.focusable).toMatchObject({ focusTriggerAfterClose: false });
+  expect(lastCapture()?.hasAfterClose).toBe(false);
+  // A cancel close keeps the default focus restore.
+  rerender(<CreateProjectDialog open {...props} />);
+  await screen.findByLabelText('项目名称');
+  fireEvent.click(screen.getByRole('button', { name: '取消' }));
+  expect(props.onClose).toHaveBeenCalled();
+  rerender(<CreateProjectDialog open={false} {...props} />);
+  expect(lastCapture()?.focusable).toMatchObject({ focusTriggerAfterClose: true });
+  expect(lastCapture()?.hasAfterClose).toBe(true);
 });
 
 it('ignores a late folder result from a closed dialog after reopening', async () => {

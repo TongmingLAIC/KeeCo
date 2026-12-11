@@ -171,6 +171,7 @@ export function CreateProjectDialog({
     setAuxiliaryFolders([]);
     setOperation(null);
     working.current = false;
+    setSuppressFocusRestore(false);
     autoName.current = '';
     commandKey.current = createClientIdempotencyKey('create-project');
     return () => {
@@ -263,6 +264,7 @@ export function CreateProjectDialog({
             })
           })
         : await createProject(body);
+      setSuppressFocusRestore(true);
       announceProjectsChanged();
       if (requestGeneration === generation.current) onCreated(project);
     } catch (cause) {
@@ -290,13 +292,14 @@ export function CreateProjectDialog({
       title={interfaceCopy('创建项目')}
       overlaySize="compact"
       open={open}
-      afterClose={onAfterClose}
+      afterClose={suppressFocusRestore ? undefined : onAfterClose}
       onCancel={() => {
         if (!working.current) onClose();
       }}
       afterOpenChange={(visible) => {
         if (visible) nameInput.current?.focus();
       }}
+      focusable={{ focusTriggerAfterClose: !suppressFocusRestore }}
       mask={{ closable: !busy && !name && !folder && defaultMark }}
       closable={!busy}
       keyboard={!busy}
