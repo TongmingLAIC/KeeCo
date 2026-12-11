@@ -1,0 +1,80 @@
+/* Right dock tool panel: rail, conversation and this panel share one flex row
+   inside .sess-root. Collapsed, only the reopen strip remains. */
+.workspace-tool-panel {
+  display: flex;
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--sess-border);
+  background: var(--sess-surface);
+}
+.workspace-tool-panel[data-open] {
+  min-width: 260px;
+}
+.workspace-tool-panel:not([data-open]) {
+  flex-basis: 28px;
+  width: 28px;
+}
+.workspace-tool-panel .workspace-tool-panel-reopen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--sess-muted);
+  cursor: pointer;
+}
+.workspace-tool-panel .workspace-tool-panel-reopen:hover {
+  background: var(--sess-subtle);
+  color: var(--sess-text);
+}
+.workspace-tool-panel-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.workspace-tool-panel-head {
+  display: flex;
+  align-items: center;
+  /* Same row baseline as the session collaboration tab header
+     (keeco-editor-tab-header: 46px row, 5px 8px padding). The unified
+     sidebar tools row runs 40px; that upstream 6px gap is recorded for the
+     PM, not re-tuned here. */
+  flex: 0 0 46px;
+  gap: var(--keeco-space-2, 8px);
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--sess-border);
+  background: var(--sess-subtle);
+}
+.workspace-tool-panel-head .tm-option-pills,
+.workspace-tool-panel-head .keeco-view-tabs {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+}
+.workspace-tool-panel-spacer {
+  flex: 1;
+}
+.workspace-tool-panel-content {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden auto;
+}
+.workspace-tool-panel-content > * {
+  min-height: 0;
+}
+/* The project details body keeps its page proportions inside the dock. */
+.workspace-tool-panel-content .sess-project-overview {
+  flex: 1;
+  min-height: 0;
+}
+.workspace-tool-panel-content .content-state--fill {
+  flex: 1;
+}

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { Button, ContentState } from '@keeco/components/basic';
 import { ContentLoadingIsolation } from '@keeco/components/basic/ContentLoadingBoundary';
@@ -15,12 +15,22 @@ import { projectHref } from '@keeco/plugins/projects/client/projectApi';
 import { CreateProjectDialog, useProjectsCatalog } from './ProjectControls';
 import { ProjectMark } from './ProjectAppearance';
 import { ProjectDetails } from './ProjectViews';
+import { useToolPanel } from '../workspace/ToolPanel';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import './ProjectsPage.css';
 
 export default function ProjectsPage() {
   useInterfaceLanguage();
+  const panel = useToolPanel();
+  const location = useLocation();
   const signedIn = useSignedIn();
+  // The unified workspace retired the standalone projects window: a legacy
+  // /projects deep link hands its search (project, tab, filters) to the
+  // session window, where the dock panel takes over.
+  if (panel)
+    return (
+      <Navigate to={'/session' + location.search + location.hash} replace state={location.state} />
+    );
   return signedIn ? (
     <ContentLoadingIsolation>
       <ProjectManagement />

@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import type { ProjectView } from '@keeco/contracts';
 import { ProjectMark } from './ProjectAppearance';
 import { getProject, projectManagementHref } from '@keeco/plugins/projects/client/projectApi';
+import { useToolPanel } from '../workspace/ToolPanel';
 
 export function SessionConversationTitle({
   projectId,
@@ -31,6 +32,7 @@ export function SessionConversationTitle({
 
 function SessionProjectTitle({ projectId }: { projectId: string }) {
   useInterfaceLanguage();
+  const panel = useToolPanel();
   const [project, setProject] = useState<ProjectView>();
   const [revision, setRevision] = useState(0);
   const name = project?.name ?? interfaceCopy('项目');
@@ -52,7 +54,18 @@ function SessionProjectTitle({ projectId }: { projectId: string }) {
     };
   }, [projectId, revision]);
   return (
-    <Link className="sess-project-title" to={projectManagementHref(projectId)} title={name}>
+    <Link
+      className="sess-project-title"
+      to={projectManagementHref(projectId)}
+      title={name}
+      onClick={(event) => {
+        // The unified workspace opens the dock panel in place; other hosts
+        // keep the projects window deep link in the href.
+        if (!panel) return;
+        event.preventDefault();
+        panel.openProjects(projectId);
+      }}
+    >
       <ProjectMark appearance={project?.appearance} size={16} />
       <span>{name}</span>
     </Link>

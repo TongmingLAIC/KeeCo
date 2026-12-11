@@ -143,6 +143,8 @@ interface SessionLayoutProps {
    * same protection beforeunload gives the page on the web.
    */
   routeBackRefusal?: () => boolean;
+  /** Right dock tool panel; only the unified workspace host mounts one. */
+  toolPanel?: ReactNode;
 }
 
 /** Nested session routes reuse the host's history rather than mount a second sidebar. */
@@ -171,7 +173,8 @@ function SessionLayoutHost({
   children,
   navigation,
   historyAvailable = true,
-  routeBackRefusal
+  routeBackRefusal,
+  toolPanel
 }: SessionLayoutProps) {
   const interfaceLanguage = useInterfaceLanguage();
   const projectFilesOpener = useRef<((id: string, name: string) => void) | undefined>(undefined);
@@ -951,6 +954,7 @@ function SessionLayoutHost({
               )}
               {children ?? <Outlet context={context} />}
             </main>
+            {toolPanel}
             {mobile && historyVisible && (
               <Button
                 className="mobile-navigation-dismiss"

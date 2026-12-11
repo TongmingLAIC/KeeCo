@@ -117,8 +117,9 @@ export function applicationForLocation(
     if (application) return application;
   }
   let id = 'session';
-  if (pathname === '/projects') id = 'projects';
-  else if (pathname === '/settings') id = 'settings';
+  // /projects retired into the session surface's dock panel; the route itself
+  // redirects, so no window identity remains for it.
+  if (pathname === '/settings') id = 'settings';
   else if (pathname === '/authorizations') id = 'settings';
   else if (pathname === '/whiteboards') id = 'whiteboard';
   else if (pathname === '/notifications') id = 'notifications';

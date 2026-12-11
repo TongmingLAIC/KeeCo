@@ -37,18 +37,8 @@ export const workspaceHomeEntry: WorkspaceNavEntry = {
 
 export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
   workspaceHomeEntry,
-  {
-    key: 'projects',
-    get label() {
-      return interfaceCopy('项目');
-    },
-    get title() {
-      return interfaceCopy('项目');
-    },
-    href: '/projects',
-    icon: 'projects',
-    matches: (path: string) => path === '/projects'
-  },
+  // 'projects' retired: projects enter through the session sidebar and the
+  // session surface's dock tool panel (2026-12 三栏布局二期).
   {
     key: 'resources',
     get label() {
