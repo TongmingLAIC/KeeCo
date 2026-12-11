@@ -8004,9 +8004,22 @@ function requestWorkbookRecalculation(source: Uint8Array): Uint8Array {
   const existing = settings[0];
   const values = { calcMode: 'auto', fullCalcOnLoad: '1', forceFullCalc: '1' };
   if (existing) {
-    if (existing.children.length > 0)
+    const unsupportedChild = existing.children.some((node) =>
+      node.kind === 'element'
+        ? node.ns !== SHEET || node.localName !== 'iterate'
+        : node.kind !== 'text' || node.text.trim() !== ''
+    );
+    if (unsupportedChild)
       throw new OfficeError('operationUnsupported', 'Workbook calculation settings are complex.');
     const markup = openMarkup(existing, values);
+    if (existing.children.some((node) => node.kind === 'element'))
+      return applyBytePatches(source, [
+        {
+          start: existing.start,
+          end: existing.openEnd,
+          bytes: new TextEncoder().encode(markup)
+        }
+      ]);
     return applyBytePatches(source, [
       {
         start: existing.start,
