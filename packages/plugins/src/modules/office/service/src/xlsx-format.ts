@@ -5913,7 +5913,9 @@ function relationshipOwnerPart(rels: string): string {
  * the cache definition behind it is shared across tabs and is recycled only
  * once nothing else uses it (#378). A query table also belongs to exactly one
  * worksheet; the workbook-level connection behind it is shared, and the delete
- * recycles it once no surviving query table uses it. */
+ * recycles it once no surviving query table uses it. A form control's property
+ * part (`ctrlProp`) belongs to exactly one worksheet as well: it carries no
+ * relationships of its own, so it leaves with the sheet (#378). */
 const SHEET_OWNED_TYPES = new Set([
   'drawing',
   'table',
@@ -5922,7 +5924,8 @@ const SHEET_OWNED_TYPES = new Set([
   'threadedComment',
   'printerSettings',
   'pivotTable',
-  'queryTable'
+  'queryTable',
+  'ctrlProp'
 ]);
 
 /** Relationship types a pivot table can reach below itself: the cache
