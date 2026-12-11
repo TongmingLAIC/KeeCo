@@ -29,6 +29,7 @@ import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 import { openConnectedCodingModel } from './connected-coding-model.js';
 import { sqliteEngine } from '@keeco/storage';
 import { localRunLedger } from '../../apps/api/src/local-run-ledger.js';
+import { permissionControl } from '@keeco/plugins/permission-control';
 
 const evidence = resolve(
   process.env.PERMISSION_REAL_EVIDENCE ?? '.local/permission-unification-real'
@@ -93,7 +94,7 @@ try {
     catalog.list
   );
   const base = createSessionApprovalPolicy({ createdInSession: async () => false });
-  const policy = createRunToolApprovalPolicy(store, base, permissions);
+  const policy = createRunToolApprovalPolicy(store, base, permissions, permissionControl);
   bootstrap = new HarnessBootstrap({
     role: 'api',
     ownerId: newEntityId(),

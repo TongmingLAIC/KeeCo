@@ -4,7 +4,7 @@ import {
   toolApprovalModes,
   toolPermissionRule,
   type ToolApprovalMode
-} from '../packages/plugins/src/modules/permission-control/policy/src/index.js';
+} from '../packages/contracts/src/permission-control-policy.js';
 import { permissionControl } from './helpers/permission-policy.js';
 
 type Effect = 'none' | 'idempotent' | 'external-unknown';

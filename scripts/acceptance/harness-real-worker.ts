@@ -21,6 +21,7 @@ import { OpenAIChatModelAdapter } from '@keeco/model-adapters';
 import { ModuleResolver } from '@keeco/harness';
 import { PgRunStore, type ModelClient } from '@keeco/agent-runtime';
 import type { ToolRuntime } from '@keeco/harness/runtime/tools';
+import { permissionControl } from '@keeco/plugins/permission-control';
 
 export interface RealScenario {
   schema: string;
@@ -94,7 +95,9 @@ const orchestrator = new AgentRunOrchestrator({
               officeUse: (invocation) => authorizeOfficeUse(pool, invocation),
               sessionOwnedTools: () => ['record_check'],
               permissions: new CapabilityPermissions(pool)
-            })
+            }),
+            undefined,
+            permissionControl
           )
         })
   }
