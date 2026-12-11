@@ -8,14 +8,17 @@ import {
   Input,
   Modal,
   Select,
+  StatusNotice,
   Typography
 } from '@keeco/components/basic';
 import { type ProColumns } from '@keeco/components/advanced/ProControls';
 import { Code2, GitBranch, Plus } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import type { Agent } from '@keeco/shared/api/types/agentLifecycle';
+import type { Agent, AgentDeletionCounts } from '@keeco/shared/api/types/agentLifecycle';
+import { agentLifecycleApi } from '@keeco/plugins/authoring/client/api/agentLifecycle';
 import { useAgents } from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
+import { useResolvedAvatarUrl } from '@keeco/plugins/authoring/client/agentWorkflow/useResolvedAvatarUrl';
 import { useTenantAgentGrants } from '@keeco/plugins/agents/client/hooks/catalog';
 import { DataProTable, ListToolbar, ProPageContainer } from '@keeco/components/advanced';
 import { TableActionGroup, type TableActionItem } from '@keeco/components';
@@ -88,18 +91,140 @@ export function agentEditPath(tenantId: string, agentId: string, sourceKind: Age
 
 export function AgentIdentityCell({ agent, href }: { agent: Agent; href?: string }) {
   const name = assetDisplayView(agent).name.trim() || agent.id;
+  const avatarUrl = useResolvedAvatarUrl(agent.avatarRef ?? null);
 
   return (
     <div className="agent-catalog-identity">
-      {href ? (
-        <Link to={href} className="agent-catalog-name">
-          {name}
-        </Link>
-      ) : (
-        <span className="agent-catalog-name">{name}</span>
-      )}
-      <span className="agent-catalog-meta">{presentCatalogSourceLine(agent)}</span>
+      <span className="agent-catalog-avatar" data-avatar-state={avatarUrl ? 'image' : 'initial'}>
+        {avatarUrl ? (
+          <img src={avatarUrl} alt="" loading="lazy" />
+        ) : (
+          <span aria-hidden>{name.charAt(0).toUpperCase()}</span>
+        )}
+      </span>
+      <span className="agent-catalog-identity-text">
+        {href ? (
+          <Link to={href} className="agent-catalog-name">
+            {name}
+          </Link>
+        ) : (
+          <span className="agent-catalog-name">{name}</span>
+        )}
+        <span className="agent-catalog-meta">{presentCatalogSourceLine(agent)}</span>
+      </span>
     </div>
+  );
+}
+
+/** Hard delete: preview lists exactly what the server will remove, typed-name confirmation. */
+export function AgentDeleteDialog({
+  agent,
+  onClose,
+  onDeleted
+}: {
+  agent: Agent;
+  onClose: () => void;
+  onDeleted: () => void;
+}) {
+  const agentName = assetDisplayView(agent).name.trim() || agent.id;
+  const [preview, setPreview] = useState<AgentDeletionCounts>();
+  const [previewError, setPreviewError] = useState('');
+  const [confirmText, setConfirmText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const working = useRef(false);
+  useEffect(() => {
+    let active = true;
+    setPreviewError('');
+    void agentLifecycleApi
+      .getDeletionPreview(agent.id)
+      .then((result) => {
+        if (active) setPreview(result);
+      })
+      .catch((cause) => {
+        if (active) setPreviewError(cause instanceof Error ? cause.message : '读取删除预览失败');
+      });
+    return () => {
+      active = false;
+    };
+  }, [agent.id]);
+  async function confirm() {
+    if (working.current || confirmText.trim() !== agentName) return;
+    working.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      await agentLifecycleApi.deleteAgent(agent.id);
+      onDeleted();
+      onClose();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '删除失败，请重试。');
+    } finally {
+      working.current = false;
+      setBusy(false);
+    }
+  }
+  const matched = confirmText.trim() === agentName && agentName.length > 0;
+  return (
+    <Modal
+      open
+      title="删除智能体"
+      onCancel={() => {
+        if (!busy) onClose();
+      }}
+      onOk={() => void confirm()}
+      okText="删除"
+      cancelText="取消"
+      confirmLoading={busy}
+      okButtonProps={{ danger: true, disabled: !matched }}
+      mask={{ closable: false }}
+      keyboard={!busy}
+      closable={!busy}
+    >
+      <p className="agent-catalog-meta">{agentName}</p>
+      <StatusNotice as="p" tone="error" role="alert">
+        删除将永久移除智能体及其发布、安装与准入历史记录，无法恢复。此操作不可撤销。
+      </StatusNotice>
+      <ul className="agent-delete-preview-list">
+        <li>{preview ? `将删除 ${preview.releases} 个发布版本` : '发布版本读取中…'}</li>
+        {preview && preview.installations > 0 ? (
+          <li>将卸载 {preview.installations} 个安装</li>
+        ) : null}
+        {preview && preview.candidates > 0 ? <li>将删除 {preview.candidates} 个候选</li> : null}
+        {preview && preview.constructionRuns > 0 ? (
+          <li>将删除 {preview.constructionRuns} 条构建记录</li>
+        ) : null}
+        {preview && preview.revisions > 0 ? <li>将删除 {preview.revisions} 个修订</li> : null}
+      </ul>
+      <label className="agent-delete-confirm-input">
+        输入智能体名称确认删除
+        <Input
+          autoFocus
+          aria-label="输入智能体名称确认删除"
+          placeholder={agentName}
+          maxLength={120}
+          value={confirmText}
+          disabled={busy}
+          onChange={(event) => setConfirmText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              void confirm();
+            }
+          }}
+        />
+      </label>
+      {previewError ? (
+        <StatusNotice as="p" tone="warning" role="status">
+          {previewError}
+        </StatusNotice>
+      ) : null}
+      {error ? (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      ) : null}
+    </Modal>
   );
 }
 
@@ -113,6 +238,7 @@ export default function AgentCenterPage() {
   const grantsQuery = useTenantAgentGrants();
   const [createOpen, setCreateOpen] = useState(false);
   const [grantAgentId, setGrantAgentId] = useState<string>();
+  const [deleteAgent, setDeleteAgent] = useState<Agent>();
   const [keyword, setKeyword] = useState('');
   const [source, setSource] = useState('all');
   const [release, setRelease] = useState('all');
@@ -241,6 +367,13 @@ export default function AgentCenterPage() {
                 navigate(
                   rebaseAdminHref(tenantRoute(tenantId, 'traces', { agentId: agent.id }), pathname)
                 )
+            },
+            {
+              key: 'delete',
+              label: '删除',
+              ariaLabel: `删除 · ${name}`,
+              danger: true,
+              onClick: () => setDeleteAgent(agent)
             }
           ];
           return (
@@ -424,6 +557,14 @@ export default function AgentCenterPage() {
           ))}
         </div>
       </Modal>
+
+      {deleteAgent && (
+        <AgentDeleteDialog
+          agent={deleteAgent}
+          onClose={() => setDeleteAgent(undefined)}
+          onDeleted={() => void Promise.all([agentsQuery.refetch(), grantsQuery.refetch()])}
+        />
+      )}
     </ProPageContainer>
   );
 }

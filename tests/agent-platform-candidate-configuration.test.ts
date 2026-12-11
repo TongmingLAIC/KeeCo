@@ -177,12 +177,24 @@ interface Harness {
   ) => CandidateConfigurationService;
 }
 
+// Tenant-wide display-name uniqueness: repeated seeds in one harness need
+// distinct names; the first seed keeps the historical name.
+const seedNames = new WeakMap<Harness, number>();
+function nextSeedName(h: Harness): string {
+  const n = (seedNames.get(h) ?? 0) + 1;
+  seedNames.set(h, n);
+  return n === 1 ? 'Support Bot' : `Support Bot ${n}`;
+}
+
 async function seeded(h: Harness, spec: unknown) {
+  const name = nextSeedName(h);
+  const base = (spec ?? {}) as { metadata?: Record<string, unknown> };
   const { agent } = await h.authoring.createAgent({
     tenantId: 't1',
-    name: 'Support Bot',
+    name,
     actor: 'author-1',
-    spec
+    // The draft metadata name is the view name — it must match the row name.
+    spec: { ...base, metadata: { ...(base.metadata ?? {}), name } }
   });
   const { candidate } = await h.lifecycle.createCandidate({
     tenantId: 't1',

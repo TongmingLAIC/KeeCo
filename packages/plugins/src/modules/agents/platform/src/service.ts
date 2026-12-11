@@ -313,6 +313,14 @@ export class AgentAuthoringService {
       const workflow = await this.store.getWorkflow(input.tenantId, boundWorkflowId);
       if (!workflow) throw new AgentPlatformError('workflow_not_found', 'workflow not found');
     }
+    // Idempotent replay returned above, so the creation name itself never
+    // collides with its own replayed row. The draft metadata name is the
+    // view name — views project it over the row — so both spellings of the
+    // identity must be free, never just the row snapshot.
+    await this.assertDisplayNameAvailable(input.tenantId, displayName);
+    const specDisplayName = localizedText(assetLocalization(spec.metadata).name).trim();
+    if (specDisplayName && specDisplayName.toLowerCase() !== displayName.trim().toLowerCase())
+      await this.assertDisplayNameAvailable(input.tenantId, specDisplayName);
     const avatarRef = normalizeAvatarRef(input.avatarRef);
     const now = this.now();
     const agent: AgentRecord = {
@@ -384,6 +392,52 @@ export class AgentAuthoringService {
       throw error;
     }
     return { agent, replayed: false };
+  }
+
+  /**
+   * Tenant-local display-name uniqueness. The comparison is trim +
+   * case-insensitive; the agent itself is excluded for renames. Names come
+   * from the live draft metadata (which the list view projects) with the
+   * creation row as fallback — one name space, never a second one.
+   */
+  private async assertDisplayNameAvailable(
+    tenantId: string,
+    displayName: string,
+    excludeAgentId?: string
+  ): Promise<void> {
+    const normalized = displayName.trim().toLowerCase();
+    if (!normalized) return;
+    let beforeId: string | undefined;
+    for (;;) {
+      const page = await this.store.listAgents(tenantId, {
+        order: 'id',
+        limit: 200,
+        ...(beforeId ? { beforeId } : {})
+      });
+      if (!page.length) break;
+      for (const agent of page) {
+        if (agent.id === excludeAgentId) continue;
+        const existing = await this.displayNameOf(tenantId, agent);
+        if (existing.trim().toLowerCase() === normalized)
+          throw new AgentPlatformError(
+            'agent_name_conflict',
+            `Agent name "${displayName.trim()}" is already used by another agent in this tenant`
+          );
+      }
+      if (page.length < 200) break;
+      beforeId = page[page.length - 1]!.id;
+    }
+  }
+
+  /** Draft metadata wins over the creation row: renames live in the draft only. */
+  private async displayNameOf(tenantId: string, agent: AgentRecord): Promise<string> {
+    try {
+      const draft = await this.store.getDraft(tenantId, agent.id);
+      if (draft) return localizedText(assetLocalization(draft.spec.metadata).name).trim();
+    } catch {
+      // A draft that fails to localize still has the creation row name to compare.
+    }
+    return localizedText(agent.name).trim();
   }
 
   async getAgent(tenantId: string, id: string): Promise<AgentRecord> {
@@ -466,6 +520,15 @@ export class AgentAuthoringService {
         'agent_invalid',
         `spec identity must be agent.tlaic.io/v1alpha1 / Agent`
       );
+    let nextDisplayName: string;
+    try {
+      nextDisplayName = localizedText(assetLocalization(spec.metadata).name).trim();
+    } catch {
+      throw new AgentPlatformError('agent_invalid', 'name or i18n is invalid');
+    }
+    // Rename uniqueness: the saved agent keeps its creation name; the list
+    // view projects this draft metadata, so that is the name space to check.
+    await this.assertDisplayNameAvailable(input.tenantId, nextDisplayName, input.agentId);
     const wantsAgentUpdate = input.boundWorkflowId !== undefined || input.avatarRef !== undefined;
     const savedAgent = await this.getAgent(input.tenantId, input.agentId);
     if (isGraphAgentSpec(spec)) {

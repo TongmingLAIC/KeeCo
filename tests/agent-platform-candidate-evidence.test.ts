@@ -58,15 +58,25 @@ interface Harness {
   service: CandidateEvidenceService;
 }
 
+// Tenant-wide display-name uniqueness: repeated seeds in one harness need
+// distinct names; the first seed keeps the historical name.
+const seedNames = new WeakMap<Harness, number>();
+function nextSeedName(h: Harness): string {
+  const n = (seedNames.get(h) ?? 0) + 1;
+  seedNames.set(h, n);
+  return n === 1 ? 'Support Bot' : `Support Bot ${n}`;
+}
+
 async function seeded(h: Harness, requiredSuites: string[] = ['suite-smoke']) {
+  const name = nextSeedName(h);
   const { agent } = await h.authoring.createAgent({
     tenantId: 't1',
-    name: 'Support Bot',
+    name,
     actor: 'author-1',
     spec: {
       apiVersion: 'agent.tlaic.io/v1alpha1',
       kind: 'Agent',
-      metadata: { key: 'support-bot', name: 'Support Bot' },
+      metadata: { key: 'support-bot', name },
       instructions: { system: 'You help users.' }
     }
   });

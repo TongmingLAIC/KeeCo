@@ -46,6 +46,22 @@ export interface Agent extends Omit<AssetDisplayMetadata, 'name' | 'description'
   updatedBy?: string;
 }
 
+/** Preflight counts for a destructive agent delete, reported by the server preview. */
+export interface AgentDeletionCounts {
+  releases: number;
+  installations: number;
+  candidates: number;
+  constructionRuns: number;
+  revisions: number;
+}
+
+export interface AgentDeletionSummary extends AgentDeletionCounts {
+  deleted: true;
+  agentId: string;
+  revokedReleases: number;
+  uninstalledInstallations: number;
+}
+
 export interface AgentDraft {
   modelCatalogIdsByRevision?: Record<string, string>;
   id: string;

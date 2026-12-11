@@ -44,8 +44,8 @@ import {
 import { agentLifecycleApi } from '@keeco/plugins/authoring/client/api/agentLifecycle';
 import {
   ApiError,
+  apiProblemCode,
   maasGatewayApi,
-  readAgentAttachmentBlob,
   uploadAgentAttachment,
   type GatewayModelView
 } from '@keeco/shared/api';
@@ -54,6 +54,7 @@ import {
   captureUsableModelRevision,
   resolveConversationalModelPin
 } from './model/agentStudioModelPin';
+import { useResolvedAvatarUrl } from './useResolvedAvatarUrl';
 import {
   type Agent,
   type EditorDocument,
@@ -243,7 +244,6 @@ const { Text, Paragraph } = Typography;
 const { TextArea } = Input;
 
 const AVATAR_STORAGE_PREFIX = 'tlaic.agent-studio.avatar:';
-const AVATAR_PREVIEW_MAX_BYTES = 2 * 1024 * 1024;
 
 function useActivatedSurface(open: boolean) {
   const interfaceLanguage = useInterfaceLanguage();
@@ -333,53 +333,6 @@ function readStoredAvatar(agentId?: string) {
   } catch {
     return DEFAULT_AGENT_AVATARS[0].src;
   }
-}
-
-/**
- * Resolves a server-side avatar reference to a display URL. Static
- * library paths render directly; `attachment:<id>` refs must go through the
- * authenticated blob transport — pointing <img src> at the download URL
- * drops the auth headers, so it never loads.
- */
-function useResolvedAvatarUrl(avatarRef: string | null | undefined) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  const [url, setUrl] = useState<string | undefined>(undefined);
-  useEffect(() => {
-    if (!avatarRef) {
-      setUrl(undefined);
-      return;
-    }
-    if (avatarRef.startsWith('/')) {
-      setUrl(avatarRef);
-      return;
-    }
-    const attachmentId = avatarRef.startsWith('attachment:')
-      ? avatarRef.slice('attachment:'.length)
-      : '';
-    if (!attachmentId) {
-      setUrl(undefined);
-      return;
-    }
-    const controller = new AbortController();
-    let objectUrl: string | undefined;
-    let active = true;
-    readAgentAttachmentBlob(attachmentId, controller.signal, AVATAR_PREVIEW_MAX_BYTES)
-      .then((blob) => {
-        if (!active) return;
-        objectUrl = URL.createObjectURL(blob);
-        setUrl(objectUrl);
-      })
-      .catch(() => {
-        if (active) setUrl(undefined);
-      });
-    return () => {
-      active = false;
-      controller.abort();
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [avatarRef]);
-  return url;
 }
 
 /**
@@ -820,6 +773,10 @@ function AgentCreateStudio({
           typeof error.body === 'object' && error.body && 'code' in error.body
             ? String((error.body as { code?: string }).code ?? '')
             : '';
+        if (code === 'agent_name_conflict') {
+          void message.error('创建失败：智能体名称已被占用，请换一个名称');
+          return;
+        }
         if (code === 'agent_spec_invalid' || code === 'agent_draft_encode_failed') {
           void message.error(error.message || '保存失败：草稿无法编码，请检查配置后重试');
           return;
@@ -2708,6 +2665,9 @@ function AuthoringWorkbench({
       } else if (isConflict(error)) {
         failedDraftSaveSequence.current = savingSequence;
         setConflict('draft');
+      } else if (apiProblemCode(error) === 'agent_name_conflict') {
+        failedDraftSaveSequence.current = savingSequence;
+        message.error('保存失败：智能体名称已被占用，请换一个名称');
       } else {
         failedDraftSaveSequence.current = savingSequence;
         message.error((error as Error).message || '草稿保存失败');

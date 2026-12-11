@@ -3069,7 +3069,17 @@
       "keeco-source": "./src/modules/external-agents/kimi-work/entry.ts",
       "import": "./dist/releases/kimi-work/dist/plugin.mjs"
     },
-    "./kimi-work/package.json": "./dist/releases/kimi-work/package.json"
+    "./kimi-work/package.json": "./dist/releases/kimi-work/package.json",
+    "./authoring/client/agentWorkflow/useResolvedAvatarUrl": {
+      "types": "./src/modules/authoring/client/agentWorkflow/useResolvedAvatarUrl.ts",
+      "browser": "./src/modules/authoring/client/agentWorkflow/useResolvedAvatarUrl.ts",
+      "import": "./src/modules/authoring/client/agentWorkflow/useResolvedAvatarUrl.ts"
+    },
+    "./builtin/authoring/client/agentWorkflow/useResolvedAvatarUrl": {
+      "types": "./src/modules/authoring/client/agentWorkflow/useResolvedAvatarUrl.ts",
+      "browser": "./src/modules/authoring/client/agentWorkflow/useResolvedAvatarUrl.ts",
+      "import": "./src/modules/authoring/client/agentWorkflow/useResolvedAvatarUrl.ts"
+    }
   },
   "files": [
     "dist",

@@ -51,6 +51,7 @@ const ERROR_STATUS: Record<string, number> = {
   agent_invalid: 400,
   agent_version_conflict: 409,
   agent_idempotency_conflict: 409,
+  agent_name_conflict: 409,
   agent_spec_not_valid: 422
 };
 

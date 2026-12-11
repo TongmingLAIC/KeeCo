@@ -29,7 +29,7 @@ const SPEC = {
   triggerContract: { triggers: [{ id: 't1', kind: 'conversation' }] }
 };
 
-it('pages the authenticated author’s agents independently of same-named agents from another author', async () => {
+it('pages the authenticated author’s agents independently of another author’s agents', async () => {
   const server = Fastify();
   cleanup.push(() => server.close());
   const service = new AgentAuthoringService(new InMemoryAgentPlatformStore());
@@ -40,11 +40,15 @@ it('pages the authenticated author’s agents independently of same-named agents
     const { agent } = await service.createAgent({
       tenantId: actor.tenantId,
       actor: actor.userId,
-      name: 'Review'
+      name: `Review ${i}`
     });
     ids.push(agent.id);
   }
-  await service.createAgent({ tenantId: actor.tenantId, actor: 'another-author', name: 'Review' });
+  await service.createAgent({
+    tenantId: actor.tenantId,
+    actor: 'another-author',
+    name: 'Foreign Review'
+  });
   const first = (await server.inject({ url: '/api/v1/agents?mine=true' })).json() as {
     id: string;
   }[];

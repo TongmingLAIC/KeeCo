@@ -102,4 +102,30 @@ describe('AgentCenterPage paths', () => {
     expect(screen.queryByText('KeeCo 的办公助手')).toBeNull();
     expect(container.querySelector('.agent-catalog-identity')).toBeTruthy();
   });
+
+  it('无头像时渲染首字符占位，配置静态头像时渲染图片', () => {
+    const fallback = render(
+      createElement(AgentIdentityCell, {
+        agent: { id: 'agent-a', name: 'KeeCo 办公助手', version: 1 }
+      })
+    );
+    const mark = fallback.container.querySelector('.agent-catalog-avatar');
+    expect(mark?.getAttribute('data-avatar-state')).toBe('initial');
+    expect(mark?.textContent).toBe('K');
+    fallback.unmount();
+
+    const withAvatar = render(
+      createElement(AgentIdentityCell, {
+        agent: {
+          id: 'agent-b',
+          name: '报表机器人',
+          avatarRef: '/agent-avatars/chart.svg',
+          version: 1
+        }
+      })
+    );
+    const image = withAvatar.container.querySelector('.agent-catalog-avatar');
+    expect(image?.getAttribute('data-avatar-state')).toBe('image');
+    expect(image?.querySelector('img')?.getAttribute('src')).toBe('/agent-avatars/chart.svg');
+  });
 });

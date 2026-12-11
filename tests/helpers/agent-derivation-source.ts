@@ -20,11 +20,14 @@ export async function seedDerivation(store: AgentPlatformStore) {
     scope: actor,
     proof: { kind: 'session' as const, sessionId: newEntityId() }
   };
+  // Tenant-wide display-name uniqueness: the derived draft carries its own
+  // name instead of the upstream's — the upstream spec otherwise stays verbatim.
+  const sourceSpec = (await store.getDraft(scope.tenantId, agent.id))!.spec;
   const input = {
     tenantId: scope.tenantId,
     actor: actor.userId,
     name: 'Derivative',
-    spec: (await store.getDraft(scope.tenantId, agent.id))!.spec,
+    spec: { ...sourceSpec, metadata: { ...sourceSpec.metadata, name: 'Derivative' } },
     sourceCandidate: { id: candidate.id, digest: candidate.candidateDigest }
   };
   const author = new AgentAuthoringService(
@@ -35,14 +38,27 @@ export async function seedDerivation(store: AgentPlatformStore) {
       who.accountId === actor.userId &&
       resource.tenantId === scope.tenantId
   );
-  return { scope, agent, candidate, actor, principal, input, author, builder };
+  // Each derivative in one tenant needs its own display name under the
+  // tenant-wide uniqueness rule; nextInput() hands out the next free one.
+  let derivativeCount = 0;
+  const nextInput = (): typeof input => {
+    derivativeCount += 1;
+    const name = derivativeCount === 1 ? 'Derivative' : `Derivative ${derivativeCount}`;
+    const spec = structuredClone(input.spec);
+    return {
+      ...structuredClone(input),
+      name,
+      spec: { ...spec, metadata: { ...spec.metadata, name } }
+    };
+  };
+  return { scope, agent, candidate, actor, principal, input, nextInput, author, builder };
 }
 
 export function agentDerivationContract(make: () => Promise<AgentPlatformStore>) {
   it('pins another creator without transferring their ownership and resolves transitive sources', async () => {
     const store = await make(),
       h = await seedDerivation(store);
-    const first = await h.author.createAgent(h.input, h.principal);
+    const first = await h.author.createAgent(h.nextInput(), h.principal);
     const draft = (await store.getDraft(h.scope.tenantId, first.agent.id))!;
     expect(draft.sourceEvidence?.derivations).toEqual([
       {
@@ -63,7 +79,7 @@ export function agentDerivationContract(make: () => Promise<AgentPlatformStore>)
     });
     const second = await h.author.createAgent(
       {
-        ...h.input,
+        ...h.nextInput(),
         sourceCandidate: { id: built.candidate.id, digest: built.candidate.candidateDigest }
       },
       h.principal
