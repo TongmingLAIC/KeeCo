@@ -239,7 +239,7 @@ async function runRound(name, model, text, extra = {}) {
         assert.equal(name, 'complex-claude', 'Greeting must not request a write approval');
         assert.equal(
           call.capability_id,
-          'project.files.write',
+          'workspace.files.write',
           'Only requested project outputs may be approved'
         );
         assert.ok(['summary.json', 'report.md'].includes(call.input.path));
@@ -484,17 +484,17 @@ try {
     successfulTools.some(
       (call) =>
         call.capability_id === 'tools.load' &&
-        call.result?.loadedTools?.includes('project.files.read')
+        call.result?.loadedTools?.includes('workspace.files.read')
     )
   );
   assert.ok(successfulTools.some((call) => call.capability_id === 'agent.plan'));
   for (const path of ['summary.json', 'report.md']) {
     const write = successfulTools.find(
-      (call) => call.capability_id === 'project.files.write' && call.input.path === path
+      (call) => call.capability_id === 'workspace.files.write' && call.input.path === path
     );
     const read = successfulTools.find(
       (call) =>
-        call.capability_id === 'project.files.read' &&
+        call.capability_id === 'workspace.files.read' &&
         call.input.path === path &&
         call.created_at > write?.created_at
     );

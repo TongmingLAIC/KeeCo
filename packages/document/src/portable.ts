@@ -5,3 +5,5 @@ export * from './office-identity.js';
 export * from './content-core.js';
 export { SqliteDocumentStore } from './sqlite-core.js';
 export { SqlDocumentStore, type DocumentWorkingFiles } from './sql-store.js';
+
+export { documentTextPage } from './text-page.js';

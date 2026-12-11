@@ -1102,7 +1102,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                       ? 'starmap'
                       : name === 'peer.command'
                         ? 'device-link'
-                        : name.startsWith('session.')
+                        : name.startsWith('session.') || name.startsWith('workspace.files.')
                           ? 'sessions'
                           : name.startsWith('project.')
                             ? 'projects'

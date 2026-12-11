@@ -285,14 +285,23 @@
   overflow-wrap: anywhere;
 }
 
-.kee-goal-card,
-.kee-activity-card {
+.kee-goal-card {
   display: grid;
   align-content: start;
   gap: var(--keeco-space-2);
 }
 
-.kee-activity-day h3 {
+.kee-activity-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-2);
+}
+
+.kee-activity-card > .kee-goal-link {
+  align-self: start;
+}
+
+.kee-activity-day > h3 {
   margin: 0 0 var(--keeco-space-3);
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-body);
@@ -309,56 +318,13 @@
   margin-block-start: var(--keeco-space-2);
 }
 
-.kee-receipt-preview,
-.kee-receipt-content p,
-.kee-reminder-text,
-.kee-memory-text {
-  margin: 0;
-  color: var(--keeco-color-text-body);
-  line-height: var(--keeco-leading-content);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.kee-receipt-preview,
-.kee-reminder-text[data-preview='true'],
-.kee-memory-text[data-preview='true'] {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-}
-
-.kee-memory-text[data-preview='true'] {
-  -webkit-line-clamp: 4;
-}
-
 .kee-activity-card:has(.kee-receipt[data-open]) .kee-receipt-preview {
   display: none;
 }
 
-.kee-disclosure > .keeco-list-item-button.kee-disclosure-toggle {
-  flex-direction: row;
-  align-items: center;
-  gap: var(--keeco-space-2);
-  inline-size: 100%;
-  min-block-size: var(--keeco-space-8);
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-caption);
-}
-
-.kee-disclosure-action {
-  display: inline-flex;
-  align-items: center;
-  min-block-size: var(--keeco-space-8);
-  margin-inline-start: auto;
-  padding-inline: var(--keeco-space-2);
-  border-radius: var(--keeco-radius-sm);
-}
-
-.kee-disclosure-toggle:hover .kee-disclosure-action {
-  color: var(--keeco-color-text-heading);
-  background: var(--keeco-color-bg-fill);
+.kee-disclosure {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .kee-receipt-content {
@@ -396,13 +362,82 @@
 }
 
 .kee-reminder {
-  display: grid;
-  gap: var(--keeco-space-2);
-  padding-block: var(--keeco-space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-3);
 }
 
-.kee-reminder-text[data-preview='true'] {
-  -webkit-line-clamp: 3;
+.kee-reminder-grid:has(.kee-reminder-actions [aria-expanded='true']) {
+  align-items: start;
+}
+
+.kee-reminder > .kee-reminder-actions {
+  margin-block-start: auto;
+}
+
+.kee-markdown.resource-markdown {
+  min-inline-size: 0;
+  overflow-x: auto;
+  color: var(--keeco-color-text-body);
+  font-size: inherit;
+  line-height: var(--keeco-leading-content);
+}
+
+.kee-markdown > * {
+  margin-block: 0;
+}
+
+.kee-markdown > * + * {
+  margin-block-start: var(--keeco-space-2);
+}
+
+.kee-markdown p {
+  white-space: pre-line;
+}
+
+.kee-markdown :is(h1, h2, h3, h4, h5, h6) {
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-section);
+}
+
+.kee-markdown a {
+  color: var(--keeco-color-primary);
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}
+
+.kee-markdown[data-preview='true'],
+.kee-markdown.kee-receipt-preview:not(:focus-within) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--kee-preview-lines, 2);
+  max-block-size: calc(var(--kee-preview-lines, 2) * 1lh);
+  overflow: hidden;
+}
+
+.kee-memory-text {
+  --kee-preview-lines: 4;
+}
+
+.kee-reminder-text {
+  --kee-preview-lines: 3;
+}
+
+.kee-reminder-text[data-preview='true'] * {
+  margin-block: 0;
+}
+
+.kee-reminder-text[data-preview='true'] :is(h1, h2, h3, h4, h5, h6, table, pre, code) {
+  line-height: var(--keeco-leading-content);
+}
+
+.kee-reminder-text[data-preview='true'] :is(pre, td, th, blockquote) {
+  padding-block: 0;
+}
+
+.kee-disclosure.kee-receipt {
+  min-inline-size: 0;
+  margin-block-start: auto;
 }
 
 .kee-reminder-actions time {
@@ -412,6 +447,7 @@
 }
 
 .kee-filter-bar,
+.kee-disclosure-actions,
 .kee-feedback,
 .kee-reminder-actions,
 .kee-memory-actions {
@@ -863,6 +899,13 @@
   min-width: 0;
 }
 
+.kee-item-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-self: end;
+  gap: var(--keeco-space-2);
+}
+
 .kee-item-title {
   color: var(--keeco-color-text-heading);
   text-align: start;
@@ -884,6 +927,77 @@
 
 .kee-item time[data-overdue] {
   color: var(--keeco-color-error);
+}
+
+.kee-attention-list {
+  display: grid;
+  gap: var(--keeco-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kee-attention-item {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  padding: var(--keeco-space-4);
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-container);
+}
+
+:is(.kee-attention-item[data-tone='warning'], .kee-item[data-attention='warning']) {
+  --kee-attention-color: var(--keeco-color-warning);
+  --kee-attention-border: var(--keeco-color-warning-border);
+  --kee-attention-bg: var(--keeco-color-warning-soft);
+}
+
+:is(.kee-attention-item[data-tone='error'], .kee-item[data-attention='error']) {
+  --kee-attention-color: var(--keeco-color-error);
+  --kee-attention-border: var(--keeco-color-error-border);
+  --kee-attention-bg: var(--keeco-color-error-soft);
+}
+
+.kee-attention-item[data-tone] {
+  border-color: var(--kee-attention-border);
+  border-inline-start: 4px solid var(--kee-attention-color);
+  background: var(--kee-attention-bg);
+}
+
+.kee-attention-time {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  color: var(--keeco-color-text-heading);
+  font-weight: var(--keeco-weight-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.kee-attention-time svg {
+  flex: none;
+  color: var(--kee-attention-color);
+}
+
+.kee-attention-item .kee-badge {
+  justify-self: start;
+}
+
+.kee-attention-item .kee-item-title {
+  font-size: var(--keeco-font-title);
+  font-weight: var(--keeco-weight-strong);
+}
+
+.kee-items .kee-item[data-attention] {
+  padding-inline: var(--keeco-space-3);
+  border-inline-start: 3px solid var(--kee-attention-color);
+  background: var(--kee-attention-bg);
+}
+
+@container (max-width: 500px) {
+  .kee-attention-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .kee-item-form {

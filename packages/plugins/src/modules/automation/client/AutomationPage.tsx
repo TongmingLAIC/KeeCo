@@ -94,7 +94,7 @@ const triggerFilterOptions: { value: TriggerFilter; label: string }[] = [
   { value: 'weekly', label: '每周' },
   { value: 'monthly', label: '每月' },
   { value: 'once', label: '单次' },
-  { value: 'change', label: '记忆变化时' }
+  { value: 'change', label: '来源变化时' }
 ];
 
 export default function AutomationPage() {

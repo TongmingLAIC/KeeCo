@@ -1,6 +1,8 @@
+export const localFilesHref = '/files?section=local';
+
 export const fileSections = [
   { key: 'self', label: '产物', href: '/files?section=self', icon: 'session-output' },
-  { key: 'local', label: '此电脑', href: '/files?section=local', icon: 'local-files' },
+  { key: 'local', label: '此电脑', href: localFilesHref, icon: 'local-files' },
   { key: 'templates', label: '模板', href: '/files?section=templates', icon: 'templates' }
 ] as const;
 

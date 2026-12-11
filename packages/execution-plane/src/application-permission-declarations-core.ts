@@ -1,3 +1,4 @@
+import { currentCapabilityId } from '@keeco/contracts';
 import { sha256Hex } from '@keeco/contracts/sha256';
 import { ownsExecution, type EngineStatement, type StorageEngine } from '@keeco/storage/driver';
 import type { CommitGuard, LifecycleCommitFence } from './application-commit-fence.js';
@@ -20,7 +21,7 @@ import {
 } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
 import { permissionDigest } from '@keeco/plugin-permissions';
-import type { PermissionOffer } from './capability-permissions-core.js';
+import { permissionExecutor, type PermissionOffer } from './capability-permissions-core.js';
 import type { SystemCapability } from './system-capability-catalog.js';
 import { documentDeclarationScope } from './document-declaration-scope.js';
 import { assertSessionEvidenceSourceScope } from './session-evidence.js';
@@ -43,12 +44,16 @@ import {
   type ApplicationDependencyResolver,
   type ApplicationDependencyResolution,
   applicationDomain,
+  type ApplicationWorkspaceTarget,
   isApplicationPermission,
   supportsPeerProjectFileCall
 } from './application-permission-port.js';
 export const applicationPermission = isApplicationPermission;
 type ApplicationRunStore = Pick<RunStore, 'getRun' | 'revalidateSessionRun'> & {
-  nativeSessionSubjectGuards?(run: RunRecord): Promise<CommitGuard[] | null>;
+  nativeSessionSubjectGuards?(
+    run: RunRecord,
+    residentHome?: boolean
+  ): Promise<CommitGuard[] | null>;
 };
 type ApplicationPolicy = {
   ownerId: string;
@@ -62,6 +67,9 @@ export interface ApplicationPermissionScope {
   versionId: string;
   controlRevision: number;
   destination: string;
+  workspace?: ApplicationWorkspaceTarget & {
+    project?: ApplicationPermissionScope;
+  };
 }
 export type ApplicationInstallationPredicates = (
   capability: string,
@@ -101,7 +109,7 @@ export interface ApplicationCallDeclaration {
   runId: string;
   callId: string;
   capability: string;
-  executorKey: 'builtin:assistant';
+  executorKey: string;
   generation: number;
   bindingDigest: string;
   writerDigest: string;
@@ -152,6 +160,11 @@ function preparationGuard(
 
 /** Declaration evidence owned by CapabilityPermissions. It never grants access or executes a call. */
 export class ApplicationPermissionDeclarations {
+  private canSearchLocalPaths?: (run: RunRecord) => Promise<boolean>;
+  bindLocalPathSearch(check: (run: RunRecord) => Promise<boolean>) {
+    if (this.canSearchLocalPaths) throw new Error('local_path_search_already_bound');
+    this.canSearchLocalPaths = check;
+  }
   private installationPredicates: ApplicationInstallationPredicates | undefined;
   /** The installation owner supplies atomic use protection; declaration storage must
    * not assume another domain's table schema or accept a scope as authorization. */
@@ -620,9 +633,14 @@ export class ApplicationPermissionDeclarations {
   }
   private async current(run: RunRecord, capability: string) {
     const live = await this.runs.getRun(run.id);
+    const residentHome = Boolean(
+      live?.binding?.agent &&
+      capability === 'local.paths.search' &&
+      (await this.canSearchLocalPaths?.(live))
+    );
     const meetingLane = live ? await applicationLaneGuards(this.engine, live, capability) : null;
     const subjectGuards = live
-      ? ((await this.runs.nativeSessionSubjectGuards?.(live)) ?? meetingLane)
+      ? ((await this.runs.nativeSessionSubjectGuards?.(live, residentHome)) ?? meetingLane)
       : null;
     if (
       !applicationPermission(capability) ||
@@ -631,7 +649,7 @@ export class ApplicationPermissionDeclarations {
       live.executionKind !== 'harness' ||
       live.status !== 'running' ||
       live.barrier.active ||
-      live.binding.agent ||
+      (live.binding.agent && !(residentHome && subjectGuards?.length)) ||
       live.binding.agentDebug ||
       live.parentRunId ||
       !live.input.principal ||
@@ -661,7 +679,12 @@ export class ApplicationPermissionDeclarations {
     const scope = await this.currentScope(live, capability);
     if (!scope || scope.ownerId !== live.input.principal.localOwnerAuthentication.ownerId)
       return null;
-    return { run: live, scope, subjectGuards: subjectGuards ?? [] };
+    return {
+      run: live,
+      scope,
+      subjectGuards: subjectGuards ?? [],
+      executorKey: residentHome ? permissionExecutor(live, capability) : 'builtin:assistant'
+    };
   }
   async declare(
     reference: NativeToolPreparationReference,
@@ -675,7 +698,7 @@ export class ApplicationPermissionDeclarations {
     if (
       !current ||
       !definition.registered ||
-      offer.executorKey !== 'builtin:assistant' ||
+      offer.executorKey !== current.executorKey ||
       offer.capability !== definition.id ||
       reference.kind !== 'native-tool-preparation' ||
       reference.runId !== run.id ||
@@ -687,7 +710,7 @@ export class ApplicationPermissionDeclarations {
     // A reviewed folder-write takeover retains its immutable original declaration.
     // The normal policy and target still evaluate permissions for this invocation.
     const recovered =
-      definition.id === 'project.files.write'
+      currentCapabilityId(definition.id) === 'workspace.files.write'
         ? await this.originalFolderWrite?.(run.id, run.leaseGeneration, args, reference.callId)
         : undefined;
     if (recovered) {
@@ -756,7 +779,7 @@ export class ApplicationPermissionDeclarations {
       runId: run.id,
       callId: reference.callId,
       capability: definition.id,
-      executorKey: 'builtin:assistant',
+      executorKey: current.executorKey,
       generation: reference.generation,
       bindingDigest: reference.bindingDigest,
       writerDigest: permissionDigest(reference.writerFence),
@@ -794,6 +817,7 @@ export class ApplicationPermissionDeclarations {
             permissionDigest(record.dependencies ?? []) ||
             [
               'capability',
+              'executorKey',
               'argumentsDigest',
               'definitionDigest',
               'scopeDigest',
@@ -873,13 +897,14 @@ export class ApplicationPermissionDeclarations {
     capability: string,
     args: Record<string, unknown>,
     offer: PermissionOffer,
-    callId?: string
+    callId?: string,
+    workspace?: ApplicationWorkspaceTarget
   ) {
-    if (!run.binding || offer.executorKey !== 'builtin:assistant') return false;
+    if (!run.binding) return false;
     // Nested resource operations may only be declared on their parent. Without a
     // direct declaration there is no task delegation to validate for this call.
     const recovery =
-      capability === 'project.files.write'
+      currentCapabilityId(capability) === 'workspace.files.write'
         ? await this.originalFolderWrite?.(run.id, run.leaseGeneration, args, callId)
         : undefined;
     if (recovery) callId = recovery.callId;
@@ -900,7 +925,7 @@ export class ApplicationPermissionDeclarations {
     // A candidate grants nothing. The current host, session and exact writer
     // still have to authorize consumption, even after a lease rollover.
     const current = await this.current(run, capability);
-    if (!current) return false;
+    if (!current || offer.executorKey !== current.executorKey) return false;
     const mapping = (
       await this.engine.query(
         'SELECT writer_fence FROM agent_session_mappings WHERE run_id=? AND released_at IS NULL AND lease_expires_at>?',
@@ -921,7 +946,17 @@ export class ApplicationPermissionDeclarations {
     );
     for (const row of rows.rows) {
       const record = JSON.parse(String(row['record_json'])) as ApplicationCallDeclaration;
-      if (record.argumentsDigest !== permissionDigest(args)) continue;
+      if (
+        record.executorKey !== offer.executorKey ||
+        record.argumentsDigest !== permissionDigest(args)
+      )
+        continue;
+      if (
+        workspace &&
+        (record.scope.workspace?.rootId !== workspace.rootId ||
+          record.scope.workspace.revision !== workspace.revision)
+      )
+        continue;
       const permission = documentDeclarationScope(
         capability,
         args,

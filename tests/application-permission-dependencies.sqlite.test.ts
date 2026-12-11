@@ -56,7 +56,7 @@ it('authenticates a retained source selector before use and binds it to the orig
   const f = await fixture(true, async () => {
     selections++;
     return {
-      dependencies: [{ capability: 'project.files.read', arguments: { path } }],
+      dependencies: [{ capability: 'workspace.files.read', arguments: { path } }],
       sourceDigest: createHash('sha256').update('retained-original-source').digest('hex'),
       withRead: async (task) => task()
     };
@@ -85,7 +85,7 @@ it('authenticates a retained source selector before use and binds it to the orig
     await f.db.query('UPDATE test_dependency_source SET revision=2');
     const read = () =>
       f.permissions.withApplicationCallDependencies(f.run, parent, () =>
-        f.permissions.assertApplicationDependency(f.run, parent, 'project.files.read', f.leaf)
+        f.permissions.assertApplicationDependency(f.run, parent, 'workspace.files.read', f.leaf)
       );
     await expect(read()).resolves.toBeTruthy();
     expect(selections).toBe(1);
@@ -121,7 +121,7 @@ it.each(['executing', 'recorded'] as const)(
   async (kind) => {
     const selected = async () => ({
       dependencies: [
-        { capability: 'project.files.read', arguments: { path: 'reports/input.csv' } }
+        { capability: 'workspace.files.read', arguments: { path: 'reports/input.csv' } }
       ],
       sourceDigest: 'retained-source',
       withRead: async <T>(task: () => Promise<T>) => task()
@@ -187,7 +187,7 @@ it.each(['executing', 'recorded'] as const)(
       const consuming = f.permissions.withApplicationCallDependencies(f.run, parent, async () => {
         late = atTail.then(async () => ({
           permission: await success(() =>
-            f.permissions.assertApplicationDependency(f.run, parent, 'project.files.read', f.leaf)
+            f.permissions.assertApplicationDependency(f.run, parent, 'workspace.files.read', f.leaf)
           ),
           sql: await success(() => f.db.query('SELECT 1'))
         }));
@@ -217,11 +217,11 @@ it('holds the declared source generation through each actual read and refuses ch
     expect(declaration).toMatchObject({
       capability: 'data.query',
       dependencySourceDigest: createHash('sha256').update('1').digest('hex'),
-      dependencies: [{ capability: 'project.files.read' }]
+      dependencies: [{ capability: 'workspace.files.read' }]
     });
     const parent = { capability: f.capability, arguments: f.args, origin: await f.dispatch() };
     const read = () =>
-      f.permissions.assertApplicationDependency(f.run, parent, 'project.files.read', f.leaf);
+      f.permissions.assertApplicationDependency(f.run, parent, 'workspace.files.read', f.leaf);
     await expect(read()).rejects.toThrow();
     await expect(
       f.permissions.withApplicationCallDependencies(f.run, parent, read)
@@ -290,7 +290,7 @@ it('seals an exact dependency into the original parent declaration and rechecks 
     expect(records[0]).toMatchObject({
       callId: f.reference.callId,
       capability: 'data.ingest',
-      dependencies: [{ capability: 'project.files.read' }]
+      dependencies: [{ capability: 'workspace.files.read' }]
     });
     expect(
       (await f.db.query('SELECT * FROM agent_call_correlations WHERE run_id=?', [f.run.id])).rows
@@ -298,10 +298,10 @@ it('seals an exact dependency into the original parent declaration and rechecks 
     const origin = await f.dispatch();
     const parent = { capability: 'data.ingest', arguments: f.args, origin };
     await expect(
-      f.permissions.assertApplicationDependency(f.run, parent, 'project.files.read', f.leaf)
+      f.permissions.assertApplicationDependency(f.run, parent, 'workspace.files.read', f.leaf)
     ).resolves.toBeTruthy();
     await expect(
-      f.permissions.assertApplicationDependency(f.run, parent, 'project.files.read', {
+      f.permissions.assertApplicationDependency(f.run, parent, 'workspace.files.read', {
         path: 'elsewhere.csv'
       })
     ).rejects.toThrow();
@@ -309,31 +309,31 @@ it('seals an exact dependency into the original parent declaration and rechecks 
       f.permissions.assertApplicationDependency(
         f.run,
         { ...parent, origin: { ...origin, attemptId: newEntityId() } },
-        'project.files.read',
+        'workspace.files.read',
         f.leaf
       )
     ).rejects.toThrow();
-    const definition = f.catalog.find((d) => d.id === 'project.files.read')!;
+    const definition = f.catalog.find((d) => d.id === 'workspace.files.read')!;
     const original = definition.schema;
     definition.schema = {
       type: 'object',
       properties: { path: { type: 'string' }, changed: { type: 'boolean' } }
     };
     await expect(
-      f.permissions.assertApplicationDependency(f.run, parent, 'project.files.read', f.leaf)
+      f.permissions.assertApplicationDependency(f.run, parent, 'workspace.files.read', f.leaf)
     ).rejects.toThrow();
     definition.schema = original;
     await f.grant('deny');
     await expect(
-      f.permissions.assertApplicationDependency(f.run, parent, 'project.files.read', f.leaf)
+      f.permissions.assertApplicationDependency(f.run, parent, 'workspace.files.read', f.leaf)
     ).rejects.toThrow();
     await f.grant('allow');
     await expect(
-      f.permissions.assertApplicationDependency(f.run, parent, 'project.files.read', f.leaf)
+      f.permissions.assertApplicationDependency(f.run, parent, 'workspace.files.read', f.leaf)
     ).rejects.toThrow();
     await f.ledger.releaseWriter(f.ownership);
     await expect(
-      f.permissions.assertApplicationDependency(f.run, parent, 'project.files.read', f.leaf)
+      f.permissions.assertApplicationDependency(f.run, parent, 'workspace.files.read', f.leaf)
     ).rejects.toThrow();
   } finally {
     await f.close();
@@ -362,10 +362,10 @@ it('uses the successful original receipt and writer for historical consumption, 
     expect(evidence.callId).toBe(origin.callId);
     const recorded = { ...parent, origin: { kind: 'recorded' as const, evidence } };
     await expect(
-      f.permissions.assertApplicationDependency(f.run, parent, 'project.files.read', f.leaf)
+      f.permissions.assertApplicationDependency(f.run, parent, 'workspace.files.read', f.leaf)
     ).rejects.toThrow();
     await expect(
-      f.permissions.assertApplicationDependency(f.run, recorded, 'project.files.read', f.leaf)
+      f.permissions.assertApplicationDependency(f.run, recorded, 'workspace.files.read', f.leaf)
     ).resolves.toBeTruthy();
     await expect(
       f.permissions.assertApplicationDependency(
@@ -377,7 +377,7 @@ it('uses the successful original receipt and writer for historical consumption, 
             evidence: { ...evidence, result: { encoding: 'stored-json', content: '{}' } }
           }
         },
-        'project.files.read',
+        'workspace.files.read',
         f.leaf
       )
     ).rejects.toThrow();
@@ -390,11 +390,11 @@ it('uses the successful original receipt and writer for historical consumption, 
     const fresh = (await f.ledger.resolveRunForSession(f.ownership.runtimeSessionId))!;
     expect(fresh.writerFence).not.toBe(f.ownership.writerFence);
     await expect(
-      f.permissions.assertApplicationDependency(f.run, recorded, 'project.files.read', f.leaf)
+      f.permissions.assertApplicationDependency(f.run, recorded, 'workspace.files.read', f.leaf)
     ).resolves.toBeTruthy();
     await f.grant('deny');
     await expect(
-      f.permissions.assertApplicationDependency(f.run, recorded, 'project.files.read', f.leaf)
+      f.permissions.assertApplicationDependency(f.run, recorded, 'workspace.files.read', f.leaf)
     ).rejects.toThrow();
   } finally {
     await f.close();
@@ -441,7 +441,7 @@ it('rejects missing legacy dependencies, declaration changes, stale bindings and
       f.permissions.assertApplicationDependency(
         f.run,
         { capability: 'data.ingest', arguments: f.args, origin: legacyOrigin },
-        'project.files.read',
+        'workspace.files.read',
         f.leaf
       )
     ).rejects.toThrow();
@@ -470,7 +470,7 @@ it('rejects missing legacy dependencies, declaration changes, stale bindings and
         f.permissions.assertApplicationDependency(
           f.run,
           { ...parent, origin: altered },
-          'project.files.read',
+          'workspace.files.read',
           f.leaf
         )
       ).rejects.toThrow();
@@ -478,16 +478,16 @@ it('rejects missing legacy dependencies, declaration changes, stale bindings and
       f.permissions.assertApplicationDependency(
         f.run,
         { ...parent, arguments: { ...f.args, limit: 1 } },
-        'project.files.read',
+        'workspace.files.read',
         f.leaf
       )
     ).rejects.toThrow();
     await expect(
-      f.permissions.assertApplicationDependency(f.run, parent, 'project.files.read', f.leaf)
+      f.permissions.assertApplicationDependency(f.run, parent, 'workspace.files.read', f.leaf)
     ).resolves.toBeTruthy();
-    await stopHostPlugin(f.host, 'projects');
+    await stopHostPlugin(f.host, 'sessions');
     await expect(
-      f.permissions.assertApplicationDependency(f.run, parent, 'project.files.read', f.leaf)
+      f.permissions.assertApplicationDependency(f.run, parent, 'workspace.files.read', f.leaf)
     ).rejects.toThrow();
   } finally {
     await f.close();
@@ -500,7 +500,7 @@ it.each([1001, 2001])(
     const w = await fixture(true, undefined, count);
     try {
       await w.grant('allow');
-      const definition = w.define('project.files.read');
+      const definition = w.define('workspace.files.read');
       const dependencies = [];
       for (let index = 0; index < count; index++) {
         const args = { path: `reports/input-${index}.csv` };
@@ -530,7 +530,7 @@ it.each([1001, 2001])(
       expect(
         record.dependencies.every(
           (row: { scope: { installationId: string } }) =>
-            row.scope.installationId === w.projects.installationId
+            row.scope.installationId === w.workspaceInstallation.installationId
         )
       ).toBe(true);
     } finally {
@@ -548,7 +548,7 @@ it('authenticates the original in-flight writer before selecting retained execut
     selections++;
     selectedOrigin = origin;
     return {
-      dependencies: [{ capability: 'project.files.read', arguments: { path } }],
+      dependencies: [{ capability: 'workspace.files.read', arguments: { path } }],
       sourceDigest: createHash('sha256').update('owner-retained-executing-source').digest('hex'),
       withRead: (task) =>
         f.db.withReadConsumerGuard(() =>
@@ -583,7 +583,7 @@ it('authenticates the original in-flight writer before selecting retained execut
     expect(selections).toBe(0);
     const read = () =>
       f.permissions.withApplicationCallDependencies(f.run, parent, () =>
-        f.permissions.assertApplicationDependency(f.run, parent, 'project.files.read', f.leaf)
+        f.permissions.assertApplicationDependency(f.run, parent, 'workspace.files.read', f.leaf)
       );
     await expect(read()).resolves.toBeTruthy();
     expect(selectedOrigin).toEqual(origin);

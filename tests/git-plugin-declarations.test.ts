@@ -10,10 +10,10 @@ import { parseManifest } from '@keeco/imports/manifest';
 import { readHostBundle } from '@keeco/plugins/composition';
 import { repositoryProtocol } from '@keeco/plugins/composition/repository-protocols';
 import { standardPluginCatalogEntry } from '../apps/api/src/standard-plugin-catalog-entry.js';
-import {
-  projectContextTools,
-  projectGitTools
-} from '../packages/plugins/src/modules/projects/tools.js';
+import { projectContextTools } from '../packages/plugins/src/modules/projects/tools.js';
+import { gitTools, gitResourcePermission } from '@keeco/plugins/git';
+import { builtinCapabilityOwner } from '@keeco/plugins/catalog';
+import { isWebApplicationTool } from '../packages/execution-plane/src/web-application-call.js';
 
 const providers = ['github', 'gitee'] as const;
 type Provider = (typeof providers)[number];
@@ -142,17 +142,17 @@ it('projects records on its session tools the activity its manifest declares', a
     Buffer.from(bundle.supply.files.find((file) => file.path === 'keeco.yaml')!.content).toString()
   );
   const declared = resources.get(root)!.spec.operations ?? {};
-  const tools = [...projectContextTools(() => null), ...projectGitTools(() => null)];
-  for (const id of [
-    'project.material.read',
-    'project.sessions.search',
-    'project.git.status',
-    'project.git.diff',
-    'project.git.log'
-  ])
-    expect(tools.find((tool) => tool.id === id)?.activity, id).toBe('resourceRead');
-  for (const tool of tools) {
+  for (const tool of projectContextTools(() => null)) {
     expect(declared[tool.id]?.kind, tool.id).toBe('session');
-    expect(tool.activity ?? undefined, tool.id).toBe(declared[tool.id]?.activity ?? undefined);
+    expect(tool.activity, tool.id).toBe('resourceRead');
+    expect(tool.activity, tool.id).toBe(declared[tool.id]?.activity);
+  }
+  for (const tool of gitTools(() => null)) {
+    expect(builtinCapabilityOwner(tool.id)).toBe('git');
+    expect(declared[tool.id]).toBeUndefined();
+    expect(gitResourcePermission(tool.id)).toBe(
+      tool.sideEffect === 'none' ? 'projects.files.read' : 'projects.git'
+    );
+    expect(isWebApplicationTool(tool.id)).toBe(tool.sideEffect === 'none');
   }
 });

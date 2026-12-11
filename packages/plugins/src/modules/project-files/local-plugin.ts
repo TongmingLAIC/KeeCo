@@ -1,7 +1,6 @@
 import type { Plugin } from '@keeco/cordis';
 import { LocalCodeFiles } from './local-files.js';
 import { LocalProjectChanges } from './local-changes.js';
-import { LocalProjectGit } from './local-git.js';
 import {
   LocalProjectEnvironments,
   type ProjectDependencyRuntimePort
@@ -11,7 +10,6 @@ declare module '@keeco/cordis' {
   interface Context {
     workspaceFiles: LocalCodeFiles;
     workspaceChanges: LocalProjectChanges;
-    workspaceGit: LocalProjectGit;
     workspaceEnvironments: LocalProjectEnvironments;
   }
 }
@@ -36,17 +34,6 @@ export const localWorkspaceChangesPlugin: Plugin.Object = {
     const changes = new LocalProjectChanges(ctx.localProjectFolders);
     ctx.effect(() => () => changes.dispose());
     ctx.provide('workspaceChanges', changes);
-  }
-};
-
-export const localWorkspaceGitPlugin: Plugin.Object = {
-  name: 'keeco-local-workspace-git',
-  inject: ['localProjectFolders', 'workspaceFiles'],
-  provide: ['workspaceGit'],
-  apply(ctx) {
-    const git = new LocalProjectGit(ctx.localProjectFolders, ctx.workspaceFiles);
-    ctx.effect(() => () => git.dispose());
-    ctx.provide('workspaceGit', git);
   }
 };
 

@@ -18,7 +18,7 @@ const names = ['observe', 'mkdir', 'move', 'copy', 'remove_node'] as const;
 it('declares tree mutation modes and rejects model-owned authority and invalid revisions', () => {
   const tools = projectFileNativeTools(() => null);
   for (const name of names) {
-    const tool = tools.find((entry) => entry.id === `project.files.${name}`)!;
+    const tool = tools.find((entry) => entry.id === `workspace.files.${name}`)!;
     const args = {
       path: 'src',
       ...(name === 'move' || name === 'copy' ? { destination: 'lib' } : {}),
@@ -140,7 +140,7 @@ it('uses session-owned real and persisted trees through native tools with confli
         args: Record<string, unknown>,
         signal?: AbortSignal
       ) => {
-        const tool = tools.find((entry) => entry.id === `project.files.${name}`)!;
+        const tool = tools.find((entry) => entry.id === `workspace.files.${name}`)!;
         return (await tool.run(tool.schema.parse(args), run, signal, {
           callId: newEntityId()
         })) as Record<string, unknown>;

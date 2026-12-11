@@ -32,7 +32,11 @@ export interface CapabilityDiscoveryCatalog {
     | undefined
   >;
   describeCapability(id: string): ToolCapability | null;
-  filterDiscoverable?(run: RunRecord, ids: readonly string[]): Promise<ReadonlySet<string>>;
+  filterDiscoverable?(
+    run: RunRecord,
+    ids: readonly string[],
+    deferred?: Map<string, string>
+  ): Promise<ReadonlySet<string>>;
   unavailableReason?(run: RunRecord, id: string): string | undefined;
 }
 
@@ -165,7 +169,7 @@ export function productCatalogTool(
         return page.some((item) => {
           if (item.status !== 'ready') return false;
           if (item.kind === 'skill')
-            return ['skill.read', 'catalog.consult', 'project.files.read'].includes(capability);
+            return ['skill.read', 'catalog.consult', 'workspace.files.read'].includes(capability);
           if (item.kind === 'agent')
             return capability === 'catalog.consult' || pin?.applicationAgent === item.id;
           return owns(item, tool);
@@ -184,8 +188,8 @@ export function productCatalogTool(
         const { providerKey: _providerKey, nativeOperations: _nativeOperations, ...item } = row;
         if (item.status !== 'ready') return item;
         const current = live?.find((row) => row.kind === item.kind && row.id === item.id);
-        if (current?.file && permitted.some((t) => t.id === 'project.files.read'))
-          return { ...item, use: { tool: 'project.files.read', arguments: current.file } };
+        if (current?.file && permitted.some((t) => t.id === 'workspace.files.read'))
+          return { ...item, use: { tool: 'workspace.files.read', arguments: current.file } };
         const target =
           (!live || !!current) &&
           run.binding?.catalogCandidates?.some((c) => c.kind === item.kind && c.id === item.id);
@@ -402,13 +406,15 @@ export function capabilityDiscoveryTool(
         const matched = matches ? matches.loadedTools.map((id) => byName.get(id)!) : scoped;
         const visible: typeof matched = [];
         const available = new Set<string>();
+        const deferred = new Map<string, string>();
         const wanted = purpose ? (searchInput.limit ?? defaultToolSearchLimit) : matched.length;
         let offset = 0;
         while (offset < matched.length && visible.length < wanted) {
           const page = matched.slice(offset, offset + wanted - visible.length);
           const permitted = await authority.filterDiscoverable?.(
             run,
-            page.map((tool) => tool.id)
+            page.map((tool) => tool.id),
+            deferred
           );
           _signal?.throwIfAborted();
           for (const tool of page) {
@@ -425,7 +431,7 @@ export function capabilityDiscoveryTool(
             ...(ranking.related ? { related: ranking.related } : {})
           }).names.filter((id) => loaded.has(id));
           const permitted = heldNames.length
-            ? await authority.filterDiscoverable?.(run, heldNames)
+            ? await authority.filterDiscoverable?.(run, heldNames, deferred)
             : undefined;
           _signal?.throwIfAborted();
           visible.push(
@@ -453,8 +459,15 @@ export function capabilityDiscoveryTool(
           : visible;
         if (input['module'] && !input['query'] && !input['names'])
           return { module: input['module'], operations: candidates.map((tool) => tool.id) };
+        const deferredAction = [...new Set(deferred.values())].join(' ');
         if (searchInput.names && matches) {
           const unavailable = matches.loadedTools.filter((name) => !available.has(name));
+          if (unavailable.length && unavailable.every((name) => deferred.has(name)))
+            return {
+              ...matches,
+              loadedTools: candidates.map((tool) => tool.id),
+              nextAction: deferredAction
+            };
           for (const name of unavailable) {
             const reason = authority.unavailableReason?.(run, name);
             if (reason) throw new Error(`Tool unavailable: ${name}. ${reason}`);
@@ -473,10 +486,14 @@ export function capabilityDiscoveryTool(
             }
           : (matches ?? searchToolCatalog(candidates, searchInput, ranking));
         found.hasMore ||= candidates.length > found.loadedTools.length;
+        const firstMatch = ranked?.names[0];
+        const firstDeferral = firstMatch && deferred.get(firstMatch);
+        if (firstDeferral) return { ...found, nextAction: firstDeferral };
         if (!found.loadedTools.length)
           return {
             ...found,
             nextAction:
+              deferredAction ||
               'No matching operation is loaded. Continue with the supplied material or equivalent authorized general tools. If the outcome requires a missing operation, check compatible catalog products and their setup state.'
           };
         const single = found.loadedTools.length === 1 ? found.loadedTools[0] : undefined;

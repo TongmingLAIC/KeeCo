@@ -20,7 +20,7 @@ import {
 } from '@keeco/contracts';
 import type { z } from 'zod';
 import { gitNullDevice, localGitMetadata } from './local-git-metadata.js';
-import { searchLocalPathNames, type LocalPathQuery } from './local-path-search.js';
+import { searchLocalPathNames, type LocalPathQuery } from '../workspace-files/local-path-search.js';
 
 const execute = promisify(execFile);
 const within = (root: string, path: string) => {
@@ -129,11 +129,10 @@ export class LocalProjectFolders {
     const validate = async () => {
       this.owner(actor);
       if (purpose === 'session') await this.projects.ownerId(actor);
-      else await this.projects.list(actor);
-      await this.assertApplicationPermission(
-        actor,
-        purpose === 'session' ? 'projects.files.read' : 'projects.manage'
-      );
+      else {
+        await this.projects.list(actor);
+        await this.assertApplicationPermission(actor, 'projects.manage');
+      }
       this.owner(actor);
     };
     await validate();
@@ -344,10 +343,6 @@ export class LocalProjectFolders {
       selected.expiresAt < Date.now()
     )
       throw new ProjectError('project_denied', '请重新选择要授权的文件夹。');
-    await this.assertApplicationPermission(
-      actor,
-      access === 'write' ? 'projects.files.write' : 'projects.files.read'
-    );
     const folder = await this.validate(selected.folder);
     this.selections.delete(token);
     await this.sessions.grant(actor, await this.projects.ownerId(actor), sessionId, folder, access);
@@ -396,6 +391,15 @@ export class LocalProjectFolders {
     if (!this.sessions) return null;
     return this.sessions.folder(await this.projects.ownerId(actor), id);
   }
+  async withFolderPermission<T>(
+    actor: ProjectActor,
+    id: string,
+    permission: ProjectApplicationPermission,
+    task: () => Promise<T>
+  ): Promise<T> {
+    if (await this.standalone(actor, id)) return task();
+    return this.withApplicationPermission(actor, permission, task);
+  }
   async has(actor: ProjectActor, id: string) {
     if (!this.active) throw unavailable();
     return (
@@ -408,6 +412,7 @@ export class LocalProjectFolders {
     id: string,
     permission: ProjectApplicationPermission = 'projects.files.read'
   ) {
+    if (await this.standalone(actor, id)) return this.resourceAccess(actor, id);
     await this.assertApplicationPermission(actor, permission);
     const access = await this.resourceAccess(actor, id);
     await this.assertApplicationPermission(actor, permission);

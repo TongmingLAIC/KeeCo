@@ -41,7 +41,7 @@ const group = (entries: TimelineEntry[], counts: [string, number][]): Conversati
   }
 });
 const edit = (id: string, path?: string) =>
-  call(id, 'project.files.edit', path ? { path, oldString: 'a', newString: 'b' } : {});
+  call(id, 'workspace.files.edit', path ? { path, oldString: 'a', newString: 'b' } : {});
 const title = (entries: TimelineEntry[], counts: [string, number][]) =>
   closedGroupTitle(summarizeGroup(group(entries, counts)));
 
@@ -72,7 +72,7 @@ it('counts document revisions by resource identity even when documents share a n
 it('counts reads, searches and fetches once per call under 查阅', () => {
   const statistics = summarizeGroup(
     group(
-      [call('a', 'files.read'), call('b', 'project.files.search'), call('c', 'web.fetch')],
+      [call('a', 'files.read'), call('b', 'workspace.files.search'), call('c', 'web.fetch')],
       [
         ['read', 1],
         ['search', 1],
@@ -196,7 +196,7 @@ it('gives a project file operation the same clause before and after its session 
         activity: {
           version: 1,
           action: 'fileWrite',
-          identity: 'project.files.edit',
+          identity: 'workspace.files.edit',
           target: 'a.ts',
           source: 'call'
         }

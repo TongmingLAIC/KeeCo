@@ -112,7 +112,12 @@ describe('task detail presentation', () => {
     expect(formatScheduleCondition({ kind: 'monthly', time: '09:00', dayOfMonth: 1 })).toBe(
       '每月 1 日 09:00'
     );
-    expect(formatScheduleCondition({ kind: 'change', time: '' })).toBe('记忆变化时');
+    expect(formatScheduleCondition({ kind: 'change', source: 'memory.document@1', time: '' })).toBe(
+      '记忆变化时'
+    );
+    expect(
+      formatScheduleCondition({ kind: 'change', source: 'sessions.waiting@1', time: '' })
+    ).toBe('会话待处理事项有更新时');
   });
 
   it('shows one-shot schedules in their saved zone and keeps an unreadable legacy value visible', () => {

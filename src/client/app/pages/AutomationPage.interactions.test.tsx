@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import AutomationPage from './AutomationPage';
 import { AutomationEditorPage } from '@keeco/plugins/automation/client/AutomationEditorPage';
+import { keeAttentionPrompt } from '@keeco/plugins/kee/skills/attention';
+import attentionSkill from '../../../../packages/plugins/src/modules/kee/skills/attention/SKILL.md?raw';
 import { fromAutomationTaskWire } from '@keeco/plugins/automation/client/automationTaskModel';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
@@ -1050,6 +1052,56 @@ describe('AutomationPage interactions', () => {
       expect(save).toHaveBeenCalledWith(
         expect.objectContaining({ name: '我的修改', definitionDigest: 'reviewed' })
       )
+    );
+  });
+
+  it('keeps a KeeBot change source intact through the directory, detail and editor', async () => {
+    const base = keeAttentionPrompt(attentionSkill.replace(/^---[\s\S]*?\n---\s*/, ''), true);
+    const original = base + '\n\n优先提醒本周到期的事项。';
+    const summary = '核对需要你处理的事项，说明变化并附上来源链接。';
+    tenant.tasks = [
+      task({
+        prompt: original,
+        schedule: {
+          kind: 'change',
+          source: 'items.due@1',
+          resource: 'owner',
+          timezone: 'UTC'
+        },
+        observation: { status: 'waiting' }
+      })
+    ];
+    await renderAutomation();
+    expect(screen.getAllByText(/到期跟进事项有更新时/).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('link', { name: '每日简报' }));
+    expect(screen.getByText('等待到期跟进事项更新')).toBeTruthy();
+    expect(screen.getByText(summary, { exact: false }).textContent).toContain(
+      '优先提醒本周到期的事项。'
+    );
+    expect(screen.queryByText(/items\.read/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '编辑' }));
+    expect((screen.getByLabelText('任务内容') as HTMLTextAreaElement).value).toBe(
+      summary + '\n\n优先提醒本周到期的事项。'
+    );
+    expect(screen.getByLabelText('来源').textContent).toBe('到期跟进事项');
+    expect(screen.queryByText('owner')).toBeNull();
+    expect(screen.queryByRole('combobox', { name: '关注的记忆' })).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: '按时间' }));
+    fireEvent.click(screen.getByRole('radio', { name: '来源变化时' }));
+    fireEvent.change(screen.getByLabelText('任务名称'), { target: { value: '更新后的名称' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
+    await waitFor(() => expect(tenant.updated[0]?.body.patchFields).toEqual(['name']));
+    expect(tenant.updated[0]?.body.prompt).toBe(original);
+    fireEvent.click(await screen.findByRole('button', { name: '编辑' }));
+    fireEvent.change(screen.getByLabelText('任务内容'), {
+      target: { value: summary + '\n\n只提醒今天。' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
+    await waitFor(() =>
+      expect(tenant.updated[1]?.body).toMatchObject({
+        prompt: base + '\n\n只提醒今天。',
+        patchFields: ['prompt']
+      })
     );
   });
 

@@ -76,7 +76,17 @@
       "browser": "./src/modules/kee/client/index.tsx",
       "default": "./src/modules/kee/client/index.tsx"
     },
+    "./kee/skills/attention": {
+      "types": "./src/modules/kee/skills/attention/index.ts",
+      "browser": "./src/modules/kee/skills/attention/index.ts",
+      "import": "./dist/modules/kee/skills/attention/index.js"
+    },
     "./kee/keeco.yaml": "./src/modules/kee/keeco.yaml",
+    "./kee/client/taskRequirement": {
+      "types": "./src/modules/kee/client/taskRequirement.ts",
+      "browser": "./src/modules/kee/client/taskRequirement.ts",
+      "default": "./src/modules/kee/client/taskRequirement.ts"
+    },
     "./volcengine-ark/client": {
       "types": "./src/modules/model-services/volcengine-ark/client/index.ts",
       "browser": "./src/modules/model-services/volcengine-ark/client/index.ts",
@@ -159,6 +169,16 @@
     },
     "./permissions": "./dist/compatibility/legacy/permissions.js",
     "./composition/resource-permissions": "./dist/composition/resource-permissions.generated.js",
+    "./workspace-files/local-path-search": {
+      "types": "./dist/modules/workspace-files/local-path-search.d.ts",
+      "keeco-source": "./src/modules/workspace-files/local-path-search.ts",
+      "import": "./dist/modules/workspace-files/local-path-search.js"
+    },
+    "./workspace-files": {
+      "types": "./dist/modules/workspace-files/index.d.ts",
+      "keeco-source": "./src/modules/workspace-files/index.ts",
+      "import": "./dist/modules/workspace-files/index.js"
+    },
     "./project-files/tools": {
       "types": "./dist/modules/project-files/tools.d.ts",
       "keeco-source": "./src/modules/project-files/tools.ts",
@@ -168,6 +188,16 @@
       "keeco-source": "./src/modules/project-files/index.ts",
       "types": "./dist/modules/project-files/index.d.ts",
       "import": "./dist/modules/project-files/index.js"
+    },
+    "./git/local": {
+      "keeco-source": "./src/modules/git/local-plugin.ts",
+      "types": "./dist/modules/git/local-plugin.d.ts",
+      "import": "./dist/modules/git/local-plugin.js"
+    },
+    "./git": {
+      "keeco-source": "./src/modules/git/index.ts",
+      "types": "./dist/modules/git/index.d.ts",
+      "import": "./dist/modules/git/index.js"
     },
     "./shell": {
       "keeco-source": "./src/modules/shell/index.ts",

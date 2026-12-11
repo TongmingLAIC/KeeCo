@@ -2,6 +2,7 @@ import { sessionAttachmentReader } from './attachment-tool.js';
 export { sessionAttachmentReader, sessionAttachmentReadSchema } from './attachment-tool.js';
 import { sessionPlanTools, type SessionPlanHost } from './execute-plan.js';
 import { z } from 'zod';
+import { documentTextPage } from '@keeco/document/portable';
 import { delegationSourceSchema, type RevisionTasks } from './revision-tasks.js';
 import { isDeepStrictEqual } from 'node:util';
 import type {
@@ -106,6 +107,13 @@ export interface SessionRuntimeHost {
   };
   delegations: SessionDelegation;
   resources: SessionResources;
+  readProjectMaterial?(input: {
+    actor: { tenantId: string; userId: string };
+    sessionId: string;
+    materialId: string;
+    offset: number;
+    signal?: AbortSignal;
+  }): Promise<Record<string, unknown>>;
   titles?: Pick<SessionTitles, 'rename'>;
   attachments?(
     run: RunRecord,
@@ -125,6 +133,19 @@ export interface SessionRuntimeHost {
 
 /** The capability catalogue `tools.load` searches. */
 export type CapabilityCatalogPort = import('./capability-discovery.js').CapabilityDiscoveryCatalog;
+
+const resourceReadSchema = z
+  .strictObject({
+    resourceId: z.string().min(1).max(200).optional(),
+    versionRef: z.string().min(1).max(200).optional(),
+    materialId: z.string().min(1).max(200).optional(),
+    offset: z.number().int().min(0).max(64_000_000).optional()
+  })
+  .refine(
+    ({ materialId, resourceId, versionRef }) =>
+      materialId ? !resourceId && !versionRef : Boolean(resourceId && versionRef),
+    'Supply materialId alone or both resourceId and versionRef.'
+  );
 
 const empty = z.strictObject({});
 
@@ -439,7 +460,7 @@ export function sessionRuntimeTools(options: {
       sideEffect: 'idempotent',
       activity: 'delegate',
       description:
-        'Delegate a bounded subtask through the same execution ledger. Supply only the required context. The child inherits your sealed capabilities and cannot add permissions. Optional target names a registered remote target (cloud:<tenantId> or device:<id>); omit it to run the child locally. For local collaborative analysis of project files or Office documents, always declare sources (project-file path or office-document documentId) and/or dependsOn (logical delegation IDs). Read each original first with project.files.read or office.inspect. Put the role in task or context.role. Pass source contents through sources and dependsOn. This creates a read-only agent step with the exact source contents and upstream results as its inputs. Omit version to follow updates, or pin an exact version. For a long source, select an excerpt with range {offset,length} in UTF-16 characters per step. Reuse those IDs in session.delegations before writing the final deliverable; the host refreshes affected steps automatically.',
+        'Delegate a bounded subtask through the same execution ledger. Supply only the required context. The child inherits your sealed capabilities and cannot add permissions. Optional target names a registered remote target (cloud:<tenantId> or device:<id>); omit it to run the child locally. For local collaborative analysis of project files or Office documents, always declare sources (project-file path or office-document documentId) and/or dependsOn (logical delegation IDs). Read each original first with workspace.files.read or office.inspect. Put the role in task or context.role. Pass source contents through sources and dependsOn. This creates a read-only agent step with the exact source contents and upstream results as its inputs. Omit version to follow updates, or pin an exact version. For a long source, select an excerpt with range {offset,length} in UTF-16 characters per step. Reuse those IDs in session.delegations before writing the final deliverable; the host refreshes affected steps automatically.',
       schema: z.strictObject({
         task: z.string().min(1).max(20_000),
         sources: z.array(delegationSourceSchema).min(1).max(16).optional(),
@@ -620,14 +641,21 @@ export function sessionRuntimeTools(options: {
       id: 'session.resource.read',
       activity: 'resourceRead',
       description:
-        'Read a fixed resource version linked to this conversation. Text is paginated. For a binary document, discover a plugin that reads saved versions and use the documentId and documentVersion in documentReference. Use the referenced version. Never infer content from a filename.',
-      schema: z.strictObject({
-        resourceId: z.string().min(1).max(200),
-        versionRef: z.string().min(1).max(200),
-        offset: z.number().int().min(0).max(64_000_000).optional()
-      }),
-      async run(input, run, _signal, dispatch) {
+        'Read a fixed reference. For a resource linked to this conversation pass resourceId and versionRef. For a material in the current project pass its materialId alone to read the pinned document revision. Use offset for the next text page. For a binary document use an authorized document reader for the indicated revision.',
+      schema: resourceReadSchema,
+      async run(input, run, signal, dispatch) {
         const { owners, ctx } = contextOf(resolve, run, dispatch);
+        const offset = (input['offset'] as number | undefined) ?? 0;
+        if (typeof input.materialId === 'string') {
+          if (!owners.readProjectMaterial) throw new Error('project_materials_unavailable');
+          return owners.readProjectMaterial({
+            actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
+            sessionId: ctx.sessionId,
+            materialId: input.materialId,
+            offset,
+            ...(signal ? { signal } : {})
+          });
+        }
         const resourceId = input['resourceId'] as string;
         const versionRef = input['versionRef'] as string;
         const value = await owners.resources.read(
@@ -654,25 +682,10 @@ export function sessionRuntimeTools(options: {
               }
             : {})
         };
-        let text: string;
-        try {
-          text = new TextDecoder('utf-8', { fatal: true }).decode(value.bytes);
-        } catch {
-          return binary;
-        }
-        // eslint-disable-next-line no-control-regex -- binary sniffing is the point
-        if (/[\u0000-\u0008\u000e-\u001f]/u.test(text)) return binary;
-        const offset = (input['offset'] as number | undefined) ?? 0;
-        return {
-          resourceId,
-          versionRef,
-          digest: value.digest,
-          format: 'text',
-          offset,
-          text: text.slice(offset, offset + 20_000),
-          totalCharacters: text.length,
-          nextOffset: offset + 20_000 < text.length ? offset + 20_000 : null
-        };
+        const page = documentTextPage(value.bytes, offset);
+        return page
+          ? { resourceId, versionRef, digest: value.digest, format: 'text', ...page, offset }
+          : binary;
       }
     },
     {
@@ -745,6 +758,7 @@ export function agentRuntimeTools(options: {
     signal?: AbortSignal
   ) => Promise<void>;
   /** Lazy: the host resolves the authorizer at call time, never at wiring time. */
+  resourceAccess?: () => Pick<SessionRuntimeHost, 'resources' | 'readProjectMaterial'> | null;
   officeRunEvidence?: () => {
     authorize(run: RunRecord, evidence: RunToolEvidence, signal?: AbortSignal): Promise<void>;
   } | null;
@@ -801,6 +815,60 @@ export function agentRuntimeTools(options: {
     signal?: AbortSignal
   ) => {
     const owner = toolEvidenceOwner(evidence.tool);
+    if (owner === 'sessionResource') {
+      const access = options.resourceAccess?.();
+      if (!access || !evidence.arguments) throw new Error('resource_evidence_unavailable');
+      const ctx = sessionToolContext(run, { callId: evidence.callId });
+      const args = resourceReadSchema.parse(JSON.parse(evidence.arguments.content));
+      const receipt: unknown = JSON.parse(evidence.result.content);
+      if (
+        !receipt ||
+        typeof receipt !== 'object' ||
+        !('digest' in receipt) ||
+        typeof receipt.digest !== 'string'
+      )
+        throw new Error('resource_evidence_unavailable');
+      let digest: unknown;
+      if (args.materialId) {
+        const current = await access.readProjectMaterial?.({
+          actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
+          sessionId: ctx.sessionId,
+          materialId: args.materialId,
+          offset: args.offset ?? 0,
+          ...(signal ? { signal } : {})
+        });
+        if (
+          !current ||
+          !('materialId' in receipt) ||
+          receipt.materialId !== args.materialId ||
+          !('documentId' in receipt) ||
+          current.documentId !== receipt.documentId ||
+          !('pinnedVersion' in receipt) ||
+          current.pinnedVersion !== receipt.pinnedVersion
+        )
+          throw new Error('resource_evidence_source_changed');
+        digest = current.digest;
+      } else {
+        if (
+          evidence.tool === 'project.material.read' ||
+          !('resourceId' in receipt) ||
+          receipt.resourceId !== args.resourceId ||
+          !('versionRef' in receipt) ||
+          receipt.versionRef !== args.versionRef
+        )
+          throw new Error('resource_evidence_unavailable');
+        digest = (
+          await access.resources.describe(
+            ctx.scope,
+            ctx.actor,
+            ctx.sessionId,
+            args.resourceId!,
+            args.versionRef!
+          )
+        )?.digest;
+      }
+      if (digest !== receipt.digest) throw new Error('resource_evidence_source_changed');
+    }
     if (owner === 'office') {
       const authorizer = options.officeRunEvidence?.();
       if (!authorizer) throw new Error('office_run_evidence_unavailable');
@@ -810,7 +878,7 @@ export function agentRuntimeTools(options: {
       if (!options.memoryEvidence) throw new Error('core_memory_evidence_unavailable');
       await options.memoryEvidence(run, evidence, signal);
     }
-    if (!['run', 'readback', 'office', 'memory'].includes(owner)) {
+    if (!['run', 'readback', 'office', 'memory', 'sessionResource'].includes(owner)) {
       if (!options.resourceRunEvidence) throw new Error('resource_evidence_unavailable');
       await options.resourceRunEvidence(owner, run, evidence, signal);
     }

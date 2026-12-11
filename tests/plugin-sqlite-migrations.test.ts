@@ -69,12 +69,15 @@ async function initializeAtVersion(
 
 it('indexes existing successful project writes and edits without a timeline replay', async () => {
   const { db } = await openDatabase();
-  await initializeAtVersion(db, 'sessions', 15, () => migrateSqliteSessions(db));
+  await initializeAtVersion(db, 'sessions', 16, () => migrateSqliteSessions(db));
   for (const [index, [tool, status]] of [
     ['project.files.write', 'succeeded'],
     ['project.files.edit', 'succeeded'],
     ['project.files.write', 'failed'],
-    ['project.files.read', 'succeeded']
+    ['project.files.read', 'succeeded'],
+    ['workspace.files.write', 'succeeded'],
+    ['workspace.files.edit', 'succeeded'],
+    ['workspace.files.write', 'failed']
   ].entries()) {
     await db.query(
       "INSERT INTO session_items(id,session_id,tenant_id,kind,payload,updated_at) VALUES (?,'session','tenant','call',?,?)",
@@ -83,15 +86,17 @@ it('indexes existing successful project writes and edits without a timeline repl
   }
   await migrateSqliteSessions(db);
   const query =
-    'SELECT id FROM session_items WHERE tenant_id=? AND session_id=? AND project_file_receipt ORDER BY through_seq';
+    'SELECT id FROM session_items WHERE tenant_id=? AND session_id=? AND workspace_file_receipt ORDER BY through_seq';
   expect((await db.query(query, ['tenant', 'session'])).rows.map((row) => row.id).sort()).toEqual([
     '0',
-    '1'
+    '1',
+    '4',
+    '5'
   ]);
   expect((await db.query('EXPLAIN QUERY PLAN ' + query, ['tenant', 'session'])).rows).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
-        detail: expect.stringContaining('session_project_file_receipt_idx')
+        detail: expect.stringContaining('session_workspace_file_receipt_idx')
       })
     ])
   );
@@ -111,7 +116,7 @@ describe.each([
   {
     domain: 'sessions',
     previous: 9,
-    latest: 16,
+    latest: 17,
     open(db: SqliteDatabase) {
       return () => migrateSqliteSessions(db);
     }

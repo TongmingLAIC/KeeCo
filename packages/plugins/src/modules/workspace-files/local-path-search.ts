@@ -1,9 +1,10 @@
 import { lstat, opendir, realpath } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import { z } from 'zod';
+import type { RunRecord } from '@keeco/agent-runtime';
 import { sessionToolContext } from '../tool-context.js';
 import type { BuiltinToolContribution } from '../types.js';
-import type { LocalProjectFolders } from './local-folders.js';
+import type { LocalProjectFolders } from '../projects/local-folders.js';
 
 const search = z.strictObject({
   name: z
@@ -80,7 +81,60 @@ export async function searchLocalPathNames(
   };
 }
 
-export function localPathSearchTool(folders: LocalProjectFolders): BuiltinToolContribution {
+export function localPathSearchAccess(
+  folders: Pick<LocalProjectFolders, 'canSearchPaths'>,
+  residentFor?: (
+    tenantId: string,
+    sessionId: string
+  ) => Promise<{
+    agentId: string;
+    installationId: string;
+    ownerId: string;
+    ownerUserId: string;
+  } | null>
+) {
+  return async (run: RunRecord) => {
+    const principal = run.input.principal;
+    const session = run.input.sessionContext;
+    if (
+      !session ||
+      !run.binding ||
+      !principal?.localOwnerAuthentication ||
+      principal.subject.kind !== 'user' ||
+      principal.source !== 'trusted-local' ||
+      principal.delegatedBy ||
+      principal.peerAccess ||
+      run.parentRunId ||
+      session.parentRunId ||
+      run.binding.agentDebug ||
+      run.binding.catalogConsultation
+    )
+      return false;
+    const agent = run.binding.agent;
+    if (agent) {
+      if (agent.capabilityPolicy !== 'session' || agent.storeInstallation || run.binding.graph)
+        return false;
+      const resident = await residentFor?.(principal.tenantId, session.sessionId);
+      if (
+        !resident ||
+        resident.ownerId !== principal.localOwnerAuthentication.ownerId ||
+        resident.ownerUserId !== principal.subject.id ||
+        resident.agentId !== agent.agentId ||
+        resident.installationId !== agent.installationId
+      )
+        return false;
+    }
+    return folders.canSearchPaths(
+      { tenantId: principal.tenantId, userId: principal.subject.id },
+      session.sessionId
+    );
+  };
+}
+
+export function localPathSearchTool(
+  folders: LocalProjectFolders,
+  allowed = localPathSearchAccess(folders)
+): BuiltinToolContribution {
   return {
     id: 'local.paths.search',
     description:
@@ -89,25 +143,15 @@ export function localPathSearchTool(folders: LocalProjectFolders): BuiltinToolCo
     sideEffect: 'none',
     async run(args, run, signal, dispatch) {
       const ctx = sessionToolContext(run, dispatch);
-      const principal = run.input.principal!;
-      if (
-        !principal.localOwnerAuthentication ||
-        principal.delegatedBy ||
-        principal.peerAccess ||
-        principal.source === 'automation' ||
-        run.parentRunId ||
-        run.input.sessionContext?.parentRunId ||
-        run.binding?.agent ||
-        run.binding?.agentDebug ||
-        run.binding?.catalogConsultation
-      )
-        throw new Error('local_path_search_desktop_owner_required');
-      return folders.searchPaths(
+      if (!(await allowed(run))) throw new Error('local_path_search_desktop_owner_required');
+      const result = await folders.searchPaths(
         { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
         ctx.sessionId,
         search.parse(args),
         signal
       );
+      if (!(await allowed(run))) throw new Error('local_path_search_desktop_owner_required');
+      return result;
     }
   };
 }

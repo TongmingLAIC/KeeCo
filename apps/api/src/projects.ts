@@ -26,12 +26,12 @@ import type {
   ProjectApplicationPermission
 } from '@keeco/plugins/projects';
 import { projectApplicationFailureOf } from './project-application-policy.js';
+import type { LocalWorkspaceGit } from '@keeco/plugins/git';
 import type { LocalProjectFolders } from '@keeco/plugins/projects';
 import type {
   LocalCodeExecution,
   LocalProjectChanges,
-  LocalProjectEnvironments,
-  LocalProjectGit
+  LocalProjectEnvironments
 } from '@keeco/plugins/project-files';
 import {
   sessionApplicationFailureOf,
@@ -98,7 +98,7 @@ export function registerProjectRoutes(
     workspaceExecution?: Pick<LocalCodeExecution, 'review'>;
     workspaceEnvironments?: LocalProjectEnvironments;
     workspaceChanges?: Pick<LocalProjectChanges, 'observe'>;
-    workspaceGit?: LocalProjectGit;
+    workspaceGit?: LocalWorkspaceGit;
     folderGitReads?: Pick<LocalProjectFolders, 'status' | 'diff' | 'log'>;
     automationSessions?: import('@keeco/automation').AutomationSessionLookup;
     nativeSources?: Pick<
@@ -188,7 +188,9 @@ export function registerProjectRoutes(
       (p) => p === 'projects.read' || p === 'projects.files.read' || p === 'projects.files.write'
     );
     const authorized = () =>
-      projectApplication ? projectApplication.withPermissions(actor, required, execute) : execute();
+      projectApplication && required.length
+        ? projectApplication.withPermissions(actor, required, execute)
+        : execute();
     return applications?.withProjectAccess && checked.length
       ? applications.withProjectAccess(
           request,
@@ -387,17 +389,19 @@ export function registerProjectRoutes(
     if (storage.workspaceFilesAvailable) {
       app.post(
         '/api/v1/session-folders/choose',
-        use(['projects.files.read'], async (actor, request) => {
+        use([], async (actor, request) => {
           requireLocalOrigin(request);
           if (!storage.workspaceFilesAvailable?.())
             throw new ProjectError('project_unavailable', '工作区文件服务已停用。');
           z.strictObject({}).parse(request.body);
-          return { selection: await localFolders.choose(actor, 'session') };
+          return readSessions(request, actor, async () => ({
+            selection: await localFolders.choose(actor, 'session')
+          }));
         })
       );
       app.get(
         '/api/v1/sessions/:sessionId/coding-folder',
-        use(['projects.files.read'], async (actor, request) => {
+        use([], async (actor, request) => {
           if (!request.localActor) throw new ProjectError('project_denied', '需要当前设备的身份。');
           const { sessionId } = z.object({ sessionId: z.uuidv7() }).parse(request.params);
           return readSessions(request, actor, async () => ({
@@ -407,7 +411,7 @@ export function registerProjectRoutes(
       );
       app.post(
         '/api/v1/sessions/:sessionId/coding-folder',
-        use(['projects.files.read'], async (actor, request) => {
+        use([], async (actor, request) => {
           requireLocalOrigin(request);
           if (!storage.workspaceFilesAvailable?.())
             throw new ProjectError('project_unavailable', '工作区文件服务已停用。');
@@ -425,7 +429,7 @@ export function registerProjectRoutes(
       const grantedFolderParams = z.object({ sessionId: z.uuidv7(), folderId: z.uuidv7() });
       app.get(
         '/api/v1/sessions/:sessionId/granted-folders',
-        use(['projects.files.read'], async (actor, request) => {
+        use([], async (actor, request) => {
           if (!request.localActor) throw new ProjectError('project_denied', '需要当前设备的身份。');
           const { sessionId } = z.object({ sessionId: z.uuidv7() }).parse(request.params);
           return readSessions(request, actor, async () => ({
@@ -435,7 +439,7 @@ export function registerProjectRoutes(
       );
       app.post(
         '/api/v1/sessions/:sessionId/granted-folders',
-        use(['projects.files.read'], async (actor, request) => {
+        use([], async (actor, request) => {
           requireLocalOrigin(request);
           const { sessionId } = z.object({ sessionId: z.uuidv7() }).parse(request.params);
           const { selectionToken, access } = z
@@ -453,7 +457,7 @@ export function registerProjectRoutes(
       );
       app.post(
         '/api/v1/sessions/:sessionId/granted-folders/:folderId/delete',
-        use(['projects.files.read'], async (actor, request) => {
+        use([], async (actor, request) => {
           requireLocalOrigin(request);
           const { sessionId, folderId } = grantedFolderParams.parse(request.params);
           const revoke = async () => ({
