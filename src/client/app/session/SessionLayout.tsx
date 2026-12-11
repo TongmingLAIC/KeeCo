@@ -187,9 +187,7 @@ function SessionLayoutHost({
   const tablet = useTabletForm();
   // The unified desktop workspace keeps the history column on every surface;
   // compact viewports keep it to the surfaces historyAvailable describes.
-  const historyColumnAvailable = mobile
-    ? historyAvailable
-    : historyAvailable || historyPersistent;
+  const historyColumnAvailable = mobile ? historyAvailable : historyAvailable || historyPersistent;
   const { user, status } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const desktopWindow = useDesktopWindow();
@@ -916,7 +914,6 @@ function SessionLayoutHost({
               }
             }}
           >
-            {!mobile && navigation}
             {mobile ? (
               <aside
                 ref={sidebarRef}
