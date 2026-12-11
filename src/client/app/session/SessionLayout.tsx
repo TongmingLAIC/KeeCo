@@ -11,7 +11,7 @@ import { SessionHistoryLabel } from './SessionHistoryLabel';
 import { RemoteSessionNavigation } from './RemoteSessionNavigation';
 import { MobileHomeDevices } from '../desktop/MobileHomeDevices';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { historyDateGroups, ScheduledHistory } from './SessionHistoryGroups';
+import { ScheduledHistory } from './SessionHistoryGroups';
 import {
   SidebarDirectory,
   SidebarLink,
@@ -43,7 +43,7 @@ import {
   type ReactNode
 } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { ChevronDown, ChevronRight, PanelLeft, Plus, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, MessageSquare, PanelLeft, Plus, X } from 'lucide-react';
 import {
   MobileShellActionBar,
   MobileShellProvider,
@@ -59,7 +59,7 @@ import { projectManagementHref } from '@keeco/plugins/projects/client/projectApi
 import { androidPresentation } from '@keeco/shared/host/mobilePresentation';
 import { hasOwnedRouteBack, useNativeRouteBackClaim } from '../../shared/hooks/useNativeBackIntent';
 import { listSessions } from './sessionApi';
-import { SidebarProjects, type ProjectDisplayMode } from './ProjectNavigation';
+import { SidebarProjects } from './ProjectNavigation';
 import { projectNavigationGroups } from './projectNavigationGroups';
 import { useProjectsCatalog } from './ProjectControls';
 import {
@@ -387,7 +387,6 @@ function SessionLayoutHost({
     return () => document.removeEventListener('keydown', dismiss);
   }, [mobile, historyOpen, closeHistory]);
   const [historyCollapsed, setHistoryCollapsed] = useState(false);
-  const [displayMode, setDisplayMode] = useState<ProjectDisplayMode>('project');
   const catalog = useProjectsCatalog(
     (historyVisited || (mobile && historyVisible)) && status === 'authenticated'
   );
@@ -510,23 +509,23 @@ function SessionLayoutHost({
     setLoadingPage('first');
     setHistoryRetry((value) => value + 1);
   }
+  // Recent = standalone, non-project conversations only, newest first (the
+  // server already orders by updated_at descending). Scheduled runs keep their
+  // own section below.
   const visible = useMemo(
     () =>
       loadedIdentity === identity
-        ? sessions.filter(
-            (entry) => displayMode === 'recent' || (!entry.projectId && !entry.scheduledTask)
-          )
+        ? sessions.filter((entry) => !entry.projectId && !entry.scheduledTask)
         : [],
-    [sessions, identity, loadedIdentity, displayMode]
+    [sessions, identity, loadedIdentity]
   );
   const scheduled = useMemo(
     () =>
-      loadedIdentity === identity && displayMode !== 'recent'
+      loadedIdentity === identity
         ? sessions.filter((entry) => entry.scheduledTask && !entry.projectId)
         : [],
-    [loadedIdentity, identity, sessions, displayMode]
+    [loadedIdentity, identity, sessions]
   );
-  const groups = useMemo(() => historyDateGroups(visible), [visible, interfaceLanguage]);
   const beforeNavigate = useCallback(() => {
     if (navigationGuard.current && !navigationGuard.current()) return false;
     if (mobile) closeHistory();
@@ -614,7 +613,7 @@ function SessionLayoutHost({
       </SessionProjectMenu>
     </li>
   );
-  // Merged browsing lists recent conversations first; the project tree follows.
+  // One flat recent list; the scheduled section follows, collapsed by default.
   const historyList = (
     <>
       {loading && !historyPages.current && !historyCollapsed ? (
@@ -623,12 +622,6 @@ function SessionLayoutHost({
       {error && (!historyCollapsed || scheduled.length > 0) ? (
         <LoadFailure title={error} onRetry={retryHistory} isFetching={loading} />
       ) : null}
-      <ScheduledHistory
-        id="scheduled-session-list"
-        entries={scheduled}
-        activeId={activeId}
-        renderEntry={(entry, taskName) => historyEntry(entry, { taskName })}
-      />
       {(!navigation || visible.length > 0 || error) && (
         <>
           <div className="sess-project-heading">
@@ -662,6 +655,16 @@ function SessionLayoutHost({
           </div>
         </>
       )}
+      <div id="session-history-list" className="sess-history-list" hidden={historyCollapsed}>
+        <section className="sess-history-group">
+          <ul>{visible.map((entry) => historyEntry(entry))}</ul>
+        </section>
+        {!navigation && !loading && !error && !visible.length ? (
+          <StatusNotice as="p" tone="neutral" className="sess-muted">
+            {interfaceCopy('暂无会话')}
+          </StatusNotice>
+        ) : null}
+      </div>
       {cursor && !historyCollapsed && failedPage === 'next' ? (
         <LoadFailureScope>
           <LoadFailure title={interfaceCopy('历史记录读取失败')} onRetry={loadMore} />
@@ -678,6 +681,12 @@ function SessionLayoutHost({
           {loadingPage === 'next' ? interfaceCopy('正在读取会话…') : interfaceCopy('显示更多会话')}
         </SidebarItemButton>
       ) : null}
+      <ScheduledHistory
+        id="scheduled-session-list"
+        entries={scheduled}
+        activeId={activeId}
+        renderEntry={(entry, taskName) => historyEntry(entry, { taskName })}
+      />
     </>
   );
   const historyContent = (devicePicker = true) => {
@@ -776,7 +785,6 @@ function SessionLayoutHost({
                   }}
                 />
               ) : null}
-              {status === 'authenticated' && displayMode === 'recent' ? historyList : null}
               {status === 'authenticated' ? (
                 <SidebarProjects
                   catalog={catalog}
@@ -791,14 +799,13 @@ function SessionLayoutHost({
                   knownSessions={sessions}
                   refreshingHistory={loadingPage === 'first' && historyPages.current > 0}
                   reload={reload}
-                  onModeChange={setDisplayMode}
                   beforeNavigate={() => navigationGuard.current?.() ?? true}
                   onOpen={() => {
                     if (mobile) closeHistory();
                   }}
                 />
               ) : null}
-              {status !== 'authenticated' || displayMode !== 'recent' ? historyList : null}
+              {status === 'authenticated' ? historyList : null}
             </SidebarLoadingScope>
           )}
         </SidebarDirectory>
