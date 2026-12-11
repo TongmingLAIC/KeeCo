@@ -171,8 +171,10 @@ function decryptEvent(encrypted: string, encryptKey: string): Buffer {
 /** Legacy validTimestamp: |now - timestamp| <= window; window <= 0 disables. */
 function validTimestamp(timestamp: string, now: Date, windowSec: number): boolean {
   if (windowSec <= 0) return true;
-  const seconds = Number.parseInt(timestamp.trim(), 10);
-  if (!Number.isFinite(seconds)) return false;
+  const trimmed = timestamp.trim();
+  if (!/^\d+$/.test(trimmed)) return false;
+  const seconds = Number(trimmed);
+  if (!Number.isSafeInteger(seconds)) return false;
   const delta = Math.abs(now.getTime() / 1000 - seconds);
   return delta <= windowSec;
 }
@@ -196,6 +198,26 @@ function validSignature(
   );
 }
 
+function parseMentions(raw: unknown): FeishuEvent['mentions'] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw))
+    throw new ChannelError('channel_invalid', 'Feishu message mentions must be an array.');
+  return raw.map((mention: unknown) => {
+    if (!mention || typeof mention !== 'object' || Array.isArray(mention))
+      throw new ChannelError('channel_invalid', 'Feishu message mention entry must be an object.');
+    const record = mention as { key?: unknown; id?: unknown };
+    const idRecord =
+      record.id && typeof record.id === 'object' && !Array.isArray(record.id)
+        ? (record.id as { open_id?: unknown })
+        : undefined;
+    return {
+      key: asText(record.key),
+      id: asText(idRecord?.open_id),
+      idType: 'open_id'
+    };
+  });
+}
+
 function eventFromEnvelope(envelope: FeishuEnvelope): FeishuEvent {
   return {
     appId: asText(envelope.header?.['app_id']),
@@ -210,11 +232,7 @@ function eventFromEnvelope(envelope: FeishuEnvelope): FeishuEvent {
     chatType: asText(envelope.event?.['message']?.['chat_type']),
     messageType: asText(envelope.event?.['message']?.['message_type']),
     content: asText(envelope.event?.['message']?.['content']),
-    mentions: (envelope.event?.['message']?.['mentions'] ?? []).map((mention) => ({
-      key: asText(mention['key']),
-      id: asText(mention['id']?.['open_id']),
-      idType: 'open_id'
-    }))
+    mentions: parseMentions(envelope.event?.['message']?.['mentions'])
   };
 }
 
@@ -247,8 +265,10 @@ function normalize(event: FeishuEvent, credentials: FeishuCredentials): FeishuOu
       for (const mention of event.mentions) {
         if (!mentionMatchesOpenId(mention, credentials.botOpenId)) continue;
         mentioned = true;
-        text = text.replaceAll(`${mention.key} `, '');
-        text = text.replaceAll(mention.key, '');
+        if (mention.key !== '') {
+          text = text.replaceAll(`${mention.key} `, '');
+          text = text.replaceAll(mention.key, '');
+        }
       }
       if (!mentioned) return { ignored: 'bot_not_mentioned' };
       text = text.trim();

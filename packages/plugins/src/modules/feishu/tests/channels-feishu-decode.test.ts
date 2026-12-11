@@ -444,3 +444,70 @@ it('rejects invalid PKCS#7 even when the enclosing callback signature is valid',
     )
   ).toBe('channel_invalid');
 });
+
+it('rejects non-array or null-element mentions with channel_invalid instead of throwing TypeError', () => {
+  const creds = {
+    appId: 'cli-app',
+    verificationToken: 'verify-token',
+    encryptKey: '',
+    botOpenId: 'ou-bot',
+    groupMentions: true,
+    timestampWindowSec: 0
+  };
+  for (const malformedMentions of [{}, 'not-an-array', [null]]) {
+    const event = JSON.parse(feishuTextEvent('evt-bad-mentions', 'group', 'text'));
+    event.event.message.mentions = malformedMentions;
+    expect(
+      codeOf(
+        capture(() =>
+          decodeFeishuEvent(creds, NO_HEADERS, Buffer.from(JSON.stringify(event), 'utf8'), NOW)
+        )
+      )
+    ).toBe('channel_invalid');
+  }
+});
+
+it('preserves message whitespace when a matching bot mention has an empty key', () => {
+  const creds = {
+    appId: 'cli-app',
+    verificationToken: 'verify-token',
+    encryptKey: '',
+    botOpenId: 'ou-bot',
+    groupMentions: true,
+    timestampWindowSec: 0
+  };
+  const outcome = decodeFeishuEvent(
+    creds,
+    NO_HEADERS,
+    Buffer.from(feishuGroupMentionEvent('hello world today', '', 'ou-bot'), 'utf8'),
+    NOW
+  );
+  expect(outcome.message?.text).toBe('hello world today');
+});
+
+it('rejects non-integer timestamp headers with trailing characters', () => {
+  const creds = {
+    appId: 'cli-app',
+    verificationToken: 'verify-token',
+    encryptKey: 'encrypt-key',
+    botOpenId: '',
+    groupMentions: false,
+    timestampWindowSec: 300
+  };
+  const inner = feishuTextEvent('evt-ts-garbage', 'p2p', 'text');
+  const body = JSON.stringify({ encrypt: encryptForTest(inner, creds.encryptKey) });
+  for (const badTimestamp of ['1800000000abc', '1800000000.5']) {
+    expect(
+      codeOf(
+        capture(() =>
+          decodeFeishuEvent(
+            creds,
+            signedHeaders(badTimestamp, 'nonce-1', creds.encryptKey, body),
+            Buffer.from(body, 'utf8'),
+            NOW
+          )
+        )
+      )
+    ).toBe('channel_event_unauthorized');
+  }
+});
