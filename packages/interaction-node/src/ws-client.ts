@@ -1,8 +1,8 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import WebSocket from 'ws';
 import type { NodeCredentialClaims, NodeMessage } from '@keeco/interaction-contracts';
 import { nodeMessageSchema, NODE_PROTOCOL_VERSION } from '@keeco/interaction-contracts';
-import { computeHelloOkProof, computeHelloProof } from './handshake.js';
+import { computeHelloOkProof, computeHelloProof, hexProofsEqual } from './handshake.js';
 import type { NodeRemoteLink } from './remote.js';
 
 /**
@@ -41,8 +41,7 @@ export interface NodeWsClientOptions {
 }
 
 function proofsEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  return timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
+  return hexProofsEqual(a, b);
 }
 
 export class NodeWsClient {
