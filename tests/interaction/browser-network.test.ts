@@ -87,6 +87,48 @@ describe('egress policy verdicts (unit)', () => {
     expect(policy.check('http://8.8.8.8/dns').allowed).toBe(true);
   });
 
+  it('denies IPv4-mapped/uncompressed IPv6, *.localhost, localhost., and 0.0.0.0/8 SSRF bypasses', () => {
+    expect(classifyHost('::ffff:127.0.0.1')).toBe('loopback');
+    expect(classifyHost('::ffff:7f00:1')).toBe('loopback');
+    expect(classifyHost('0:0:0:0:0:ffff:7f00:1')).toBe('loopback');
+    expect(classifyHost('0:0:0:0:0:0:0:1')).toBe('loopback');
+    expect(classifyHost('0:0:0:0:0:0:0:0')).toBe('loopback');
+    expect(classifyHost('::7f00:1')).toBe('loopback');
+    expect(classifyHost('::ffff:169.254.169.254')).toBe('private');
+    expect(classifyHost('::ffff:a9fe:a9fe')).toBe('private');
+    expect(classifyHost('::a9fe:a9fe')).toBe('private');
+    expect(classifyHost('fe80::1%eth0')).toBe('private');
+    expect(classifyHost('::ffff:8.8.8.8')).toBe('public');
+    expect(classifyHost('app.localhost')).toBe('loopback');
+    expect(classifyHost('a.b.localhost')).toBe('loopback');
+    expect(classifyHost('localhost.')).toBe('loopback');
+    expect(classifyHost('app.localhost.')).toBe('loopback');
+    expect(classifyHost('notlocalhost')).toBe('public');
+    expect(classifyHost('0.1.2.3')).toBe('loopback');
+
+    const policy = new EgressPolicy();
+    for (const url of [
+      'http://[::ffff:127.0.0.1]:8080/',
+      'http://[::ffff:0.0.0.0]:8080/',
+      'http://[0:0:0:0:0:0:0:1]:8080/',
+      'http://[::127.0.0.1]:8080/',
+      'http://app.localhost:8080/',
+      'http://localhost.:8080/',
+      'http://0.1.2.3:8080/'
+    ]) {
+      expect(policy.check(url)).toEqual({ allowed: false, reason: 'loopback_unmapped' });
+    }
+    for (const url of [
+      'http://[::ffff:169.254.169.254]/latest/meta-data',
+      'http://[::ffff:10.0.0.1]/',
+      'http://[::ffff:172.16.0.1]/',
+      'http://[::ffff:192.168.1.1]/'
+    ]) {
+      expect(policy.check(url)).toEqual({ allowed: false, reason: 'private_address' });
+    }
+    expect(policy.check('http://[::ffff:8.8.8.8]/').allowed).toBe(true);
+  });
+
   it('an explicit public allowlist narrows public access too', () => {
     const policy = new EgressPolicy({ allowedPublicHosts: ['docs.example.com'] });
     expect(policy.check('https://docs.example.com/x').allowed).toBe(true);
