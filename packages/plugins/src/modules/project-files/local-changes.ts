@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { constants, lstatSync, watch as watchNative } from 'node:fs';
+import { constants, lstatSync, watch as watchNative, type Stats } from 'node:fs';
 import { lstat, mkdtemp, open, realpath, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
@@ -481,7 +481,7 @@ export class LocalProjectChanges {
       usePolling: false,
       atomic: true,
       awaitWriteFinish: { stabilityThreshold: 150, pollInterval: 50 },
-      ignored: (path, stats) => {
+      ignored: (path: string, stats?: Stats) => {
         if (stopped) return true;
         if (entry.trackedIndexPath && isExternalIndex(root, entry.trackedIndexPath)) {
           const indexDir = dirname(entry.trackedIndexPath);
