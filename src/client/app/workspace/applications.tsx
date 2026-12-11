@@ -103,7 +103,6 @@ export function applicationForLocation(
   if (materials) return desktopApplications.find((item) => item.id === materials)!;
   let id = 'session';
   if (pathname === applicationCatalog.kee.href) id = 'kee';
-  else if (pathname === '/projects') id = 'projects';
   else if (pathname === '/settings') id = 'settings';
   else if (pathname === '/authorizations') id = 'settings';
   else if (pathname === '/whiteboards') id = 'whiteboard';

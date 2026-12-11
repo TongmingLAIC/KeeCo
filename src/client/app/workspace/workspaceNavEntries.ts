@@ -48,10 +48,6 @@ export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
     matches: (path) => path === applicationCatalog.kee.href
   },
   {
-    key: 'projects',
-    get label() {
-      return interfaceCopy('项目');
-    },
     get title() {
       return interfaceCopy('项目');
     },
@@ -59,6 +55,7 @@ export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
     icon: 'projects',
     matches: (path: string) => path === '/projects'
   },
+
   {
     key: 'files',
     get label() {

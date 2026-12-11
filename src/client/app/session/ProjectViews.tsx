@@ -53,6 +53,7 @@ import {
 } from '@keeco/plugins/projects/client/projectApi';
 import { ProjectDeleteDialog } from './ProjectDeleteDialog';
 import { useProjectsCatalog } from './ProjectControls';
+import { useToolPanel } from '../workspace/ToolPanel';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { defaultProjectAppearance, type ProjectAppearance } from '@keeco/contracts';
 import { ProjectAppearancePicker, ProjectMark } from './ProjectAppearance';
@@ -74,12 +75,19 @@ export function ProjectDetails({
   projectId,
   contribution,
   onAvailability,
-  backHref = '/projects'
+  backHref = '/projects',
+  embedded = false,
+  tab: controlledTab,
+  onTabChange
 }: {
   projectId: string;
   backHref?: string;
   onAvailability?: (ready: boolean) => void;
   contribution?: { key: string; label: string; content: ReactNode };
+  /** Dock-panel mode: view state comes from the host tab instead of the URL. */
+  embedded?: boolean;
+  tab?: string;
+  onTabChange?: (tab: string) => void;
 }) {
   useInterfaceLanguage();
   const location = useLocation();
@@ -87,9 +95,11 @@ export function ProjectDetails({
   const mobile = useMobileForm();
   const native = hostCapability('mobileRuntime');
   const requestedView = new URLSearchParams(location.search).get('tab');
-  const [view, setView] = useState('sessions');
+  const [internalView, setView] = useState('sessions');
+  const view = embedded ? (controlledTab ?? 'sessions') : internalView;
   const [search, setSearch] = useState('');
   useEffect(() => {
+    if (embedded) return;
     const next = requestedView === 'materials' ? 'files' : requestedView;
     setView(
       [
@@ -111,6 +121,10 @@ export function ProjectDetails({
     return '/projects?' + params;
   }
   function selectView(next: string) {
+    if (embedded) {
+      onTabChange?.(next);
+      return;
+    }
     setView(next);
     navigate(viewHref(next));
   }
@@ -962,12 +976,23 @@ export function ProjectAssignment({
 }) {
   useInterfaceLanguage();
   const catalog = useProjectsCatalog();
+  const panel = useToolPanel();
   const [action, setAction] = useState<'choose' | 'remove'>();
   if (!catalog.available) return null;
   return (
     <div className="sess-project-assignment">
       {projectId ? (
-        <Link className="sess-text-button" to={projectManagementHref(projectId)}>
+        <Link
+          className="sess-text-button"
+          to={projectManagementHref(projectId)}
+          onClick={(event) => {
+            // The unified workspace opens the dock panel in place instead of
+            // leaving the conversation for the projects window.
+            if (!panel) return;
+            event.preventDefault();
+            panel.openProjects(projectId);
+          }}
+        >
           {catalog.projects.find((project) => project.id === projectId)?.name ??
             interfaceCopy('打开项目')}
         </Link>

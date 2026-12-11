@@ -5,7 +5,7 @@ import { LoadFailure, LoadFailureScope } from '@keeco/components/basic/LoadFailu
 import { canRetainQueryData } from '@keeco/components/basic/QueryState';
 import { BrowserActivityProvider, BrowserActivityRow } from './BrowserActivityIndicator';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { IconButton, ListItemButton, Modal, SplitHandle } from '@keeco/components/basic';
+import { Button, IconButton, ListItemButton, Modal, SplitHandle } from '@keeco/components/basic';
 import { sessionTitle } from './sessionTitle';
 import { SessionHistoryLabel } from './SessionHistoryLabel';
 import { RemoteSessionNavigation } from './RemoteSessionNavigation';
@@ -134,6 +134,8 @@ interface SessionLayoutProps {
    * same protection beforeunload gives the page on the web.
    */
   routeBackRefusal?: () => boolean;
+  /** Right dock tool panel; only the unified workspace host mounts one. */
+  toolPanel?: ReactNode;
 }
 
 /** Nested session routes reuse the host's history rather than mount a second sidebar. */
@@ -167,7 +169,8 @@ function SessionLayoutHost({
   historyAvailable = true,
   historyVisited = historyAvailable,
   historyPersistent = false,
-  routeBackRefusal
+  routeBackRefusal,
+  toolPanel
 }: SessionLayoutProps) {
   const interfaceLanguage = useInterfaceLanguage();
   const projectFilesOpener = useRef<((id: string, name: string) => void) | undefined>(undefined);
@@ -1083,8 +1086,9 @@ function SessionLayoutHost({
                 {mobile && navigation && <MobileShellActionBar />}
               </MobileShellProvider>
             </main>
-            {mobile && (
-              <div
+            {toolPanel}
+            {mobile && historyVisible && (
+              <Button
                 className="mobile-navigation-dismiss"
                 aria-hidden="true"
                 onClick={closeHistory}
