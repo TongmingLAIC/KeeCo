@@ -141,7 +141,7 @@ describe('service account governance (C1)', () => {
       ownerUserId: 'foreign-owner',
       name: 'Tenant B Bot'
     });
-    const auditCountBefore = world.audit.entries.length;
+    const auditCountBefore = (await world.auditEntries()).length;
 
     const crossCreate = await world.accounts
       .create(manager, {
@@ -173,7 +173,7 @@ describe('service account governance (C1)', () => {
     expect(await world.store.list('tenant-b')).toMatchObject([
       { id: tenantBAccount.id, name: 'Tenant B Bot', status: 'active', revision: 1 }
     ]);
-    expect(world.audit.entries).toHaveLength(auditCountBefore);
+    expect(await world.auditEntries()).toHaveLength(auditCountBefore);
   });
 
   it('rejects blank names and unknown/suspended/cross-tenant owners with zero writes', async () => {
