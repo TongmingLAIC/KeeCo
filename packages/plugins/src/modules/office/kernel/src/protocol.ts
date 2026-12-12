@@ -632,8 +632,6 @@ export interface InsertTextBoxCommand {
   yEmu: number;
   cxEmu: number;
   cyEmu: number;
-  /** Text direction: "vert" rotates glyphs 90° clockwise for a vertical box. */
-  vert?: 'vert' | 'vert270' | 'eaVert';
   /** Vertical text flow (a:bodyPr@vert) for a 竖排文本框; omitted keeps horizontal. */
   direction?: 'vert' | 'vert270' | 'eaVert';
 }
