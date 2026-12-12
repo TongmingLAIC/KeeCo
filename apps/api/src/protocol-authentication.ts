@@ -179,12 +179,22 @@ function keyScopeArray(scopes: Record<string, unknown>, key: string): string[] {
   return Array.isArray(value) ? value.map((entry) => String(entry)) : [];
 }
 
-/** Intersection with legacy empty semantics: an empty side is unrestricted. */
-function intersectDimensions(accountDim: readonly string[], keyDim: readonly string[]): string[] {
-  if (accountDim.length === 0) return [...keyDim];
-  if (keyDim.length === 0) return [...accountDim];
-  const allowed = new Set(accountDim);
-  return keyDim.filter((value) => allowed.has(value));
+/** Strict set intersection for explicit operation grants: an empty side grants nothing. */
+function intersectOperationScopes(
+  accountScopes: readonly string[],
+  keyScopes: readonly string[]
+): string[] {
+  if (accountScopes.length === 0 || keyScopes.length === 0) return [];
+  const allowed = new Set(accountScopes.map((value) => value.trim()).filter(Boolean));
+  const seen = new Set<string>();
+  const effective: string[] = [];
+  for (const raw of keyScopes) {
+    const value = raw.trim();
+    if (!value || !allowed.has(value) || seen.has(value)) continue;
+    seen.add(value);
+    effective.push(value);
+  }
+  return effective;
 }
 
 /**
@@ -476,7 +486,10 @@ export function createMachineCredentialAuthority(deps: {
       // scopes ∩ key scopes. Unlike the legacy boundary dimensions, an
       // empty operation set allows NOTHING on the protocol path — protocol
       // access is an explicit grant, never an unrecorded default.
-      const effective = intersectDimensions(account.scopes, keyScopeArray(view.scopes, 'names'));
+      const effective = intersectOperationScopes(
+        account.scopes,
+        keyScopeArray(view.scopes, 'names')
+      );
       if (!effective.includes(query.requiredOperation.trim())) {
         fail('revalidate', 'operation_not_granted', {
           tenantId: query.tenantId,
