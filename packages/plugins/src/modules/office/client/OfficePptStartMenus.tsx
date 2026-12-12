@@ -704,11 +704,14 @@ export const OFFICE_STRUCTURE_THEMES = [
  * reported as unmatched. */
 export function OfficePptLayoutThemeMenu({
   onApply,
+  onConvertLegacy,
   disabled = false,
   nested = false,
   icon = Palette
 }: {
   onApply?: (theme: string) => void;
+  /** Maps absolute Title / Body N shapes onto layout placeholders. */
+  onConvertLegacy?: () => void;
   disabled?: boolean;
   nested?: boolean;
   icon?: LucideIcon;
@@ -748,6 +751,19 @@ export function OfficePptLayoutThemeMenu({
                 reason={interfaceCopy('请先打开可编辑演示文稿')}
               />
             ))}
+        <i className="office-toolbar-divider" aria-hidden />
+        {onConvertLegacy ? (
+          <Button type="text" disabled={disabled} onClick={onConvertLegacy}>
+            <LayoutTemplate size={15} aria-hidden />
+            <span>{interfaceCopy('转换为版式占位')}</span>
+          </Button>
+        ) : (
+          <OfficePendingCommand
+            label={interfaceCopy('转换为版式占位')}
+            icon={LayoutTemplate}
+            reason={interfaceCopy('请先打开可编辑演示文稿')}
+          />
+        )}
       </div>
     </Flyout>
   );
