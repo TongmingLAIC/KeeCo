@@ -123,6 +123,13 @@ export interface SetSlideFooterCommand {
   text: string;
 }
 
+export interface SetSlideNumberCommand {
+  type: 'setSlideNumber';
+  slideId: string;
+  /** true places the slide's own page number; false removes it from this slide. */
+  show: boolean;
+}
+
 export interface InsertSlideCommand {
   type: 'insertSlide';
   afterSlideId?: string | undefined;
@@ -711,6 +718,7 @@ export type DocumentCommand =
   | SetSlideHiddenCommand
   | SetSlideBackgroundCommand
   | SetSlideFooterCommand
+  | SetSlideNumberCommand
   | SetSlideTransitionCommand
   | SetBrandMarkCommand
   | SetSlideLayoutCommand
@@ -925,6 +933,11 @@ export const COMMAND_REGISTRY: Record<
     edit: true,
     description:
       'Set or clear one slide’s footer text: a bottom-centred text box marked as the footer placeholder. Fields: slideId, text (an empty string removes the footer from this slide). Unlike speaker notes, the footer is visible on the slide.'
+  },
+  setSlideNumber: {
+    edit: true,
+    description:
+      'Show or hide one slide’s own page number: a bottom-right text box holding a slide-number field (a:fld type="slidenum") that renders the slide’s position in the deck, so it stays correct when slides are reordered. Fields: slideId, show (false removes the number from this slide).'
   },
   setSlideTransition: {
     edit: true,

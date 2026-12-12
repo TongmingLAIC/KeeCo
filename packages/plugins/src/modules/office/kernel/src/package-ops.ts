@@ -38,6 +38,7 @@ import {
   type SetSlideHiddenCommand,
   type SetSlideBackgroundCommand,
   type SetSlideFooterCommand,
+  type SetSlideNumberCommand,
   type SetSlideTransitionCommand,
   type SetElementHyperlinkCommand,
   type SetPictureCropCommand,
@@ -725,6 +726,86 @@ export function applySetSlideFooter(
     ])
   );
   return parts;
+}
+
+/** The slide's own slide-number shape, if it carries one: an sp whose nvPr
+ *  placeholder is type "sldNum". A layout/master number is inherited instead. */
+function slideNumberShape(tree: XmlElement): XmlElement | undefined {
+  return directChildren(tree, NS.presentation, 'sp').find((sp) => {
+    const nvPr = directChildren(sp, NS.presentation, 'nvSpPr')[0];
+    return (
+      nvPr !== undefined &&
+      elementsByNs(nvPr, NS.presentation, 'ph').some((ph) => attr(ph, 'type') === 'sldNum')
+    );
+  });
+}
+
+/** Show or hide one slide's own page number. The number is a bottom-right text
+ *  box holding a slide-number field (a:fld type="slidenum"); PowerPoint renders
+ *  its position at show time, so reordering slides keeps it correct. */
+export function applySetSlideNumber(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetSlideNumberCommand
+): PartMap {
+  const target = slide(model, command.slideId);
+  const data = requirePart(parts, target.partName);
+  const root = parseXml(data);
+  const tree = elementsByNs(root, NS.presentation, 'spTree')[0];
+  if (!tree) throw new OfficeError('packageInvalid', 'Shape tree is missing.');
+  const existing = slideNumberShape(tree);
+  if (!command.show) {
+    if (!existing) return parts;
+    parts.set(
+      target.partName,
+      applyBytePatches(data, [
+        { start: existing.start, end: existing.end, bytes: new Uint8Array() }
+      ])
+    );
+    return parts;
+  }
+  if (existing) return parts;
+  const presentation = parts.get(presentationName);
+  const sldSz = presentation
+    ? elementsByNs(parseXml(presentation), NS.presentation, 'sldSz')[0]
+    : undefined;
+  const pageCx = Number(sldSz ? attr(sldSz, 'cx') : 0) || 12192000;
+  const pageCy = Number(sldSz ? attr(sldSz, 'cy') : 0) || 6858000;
+  const id =
+    Math.max(
+      1,
+      ...elementsByNs(root, NS.presentation, 'cNvPr').map((node) => Number(attr(node, 'id')))
+    ) + 1;
+  const width = Math.round(pageCx * 0.12);
+  const height = Math.round(pageCy * 0.06);
+  const x = Math.round(pageCx - width - pageCx * 0.03);
+  const y = Math.round(pageCy - height - pageCy * 0.02);
+  // The field caches a placeholder value; the renderer substitutes the live
+  // slide index, so the cached text is only what a non-rendering reader sees.
+  const field =
+    `<a:fld id="{${fieldId(id)}}" type="slidenum">` +
+    `<a:rPr lang="zh-CN" sz="1200"><a:solidFill><a:srgbClr val="595959"/></a:solidFill></a:rPr>` +
+    `<a:t>#</a:t></a:fld>`;
+  const fragment =
+    `<p:sp xmlns:p="${NS.presentation}" xmlns:a="${NS.drawing}">` +
+    `<p:nvSpPr><p:cNvPr id="${id}" name="Slide Number ${id}"/><p:cNvSpPr/><p:nvPr><p:ph type="sldNum"/></p:nvPr></p:nvSpPr>` +
+    `<p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${width}" cy="${height}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></p:spPr>` +
+    `<p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr"/><a:lstStyle/>` +
+    `<a:p><a:pPr algn="r"/>${field}</a:p></p:txBody>` +
+    `</p:sp>`;
+  parts.set(
+    target.partName,
+    applyBytePatches(data, [
+      { start: tree.closeStart, end: tree.closeStart, bytes: utf8Encode(fragment) }
+    ])
+  );
+  return parts;
+}
+
+/** A stable GUID-shaped field id derived from the shape id. */
+function fieldId(id: number): string {
+  const hex = id.toString(16).toUpperCase().padStart(8, '0');
+  return `${hex}-0000-0000-0000-000000000000`;
 }
 
 /** Effect child markup. push/wipe/cover carry a direction; the rest are empty. */

@@ -10,6 +10,7 @@ import {
   Video,
   Link,
   PanelBottom,
+  Hash,
   Palette,
   Paintbrush,
   Monitor,
@@ -149,6 +150,7 @@ export function OfficePptRibbonPanels({
   brandMarkAction,
   linkAction,
   footerAction,
+  slideNumberAction,
   slideSize,
   onSlideSize,
   slideSizeDisabled = false,
@@ -189,6 +191,8 @@ export function OfficePptRibbonPanels({
   linkAction?: ReactNode;
   /** The 页脚 command: set or clear the current slide's footer text. */
   footerAction?: ReactNode;
+  /** The 幻灯片编号 command: show or hide the current slide's page number. */
+  slideNumberAction?: ReactNode;
   slideSize?: 'standard' | 'widescreen';
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
   slideSizeDisabled?: boolean;
@@ -249,6 +253,9 @@ export function OfficePptRibbonPanels({
           {chartAction?.() ?? <OfficePptChartMenu />}
           {footerAction ?? (
             <OfficePendingCommand label={interfaceCopy('页脚')} icon={PanelBottom} />
+          )}
+          {slideNumberAction ?? (
+            <OfficePendingCommand label={interfaceCopy('幻灯片编号')} icon={Hash} />
           )}
         </>
       ) : null}

@@ -186,6 +186,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   setSlideHidden: ['slideId', 'hidden'],
   setSlideBackground: ['slideId', 'color'],
   setSlideFooter: ['slideId', 'text'],
+  setSlideNumber: ['slideId', 'show'],
   setSlideTransition: ['slideId', 'effect', 'durationMs'],
   setBrandMark: ['assetId'],
   setSlideLayout: ['slideId', 'layout'],
@@ -428,6 +429,10 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       if (field === 'allowOverflow') continue;
       if (field === 'hidden') {
         if (typeof item !== 'boolean') invalid('hidden must be a boolean');
+        continue;
+      }
+      if (field === 'show') {
+        if (typeof item !== 'boolean') invalid('show must be a boolean');
         continue;
       }
       if (command.type === 'setTableStyle' && TABLE_STYLE_FLAGS.has(field)) {

@@ -41,6 +41,7 @@ import { OfficePptRibbonPanels } from './OfficePptRibbonPanels';
 import { OfficePptFindReplace } from './OfficePptFindReplace';
 import { OfficePptLinkMenu } from './OfficePptLinkMenu';
 import { OfficePptFooterMenu } from './OfficePptFooterMenu';
+import { OfficePptSlideNumberMenu } from './OfficePptSlideNumberMenu';
 import {
   OfficePptTableMenu,
   OfficePptChartMenu,
@@ -406,6 +407,7 @@ export function OfficePptAdvancedTools({
       {tableAction?.(true) ?? <OfficePptTableMenu inline />}
       <OfficePptLinkMenu session={session} element={element} locked={locked} inline />
       <OfficePptFooterMenu session={session} slide={slide} locked={locked} inline />
+      <OfficePptSlideNumberMenu session={session} slide={slide} locked={locked} inline />
       {chartAction?.(true) ?? <OfficePptChartMenu inline />}
     </div>
   );
@@ -571,6 +573,9 @@ export function OfficePptAdvancedTools({
                 }
                 footerAction={
                   <OfficePptFooterMenu session={session} slide={slide} locked={locked} />
+                }
+                slideNumberAction={
+                  <OfficePptSlideNumberMenu session={session} slide={slide} locked={locked} />
                 }
                 slideSize={slideSize}
                 onSlideSize={onSlideSize}

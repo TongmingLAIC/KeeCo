@@ -61,6 +61,7 @@ import {
   applySetSlideHidden,
   applySetSlideBackground,
   applySetSlideFooter,
+  applySetSlideNumber,
   applySetSlideTransition,
   applySetChartData,
   applySetTableCell,
@@ -141,6 +142,8 @@ export interface InspectView {
     notes?: string | undefined;
     /** This slide's own footer text (a type="ftr" placeholder), when set. */
     footer?: string | undefined;
+    /** True when the slide owns a page-number placeholder (type "sldNum"). */
+    slideNumber?: boolean | undefined;
     layout?: string | undefined;
     /** This slide's effective background (#rrggbb) from its own override, layout or master. */
     backgroundColor?: string | undefined;
@@ -733,6 +736,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
         ...(slide.transition ? { transition: slide.transition } : {}),
         notes: inspectNotes(opened.parts, slide.partName),
         footer: inspectFooter(opened.parts, slide.partName),
+        ...(inspectSlideNumber(opened.parts, slide.partName) ? { slideNumber: true } : {}),
         layout: layoutNameForSlide(opened.parts, slide.partName),
         empty: !elements.some(
           (element) => /^(title|body)\b|标题|正文/i.test(element.name) && element.text.trim() !== ''
@@ -784,6 +788,15 @@ function inspectFooter(parts: Map<string, Uint8Array>, slidePart: string): strin
   );
   const body = shape && directChildren(shape, NS.presentation, 'txBody')[0];
   return body ? directChildren(body, NS.drawing, 'p').map(nativeText).join('\n') : undefined;
+}
+
+/** True when the slide owns a slide-number placeholder (type "sldNum"). */
+function inspectSlideNumber(parts: Map<string, Uint8Array>, slidePart: string): boolean {
+  const bytes = parts.get(slidePart);
+  if (!bytes) return false;
+  return elementsByNs(parseXml(bytes), NS.presentation, 'sp').some((item) =>
+    elementsByNs(item, NS.presentation, 'ph').some((ph) => attr(ph, 'type') === 'sldNum')
+  );
 }
 
 function inspectTable(parts: Map<string, Uint8Array>, element: ElementModel) {
@@ -1706,6 +1719,8 @@ export function applyCommands(
       applySetSlideBackground(parts, model, command);
     } else if (command.type === 'setSlideFooter') {
       applySetSlideFooter(parts, model, command);
+    } else if (command.type === 'setSlideNumber') {
+      applySetSlideNumber(parts, model, command);
     } else if (command.type === 'setSlideTransition') {
       applySetSlideTransition(parts, model, command);
     } else if (command.type === 'setBrandMark') {

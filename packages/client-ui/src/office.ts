@@ -133,6 +133,8 @@ export interface OfficeSlide {
   notes?: string;
   /** This slide's own footer text (a type="ftr" placeholder), when set. */
   footer?: string;
+  /** True when the slide owns a page-number placeholder (type "sldNum"). */
+  slideNumber?: boolean;
   /** Layout name stored on this slide. */
   layout?: string;
   /** Hidden during a slide show (`p:sld@show="0"`); the slide stays in the deck. */
