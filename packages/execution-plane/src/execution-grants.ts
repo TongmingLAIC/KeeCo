@@ -3,8 +3,8 @@ import { sqliteEngine, type SqliteDatabase, type StorageEngine } from '@keeco/st
 import type { ExecutionVerdict } from '@keeco/plugins/permission-control';
 
 /** The record of what authorization decided for each executing call. It decides nothing: a
- * replayed call is judged against the same earlier scope, and a run remembers the scope its
- * last decision was made for. */
+ * replayed call is judged against the same earlier scope (or its own recorded scope when
+ * replayed with a mutated scope), and a run remembers the scope its last decision was made for. */
 export class ExecutionGrants {
   constructor(private readonly engine: StorageEngine) {}
   issue(
@@ -19,8 +19,15 @@ export class ExecutionGrants {
         )
       ).rows;
       const own = rows.findIndex((row) => row['call_id'] === call.callId);
+      const recordedScope = own >= 0 ? String(rows[own]!['scope']) : undefined;
       const earlier = own < 0 ? rows.at(-1) : rows[own - 1];
-      const verdict = decide(earlier ? String(earlier['scope']) : undefined);
+      const previousScope =
+        recordedScope !== undefined && recordedScope !== call.scope
+          ? recordedScope
+          : earlier
+            ? String(earlier['scope'])
+            : undefined;
+      const verdict = decide(previousScope);
       if (own < 0)
         await this.engine.query(
           'INSERT INTO execution_grants (id, run_id, call_id, scope, decision, created_at) VALUES (?,?,?,?,?,?)',
