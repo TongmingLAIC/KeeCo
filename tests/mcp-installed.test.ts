@@ -1083,3 +1083,92 @@ it('returns an installation the system cleanup stopped, with the approval it alr
     await peer.close();
   }
 });
+
+it('release succeeds after local lease self-fence before durable lease expiry', async () => {
+  const peer = await loopbackPeer();
+  const durable = new InMemoryInstalledMcpStore();
+  let storeUnavailable = false;
+  const diagnostics: string[] = [];
+  const store: InstalledMcpStore = {
+    durability: 'durable',
+    transact: (tenantId, mutate) => {
+      if (storeUnavailable && !diagnostics.includes('lease_lost'))
+        return Promise.reject(new Error('database unavailable'));
+      return durable.transact(tenantId, mutate);
+    },
+    listRecoverable: (at) => {
+      if (storeUnavailable && !diagnostics.includes('lease_lost'))
+        return Promise.reject(new Error('database unavailable'));
+      return durable.listRecoverable(at);
+    }
+  };
+  const h = harness({
+    installedStore: store,
+    limits: { timeoutMs: 2_000, closeTimeoutMs: 400 },
+    ownerLeaseTtlMs: 650,
+    ownerLeaseRenewMs: 40,
+    onOwnerDiagnostic: (event) => diagnostics.push(event.name)
+  });
+  try {
+    const { row } = await activate(h, peer);
+    const ctx = await contextOf(h, row);
+    storeUnavailable = true;
+    await until(() => diagnostics.includes('lease_lost'));
+    await until(async () => (await peer.connections()) === 0);
+    await until(() => (h.owner as unknown as { live: Map<string, unknown> }).live.size === 0);
+    const beforeRelease = durable.snapshot(actor.tenantId).bindings[0]!;
+    expect(Date.parse(beforeRelease.ownerLeaseUntil!)).toBeGreaterThan(Date.now());
+    await h.owner.release(ctx);
+    expect(durable.snapshot(actor.tenantId).bindings[0]).toMatchObject({
+      state: 'released',
+      failure: null
+    });
+  } finally {
+    await h.owner.close().catch(() => undefined);
+    await peer.close();
+  }
+});
+
+it('close fences in-flight forInvocation before publishing a phantom live binding', async () => {
+  const peer = await loopbackPeer();
+  const h = harness({ limits: { timeoutMs: 2_000 } });
+  const { revision, row } = await activate(h, peer);
+  await h.owner.close();
+  await until(async () => (await peer.connections()) === 0);
+
+  const authEntered = Promise.withResolvers<void>();
+  const authRelease = Promise.withResolvers<void>();
+  const next = harness({
+    platformStore: h.platformStore,
+    installedStore: h.installedStore,
+    intents: h.intents,
+    secrets: h.secrets,
+    artifacts: h.artifacts,
+    limits: { timeoutMs: 2_000 }
+  });
+  const realAuth = next.service.authorizeComponent.bind(next.service);
+  next.service.authorizeComponent = async (...args) => {
+    authEntered.resolve();
+    await authRelease.promise;
+    return realAuth(...args);
+  };
+  try {
+    const pendingCall = next.owner.call(
+      invocationFor(row, revision, { callId: 'post-close-call' }),
+      COMPONENT_ID,
+      'echo',
+      { value: 'late' }
+    );
+    await authEntered.promise;
+    await next.owner.close();
+    authRelease.resolve();
+    expect(await code(pendingCall)).toBe('closed');
+    expect(next.owner.readyComponents()).toEqual([]);
+    expect(await peer.connections()).toBe(0);
+    expect(snapshotOf(next).bindings[0]!.state).toBe('suspended');
+  } finally {
+    authRelease.resolve();
+    await next.owner.close().catch(() => undefined);
+    await peer.close();
+  }
+});
