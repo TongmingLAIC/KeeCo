@@ -542,6 +542,17 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
         // ledger inconsistency, never a cross-agent run handover.
         if (existingBinding.agentKey !== this.agent.agentKey)
           throw rpcError(-32603, 'bound task does not belong to this agent endpoint');
+        let resolvedIntent = intent;
+        if (intent.state !== 'submitted') {
+          resolvedIntent =
+            (await this.deps.protocolStore.updateInboundIntent({
+              intentId: intent.intentId,
+              state: 'submitted',
+              externalTaskId: existingBinding.externalTaskId,
+              runId: existingRun.id,
+              now: this.now()
+            })) ?? intent;
+        }
         // Replay also (re)projects: a first attempt may have failed between
         // the durable accept and the session binding.
         const sessionId = await this.project(
@@ -554,7 +565,7 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
         );
         if (cardConversation && this.deps.routeRun && !isTerminalRunStatus(existingRun.status))
           await this.deps.routeRun(existingRun);
-        return { intent, binding: existingBinding, run: existingRun, sessionId };
+        return { intent: resolvedIntent, binding: existingBinding, run: existingRun, sessionId };
       }
     }
 
@@ -619,9 +630,22 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
       await this.deps.routeRun({ id: submission.run.id, tenantId: submission.run.tenantId });
     const run = submission.run;
 
-    // Concurrent duplicate sends mint different ids; the FIRST binding wins
-    // and its external id is canonical for everyone. bindTask is the arbiter.
-    const minted = intent.externalTaskId ?? this.makeId('a2atask', `${peerKey}\n${run.id}`);
+    // Concurrent duplicate sends mint different ids; arbitrate the canonical
+    // externalTaskId atomically on the inbound intent row (first-writer-wins)
+    // BEFORE bindTask so every concurrent caller and crash replay binds and
+    // returns the exact same externalTaskId for this run.
+    let minted = intent.externalTaskId;
+    if (minted === null) {
+      const candidate = this.makeId('a2atask', `${peerKey}\n${run.id}`);
+      const claimed = await this.deps.protocolStore.updateInboundIntent({
+        intentId: intent.intentId,
+        state: 'pending',
+        externalTaskId: candidate,
+        runId: run.id,
+        now: this.now()
+      });
+      minted = claimed?.externalTaskId ?? candidate;
+    }
     const bind = await this.deps.protocolStore.bindTask({
       externalTaskId: minted,
       externalContextId: intent.contextId,

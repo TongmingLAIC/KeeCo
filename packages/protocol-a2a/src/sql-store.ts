@@ -226,9 +226,9 @@ export class SqlA2AProtocolStore implements A2AProtocolStore {
   }): Promise<A2AInboundIntentRecord | null> {
     const [row] = await this.rows(
       `UPDATE a2a_inbound_intents SET
-         state = ?,
-         external_task_id = COALESCE(?, external_task_id),
-         run_id = COALESCE(?, run_id),
+         state = CASE WHEN state = 'submitted' THEN 'submitted' ELSE ? END,
+         external_task_id = COALESCE(external_task_id, ?),
+         run_id = COALESCE(run_id, ?),
          refusal_reason = COALESCE(?, refusal_reason),
          updated_at = ?
        WHERE intent_id = ?
