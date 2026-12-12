@@ -54,9 +54,10 @@ function parseBound(text: string): number | undefined {
  *  cheap shape check here keeps the confirm button honest. */
 function validListSource(text: string): boolean {
   const trimmed = text.trim();
-  if (!trimmed || trimmed.startsWith('=')) return false;
-  const address = /(?:^|!)(\$?[A-Za-z]{1,3}\$?[1-9]\d*):(\$?[A-Za-z]{1,3}\$?[1-9]\d*)$/;
-  return address.test(trimmed);
+  if (!trimmed || trimmed.length > 255 || trimmed.startsWith('=')) return false;
+  const sheet = String.raw`(?:'(?:[^']|'')+'|[A-Za-z_\u0080-\uFFFF][A-Za-z0-9_.\u0080-\uFFFF]*)!`;
+  const cell = String.raw`\$?[A-Za-z]{1,3}\$?[1-9]\d*`;
+  return new RegExp(`^(?:${sheet})?${cell}:${cell}$`).test(trimmed);
 }
 
 /** Data validation over the selected range: a dropdown list (inline options or
