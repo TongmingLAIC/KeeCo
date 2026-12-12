@@ -970,17 +970,20 @@ export class McpClientRuntime {
    * Read one resource by URI. The read crosses the same boundary as a tool
    * call: it needs the 'call' approval and its bytes are credential-checked.
    */
+  private static validResourceUri(uri: string): boolean {
+    if (typeof uri !== 'string' || !uri || uri.length > 2048) return false;
+    return ![...uri].some((character) => {
+      const code = character.codePointAt(0) ?? 0;
+      return code <= 0x1f || code === 0x7f;
+    });
+  }
   readResource(
     invocation: InvocationContext,
     connectionId: string,
     uri: string,
     callerSignal?: AbortSignal
   ): Promise<McpResourceContents[]> {
-    const control = [...(typeof uri === 'string' ? uri : '')].some((character) => {
-      const code = character.codePointAt(0) ?? 0;
-      return code <= 0x1f || code === 0x7f;
-    });
-    if (typeof uri !== 'string' || !uri || uri.length > 2048 || control)
+    if (!McpClientRuntime.validResourceUri(uri))
       return Promise.reject(new McpBoundaryError('invalid_resource_uri'));
     return this.track(async (signal) => {
       const approved = await this.approve(
@@ -1294,6 +1297,7 @@ export class McpClientRuntime {
       // flight. Serialized per session so the scope is never ambiguous.
       let scope: ApprovalScope = { operation: 'connect' };
       let closed = false;
+      let closing: Promise<void> | undefined;
       // Set synchronously at admission (before any await) — a concurrent
       // call refuses with session_busy instead of interleaving scopes.
       let busy = false;
@@ -1304,131 +1308,129 @@ export class McpClientRuntime {
         () => scope,
         sessionSignal
       );
-      // The caller's session signal dying must not leak the child.
-      input.signal?.addEventListener('abort', () => void session.close().catch(() => undefined), {
-        once: true
-      });
-      const runSerialized = <T>(work: () => Promise<T>): Promise<T> => {
-        if (closed) return Promise.reject(new McpBoundaryError('closed'));
-        if (busy) return Promise.reject(new McpBoundaryError('session_busy'));
-        busy = true;
-        const running = (async () => {
+      const onLifetimeAbort = () => {
+        void closeStateful().catch(() => undefined);
+      };
+      const closeStateful = (): Promise<void> =>
+        (closing ??= (async () => {
+          closed = true;
+          input.signal?.removeEventListener('abort', onLifetimeAbort);
           try {
-            return await work();
-          } finally {
-            busy = false;
-            inFlight = undefined;
-            scope = { operation: 'connect' };
+            // The in-flight call is bounded by its own per-call timeout;
+            // it settles its record itself — its failure is not ours.
+            await (inFlight ?? Promise.resolve());
+          } catch {
+            // The in-flight call already settled its own record.
           }
-        })();
-        inFlight = running;
-        return running;
+          await session.close();
+        })());
+      // The caller's session signal dying must fence new calls and close the child without leaking.
+      if (input.signal?.aborted) onLifetimeAbort();
+      else input.signal?.addEventListener('abort', onLifetimeAbort, { once: true });
+      const runSerialized = <T>(
+        work: (signal: AbortSignal) => Promise<T>,
+        callerSignal?: AbortSignal
+      ): Promise<T> => {
+        if (closed || sessionSignal.aborted) return Promise.reject(new McpBoundaryError('closed'));
+        const combinedSignal = input.signal
+          ? callerSignal
+            ? AbortSignal.any([input.signal, callerSignal])
+            : input.signal
+          : callerSignal;
+        return this.track((signal) => {
+          if (closed || sessionSignal.aborted)
+            return Promise.reject(new McpBoundaryError('closed'));
+          if (busy) return Promise.reject(new McpBoundaryError('session_busy'));
+          busy = true;
+          const running = (async () => {
+            try {
+              return await work(signal);
+            } finally {
+              busy = false;
+              inFlight = undefined;
+              scope = { operation: 'connect' };
+            }
+          })();
+          inFlight = running;
+          return running;
+        }, combinedSignal);
       };
       const stateful: McpStatefulSession = {
         listTools: (invocation, callerSignal) =>
-          this.track(
-            (signal) =>
-              runSerialized(async () => {
-                await this.approve(invocation, approved.id, 'list', undefined, approved, signal);
-                scope = { operation: 'list', invocation: structuredClone(invocation) };
-                return await this.tools(session, approved, structuredClone(invocation), signal);
-              }),
-            callerSignal
-          ),
+          runSerialized(async (signal) => {
+            await this.approve(invocation, approved.id, 'list', undefined, approved, signal);
+            scope = { operation: 'list', invocation: structuredClone(invocation) };
+            return await this.tools(session, approved, structuredClone(invocation), signal);
+          }, callerSignal),
         listResources: (invocation, callerSignal) =>
-          this.track(
-            (signal) =>
-              runSerialized(async () => {
-                await this.approve(invocation, approved.id, 'list', undefined, approved, signal);
-                scope = { operation: 'list', invocation: structuredClone(invocation) };
-                return await this.resources(session, approved, structuredClone(invocation), signal);
-              }),
-            callerSignal
-          ),
+          runSerialized(async (signal) => {
+            await this.approve(invocation, approved.id, 'list', undefined, approved, signal);
+            scope = { operation: 'list', invocation: structuredClone(invocation) };
+            return await this.resources(session, approved, structuredClone(invocation), signal);
+          }, callerSignal),
         listResourceTemplates: (invocation, callerSignal) =>
-          this.track(
-            (signal) =>
-              runSerialized(async () => {
-                await this.approve(invocation, approved.id, 'list', undefined, approved, signal);
-                scope = { operation: 'list', invocation: structuredClone(invocation) };
-                return await this.resourceTemplates(
-                  session,
-                  approved,
-                  structuredClone(invocation),
-                  signal
-                );
-              }),
-            callerSignal
-          ),
-        readResource: (invocation, uri, callerSignal) =>
-          this.track(
-            (signal) =>
-              runSerialized(async () => {
-                await this.approve(invocation, approved.id, 'call', undefined, approved, signal);
-                scope = { operation: 'call', invocation: structuredClone(invocation) };
-                return await this.resourceContents(
-                  session,
-                  approved,
-                  structuredClone(invocation),
-                  uri,
-                  signal
-                );
-              }),
-            callerSignal
-          ),
+          runSerialized(async (signal) => {
+            await this.approve(invocation, approved.id, 'list', undefined, approved, signal);
+            scope = { operation: 'list', invocation: structuredClone(invocation) };
+            return await this.resourceTemplates(
+              session,
+              approved,
+              structuredClone(invocation),
+              signal
+            );
+          }, callerSignal),
+        readResource: (invocation, uri, callerSignal) => {
+          if (!McpClientRuntime.validResourceUri(uri))
+            return Promise.reject(new McpBoundaryError('invalid_resource_uri'));
+          return runSerialized(async (signal) => {
+            await this.approve(invocation, approved.id, 'call', undefined, approved, signal);
+            scope = { operation: 'call', invocation: structuredClone(invocation) };
+            return await this.resourceContents(
+              session,
+              approved,
+              structuredClone(invocation),
+              uri,
+              signal
+            );
+          }, callerSignal);
+        },
         call: (call) =>
-          this.track(
-            (signal) =>
-              runSerialized(async () => {
-                const invocation = structuredClone(call.invocation);
-                const approvedNow = await this.approve(
-                  invocation,
-                  approved.id,
-                  'call',
-                  call.toolName,
-                  approved,
-                  signal
-                );
-                const args = checkedJson(call.arguments, this.limits.maxFrameBytes);
-                const admitted = await this.admitCall(
-                  invocation,
-                  approvedNow,
-                  call.toolName,
-                  args,
-                  signal
-                );
-                if ('replay' in admitted) return admitted.replay;
-                scope = {
-                  operation: 'call',
-                  invocation,
-                  toolName: call.toolName,
-                  intentId: admitted.claimed.id
-                };
-                return await this.dispatchToolCall(
-                  session,
-                  invocation,
-                  approvedNow,
-                  call,
-                  args,
-                  admitted.claimed,
-                  signal
-                );
-              }),
-            call.signal
-          ),
-        close: () =>
-          (async () => {
-            if (closed) return;
-            closed = true;
-            try {
-              // The in-flight call is bounded by its own per-call timeout;
-              // it settles its record itself — its failure is not ours.
-              await (inFlight ?? Promise.resolve());
-            } catch {
-              // The in-flight call already settled its own record.
-            }
-            await session.close();
-          })()
+          runSerialized(async (signal) => {
+            const invocation = structuredClone(call.invocation);
+            const approvedNow = await this.approve(
+              invocation,
+              approved.id,
+              'call',
+              call.toolName,
+              approved,
+              signal
+            );
+            const args = checkedJson(call.arguments, this.limits.maxFrameBytes);
+            const admitted = await this.admitCall(
+              invocation,
+              approvedNow,
+              call.toolName,
+              args,
+              signal
+            );
+            if ('replay' in admitted) return admitted.replay;
+            scope = {
+              operation: 'call',
+              invocation,
+              toolName: call.toolName,
+              intentId: admitted.claimed.id
+            };
+            return await this.dispatchToolCall(
+              session,
+              invocation,
+              approvedNow,
+              call,
+              args,
+              admitted.claimed,
+              signal
+            );
+          }, call.signal),
+        close: closeStateful
       };
       return stateful;
     }, input.signal);
