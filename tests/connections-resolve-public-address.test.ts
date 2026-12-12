@@ -19,6 +19,15 @@ it('rejects 6to4, Teredo, benchmarking, and ORCHID IPv6 addresses inside 2000::/
   }
 });
 
+it('rejects Azure WireServer IMDS, 6to4 relay anycast, and RFC 9637 documentation addresses', async () => {
+  for (const address of ['168.63.129.16', '192.88.99.1', '3fff::1']) {
+    await expect(
+      resolvePublicAddress('api.example.com', async () => [{ address }]),
+      address
+    ).rejects.toMatchObject({ code: 'http_request_blocked_host' });
+  }
+});
+
 it('allows genuine public IPv6 and IPv4 addresses', async () => {
   for (const address of ['2606:4700:4700::1111', '2001:4860:4860::8888', '93.184.216.34']) {
     expect(await resolvePublicAddress('api.example.com', async () => [{ address }])).toBe(address);
