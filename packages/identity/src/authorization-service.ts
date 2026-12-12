@@ -581,6 +581,13 @@ export class IdentityAuthorizationService {
         actor,
         'user.create',
         async (directory, tx, governance) => {
+          if (actor.userId === input.userId) {
+            throw new RoleAdministrationError('forbidden', 'forbidden', 'Not allowed');
+          }
+          const target = await this.users!.getUser(input.userId);
+          if (!target || target.tenantId !== actor.tenantId) {
+            throw new RoleAdministrationError('not_found', 'user_not_found', 'User not found');
+          }
           await directory.assignTenantRole(
             {
               tenantId: actor.tenantId,
