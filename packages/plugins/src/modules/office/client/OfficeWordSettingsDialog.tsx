@@ -21,7 +21,154 @@ function underlineDraftStyle(label: string | number | boolean): UnderlineStyle {
   return underlineStyles.find(([, name]) => name === label)?.[0] ?? 'single';
 }
 
-/** Frontend settings drafts only. No session or write callback crosses this boundary. */
+const ALIGN_BY_LABEL = {
+  左对齐: 'left',
+  居中: 'center',
+  右对齐: 'right',
+  两端对齐: 'justify',
+  分散对齐: 'distribute'
+} as const;
+
+const TEXT_ALIGN_BY_LABEL = {
+  顶端: 'top',
+  居中: 'center',
+  基线: 'baseline',
+  底部: 'bottom',
+  自动: 'auto'
+} as const;
+
+/** `touched` limits the payload to the fields the user edited, so opening the
+ *  dialog and pressing 确定 never rewrites defaults the document did not have. */
+type Touched = ReadonlySet<string>;
+
+/** Translate the font draft into one setRunStyle payload. A blank font name
+ *  means "inherit" and is omitted; an unchecked underline is `false` so it
+ *  clears the line. */
+export function wordRunChangeFromDraft(
+  draft: Record<string, string | number | boolean>,
+  touched?: Touched
+): Record<string, unknown> {
+  const has = (key: string) => !touched || touched.has(key);
+  const change: Record<string, unknown> = {};
+  // The engine rejects an empty font name, so "默认字体"/"使用中文字体" (inherit)
+  // is left out rather than written as an empty rFonts attribute.
+  if (has('fontEa') && draft.fontEa !== '默认字体') change.fontEa = String(draft.fontEa ?? '');
+  if (has('fontLatin') && draft.fontLatin !== '(使用中文字体)')
+    change.fontLatin = String(draft.fontLatin ?? '');
+  if (has('shape')) {
+    const shape = String(draft.shape ?? '常规');
+    change.bold = shape.includes('加粗');
+    change.italic = shape.includes('倾斜');
+  }
+  if (has('size')) change.fontSizePt = Number(draft.size ?? 10.5);
+  if (has('underline'))
+    change.underline =
+      draft.underline === '(无)' ? false : underlineDraftStyle(draft.underline ?? '');
+  // Both colours are document ink written into the docx run, not app theme values.
+  if (has('underlineColor')) change.underlineColor = String(draft.underlineColor ?? '#000000'); // token-exempt: docx underline ink
+  if (has('color')) change.textColor = String(draft.color ?? '#000000'); // token-exempt: docx run ink
+  if (has('strike')) change.strike = draft.strike === true;
+  if (has('doubleStrike')) change.doubleStrike = draft.doubleStrike === true;
+  if (has('uppercase')) change.caps = draft.uppercase === true;
+  if (has('smallCaps')) change.smallCaps = draft.smallCaps === true;
+  if (has('superscript') || has('subscript'))
+    change.verticalAlign =
+      draft.superscript === true
+        ? 'superscript'
+        : draft.subscript === true
+          ? 'subscript'
+          : 'baseline';
+  if (has('scale'))
+    change.characterScale = Math.min(600, Math.max(1, Math.round(Number(draft.scale ?? 100))));
+  if (has('spacing') || has('spacingValue')) {
+    const points =
+      draft.spacing === '标准'
+        ? 0
+        : Number(draft.spacingValue ?? 0) * (draft.spacing === '紧缩' ? -1 : 1);
+    change.charSpacingPt = Math.min(100, Math.max(-10, points));
+  }
+  return change;
+}
+
+/** The font dialog's 高级 grid checkbox is a paragraph property, so it becomes
+ *  a second command; setRunStyle rejects snapToGrid. */
+export function wordGridChangeFromDraft(
+  draft: Record<string, string | number | boolean>,
+  touched?: Touched
+): Record<string, unknown> | undefined {
+  if (touched && !touched.has('fontGrid')) return undefined;
+  return { snapToGrid: draft.fontGrid === true };
+}
+
+/** Translate the paragraph draft into one setParagraphStyle payload. Only the
+ *  fields the dialog actually edits are sent; the rest keep their value. */
+export function wordParagraphChangeFromDraft(
+  draft: Record<string, string | number | boolean>,
+  touched?: Touched
+): Record<string, unknown> {
+  const has = (key: string) => !touched || touched.has(key);
+  const change: Record<string, unknown> = {};
+  if (has('align'))
+    change.align =
+      ALIGN_BY_LABEL[String(draft.align ?? '左对齐') as keyof typeof ALIGN_BY_LABEL] ?? 'left';
+  if (has('outline')) {
+    // The label is localised ("2级" / "Level 2"); the level is its number.
+    const level = /(\d+)/.exec(String(draft.outline ?? '正文文本'));
+    change.outlineLevel = level ? Number(level[1]) - 1 : 9;
+  }
+  // The indent controls only offer characters, the one unit the engine stores.
+  if (has('left')) change.leftChars = Math.min(20, Math.max(0, Number(draft.left ?? 0)));
+  if (has('right')) change.rightChars = Math.min(20, Math.max(0, Number(draft.right ?? 0)));
+  if (has('special') || has('specialValue')) {
+    const chars = Math.min(20, Math.max(0, Math.round(Number(draft.specialValue ?? 0))));
+    if (draft.special === '首行缩进') change.firstLineChars = Math.min(10, chars);
+    else if (draft.special === '悬挂缩进') change.hangingChars = chars;
+    else change.firstLineChars = 0;
+  }
+  const beforeLines = String(draft.beforeUnit) === '行';
+  const afterLines = String(draft.afterUnit) === '行';
+  const spacing = (value: unknown, lines: boolean) =>
+    lines
+      ? Math.min(50, Math.max(0, Number(value ?? 0)))
+      : Math.min(500, Math.max(0, Number(value ?? 0)));
+  if (has('before'))
+    change[beforeLines ? 'spaceBeforeLines' : 'spaceBeforePt'] = spacing(draft.before, beforeLines);
+  if (has('after'))
+    change[afterLines ? 'spaceAfterLines' : 'spaceAfterPt'] = spacing(draft.after, afterLines);
+  if (has('line') || has('lineValue')) {
+    const line = String(draft.line ?? '多倍行距');
+    if (line === '单倍行距') change.lineSpacingPercent = 100;
+    else if (line === '1.5 倍行距') change.lineSpacingPercent = 150;
+    else if (line === '2 倍行距') change.lineSpacingPercent = 200;
+    else if (line === '最小值' || line === '固定值') {
+      change.lineSpacingPt = Math.min(1000, Math.max(1, Number(draft.lineValue ?? 12)));
+      change.lineSpacingRule = line === '固定值' ? 'exact' : 'atLeast';
+    } else
+      change.lineSpacingPercent = Math.min(
+        1000,
+        Math.max(10, Math.round(Number(draft.lineValue ?? 1) * 100))
+      );
+  }
+  // Grid and line-breaking checks map to their OOXML fields.
+  if (has('noStyleSpace')) change.contextualSpacing = draft.noStyleSpace === true;
+  if (has('paragraphGrid')) change.snapToGrid = draft.paragraphGrid === true;
+  if (has('keepNext')) change.keepNext = draft.keepNext === true;
+  if (has('keepLines')) change.keepLines = draft.keepLines === true;
+  if (has('widow')) change.widowControl = draft.widow === true;
+  if (has('pageBefore')) change.pageBreakBefore = draft.pageBefore === true;
+  if (has('chineseBreak')) change.kinsoku = draft.chineseBreak === true;
+  if (has('wordBreak')) change.wordWrap = draft.wordBreak === true;
+  if (has('autoLatin')) change.autoSpaceDE = draft.autoLatin === true;
+  if (has('autoNumber')) change.autoSpaceDN = draft.autoNumber === true;
+  if (has('textAlign'))
+    change.textAlignment =
+      TEXT_ALIGN_BY_LABEL[String(draft.textAlign ?? '自动') as keyof typeof TEXT_ALIGN_BY_LABEL] ??
+      'auto';
+  return change;
+}
+
+/** A settings dialog over the selected block's format. 确定 sends one command
+ *  when it is given a session and block; without them it is a read-only preview. */
 export function OfficeWordSettingsDialog({
   kind,
   format,
@@ -40,6 +187,9 @@ export function OfficeWordSettingsDialog({
   const id = useId();
   const [tab, setTab] = useState('0');
   const [tabStopsOpen, setTabStopsOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [touched, setTouched] = useState<Set<string>>(() => new Set());
   const [draft, setDraft] = useState<Record<string, string | number | boolean>>({
     fontEa: format.fontEa || '默认字体',
     fontLatin: format.fontLatin || '(使用中文字体)',
@@ -48,14 +198,17 @@ export function OfficeWordSettingsDialog({
     color: format.textColor || '#000000',
     underline:
       underlineStyles.find(([style]) => style === underlineStyle(format.underline))?.[1] ?? '(无)',
-    underlineColor: '#000000',
+    underlineColor: format.underlineColor || '#000000',
     strike: Boolean(format.strike),
+    doubleStrike: Boolean(format.doubleStrike),
+    uppercase: Boolean(format.caps),
+    smallCaps: Boolean(format.smallCaps),
     superscript: format.verticalAlign === 'superscript',
     subscript: format.verticalAlign === 'subscript',
-    scale: 100,
-    spacing: '标准',
-    spacingValue: 0,
-    fontGrid: true,
+    scale: format.characterScale || 100,
+    spacing: format.charSpacingPt ? (format.charSpacingPt > 0 ? '加宽' : '紧缩') : '标准',
+    spacingValue: Math.abs(format.charSpacingPt || 0),
+    fontGrid: format.snapToGrid !== false,
     align: {
       left: '左对齐',
       center: '居中',
@@ -63,23 +216,83 @@ export function OfficeWordSettingsDialog({
       justify: '两端对齐',
       distribute: '分散对齐'
     }[format.align || 'left'],
-    outline: '正文文本',
-    special: format.firstLineChars ? '首行缩进' : '(无)',
-    specialValue: format.firstLineChars || 0,
-    before: format.spaceBeforePt || 0,
-    after: format.spaceAfterPt || 0,
-    beforeUnit: '磅',
-    afterUnit: '磅',
-    line: '多倍行距',
-    lineValue: (format.lineSpacingPercent || 100) / 100,
-    paragraphGrid: true,
-    chineseBreak: true,
-    autoLatin: true,
-    autoNumber: true,
-    textAlign: '自动'
+    outline:
+      format.outlineLevel === undefined || format.outlineLevel > 8
+        ? '正文文本'
+        : interfaceCopy('{{v0}}级', { v0: format.outlineLevel + 1 }),
+    special: format.firstLineChars ? '首行缩进' : format.hangingChars ? '悬挂缩进' : '(无)',
+    specialValue: format.firstLineChars || format.hangingChars || 0,
+    left: format.leftChars ?? 0,
+    right: format.rightChars ?? 0,
+    before: format.spaceBeforeLines ?? format.spaceBeforePt ?? 0,
+    after: format.spaceAfterLines ?? format.spaceAfterPt ?? 0,
+    beforeUnit: format.spaceBeforeLines !== undefined ? '行' : '磅',
+    afterUnit: format.spaceAfterLines !== undefined ? '行' : '磅',
+    line:
+      format.lineSpacingPt !== undefined
+        ? format.lineSpacingRule === 'exact'
+          ? '固定值'
+          : '最小值'
+        : format.lineSpacingPercent === 100
+          ? '单倍行距'
+          : format.lineSpacingPercent === 150
+            ? '1.5 倍行距'
+            : format.lineSpacingPercent === 200
+              ? '2 倍行距'
+              : '多倍行距',
+    lineValue: format.lineSpacingPt ?? (format.lineSpacingPercent || 100) / 100,
+    noStyleSpace: format.contextualSpacing === true,
+    paragraphGrid: format.snapToGrid !== false,
+    keepNext: format.keepNext === true,
+    keepLines: format.keepLines === true,
+    widow: format.widowControl !== false,
+    pageBefore: format.pageBreakBefore === true,
+    chineseBreak: format.kinsoku !== false,
+    wordBreak: format.wordWrap === true,
+    autoLatin: format.autoSpaceDE !== false,
+    autoNumber: format.autoSpaceDN !== false,
+    textAlign:
+      format.textAlignment === 'top'
+        ? '顶端'
+        : format.textAlignment === 'center'
+          ? '居中'
+          : format.textAlignment === 'baseline'
+            ? '基线'
+            : format.textAlignment === 'bottom'
+              ? '底部'
+              : '自动'
   });
-  const change = (key: string, value: string | number | boolean) =>
+  const change = (key: string, value: string | number | boolean) => {
+    setTouched((previous) => (previous.has(key) ? previous : new Set(previous).add(key)));
     setDraft((previous) => ({ ...previous, [key]: value }));
+  };
+  // 确定 sends commands built only from the fields the user edited, so a
+  // document keeps the formatting it already had. Without a session or block
+  // (standalone preview) it stays a read-only draft.
+  const apply = async () => {
+    if (!session || !blockId || saving) return;
+    const changeSet = font
+      ? wordRunChangeFromDraft(draft, touched)
+      : wordParagraphChangeFromDraft(draft, touched);
+    const grid = font ? wordGridChangeFromDraft(draft, touched) : undefined;
+    if (Object.keys(changeSet).length === 0 && !grid) {
+      onClose();
+      return;
+    }
+    const commands = [
+      ...(Object.keys(changeSet).length > 0
+        ? [{ type: font ? 'setRunStyle' : 'setParagraphStyle', blockId, ...changeSet }]
+        : []),
+      ...(grid ? [{ type: 'setParagraphStyle', blockId, ...grid }] : [])
+    ];
+    setSaving(true);
+    setError('');
+    const saved = await session.run('transact', { commands });
+    setSaving(false);
+    if (saved) onClose();
+    else setError(interfaceCopy('设置未保存，请核对文档状态后重试。'));
+  };
+  const canApply = Boolean(session && blockId) && !saving;
   const choice = (key: string, label: string, values: string[], fallback = values[0]!) => (
     <label className="office-word-settings-field">
       <span>{label}</span>
@@ -121,20 +334,30 @@ export function OfficeWordSettingsDialog({
         disabled={disabled}
         value={String(draft[`${key}Unit`] ?? units[0])}
         options={units.map((value) => ({ value, label: interfaceCopy(value) }))}
-        onChange={(value) => change(`${key}Unit`, value)}
+        onChange={(value) => {
+          // Switching 行/磅 rewrites the same field in a different unit.
+          change(`${key}Unit`, value);
+          setTouched((previous) => (previous.has(key) ? previous : new Set(previous).add(key)));
+        }}
       />
     </div>
   );
   const check = (key: string, label: string, exclusive?: string) => (
     <Checkbox
       checked={Boolean(draft[key])}
-      onChange={(event) =>
+      onChange={(event) => {
+        const checked = event.target.checked;
+        setTouched((previous) => {
+          const next = new Set(previous).add(key);
+          if (checked && exclusive) next.add(exclusive);
+          return next;
+        });
         setDraft((previous) => ({
           ...previous,
-          [key]: event.target.checked,
-          ...(event.target.checked && exclusive ? { [exclusive]: false } : {})
-        }))
-      }
+          [key]: checked,
+          ...(checked && exclusive ? { [exclusive]: false } : {})
+        }));
+      }}
     >
       {label}
     </Checkbox>
@@ -177,7 +400,13 @@ export function OfficeWordSettingsDialog({
           <Button type="text" onClick={onClose}>
             {interfaceCopy('取消')}
           </Button>
-          <Button type="text" disabled title={interfaceCopy(previewNotice)}>
+          <Button
+            type="text"
+            disabled={!canApply}
+            loading={saving}
+            title={canApply ? undefined : interfaceCopy(previewNotice)}
+            onClick={() => void apply()}
+          >
             {interfaceCopy('确定')}
           </Button>
         </div>
@@ -311,7 +540,12 @@ export function OfficeWordSettingsDialog({
                     {number('scale', interfaceCopy('缩放'), '%')}
                     <span />
                     {choice('spacing', interfaceCopy('间距'), ['标准', '加宽', '紧缩'])}
-                    {measure('spacingValue', interfaceCopy('值'), ['磅'], draft.spacing === '标准')}
+                    {number(
+                      'spacingValue',
+                      interfaceCopy('值'),
+                      interfaceCopy('磅'),
+                      draft.spacing === '标准'
+                    )}
                   </div>
                   {check('fontGrid', interfaceCopy('定义文档网格时对齐网格'))}
                 </>
@@ -340,13 +574,13 @@ export function OfficeWordSettingsDialog({
               {group(
                 interfaceCopy('缩进'),
                 <div className="office-word-settings-grid">
-                  {measure('left', interfaceCopy('左侧'), ['字符', '厘米', '磅'])}
-                  {measure('right', interfaceCopy('右侧'), ['字符', '厘米', '磅'])}
+                  {number('left', interfaceCopy('左侧'), interfaceCopy('字符'))}
+                  {number('right', interfaceCopy('右侧'), interfaceCopy('字符'))}
                   {choice('special', interfaceCopy('特殊格式'), ['(无)', '首行缩进', '悬挂缩进'])}
-                  {measure(
+                  {number(
                     'specialValue',
                     interfaceCopy('磅值'),
-                    ['字符', '厘米', '磅'],
+                    interfaceCopy('字符'),
                     draft.special === '(无)'
                   )}
                 </div>
@@ -480,14 +714,20 @@ export function OfficeWordSettingsDialog({
             )}
           </div>
         )}
-        <StatusNotice
-          as="p"
-          tone="info"
-          id={`${id}-notice`}
-          className="office-word-settings-notice"
-        >
-          {interfaceCopy(previewNotice)}
-        </StatusNotice>
+        {error ? (
+          <StatusNotice as="p" tone="error" role="alert" className="office-word-settings-notice">
+            {error}
+          </StatusNotice>
+        ) : canApply ? null : (
+          <StatusNotice
+            as="p"
+            tone="info"
+            id={`${id}-notice`}
+            className="office-word-settings-notice"
+          >
+            {interfaceCopy(previewNotice)}
+          </StatusNotice>
+        )}
       </div>
       {tabStopsOpen && blockId && session ? (
         <OfficeWordTabStopsDialog

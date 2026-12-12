@@ -9538,6 +9538,7 @@
   "设置新任务的思考深度，实际支持程度取决于所用模型。": "Set reasoning depth for new tasks. Actual support depends on the model.",
   "设置新的账号密码": "Set a new account password",
   "设置未保存，请检查本机存储后重试。": "Settings were not saved. Check local storage and try again.",
+  "设置未保存，请核对文档状态后重试。": "Settings were not saved. Check the document state and try again.",
   "设置正文": "Set body text",
   "设置登录密码": "Set login password",
   "设置目录": "Table of contents settings",
