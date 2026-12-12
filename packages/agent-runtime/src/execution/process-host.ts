@@ -776,6 +776,7 @@ export class EgressProxy {
     }
     // Optional trusted transport resolves the already allowlisted HTTPS target.
     if (this.openHttpsTunnel && kind === 'connect') return { ok: true, address: host, target };
+    // Literal IP targets are explicit operator allowlist entries, not DNS answers.
     if (isIP(host) !== 0) return { ok: true, address: host, target };
     let addresses: Array<{ address: string; family: number }>;
     try {
@@ -1166,26 +1167,79 @@ function parseAuthority(authority: string): { host: string; port: number } | nul
   return { host, port };
 }
 
-/** Loopback, unspecified, link-local and multicast are never valid DNS answers for an approved hostname. */
+/**
+ * Loopback, unspecified, link-local, multicast, and cloud metadata endpoints
+ * are never valid DNS answers for an approved hostname.
+ */
 export function isRefusedResolvedAddress(address: string): boolean {
   const family = isIP(address);
   if (family === 4) return isRefusedIpv4(address);
   if (family === 6) {
-    const lower = address.toLowerCase();
-    const mapped = lower.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (mapped) return isRefusedIpv4(mapped[1]!);
+    const groups = parseIpv6Groups(address);
+    if (!groups) return true;
+    const [h0, h1, h2, h3, h4, h5, h6, h7] = groups;
+    // Unspecified (::), loopback (::1), and deprecated IPv4-compatible (::/96).
+    if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0) return true;
+    // IPv4-mapped (::ffff:0:0/96): delegate to IPv4 rules in both hex and dotted forms.
+    if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0xffff) {
+      return isRefusedIpv4Bytes(h6 >> 8, h6 & 0xff, h7 >> 8, h7 & 0xff);
+    }
+    // IPv4-translated (::ffff:0:0:0/96, RFC 2765).
+    if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0xffff && h5 === 0) return true;
+    // NAT64 well-known prefix (64:ff9b::/96, RFC 6052): check embedded IPv4.
+    if (h0 === 0x0064 && h1 === 0xff9b && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0) {
+      return isRefusedIpv4Bytes(h6 >> 8, h6 & 0xff, h7 >> 8, h7 & 0xff);
+    }
+    // 6to4 (2002::/16, RFC 3056): check embedded IPv4 in groups 1..2.
+    if (h0 === 0x2002) {
+      return isRefusedIpv4Bytes(h1 >> 8, h1 & 0xff, h2 >> 8, h2 & 0xff);
+    }
+    // Teredo tunneling (2001::/32, RFC 4380).
+    if (h0 === 0x2001 && h1 === 0) return true;
+    // Link-local (fe80::/10) and deprecated site-local (fec0::/10).
+    if ((h0 & 0xffc0) === 0xfe80 || (h0 & 0xffc0) === 0xfec0) return true;
+    // Multicast (ff00::/8).
+    if ((h0 & 0xff00) === 0xff00) return true;
+    // Documentation (3fff::/20, RFC 9637).
+    if (h0 === 0x3fff && (h1 & 0xf000) === 0) return true;
+    // AWS EC2 IPv6 IMDS (fd00:ec2::254/128).
     if (
-      lower === '::1' ||
-      lower === '::' ||
-      lower === '0:0:0:0:0:0:0:1' ||
-      lower === '0:0:0:0:0:0:0:0'
-    )
+      h0 === 0xfd00 &&
+      h1 === 0x0ec2 &&
+      h2 === 0 &&
+      h3 === 0 &&
+      h4 === 0 &&
+      h5 === 0 &&
+      h6 === 0 &&
+      h7 === 0x0254
+    ) {
       return true;
-    if (/^fe[89ab][0-9a-f]:/.test(lower)) return true;
-    if (lower.startsWith('ff')) return true;
+    }
     return false;
   }
   return true;
+}
+
+function parseIpv6Groups(
+  address: string
+): [number, number, number, number, number, number, number, number] | null {
+  let canonical: string;
+  try {
+    canonical = new URL(`http://[${address}]/`).hostname.slice(1, -1);
+  } catch {
+    return null;
+  }
+  const halves = canonical.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const missing = halves.length === 2 ? 8 - (left.length + right.length) : 0;
+  if (missing < 0 || (halves.length === 1 && left.length !== 8)) return null;
+  const raw = [...left, ...Array<string>(missing).fill('0'), ...right];
+  if (raw.length !== 8) return null;
+  const groups = raw.map((part) => Number.parseInt(part, 16));
+  if (groups.some((part) => !Number.isInteger(part) || part < 0 || part > 0xffff)) return null;
+  return groups as [number, number, number, number, number, number, number, number];
 }
 
 function isRefusedIpv4(address: string): boolean {
@@ -1196,10 +1250,18 @@ function isRefusedIpv4(address: string): boolean {
   ) {
     return true;
   }
-  const [a, b] = parts as [number, number, number, number];
+  const [a, b, c, d] = parts as [number, number, number, number];
+  return isRefusedIpv4Bytes(a, b, c, d);
+}
+
+function isRefusedIpv4Bytes(a: number, b: number, c: number, d: number): boolean {
   if (a === 127) return true;
   if (a === 0) return true;
   if (a === 169 && b === 254) return true;
+  // Shared address space includes Alibaba Cloud IMDS.
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  // Azure WireServer / IMDS.
+  if (a === 168 && b === 63 && c === 129 && d === 16) return true;
   if (a >= 224) return true;
   return false;
 }
