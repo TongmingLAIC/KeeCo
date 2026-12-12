@@ -9,15 +9,22 @@ import {
   createRunHistoryReader,
   type ModelClient
 } from '@keeco/agent-runtime';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { SqliteDatabase } from '@keeco/storage';
+import { sqliteEngine } from '@keeco/storage/driver';
 import {
   ACP_ERROR,
   AcpAgentRole,
   AcpClientRole,
   InMemoryAcpProtocolStore,
+  SqlAcpProtocolStore,
   agentTurnDigest,
   agentTurnSubmitKey,
   executionPrincipalFromTransport,
   type AcpAuthorizationPort,
+  type AcpProtocolStore,
   type AcpScope,
   type AcpTransportPrincipal
 } from '@keeco/protocol-acp';
@@ -96,9 +103,9 @@ function delayedModel(ms: number, content: string): ModelClient {
  * over the SAME run/protocol stores — exactly what a process restart sees
  * (memory stores here; the PG candidate schema carries the same facts).
  */
-function makeWorld(options: { model: ModelClient }) {
+function makeWorld(options: { model: ModelClient; protocolStore?: AcpProtocolStore }) {
   const runStore = new InMemoryRunStore();
-  const protocolStore = new InMemoryAcpProtocolStore();
+  const protocolStore = options.protocolStore ?? new InMemoryAcpProtocolStore();
   const history = createRunHistoryReader(runStore);
   const generation = (n: number) => {
     const runService = new AgentRunService({
@@ -539,5 +546,219 @@ describe('ACP restart recovery (P25c items 3-4)', () => {
     // Idempotent: the second pass finds nothing open.
     const again = await clientRole.recover();
     expect(again.markedUnknown).toBe(0);
+  });
+
+  it('SQLite/SQL store: recovering a refused crash-window turn does not permanently wedge subsequent prompts with SESSION_BUSY', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-acp-sql-recovery-'));
+    const db = await SqliteDatabase.open(join(root, 'db.sqlite'));
+    try {
+      await db.query(
+        `CREATE TABLE acp_connections (
+           connection_id TEXT PRIMARY KEY,
+           role TEXT NOT NULL,
+           tenant_id TEXT NOT NULL,
+           workspace_id TEXT NOT NULL,
+           owner_subject_kind TEXT NOT NULL,
+           owner_subject_id TEXT NOT NULL,
+           peer_id TEXT,
+           transport TEXT NOT NULL,
+           state TEXT NOT NULL,
+           created_at TEXT NOT NULL,
+           closed_at TEXT,
+           peer_name TEXT,
+           peer_version TEXT,
+           peer_protocol_version INTEGER
+         )`
+      );
+      await db.query(
+        `CREATE TABLE acp_sessions (
+           session_key TEXT PRIMARY KEY,
+           role TEXT NOT NULL,
+           session_id TEXT NOT NULL,
+           peer_id TEXT,
+           tenant_id TEXT NOT NULL,
+           workspace_id TEXT NOT NULL,
+           owner_subject_kind TEXT NOT NULL,
+           owner_subject_id TEXT NOT NULL,
+           connection_id TEXT NOT NULL REFERENCES acp_connections (connection_id),
+           cwd TEXT NOT NULL,
+           additional_directories TEXT NOT NULL DEFAULT '[]',
+           mcp_server_names TEXT NOT NULL DEFAULT '[]',
+           state TEXT NOT NULL,
+           turn_seq INTEGER NOT NULL DEFAULT 0,
+           created_at TEXT NOT NULL,
+           updated_at TEXT NOT NULL,
+           closed_at TEXT
+         )`
+      );
+      await db.query(
+        `CREATE TABLE acp_turns (
+           turn_id TEXT PRIMARY KEY,
+           session_key TEXT NOT NULL REFERENCES acp_sessions (session_key),
+           turn_seq INTEGER NOT NULL,
+           role TEXT NOT NULL,
+           connection_id TEXT NOT NULL REFERENCES acp_connections (connection_id),
+           idempotency_key TEXT NOT NULL,
+           prompt_digest TEXT NOT NULL,
+           prompt_text TEXT NOT NULL,
+           history_digest TEXT,
+           run_id TEXT,
+           state TEXT NOT NULL,
+           stop_reason TEXT,
+           send_attempts INTEGER NOT NULL DEFAULT 0,
+           unknown_reason TEXT,
+           output_text TEXT,
+           failure_detail TEXT,
+           created_at TEXT NOT NULL,
+           updated_at TEXT NOT NULL,
+           CONSTRAINT acp_turns_seq UNIQUE (session_key, turn_seq),
+           CONSTRAINT acp_turns_idempotency UNIQUE (session_key, idempotency_key)
+         )`
+      );
+      await db.query(
+        `CREATE UNIQUE INDEX acp_turns_one_open_per_session
+           ON acp_turns (session_key)
+           WHERE state IN ('pending', 'running')`
+      );
+
+      const sqlStore = new SqlAcpProtocolStore(sqliteEngine(db));
+      const world = makeWorld({
+        model: capturingModel((prompt) => `reply:${prompt}`).model,
+        protocolStore: sqlStore
+      });
+      const gen1 = world.generation(1);
+      const loopback1 = await openLoopback(gen1.role);
+      await loopback1.initialize();
+      const created = await loopback1.clientConn.agent.request(methods.agent.session.new, {
+        cwd: CWD,
+        mcpServers: []
+      });
+      const sessionKey = `a:${created.sessionId}`;
+      const storedSession = (await sqlStore.getSession(sessionKey))!;
+
+      // Simulate a turn claimed with the legacy empty-string placeholder that
+      // crashed before updateTurn landed, while a divergent run already owns
+      // turn 1's submit key so recovery settles turn 1 as 'refused'.
+      const crashedClaim = await sqlStore.claimTurn({
+        sessionKey,
+        scope: SCOPE,
+        connectionId: storedSession.connectionId,
+        role: 'agent',
+        idempotencyKey: '',
+        promptDigest: agentTurnDigest({
+          agentKey: 'acp-test',
+          promptText: 'crashed-turn-1',
+          tools: ['test.echo']
+        }),
+        promptText: 'crashed-turn-1',
+        now: new Date()
+      });
+      expect(crashedClaim.outcome).toBe('claimed');
+
+      await gen1.runService.submit(
+        {
+          idempotencyKey: agentTurnSubmitKey(sessionKey, 1),
+          prompt: 'divergent-prompt',
+          tools: ['test.echo']
+        },
+        { principal: executionPrincipalFromTransport(ALICE), agent: null }
+      );
+      await gen1.role.close();
+
+      // Generation 2 recovers and refuses turn 1.
+      const gen2 = world.generation(2);
+      const recovered = await gen2.role.recover();
+      expect(recovered.refused).toBe(1);
+
+      const turnsAfterRecover = await sqlStore.listTurns(sessionKey);
+      expect(turnsAfterRecover[0]?.state).toBe('refused');
+      expect(turnsAfterRecover[0]?.idempotencyKey).toBe(agentTurnSubmitKey(sessionKey, 1));
+
+      // Sending a follow-up prompt on the recovered session must succeed, NOT
+      // fail with SESSION_BUSY due to colliding on (session_key, '').
+      const loopback2 = await openLoopback(gen2.role);
+      await loopback2.initialize();
+      await loopback2.clientConn.agent.request(methods.agent.session.resume, {
+        sessionId: created.sessionId,
+        cwd: CWD,
+        mcpServers: []
+      });
+      const promptRes = await loopback2.clientConn.agent.request(methods.agent.session.prompt, {
+        sessionId: created.sessionId,
+        prompt: [{ type: 'text', text: 'after-recovery-turn-2' }]
+      });
+      expect(promptRes.stopReason).toBe('end_turn');
+      await gen2.role.close();
+    } finally {
+      await db.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('InMemoryAcpProtocolStore.claimTurn rejects closed sessions and duplicate idempotencyKey like SqlAcpProtocolStore', async () => {
+    const store = new InMemoryAcpProtocolStore();
+    const now = new Date('2026-01-01T00:00:00.000Z');
+    const conn = await store.openConnection({
+      role: 'agent',
+      scope: SCOPE,
+      peerId: null,
+      transport: 'stdio:loopback',
+      now
+    });
+    const sessionKey = 'a:parity-session';
+    await store.createSession({
+      sessionKey,
+      role: 'agent',
+      sessionId: 'parity-session',
+      peerId: null,
+      scope: SCOPE,
+      connectionId: conn.connectionId,
+      cwd: CWD,
+      additionalDirectories: [],
+      mcpServerNames: [],
+      now
+    });
+
+    const first = await store.claimTurn({
+      sessionKey,
+      scope: SCOPE,
+      connectionId: conn.connectionId,
+      role: 'agent',
+      idempotencyKey: 'dup-key-1',
+      promptDigest: 'd1',
+      promptText: 'hello',
+      now
+    });
+    expect(first.outcome).toBe('claimed');
+    if (first.outcome !== 'claimed') throw new Error('expected claimed');
+    await store.updateTurn({ turnId: first.record.turnId, state: 'succeeded', now });
+
+    // Reusing a terminal turn's idempotencyKey must conflict (parity with SQL UNIQUE constraint).
+    const dup = await store.claimTurn({
+      sessionKey,
+      scope: SCOPE,
+      connectionId: conn.connectionId,
+      role: 'agent',
+      idempotencyKey: 'dup-key-1',
+      promptDigest: 'd2',
+      promptText: 'again',
+      now
+    });
+    expect(dup.outcome).toBe('busy');
+    if (dup.outcome === 'busy') expect(dup.openTurn.turnId).toBe(first.record.turnId);
+
+    // Closed sessions must reject new claims as missing (parity with SQL state='active' guard).
+    await store.closeSession({ sessionKey, scope: SCOPE, now });
+    const afterClose = await store.claimTurn({
+      sessionKey,
+      scope: SCOPE,
+      connectionId: conn.connectionId,
+      role: 'agent',
+      idempotencyKey: 'fresh-key-2',
+      promptDigest: 'd3',
+      promptText: 'after close',
+      now
+    });
+    expect(afterClose.outcome).toBe('missing');
   });
 });

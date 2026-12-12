@@ -36,6 +36,7 @@ import type {
   RunRecord,
   RunStore
 } from '@keeco/agent-runtime';
+import { newEntityId } from '@keeco/ids';
 import { referenceOfRun, referencesDigest } from '@keeco/agent-runtime';
 import type { AcpAuthorizationPort, AcpTransportPrincipal } from './authz.js';
 import { acpScopeKey, executionPrincipalFromTransport } from './authz.js';
@@ -550,6 +551,7 @@ export class AcpAgentRole {
     if (history.outcome === 'refused') {
       await this.deps.protocolStore.updateTurn({
         turnId: turn.turnId,
+        idempotencyKey: agentTurnSubmitKey(turn.sessionKey, turn.turnSeq),
         state: 'refused',
         failureDetail: `recovery history refused (${history.reason}): ${history.message}`,
         now: this.now()
@@ -580,6 +582,7 @@ export class AcpAgentRole {
     if (submission.outcome === 'refused' || submission.outcome === 'conflict') {
       await this.deps.protocolStore.updateTurn({
         turnId: turn.turnId,
+        idempotencyKey: agentTurnSubmitKey(turn.sessionKey, turn.turnSeq),
         state: 'refused',
         failureDetail:
           submission.outcome === 'refused'
@@ -1172,10 +1175,11 @@ export class AcpAgentConnection {
       scope: this.scopeOf(principal),
       connectionId: this.record.connectionId,
       role: 'agent',
-      // Placeholder: the real key is derived from the MINTED turnSeq right
-      // after the claim (store rows carry the derived key for facts only;
-      // recovery re-derives it and never trusts this copy).
-      idempotencyKey: '',
+      // Unique per-claim placeholder until the real key is derived from the
+      // MINTED turnSeq right after the claim: never use a shared constant like
+      // '' that could collide on UNIQUE(session_key, idempotency_key) after a
+      // crash window.
+      idempotencyKey: `pending:${newEntityId()}`,
       promptDigest: digest,
       promptText: extraction.text,
       now: this.now()
