@@ -403,6 +403,8 @@ export class DeviceTrustStore
 
   private async deviceSession(token: string): Promise<DeviceSession> {
     if (!token.startsWith('acs_')) throw new DeviceTrustError('DEVICE_AUTH_REQUIRED', 401);
+    const trustTime = await effectiveTrustNow(this.engine, this.now);
+    const tokenHash = this.identityCrypto.sha256Hex(token);
     const row = (
       await this.engine.query(
         `SELECT s.account_id,s.device_id FROM identity_account_sessions s
@@ -410,10 +412,24 @@ export class DeviceTrustStore
          JOIN identity_accounts a ON a.id=s.account_id AND a.status='active' AND a.authentication_mode='account'
          JOIN identity_login_devices d ON d.id=s.device_id AND d.account_id=a.id AND d.blocked_at IS NULL
          WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>?`,
-        [this.identityCrypto.sha256Hex(token), this.now().toISOString()]
+        [tokenHash, trustTime.effective]
       )
     ).rows[0];
-    if (!row) throw new DeviceTrustError('DEVICE_AUTH_REQUIRED', 401);
+    if (!row) {
+      const expired = (
+        await this.engine.query(
+          `SELECT s.expires_at FROM identity_account_sessions s
+           JOIN identity_account_credentials c ON c.account_id=s.account_id AND c.version=s.credential_version
+           JOIN identity_accounts a ON a.id=s.account_id AND a.status='active' AND a.authentication_mode='account'
+           JOIN identity_login_devices d ON d.id=s.device_id AND d.account_id=a.id AND d.blocked_at IS NULL
+           WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at<=?`,
+          [tokenHash, trustTime.effective]
+        )
+      ).rows[0];
+      if (expired)
+        await checkpointObservedExpiries(this.engine, trustTime, [String(expired['expires_at'])]);
+      throw new DeviceTrustError('DEVICE_AUTH_REQUIRED', 401);
+    }
     return { account_id: String(row['account_id']), device_id: String(row['device_id']) };
   }
 

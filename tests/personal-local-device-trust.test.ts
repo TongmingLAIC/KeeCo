@@ -754,6 +754,58 @@ describe('data: personal local device trust clock hardening (H14)', () => {
       await ctx.cleanup();
     }
   });
+
+  it('refuses an expired device session after observing expiry, even if the wall clock rolls back', async () => {
+    const ctx = await openAuthority();
+    try {
+      const issuer = await ctx.accounts.localDefault(metadata('h14-session-key'));
+      const tokenHash = hashSessionToken(issuer.login.token);
+      await ctx.db.transaction([
+        {
+          sql: 'UPDATE identity_account_sessions SET expires_at=? WHERE token_hash=?',
+          params: ['2026-10-17T10:02:00.000Z', tokenHash]
+        }
+      ]);
+
+      // A live session is a read and does not advance the floor.
+      ctx.advance(60_000);
+      expect(await ctx.trust.listDevices({ token: issuer.login.token })).toHaveLength(1);
+      expect(
+        (await ctx.db.query('SELECT floor FROM identity_trust_clock WHERE singleton=1')).rows
+      ).toHaveLength(0);
+
+      // Observe expiry, then create a lagging handle as if after a restart.
+      ctx.advance(4 * 60_000);
+      await expect(ctx.trust.listDevices({ token: issuer.login.token })).rejects.toMatchObject({
+        code: 'DEVICE_AUTH_REQUIRED',
+        statusCode: 401
+      });
+      expect(
+        (await ctx.db.query('SELECT floor FROM identity_trust_clock WHERE singleton=1')).rows[0]
+      ).toMatchObject({ floor: '2026-10-17T10:02:00.000Z' });
+
+      const lagging = await openSqliteDeviceTrustStore(ctx.db, {
+        now: () => new Date('2026-10-17T10:01:00.000Z')
+      });
+      await expect(
+        lagging.createPairingInvitation({ token: issuer.login.token, purpose: 'device-connect' })
+      ).rejects.toMatchObject({ code: 'DEVICE_AUTH_REQUIRED', statusCode: 401 });
+      await expect(lagging.listDevices({ token: issuer.login.token })).rejects.toMatchObject({
+        code: 'DEVICE_AUTH_REQUIRED',
+        statusCode: 401
+      });
+
+      // A fresh session above the persisted floor remains usable without moving it.
+      ctx.advance(-4 * 60_000);
+      const fresh = await ctx.accounts.localDefault(metadata('h14-session-key'));
+      expect(await lagging.listDevices({ token: fresh.login.token })).toHaveLength(1);
+      expect(
+        (await ctx.db.query('SELECT floor FROM identity_trust_clock WHERE singleton=1')).rows[0]
+      ).toMatchObject({ floor: '2026-10-17T10:02:00.000Z' });
+    } finally {
+      await ctx.cleanup();
+    }
+  });
 });
 
 describe('data: personal local identity exit facts (EC-05c/EC-08, I08)', () => {
