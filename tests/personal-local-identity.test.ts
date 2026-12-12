@@ -730,12 +730,8 @@ describe('data: personal local identity persistent capability (startup gate)', (
   });
 
   it('rejects cross-tenant defineTenantRole overwrites on SQLite (tenant_role_scope_mismatch)', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'keeco-local-identity-role-scope-'));
-    const db = await SqliteDatabase.open(join(directory, 'keeco.sqlite3'));
+    const { db, roles, transactor, cleanup } = await openAuthority();
     try {
-      await SqliteIdentityStore.open(db);
-      const roles = new SqliteRoleDirectoryStore(db);
-      const transactor = new SqliteIdentityTransactor(db);
       const now = new Date().toISOString();
       await db.transaction([
         {
@@ -808,11 +804,7 @@ describe('data: personal local identity persistent capability (startup gate)', (
       ).rows[0];
       expect(updated).toEqual({ tenant_id: 'org-b', name: 'Org B API Admin v2' });
     } finally {
-      try {
-        await db.close();
-      } finally {
-        await rm(directory, { recursive: true, force: true });
-      }
+      await cleanup();
     }
   });
 });

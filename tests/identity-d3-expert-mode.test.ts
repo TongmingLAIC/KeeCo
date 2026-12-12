@@ -64,6 +64,7 @@ async function makeStack(customRolesEnabled = false) {
     directory: identity.directory,
     service,
     auditEntries: () => identity.auditEntries(),
+    defineTenant: identity.defineTenant,
     async seedUser(id: string, roles: readonly string[], tenantId = TENANT) {
       await identity.seedUser({ id, tenantId, roles });
       return id;
@@ -273,8 +274,8 @@ describe('L2 tenant custom roles — expert-mode switch (default off)', () => {
   });
 
   it('rejects cross-tenant custom role overwrites by id (tenant_role_scope_mismatch)', async () => {
-    const stack = makeStack(true);
-    stack.directory.defineTenantStatus('tenant-b', 'active');
+    const stack = await makeStack(true);
+    await stack.defineTenant('tenant-b', { status: 'active' });
     await stack.seedUser('admin-a', ['tenant_admin'], TENANT);
     await stack.seedUser('admin-b', ['tenant_admin'], 'tenant-b');
     await stack.seedUser('member-b', ['member'], 'tenant-b');
@@ -291,7 +292,7 @@ describe('L2 tenant custom roles — expert-mode switch (default off)', () => {
       roleId: 'shared-role-id',
       scope: 'tenant'
     });
-    const auditBefore = stack.audit.entries.length;
+    const auditBefore = (await stack.auditEntries()).length;
 
     await expect(
       stack.service.defineTenantRole({
@@ -304,6 +305,6 @@ describe('L2 tenant custom roles — expert-mode switch (default off)', () => {
 
     const accessB = await stack.directory.effectiveAccess('tenant-b', 'member-b');
     expect(accessB.roles).toContain('api_admin');
-    expect(stack.audit.entries).toHaveLength(auditBefore);
+    expect(await stack.auditEntries()).toHaveLength(auditBefore);
   });
 });
