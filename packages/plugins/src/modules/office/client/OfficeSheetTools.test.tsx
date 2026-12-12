@@ -3074,6 +3074,20 @@ it('creates a styled table directly from a plain selection and converts a select
         { type: 'setTable', sheetId: 's1', range: 'A1:B3', styleName: 'TableStyleMedium4' }
       ]
     });
+    // A plain selection also offers a table whose last row is the totals row.
+    fireEvent.click(screen.getByRole('button', { name: '表格样式' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '创建带汇总行的表格' }));
+    expect(run).toHaveBeenLastCalledWith('transact', {
+      commands: [
+        {
+          type: 'setTable',
+          sheetId: 's1',
+          range: 'A1:B3',
+          styleName: 'TableStyleMedium2',
+          totalsRow: true
+        }
+      ]
+    });
     view.rerender(
       <OfficeSheetTools
         {...props}
