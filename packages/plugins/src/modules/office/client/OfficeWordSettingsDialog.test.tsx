@@ -180,11 +180,9 @@ it('opens the tab-stop editor for the selected paragraph and writes setParagraph
   await waitFor(() => expect(document.querySelector('[aria-label="制表位位置"]')).not.toBeNull());
   const positions = document.querySelector('[aria-label="制表位位置"]') as HTMLInputElement;
   fireEvent.change(positions, { target: { value: '36, 144' } });
-  const confirm = Array.from(document.querySelectorAll('button')).find(
-    (button) => button.textContent?.trim() === '确定' && !button.disabled
-  );
-  expect(confirm).toBeDefined();
-  fireEvent.click(confirm!);
+  // Scope to the tab-stop dialog: the paragraph dialog now has its own live 确定.
+  const tabStops = screen.getByRole('dialog', { name: '制表位' });
+  fireEvent.click(within(tabStops).getByRole('button', { name: '确定' }));
   await waitFor(() =>
     expect(session.run).toHaveBeenCalledWith('transact', {
       commands: [
