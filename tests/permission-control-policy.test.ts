@@ -1,10 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
+import { toolApprovalModes, type ToolApprovalMode } from '@keeco/contracts';
 import {
   permissionDisposition,
-  toolApprovalModes,
-  toolPermissionRule,
-  type ToolApprovalMode
-} from '../packages/contracts/src/permission-control-policy.js';
+  toolPermissionRule
+} from '../packages/plugins/src/modules/permission-control/rule.js';
 import { permissionControl } from './helpers/permission-policy.js';
 
 type Effect = 'none' | 'idempotent' | 'external-unknown';

@@ -1,15 +1,10 @@
-export {
-  taskDraftCoversOperation,
-  type TaskDraftProof,
-  type TaskDraftRevision
-} from './task-draft.js';
-export const toolApprovalModes = ['always_ask', 'on_demand', 'on_risk', 'full_access'] as const;
-export type ToolApprovalMode = (typeof toolApprovalModes)[number];
+type SideEffect = 'none' | 'idempotent' | 'external-unknown';
 
-export function modeRequiresToolApproval(
-  mode: ToolApprovalMode | undefined,
-  sideEffect: 'none' | 'idempotent' | 'external-unknown'
-): boolean {
+/**
+ * A level arrives as whatever string the host carries. One this plugin does not know asks
+ * for everything; no level at all means the plugin's own default.
+ */
+export function modeRequiresToolApproval(mode: string | undefined, sideEffect: SideEffect) {
   switch (mode ?? 'on_demand') {
     case 'full_access':
       return false;
@@ -21,11 +16,10 @@ export function modeRequiresToolApproval(
   }
 }
 
-/** Portable decision for both live dispatch and the ledger transaction that rechecks it.
- * Resource facts must come from the executing host. Only the live service performs a review. */
+/** The plugin's rule over host-resolved facts. Only the live service performs a review. */
 export function toolPermissionRule(input: {
-  mode: ToolApprovalMode | undefined;
-  sideEffect: 'none' | 'idempotent' | 'external-unknown';
+  mode: string | undefined;
+  sideEffect: SideEffect;
   authority?: 'granted' | 'missing' | 'denied';
   mandatory?: boolean;
   sessionOwned?: boolean | undefined;
@@ -40,8 +34,7 @@ export function toolPermissionRule(input: {
   return input.mode === 'on_risk' ? 'review' : 'ask';
 }
 
-/** Live dispatch and synchronous ledger rechecks interpret a rule identically.
- * When a review is unavailable its decision stays with the user. */
+/** When a review is unavailable its decision stays with the user. */
 export function permissionDisposition(
   rule: ReturnType<typeof toolPermissionRule>,
   review?: 'allow' | 'ask' | 'deny'
@@ -59,7 +52,3 @@ export function permissionDisposition(
       return 'allow';
   }
 }
-
-/** Audit identity for a host-reviewed exact call; never impersonates a human approver. */
-export const toolReviewApprovalPrefix = (revision: number, authorityDigest: string) =>
-  `policy:tool-review:${revision}:${authorityDigest}:`;
