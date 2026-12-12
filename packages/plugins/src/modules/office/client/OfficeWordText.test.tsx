@@ -277,3 +277,26 @@ it('renders and clears native strike, highlight and script without changing sele
   expect(cleared.style.verticalAlign).toBe('');
   expect(cleared.style.fontSize).toBe('12pt');
 });
+
+it('renders a phonetic guide as base text with the annotation above, keeping offsets on the base', () => {
+  const rubyBlock: DocxBlock = {
+    blockId: 'p2',
+    type: 'paragraph',
+    text: '文字末尾',
+    editable: false,
+    runs: [
+      { text: '文字', format: {} },
+      { text: '末尾', format: {} }
+    ],
+    ruby: [{ text: '文字', rubyText: 'wén zì', start: 0 }]
+  };
+  const { container } = render(
+    <OfficeWordText {...props()} block={rubyBlock} value={rubyBlock.text!} disabled />
+  );
+  const ruby = container.querySelector('ruby');
+  expect(ruby).not.toBeNull();
+  expect(ruby!.querySelector('rt')!.textContent).toBe('wén zì');
+  // The base text stays in the body; the annotation does not leak into it.
+  expect(ruby!.textContent?.startsWith('文字')).toBe(true);
+  expect(container.textContent).toContain('末尾');
+});

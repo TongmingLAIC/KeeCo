@@ -255,6 +255,19 @@ export function OfficeWordText(
 ) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
+  if (props.block.ruby?.length)
+    return (
+      <div
+        role="group"
+        aria-label={props.label}
+        className={props.className}
+        style={props.style}
+        tabIndex={0}
+        onFocus={(event) => props.onFocus(event.currentTarget)}
+      >
+        <OfficeWordContent block={props.block} renderImage={props.renderImage} />
+      </div>
+    );
   if (
     props.block.images?.length &&
     props.block.editable === true &&

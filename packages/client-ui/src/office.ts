@@ -6,6 +6,14 @@ export interface OfficeElement {
   name: string;
   capability: string;
   text: string;
+  /** External hyperlink target (http(s):// or mailto:), when the element has one. */
+  hyperlink?: string;
+  /** Picture crop as percent insets, when the image is cropped. */
+  crop?: { left: number; top: number; right: number; bottom: number };
+  /** Text column count (a:bodyPr@numCol), when the body flows into >1 column. */
+  textColumns?: number;
+  /** Text body direction (a:bodyPr@vert), when it is not the default horizontal. */
+  textDirection?: 'vert' | 'vert270' | 'eaVert';
   paragraphs: {
     paragraphId: string;
     text: string;
@@ -48,6 +56,9 @@ export interface OfficeElement {
   flipH?: boolean;
   /** Mirrored vertically. */
   flipV?: boolean;
+  /** Picture brightness/contrast adjustment (a:lum) as percent offsets in
+   *  -100..100, when the image carries one. */
+  lum?: { brightness: number; contrast: number };
   fillColor?: string;
   /** Solid fill transparency in percent; undefined when opaque or absent. */
   fillTransparency?: number;
@@ -69,6 +80,8 @@ export interface OfficeElement {
   glow?: boolean;
   /** Soft-edge blur radius in points; undefined when the shape has no soft edge. */
   softEdgePt?: number;
+  /** Preset geometry name (a:prstGeom@prst) the shape currently draws with. */
+  shapePreset?: string;
   textColor?: string;
   fontSizePt?: number;
   bold?: boolean;
@@ -94,6 +107,16 @@ export interface OfficeElement {
     anchor?: 'top' | 'center' | 'bottom';
   }[];
   tableGeometry?: { headerRows: number; rowHeights: number[]; columnWidths: number[] };
+  /** Native table style: the a:tableStyleId GUID plus which banding options are on. */
+  tableStyle?: {
+    styleId?: string;
+    firstRow: boolean;
+    lastRow: boolean;
+    firstColumn: boolean;
+    lastColumn: boolean;
+    bandColumn: boolean;
+    bandRow: boolean;
+  };
   chart?: {
     kind: 'column' | 'bar' | 'line' | 'area' | 'pie' | 'doughnut';
     title?: string;
@@ -114,7 +137,13 @@ export interface OfficeSlide {
   hidden?: boolean;
   /** Effective background (#rrggbb) from this slide's override, layout or master. */
   backgroundColor?: string;
+  /** Show transition (`p:transition`); absent when the slide advances instantly. */
+  transition?: { effect: OfficeSlideTransition; durationMs?: number };
 }
+
+/** Built-in slide-show transitions the engine can write. */
+export type OfficeSlideTransition =
+  'none' | 'fade' | 'push' | 'wipe' | 'cover' | 'zoom' | 'flip' | 'cut';
 
 /** Word underline line styles, matching the OOXML `w:u w:val` values Word
  *  writes. `false` means no underline and `undefined` means inherited, so
@@ -186,6 +215,10 @@ export interface DocxBlock {
   /** Text boxes this paragraph carries as inline objects. Their text is a nested
    *  story and never part of `text`; rendered read-only. */
   textBoxes?: { text: string; widthPt: number; heightPt: number }[];
+  /** Phonetic guides (ruby) in this paragraph. `start` is the base text's body
+   *  offset; the base stays in `text`, the annotation is `rubyText`. A paragraph
+   *  with a guide is read-only. */
+  ruby?: Array<{ text: string; rubyText: string; start: number }>;
   /** Inherited paragraph character defaults, excluding the first run's direct style. */
   textBaseFormat?: NonNullable<DocxBlock['format']>;
   runs?: {

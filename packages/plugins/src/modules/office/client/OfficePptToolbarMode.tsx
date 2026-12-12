@@ -16,6 +16,7 @@ import {
   PaintRoller,
   Eraser,
   Columns2,
+  ArrowDownAZ,
   WandSparkles,
   ArrowRightLeft
 } from 'lucide-react';
@@ -122,6 +123,8 @@ export function OfficePptCompactTools({
   alignmentActions,
   lineSpacingAction,
   verticalAlignAction,
+  columnsAction,
+  directionAction,
   fillAction,
   fillTransparencyAction,
   outlineAction,
@@ -133,6 +136,9 @@ export function OfficePptCompactTools({
   rotateAction,
   lineTransparencyAction,
   textInsetAction,
+  pictureAdjustAction,
+  backgroundAction,
+  shapePresetAction,
   slideSize,
   onSlideSize,
   locked = false,
@@ -142,6 +148,8 @@ export function OfficePptCompactTools({
   onAlign,
   alignDisabled,
   alignCount,
+  onGroup,
+  onUngroup,
   presentDisabled,
   onPresent
 }: {
@@ -155,6 +163,8 @@ export function OfficePptCompactTools({
   alignmentActions?: ReactNode;
   lineSpacingAction?: ReactNode;
   verticalAlignAction?: ReactNode;
+  columnsAction?: ReactNode;
+  directionAction?: ReactNode;
   fillAction?: ReactNode;
   fillTransparencyAction?: ReactNode;
   outlineAction?: ReactNode;
@@ -166,6 +176,9 @@ export function OfficePptCompactTools({
   rotateAction?: ReactNode;
   lineTransparencyAction?: ReactNode;
   textInsetAction?: ReactNode;
+  pictureAdjustAction?: ReactNode;
+  backgroundAction?: ReactNode;
+  shapePresetAction?: ReactNode;
   slideSize?: 'standard' | 'widescreen';
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
   locked?: boolean;
@@ -175,6 +188,8 @@ export function OfficePptCompactTools({
   onAlign?: (kind: PptAlignKind) => void;
   alignDisabled?: boolean;
   alignCount?: number;
+  onGroup?: () => void;
+  onUngroup?: () => void;
   presentDisabled: boolean;
   onPresent?: (fromStart: boolean) => void;
 }) {
@@ -285,7 +300,17 @@ export function OfficePptCompactTools({
               verticalAlignAction={verticalAlignAction}
             />
           ) : null}
-          <OfficePendingCommand label={interfaceCopy('分栏')} icon={Columns2} compact dropdown />
+          {columnsAction ?? (
+            <OfficePendingCommand label={interfaceCopy('分栏')} icon={Columns2} compact dropdown />
+          )}
+          {directionAction ?? (
+            <OfficePendingCommand
+              label={interfaceCopy('文字方向')}
+              icon={ArrowDownAZ}
+              compact
+              dropdown
+            />
+          )}
           <OfficePptDrawingTools
             fillAction={fillAction}
             fillTransparencyAction={fillTransparencyAction}
@@ -298,12 +323,16 @@ export function OfficePptCompactTools({
             rotateAction={rotateAction}
             lineTransparencyAction={lineTransparencyAction}
             textInsetAction={textInsetAction}
+            pictureAdjustAction={pictureAdjustAction}
+            shapePresetAction={shapePresetAction}
             onOrder={onOrder}
             orderDisabled={orderDisabled}
             layersAction={layersAction}
             onAlign={onAlign}
             alignDisabled={alignDisabled}
             alignCount={alignCount}
+            onGroup={onGroup}
+            onUngroup={onUngroup}
             inline
           />
           <OfficePendingCommand label={interfaceCopy('切换')} icon={ArrowRightLeft} />
@@ -312,6 +341,7 @@ export function OfficePptCompactTools({
             slideSize={slideSize}
             onSlideSize={onSlideSize}
             disabled={locked}
+            backgroundAction={backgroundAction}
           />
         </div>
       </OfficeToolbarPopover>

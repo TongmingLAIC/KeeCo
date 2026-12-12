@@ -79,6 +79,19 @@ function WordTextFlow({
     cuts.add(offset);
     return { start, end: offset, format: run.format, link: run.link };
   });
+  // A phonetic guide's base occupies a body range; resolve which ruby (if any)
+  // covers each cut point so the run renders its annotation above the base.
+  const rubyAt = (point: number): { rubyText: string; base: number } | undefined => {
+    const guide = block.ruby?.find((entry) => entry.start === point && [...entry.text].length > 0);
+    return guide ? { rubyText: guide.rubyText, base: point } : undefined;
+  };
+  const rubyEnds = new Map<number, number>();
+  for (const entry of block.ruby ?? []) {
+    const start = entry.start;
+    rubyEnds.set(start, start + [...entry.text].length);
+    cuts.add(start);
+    cuts.add(start + [...entry.text].length);
+  }
   const images = (block.images ?? []).map((image, index) => ({
     image,
     index,
@@ -115,6 +128,7 @@ function WordTextFlow({
                 title={style?.link}
                 format={{ ...(block.textBaseFormat ?? block.format), ...style?.format }}
                 text={text.slice(point, end).join('')}
+                ruby={rubyEnds.has(point) ? rubyAt(point)?.rubyText : undefined}
               />
             ) : null}
           </span>
@@ -127,10 +141,12 @@ function WordTextFlow({
 function WordRun({
   text,
   format,
+  ruby,
   ...props
 }: {
   text: string;
   format: NonNullable<DocxBlock['format']>;
+  ruby?: string;
   className?: string;
   title?: string;
 }) {
@@ -138,8 +154,19 @@ function WordRun({
   useLayoutEffect(() => {
     if (ref.current) return layoutWordScale(ref.current, text, format.characterScale ?? 100);
   }, [text, JSON.stringify(format)]);
+  const style = wordTextStyle(format);
+  if (ruby) {
+    // Native ruby: the annotation is rendered above the base without changing
+    // the base text's body offset.
+    return (
+      <ruby {...props} className={`office-word-ruby ${props.className ?? ''}`.trim()} style={style}>
+        <span ref={ref}>{text}</span>
+        <rt>{ruby}</rt>
+      </ruby>
+    );
+  }
   return (
-    <span {...props} ref={ref} style={wordTextStyle(format)}>
+    <span {...props} ref={ref} style={style}>
       {text}
     </span>
   );

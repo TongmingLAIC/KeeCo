@@ -37,11 +37,19 @@ import {
   type SetNotesCommand,
   type SetSlideHiddenCommand,
   type SetSlideBackgroundCommand,
+  type SetSlideTransitionCommand,
+  type SetElementHyperlinkCommand,
+  type SetPictureCropCommand,
+  type SetTextColumnsCommand,
+  type SetTextDirectionCommand,
   type SetTableCellCommand,
   type SetTableCellAnchorCommand,
   type SetTableColumnWidthCommand,
   type SetTableRowHeightCommand,
   type SetTableCellFillCommand,
+  type SetTableStyleCommand,
+  type SetPictureLumCommand,
+  type SetShapePresetCommand,
   type SetTransformCommand
 } from './protocol.js';
 import {
@@ -167,6 +175,28 @@ function addRelationship(parts: PartMap, source: string, target: string, type: s
       '" Target="' +
       esc(relativeTarget(source, target)) +
       '"/>'
+  );
+  return id;
+}
+/** Add an External relationship (used for hyperlinks) and return its rId. */
+function addExternalRelationship(parts: PartMap, source: string, url: string): string {
+  ensureRels(parts, source);
+  const ids = new Set(relationships(parts, source).map((item) => attr(item, 'Id')));
+  let number = 1;
+  while (ids.has('rId' + number)) number++;
+  const id = 'rId' + number;
+  appendRoot(
+    parts,
+    relsPath(source),
+    '<Relationship xmlns="' +
+      NS.packageRelationships +
+      '" Id="' +
+      id +
+      '" Type="' +
+      relType +
+      'hyperlink" Target="' +
+      esc(url) +
+      '" TargetMode="External"/>'
   );
   return id;
 }
@@ -613,6 +643,149 @@ export function applySetSlideBackground(
     target.partName,
     applyBytePatches(data, [
       { start: cSld.openEnd, end: cSld.openEnd, bytes: utf8Encode(fragment) }
+    ])
+  );
+  return parts;
+}
+
+/** Effect child markup. push/wipe/cover carry a direction; the rest are empty. */
+const TRANSITION_MARKUP: Record<Exclude<SetSlideTransitionCommand['effect'], 'none'>, string> = {
+  fade: 'fade',
+  push: 'push dir="u"',
+  wipe: 'wipe dir="u"',
+  cover: 'cover dir="u"',
+  zoom: 'zoom',
+  flip: 'flip',
+  cut: 'cut'
+};
+
+/** Set or remove one slide's show transition. The transition is a direct child
+ *  of p:sld that sits after p:cSld/p:clrMapOverride and before p:timing/p:extLst,
+ *  so it is placed by that schema order rather than appended blindly. */
+export function applySetSlideTransition(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetSlideTransitionCommand
+): PartMap {
+  const target = slide(model, command.slideId);
+  const data = requirePart(parts, target.partName);
+  const root = parseXml(data);
+  const existing = directChildren(root, NS.presentation, 'transition')[0];
+  if (command.effect === 'none') {
+    if (!existing) return parts;
+    parts.set(
+      target.partName,
+      applyBytePatches(data, [
+        { start: existing.start, end: existing.end, bytes: new Uint8Array() }
+      ])
+    );
+    return parts;
+  }
+  const prefix = root.prefix ? root.prefix + ':' : '';
+  const effect = TRANSITION_MARKUP[command.effect];
+  const dur =
+    command.durationMs !== undefined
+      ? `<${prefix}sldTransition dur="${Math.round(command.durationMs)}"/>`
+      : '';
+  const markup = `<${prefix}transition>${dur}<${prefix}${effect}/></${prefix}transition>`;
+  if (existing) {
+    parts.set(
+      target.partName,
+      applyBytePatches(data, [
+        { start: existing.start, end: existing.end, bytes: utf8Encode(markup) }
+      ])
+    );
+    return parts;
+  }
+  // Insert before the first following sibling (p:timing / p:extLst); otherwise
+  // just before the slide's close tag.
+  const following = root.children.find(
+    (child) =>
+      child.kind === 'element' &&
+      child.ns === NS.presentation &&
+      ['timing', 'extLst'].includes(child.localName)
+  );
+  const at = following ? following.start : root.closeStart;
+  parts.set(
+    target.partName,
+    applyBytePatches(data, [{ start: at, end: at, bytes: utf8Encode(markup) }])
+  );
+  return parts;
+}
+/** Attach or clear an external hyperlink on one element. The link lives on the
+ *  element's a:cNvPr as a:hlinkClick pointing at an External relationship. An
+ *  empty url removes both the hlinkClick and its relationship. */
+export function applySetElementHyperlink(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetElementHyperlinkCommand
+): PartMap {
+  const { element } = findElement(model, command.elementId);
+  const node = nativeElement(parts, element);
+  const cNvPr = elementsByNs(node, NS.presentation, 'cNvPr')[0];
+  if (!cNvPr) throw new OfficeError('unsupportedFeature', 'This element has no cNvPr to link.');
+  const bytes = requirePart(parts, element.partName);
+  const existing = directChildren(cNvPr, NS.drawing, 'hlinkClick')[0];
+  if (command.url === '') {
+    if (!existing) return parts;
+    const rid = attr(existing, 'id', NS.relationships);
+    parts.set(
+      element.partName,
+      applyBytePatches(bytes, [
+        { start: existing.start, end: existing.end, bytes: new Uint8Array() }
+      ])
+    );
+    if (rid) {
+      const relsData = parts.get(relsPath(element.partName));
+      const rel = relsData
+        ? elementsByNs(parseXml(relsData), NS.packageRelationships, 'Relationship').find(
+            (item) => attr(item, 'Id') === rid
+          )
+        : undefined;
+      if (rel) removeNodes(parts, relsPath(element.partName), [rel]);
+    }
+    return parts;
+  }
+  const rid = addExternalRelationship(parts, element.partName, command.url);
+  // Re-parse because the relationship append may have rewritten parts above.
+  const fresh = parseXml(requirePart(parts, element.partName));
+  const freshCNvPr = elementsByNs(nativeElement(parts, element), NS.presentation, 'cNvPr')[0]!;
+  const nsPrefix = (ns: string, fallback: string) => {
+    const match = fresh.attrs.find(
+      (item) => item.value === ns && item.rawName.startsWith('xmlns:')
+    );
+    return match ? match.rawName.slice(6) : fallback;
+  };
+  // a:hlinkClick lives in the DrawingML namespace, not the presentation one.
+  const a = nsPrefix(NS.drawing, 'a');
+  const r = nsPrefix(NS.relationships, 'r');
+  const markup = `<${a}:hlinkClick ${r}:id="${rid}"/>`;
+  if (existing) {
+    parts.set(
+      element.partName,
+      applyBytePatches(requirePart(parts, element.partName), [
+        { start: existing.start, end: existing.end, bytes: utf8Encode(markup) }
+      ])
+    );
+    return parts;
+  }
+  const current = requirePart(parts, element.partName);
+  if (freshCNvPr.openEnd === freshCNvPr.end) {
+    // Self-closing <p:cNvPr/>: expand it so the hlinkClick lands inside.
+    const opening = utf8Decode(current.slice(freshCNvPr.start, freshCNvPr.openEnd));
+    const expanded = `${opening.slice(0, -2)}>${markup}</${freshCNvPr.rawName}>`;
+    parts.set(
+      element.partName,
+      applyBytePatches(current, [
+        { start: freshCNvPr.start, end: freshCNvPr.end, bytes: utf8Encode(expanded) }
+      ])
+    );
+    return parts;
+  }
+  parts.set(
+    element.partName,
+    applyBytePatches(current, [
+      { start: freshCNvPr.openEnd, end: freshCNvPr.openEnd, bytes: utf8Encode(markup) }
     ])
   );
   return parts;
@@ -1177,6 +1350,89 @@ export function applySetTransform(
   return parts;
 }
 
+/** Adjust a picture's brightness and contrast with a:blip/a:lum. Both are
+ *  percent offsets in -100..100; 0/0 removes the node so the source renders
+ *  untouched. a:lum sits inside a:blip before a:extLst. */
+export function applySetPictureLum(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetPictureLumCommand
+): PartMap {
+  const { element } = findElement(model, command.elementId);
+  if (element.kind !== 'picture')
+    throw new OfficeError('targetMissing', 'Only pictures accept a brightness adjustment.');
+  const node = nativeElement(parts, element);
+  const blip = elementsByNs(node, NS.drawing, 'blip')[0];
+  if (!blip) throw new OfficeError('unsupportedFeature', 'Picture has no a:blip.');
+  const bytes = requirePart(parts, element.partName);
+  const existing = directChildren(blip, NS.drawing, 'lum')[0];
+  const brightness = Math.round(command.brightness * 1000);
+  const contrast = Math.round(command.contrast * 1000);
+  if (brightness === 0 && contrast === 0) {
+    if (existing) removeNodes(parts, element.partName, [existing]);
+    return parts;
+  }
+  const markup = `<a:lum bright="${brightness}" contrast="${contrast}"/>`;
+  if (existing) {
+    parts.set(
+      element.partName,
+      applyBytePatches(bytes, [
+        { start: existing.start, end: existing.end, bytes: utf8Encode(markup) }
+      ])
+    );
+    return parts;
+  }
+  // a:lum precedes a:extLst and follows the blip's fill/alpha children; insert
+  // right before a:extLst when present, otherwise inside the blip. A
+  // self-closing <a:blip .../> has no interior, so expand it first.
+  const ext = directChildren(blip, NS.drawing, 'extLst')[0];
+  const opening = utf8Decode(bytes.slice(blip.start, blip.openEnd));
+  if (opening.endsWith('/>')) {
+    const expanded = `${opening.slice(0, -2)}>${markup}</${blip.rawName}>`;
+    parts.set(
+      element.partName,
+      applyBytePatches(bytes, [{ start: blip.start, end: blip.end, bytes: utf8Encode(expanded) }])
+    );
+    return parts;
+  }
+  const at = ext ? ext.start : blip.closeStart;
+  parts.set(
+    element.partName,
+    applyBytePatches(bytes, [{ start: at, end: at, bytes: utf8Encode(markup) }])
+  );
+  return parts;
+}
+
+/** Swap a shape's a:prstGeom@prst. The frame, fill, line and text body stay; the
+ *  old adjustments (avLst) are dropped because they are shape-specific. A shape
+ *  drawn from a custom geometry (a:custGeom) is rejected: it has no preset. */
+export function applySetShapePreset(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetShapePresetCommand
+): PartMap {
+  const { element } = findElement(model, command.elementId);
+  if (element.kind !== 'shape')
+    throw new OfficeError('targetMissing', 'Only shapes accept a preset change.');
+  const node = nativeElement(parts, element);
+  const spPr = directChildren(node, NS.presentation, 'spPr')[0];
+  const prstGeom = spPr && directChildren(spPr, NS.drawing, 'prstGeom')[0];
+  if (!prstGeom) throw new OfficeError('unsupportedFeature', 'Shape has no preset geometry.');
+  const bytes = requirePart(parts, element.partName);
+  let patched = patchElementAttributes(bytes, prstGeom, { prst: command.preset });
+  // Re-parse so the avLst offsets are relative to the patched bytes.
+  const fresh = directChildren(parseXml(patched), NS.presentation, 'spPr')[0];
+  const freshGeom = fresh && directChildren(fresh, NS.drawing, 'prstGeom')[0];
+  const avLst = freshGeom && directChildren(freshGeom, NS.drawing, 'avLst')[0];
+  if (avLst) {
+    patched = applyBytePatches(patched, [
+      { start: avLst.start, end: avLst.end, bytes: utf8Encode('<a:avLst/>') }
+    ]);
+  }
+  parts.set(element.partName, patched);
+  return parts;
+}
+
 /** Add or replace xfrm orientation attributes (rot/flipH/flipV) while leaving
  * the element's other attributes untouched. */
 function patchXfrmOrientation(
@@ -1200,6 +1456,148 @@ function patchXfrmOrientation(
     }
   }
   return applyBytePatches(bytes, patches);
+}
+/** Crop a picture by writing a:srcRect edge insets. The picture frame keeps its
+ *  geometry; the source is trimmed so the remaining rectangle fills the frame.
+ *  An all-zero crop removes the element. */
+export function applySetPictureCrop(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetPictureCropCommand
+): PartMap {
+  const { element } = findElement(model, command.elementId);
+  if (element.kind !== 'picture')
+    throw new OfficeError('targetMissing', 'Only pictures can be cropped.');
+  const node = nativeElement(parts, element);
+  const blipFill = elementsByNs(node, NS.presentation, 'blipFill')[0];
+  if (!blipFill) throw new OfficeError('unsupportedFeature', 'Picture has no blipFill.');
+  const { left, top, right, bottom } = command.crop;
+  // OOXML stores crop as 1/100000 of a percent; srcRect trims the source edges.
+  const units = (percent: number) => Math.round(percent * 1000);
+  const empty = left === 0 && top === 0 && right === 0 && bottom === 0;
+  const existing = directChildren(blipFill, NS.drawing, 'srcRect')[0];
+  const bytes = requirePart(parts, element.partName);
+  if (empty) {
+    if (existing) removeNodes(parts, element.partName, [existing]);
+    return parts;
+  }
+  const attrs = `l="${units(left)}" t="${units(top)}" r="${units(right)}" b="${units(bottom)}"`;
+  const markup = `<a:srcRect ${attrs}/>`;
+  if (existing) {
+    parts.set(
+      element.partName,
+      applyBytePatches(bytes, [
+        { start: existing.start, end: existing.end, bytes: utf8Encode(markup) }
+      ])
+    );
+    return parts;
+  }
+  // srcRect sits inside blipFill after a:blip and before a:stretch. Insert right
+  // after the blip element when present, otherwise at the container's open end.
+  const blip = directChildren(blipFill, NS.drawing, 'blip')[0];
+  const at = blip ? blip.end : blipFill.openEnd;
+  parts.set(
+    element.partName,
+    applyBytePatches(bytes, [{ start: at, end: at, bytes: utf8Encode(markup) }])
+  );
+  return parts;
+}
+/** Flow a shape's text into N columns via a:bodyPr@numCol/@spcCol. numCol="1"
+ *  is the OOXML default single column; spcCol is only meaningful with >1. */
+export function applySetTextColumns(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetTextColumnsCommand
+): PartMap {
+  const { element } = findElement(model, command.elementId);
+  if (element.kind !== 'shape' || element.parentId)
+    throw new OfficeError('unsupportedFeature', 'Column layout requires an ungrouped shape.');
+  const node = nativeElement(parts, element);
+  const body = elementsByNs(node, NS.presentation, 'txBody')[0];
+  const bodyPr = body && directChildren(body, NS.drawing, 'bodyPr')[0];
+  if (!body || !bodyPr)
+    throw new OfficeError('unsupportedFeature', 'This shape has no editable text body.');
+  const values: Record<string, string> = { numCol: String(command.count) };
+  if (command.count > 1 && command.spacingEmu !== undefined)
+    values.spcCol = String(command.spacingEmu);
+  parts.set(
+    element.partName,
+    patchElementAttributes(requirePart(parts, element.partName), bodyPr, values)
+  );
+  return parts;
+}
+/** Set a:bodyPr@vert; 'horz' removes the attribute so the body falls back to the
+ *  OOXML default horizontal flow. */
+export function applySetTextDirection(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetTextDirectionCommand
+): PartMap {
+  const { element } = findElement(model, command.elementId);
+  if (element.kind !== 'shape' || element.parentId)
+    throw new OfficeError('unsupportedFeature', 'Text direction requires an ungrouped shape.');
+  const node = nativeElement(parts, element);
+  const body = elementsByNs(node, NS.presentation, 'txBody')[0];
+  const bodyPr = body && directChildren(body, NS.drawing, 'bodyPr')[0];
+  if (!body || !bodyPr)
+    throw new OfficeError('unsupportedFeature', 'This shape has no editable text body.');
+  const bytes = requirePart(parts, element.partName);
+  if (command.direction === 'horz') {
+    parts.set(element.partName, removeAttributes(bytes, bodyPr, ['vert']));
+    return parts;
+  }
+  parts.set(element.partName, patchElementAttributes(bytes, bodyPr, { vert: command.direction }));
+  return parts;
+}
+/** Strip the named unprefixed attributes from an element's opening tag. */
+function removeAttributes(bytes: Uint8Array, node: XmlElement, names: string[]): Uint8Array {
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  for (const name of names) {
+    const attribute = node.attrs.find(
+      (item) => !item.rawName.includes(':') && item.localName === name
+    );
+    if (!attribute) continue;
+    // valueStart points at the first value char; the name precedes `="` and the
+    // closing quote follows valueEnd. Remove the leading space too.
+    const nameStart = attribute.valueStart - attribute.rawName.length - 2;
+    const attrEnd = attribute.valueEnd + 1;
+    const start =
+      nameStart > node.start && bytes[nameStart - 1] === 0x20 ? nameStart - 1 : nameStart;
+    patches.push({ start, end: attrEnd, bytes: new Uint8Array() });
+  }
+  return applyBytePatches(bytes, patches);
+}
+/** Patch attributes on an already-parsed element without re-parsing the part. */
+function patchElementAttributes(
+  bytes: Uint8Array,
+  node: XmlElement,
+  values: Record<string, string>
+): Uint8Array {
+  const opening = utf8Decode(bytes.slice(node.start, node.openEnd));
+  const patches = Object.entries(values).map(([key, value]) => {
+    const existing = node.attrs.find(
+      (item) => !item.rawName.includes(':') && item.localName === key
+    );
+    return existing
+      ? { start: existing.valueStart, end: existing.valueEnd, bytes: utf8Encode(value) }
+      : {
+          start: node.openEnd - (opening.endsWith('/>') ? 2 : 1),
+          end: node.openEnd - (opening.endsWith('/>') ? 2 : 1),
+          bytes: utf8Encode(` ${key}="${value}"`)
+        };
+  });
+  const merged = new Map<string, (typeof patches)[number]>();
+  for (const patch of patches) {
+    const key = `${patch.start}:${patch.end}`;
+    const prior = merged.get(key);
+    merged.set(
+      key,
+      prior
+        ? { ...patch, bytes: utf8Encode(utf8Decode(prior.bytes) + utf8Decode(patch.bytes)) }
+        : patch
+    );
+  }
+  return applyBytePatches(bytes, [...merged.values()]);
 }
 export function tableCell(
   parts: PartMap,
@@ -1513,6 +1911,116 @@ export function applySetTableCellAnchor(
       }
     ])
   );
+  return parts;
+}
+
+/** Boolean banding flags on a:tblPr, keyed by their command field. */
+const TABLE_STYLE_FLAGS: ReadonlyArray<
+  [
+    keyof SetTableStyleCommand &
+      ('firstRow' | 'lastRow' | 'firstColumn' | 'lastColumn' | 'bandColumn' | 'bandRow'),
+    string
+  ]
+> = [
+  ['firstRow', 'firstRow'],
+  ['lastRow', 'lastRow'],
+  ['firstColumn', 'firstCol'],
+  ['lastColumn', 'lastCol'],
+  ['bandColumn', 'bandCol'],
+  ['bandRow', 'bandRow']
+];
+
+/** Restyle a native table: rewrite a:tableStyleId text and the a:tblPr banding
+ *  flags without touching cell text or geometry. Only provided fields change;
+ *  a missing tblPr is created, and a self-closing one is expanded. */
+export function applySetTableStyle(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetTableStyleCommand
+): PartMap {
+  const { element } = findElement(model, command.elementId);
+  if (element.kind !== 'graphicFrame')
+    throw new OfficeError('targetMissing', 'Target is not a table.');
+  const table = elementsByNs(nativeElement(parts, element), NS.drawing, 'tbl')[0];
+  if (!table)
+    throw new OfficeError('targetMissing', 'Target is not a table.', {
+      elementId: element.elementId
+    });
+  const bytes = requirePart(parts, element.partName);
+  const props = directChildren(table, NS.drawing, 'tblPr')[0];
+  const styleText = command.styleId !== undefined ? escapeXmlText(command.styleId) : undefined;
+  const flagText = TABLE_STYLE_FLAGS.flatMap(([field, name]) => {
+    const value = command[field];
+    return value === undefined ? [] : [`${name}="${value ? '1' : '0'}"`];
+  });
+  const prefix = table.prefix ? table.prefix + ':' : '';
+  const styleMarkup =
+    styleText !== undefined ? `<${prefix}tableStyleId>${styleText}</${prefix}tableStyleId>` : '';
+  if (!props) {
+    // No tblPr: insert a fresh one as the first child of the table.
+    const attrs = flagText.length ? ` ${flagText.join(' ')}` : '';
+    const markup = `<${prefix}tblPr${attrs}>${styleMarkup}</${prefix}tblPr>`;
+    parts.set(
+      element.partName,
+      applyBytePatches(bytes, [
+        { start: table.openEnd, end: table.openEnd, bytes: utf8Encode(markup) }
+      ])
+    );
+    return parts;
+  }
+  if (props.openEnd === props.end) {
+    // Self-closing <a:tblPr .../>: expand it so flags and style id land inside.
+    // Rebuild the opening tag: drop any existing flag attribute we are changing
+    // (a duplicate would make the XML invalid) then append the new values.
+    let opening = utf8Decode(bytes.slice(props.start, props.openEnd)).slice(0, -2);
+    for (const [field, name] of TABLE_STYLE_FLAGS) {
+      if (command[field] === undefined) continue;
+      opening = opening.replace(new RegExp(`\\s+${name}="[^"]*"`, 'gu'), '');
+    }
+    const attrs = flagText.length ? ` ${flagText.join(' ')}` : '';
+    const expanded = `${opening}${attrs}>${styleMarkup}</${props.rawName}>`;
+    parts.set(
+      element.partName,
+      applyBytePatches(bytes, [{ start: props.start, end: props.end, bytes: utf8Encode(expanded) }])
+    );
+    return parts;
+  }
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  for (const [field, name] of TABLE_STYLE_FLAGS) {
+    const value = command[field];
+    if (value === undefined) continue;
+    const next = value ? '1' : '0';
+    const existing = props.attrs.find((item) => item.localName === name && !item.ns);
+    if (existing) {
+      if (existing.value === next) continue;
+      patches.push({ start: existing.valueStart, end: existing.valueEnd, bytes: utf8Encode(next) });
+    } else {
+      patches.push({
+        start: props.openEnd - 1,
+        end: props.openEnd - 1,
+        bytes: utf8Encode(` ${name}="${next}"`)
+      });
+    }
+  }
+  if (styleText !== undefined) {
+    const styleNode = directChildren(props, NS.drawing, 'tableStyleId')[0];
+    if (styleNode) {
+      patches.push({
+        start: styleNode.openEnd,
+        end: styleNode.closeStart,
+        bytes: utf8Encode(styleText)
+      });
+    } else {
+      // tableStyleId is the last child of tblPr; append before its close tag.
+      patches.push({
+        start: props.closeStart,
+        end: props.closeStart,
+        bytes: utf8Encode(styleMarkup)
+      });
+    }
+  }
+  if (!patches.length) return parts;
+  parts.set(element.partName, applyBytePatches(bytes, patches));
   return parts;
 }
 
