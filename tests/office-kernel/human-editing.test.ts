@@ -338,7 +338,7 @@ test('a vertical text box writes bodyPr@vert, reads back its direction and rende
         yEmu: 300000,
         cxEmu: 2000000,
         cyEmu: 900000,
-        vert: 'vert'
+        direction: 'vert'
       }
     ],
     testHost
