@@ -459,6 +459,7 @@ export function OfficePptAdvancedTools({
             onUngroup={onUngroup}
             presentDisabled={locked || Boolean(session.dirty) || !onPresent}
             onPresent={onPresent}
+            onPrint={onPrint}
           />
         ) : (
           <OfficeToolbarTabs
