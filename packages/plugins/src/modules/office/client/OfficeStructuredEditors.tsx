@@ -4918,6 +4918,8 @@ export function OfficeTextEditor({
         <OfficeWordSettingsDialog
           kind={settingsDialog}
           format={format}
+          blockId={selectedBlock?.blockId}
+          session={session}
           onClose={() => {
             setSettingsDialog(undefined);
             returnToText();
