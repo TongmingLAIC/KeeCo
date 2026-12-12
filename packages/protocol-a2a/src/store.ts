@@ -302,9 +302,9 @@ export class InMemoryA2AProtocolStore implements A2AProtocolStore {
         if (record.intentId !== input.intentId) continue;
         const updated: A2AInboundIntentRecord = {
           ...record,
-          state: input.state,
-          externalTaskId: input.externalTaskId ?? record.externalTaskId,
-          runId: input.runId ?? record.runId,
+          state: record.state === 'submitted' ? 'submitted' : input.state,
+          externalTaskId: record.externalTaskId ?? input.externalTaskId ?? null,
+          runId: record.runId ?? input.runId ?? null,
           refusalReason: input.refusalReason ?? record.refusalReason,
           updatedAt: input.now
         };
