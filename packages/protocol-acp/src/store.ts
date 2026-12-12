@@ -438,8 +438,15 @@ export class InMemoryAcpProtocolStore implements AcpProtocolStore {
       const session = this.sessions.get(input.sessionKey);
       if (!session) return { outcome: 'missing' as const };
       if (!sameScope(session.scope, input.scope)) return { outcome: 'scope-mismatch' as const };
+      if (session.state !== 'active') return { outcome: 'missing' as const };
       const open = this.openTurnOf(input.sessionKey);
       if (open) return { outcome: 'busy' as const, openTurn: clone(open) };
+      for (const existingId of this.turnIdsBySession.get(input.sessionKey) ?? []) {
+        const existing = this.turns.get(existingId);
+        if (existing && existing.idempotencyKey === input.idempotencyKey) {
+          return { outcome: 'busy' as const, openTurn: clone(existing) };
+        }
+      }
       const turnSeq = session.turnSeq + 1;
       const record: AcpTurnRecord = {
         turnId: this.nextId('acpt'),
