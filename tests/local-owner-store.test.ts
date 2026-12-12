@@ -16,6 +16,7 @@ import { SqliteDatabase } from '@keeco/storage';
 import {
   openSqliteAccountIdentityStore,
   openSqliteAccountConnections,
+  openSqliteHostManagementSessions,
   openSqliteLocalOwnerStore,
   migrateLocalOwnerTables,
   type OutboundCredentialSealer
@@ -877,5 +878,75 @@ describe('local owner authority (isolated SQLite)', () => {
     ]);
     expect((await db.query('PRAGMA foreign_keys')).rows[0]?.foreign_keys).toBe(1);
     expect((await db.query('SELECT * FROM host_owner_migration_receipts')).rows).toEqual([]);
+  });
+
+  it('checkpoints expired host sessions so a wall-clock rollback cannot revive them', async () => {
+    let nowMs = Date.parse('2026-06-01T00:00:00.000Z');
+    const now = () => new Date(nowMs);
+    const ownerStore = await openSqliteLocalOwnerStore(db, { ...options(), now });
+    const login = await ownerStore.bootstrap({ ip: null, userAgent: null });
+    nowMs += 120_000;
+    expect(await ownerStore.resolve(login.token)).toBeNull();
+    expect(
+      (await db.query('SELECT floor FROM identity_trust_clock WHERE singleton=1')).rows[0]?.floor
+    ).toBe(login.session.expiresAt);
+    await db.close();
+    db = await SqliteDatabase.open(join(directory, 'owner.sqlite'));
+    nowMs = Date.parse('2026-06-01T00:00:30.000Z');
+    const reopened = await openSqliteLocalOwnerStore(db, { ...options(), now });
+    expect(await reopened.resolve(login.token)).toBeNull();
+  });
+
+  it('anchors renewed and fresh host sessions to the persisted trust floor', async () => {
+    const t0 = Date.parse('2026-06-01T00:00:00.000Z');
+    let nowMs = t0;
+    const now = () => new Date(nowMs);
+    const ownerStore = await openSqliteLocalOwnerStore(db, { ...options(), now });
+    const first = await ownerStore.bootstrap({ ip: null, userAgent: null });
+    const floor = new Date(t0 + 120_000).toISOString();
+    await db.query(
+      'INSERT INTO identity_trust_clock(singleton,floor) VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET floor=excluded.floor WHERE excluded.floor>identity_trust_clock.floor',
+      [floor]
+    );
+    nowMs = t0 + 30_000;
+    expect(await ownerStore.resolve(first.token)).toBeNull();
+    const renewed = await ownerStore.renewExpiredSession(first.token);
+    expect(renewed?.session.expiresAt).toBe(new Date(t0 + 180_000).toISOString());
+    expect(renewed && (await ownerStore.resolve(renewed.token))).not.toBeNull();
+    const fresh = await ownerStore.bootstrap({ ip: null, userAgent: null });
+    expect(fresh.session.expiresAt).toBe(new Date(t0 + 180_000).toISOString());
+  });
+
+  it('does not resurrect expired management sessions after a wall-clock rollback', async () => {
+    const t0 = Date.parse('2026-06-01T00:00:00.000Z');
+    let nowMs = t0;
+    const now = () => new Date(nowMs);
+    const ownerStore = await openSqliteLocalOwnerStore(db, { ...options(), now });
+    const host = await ownerStore.bootstrap({ ip: null, userAgent: null });
+    const management = await openSqliteHostManagementSessions(db, { now });
+    const sourceTokenHash = sha256Hex(host.token);
+    const source = {
+      sessionId: host.session.id,
+      ownerId: host.owner.ownerId,
+      userId: host.owner.userId,
+      tenantId: host.owner.tenantId,
+      sourceTokenHash
+    };
+    const tokenHash = sha256Hex('management-token');
+    await management.create({
+      id: 'management-session',
+      source,
+      credentialVersion: 'host-session',
+      scope: { tenantId: host.owner.tenantId },
+      tokenHash,
+      expiresAt: new Date(t0 + 30_000).toISOString()
+    });
+    nowMs = t0 + 40_000;
+    expect(await management.find({ tokenHash }, source)).toBeNull();
+    await db.close();
+    db = await SqliteDatabase.open(join(directory, 'owner.sqlite'));
+    nowMs = t0 + 10_000;
+    const reopened = await openSqliteHostManagementSessions(db, { now });
+    expect(await reopened.find({ tokenHash }, source)).toBeNull();
   });
 });
