@@ -83,6 +83,7 @@ import {
   OfficePptThemeGallery
 } from './OfficePptInsertMenus';
 import { OfficeShapeGallery } from './OfficeShapeGallery';
+import { OfficePptThemeMenu } from './OfficePptThemeMenu';
 import { ARROW_LINE_PRESETS } from './officeShapeCatalog';
 import { OfficePptFontTools } from './OfficePptFontTools';
 import { OfficePptCharacterSpacing } from './OfficePptCharacterSpacing';
@@ -2121,6 +2122,24 @@ export function OfficePptEditor({
         </TextButton>
       </OfficeColorPicker>
     );
+  // 更换主题 swaps the deck master, layouts and theme (rearrangeTheme); unlike
+  // applyTheme it restacks placeholders onto the new layout. The structural
+  // themes and their color variants come from the plugin's capabilities view.
+  const rearrangeThemes = session.capabilities?.formatCapabilities?.find(
+    (entry) => entry.format === 'pptx'
+  )?.rearrangeThemes;
+  const rearrangeThemeAction =
+    session.document && rearrangeThemes ? (
+      <OfficePptThemeMenu
+        themes={rearrangeThemes}
+        disabled={locked}
+        onApply={(theme, variant) =>
+          apply(`rearrange-theme:${theme}${variant ? `:${variant}` : ''}`, [
+            { type: 'rearrangeTheme', theme, ...(variant ? { variant } : {}) }
+          ])
+        }
+      />
+    ) : undefined;
   // Per-slide background override; "inherit" clears it so the layout/master
   // shows again. Only this slide changes, unlike the master background above.
   const slideBackgroundAction =
@@ -2730,6 +2749,7 @@ export function OfficePptEditor({
         tableAction={tableAction}
         chartAction={chartAction}
         themeAction={themeAction}
+        rearrangeThemeAction={rearrangeThemeAction}
         shapeAction={shapeAction}
         clearFormatAction={clearFormatAction}
         formatPainterAction={formatPainterAction}

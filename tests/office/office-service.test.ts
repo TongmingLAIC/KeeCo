@@ -459,6 +459,18 @@ describe('16 operations over the Document authority', () => {
     const pptx = await service.invoke(actor, 'capabilities', '{"format":"pptx"}', '');
     expect(pptx).toMatchObject({ format: 'pptx', themes: { business: expect.anything() } });
     expect(pptx).toHaveProperty('layouts', expect.arrayContaining(['cover']));
+    // rearrangeTheme's structural themes and their color variants travel with
+    // the presentation capabilities so the client needs no local table.
+    expect(pptx).toMatchObject({
+      rearrangeThemes: {
+        civic: {
+          name: '政务',
+          variants: expect.arrayContaining([
+            expect.objectContaining({ id: 'government', name: '政务庄重' })
+          ])
+        }
+      }
+    });
   });
 
   test('discovers Word directly without returning presentation commands or requiring a document', async () => {

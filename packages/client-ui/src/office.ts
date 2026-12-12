@@ -872,6 +872,25 @@ export interface OfficeThemeInfo {
   effects?: { coverGradient?: [string, string]; shadow?: boolean };
 }
 
+/** One color variant of a structural theme; rearrangeTheme recolors only. */
+export interface OfficeRearrangeThemeVariant {
+  id: string;
+  name: string;
+  ink: string;
+  paper: string;
+  accent: string;
+}
+
+/** A structural deck theme the rearrangeTheme command swaps in: master,
+ *  layouts and theme. Placeholder text stays; free shapes are listed back. */
+export interface OfficeRearrangeTheme {
+  name: string;
+  ink: string;
+  paper: string;
+  accent: string;
+  variants: OfficeRearrangeThemeVariant[];
+}
+
 export interface OfficeCapabilities {
   themes?: Record<string, OfficeThemeInfo>;
   layouts?: string[];
@@ -883,6 +902,8 @@ export interface OfficeCapabilities {
     composable?: boolean;
     creatable?: boolean;
     commands?: string[];
+    /** Structural themes for rearrangeTheme, keyed by theme id. */
+    rearrangeThemes?: Record<string, OfficeRearrangeTheme>;
     summary?: string;
   }[];
 }
