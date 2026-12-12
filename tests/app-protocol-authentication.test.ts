@@ -311,7 +311,8 @@ describe('machine credential revalidation (§4)', () => {
 
     await world.accounts.update(MANAGER, accountId, {
       tenantId: TENANT,
-      name: 'CI Bot'
+      name: 'CI Bot',
+      scopes: ['models.read', 'models.write']
     }); // any committed update advances the revision
     const next = await world.authority.revalidate({
       tenantId: TENANT,
@@ -377,6 +378,62 @@ describe('machine credential revalidation (§4)', () => {
         tenantId: TENANT,
         subject: { kind: 'service', id: account.id },
         credentialId: key.id,
+        requiredOperation: 'models.read'
+      })
+    ).resolves.toMatchObject({ decision: 'deny', reason: 'operation_not_granted' });
+  });
+
+  it('revoking all scopes on the service account denies existing keys with previously granted scopes', async () => {
+    const world = await makeWorld();
+    const { accountId, keyId } = await mintKey(world, { scopes: ['models.read', 'models.write'] });
+
+    await expect(
+      world.authority.revalidate({
+        tenantId: TENANT,
+        subject: { kind: 'service', id: accountId },
+        credentialId: keyId,
+        requiredOperation: 'models.read'
+      })
+    ).resolves.toMatchObject({ decision: 'allow', scopes: ['models.read', 'models.write'] });
+
+    await world.accounts.update(MANAGER, accountId, {
+      tenantId: TENANT,
+      name: 'CI Bot',
+      scopes: []
+    });
+
+    await expect(
+      world.authority.revalidate({
+        tenantId: TENANT,
+        subject: { kind: 'service', id: accountId },
+        credentialId: keyId,
+        requiredOperation: 'models.read'
+      })
+    ).resolves.toMatchObject({ decision: 'deny', reason: 'operation_not_granted' });
+  });
+
+  it('a bound key with no recorded operation scopes cannot inherit account operations during revalidation', async () => {
+    const world = await makeWorld();
+    const account = await world.accounts.create(MANAGER, {
+      tenantId: TENANT,
+      name: 'CI Bot',
+      scopes: ['models.read'],
+      endpointScope: [],
+      modelScope: [],
+      workspaceScope: [],
+      ipAllowlist: []
+    });
+    const rawKey = await world.keys.create({
+      tenantId: TENANT,
+      serviceAccountId: account.id,
+      name: 'unscoped-key'
+    });
+
+    await expect(
+      world.authority.revalidate({
+        tenantId: TENANT,
+        subject: { kind: 'service', id: account.id },
+        credentialId: rawKey.key.id,
         requiredOperation: 'models.read'
       })
     ).resolves.toMatchObject({ decision: 'deny', reason: 'operation_not_granted' });
