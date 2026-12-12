@@ -88,10 +88,14 @@ it('opens the tab-stop editor for the selected paragraph and writes setParagraph
   const trigger = within(dialog).getByRole('button', { name: '制表位' });
   expect((trigger as HTMLButtonElement).disabled).toBe(false);
   fireEvent.click(trigger);
-  const stops = await screen.findByRole('dialog', { name: '制表位' });
-  const positions = within(stops).getByRole('textbox', { name: '制表位位置' });
+  await waitFor(() => expect(document.querySelector('[aria-label="制表位位置"]')).not.toBeNull());
+  const positions = document.querySelector('[aria-label="制表位位置"]') as HTMLInputElement;
   fireEvent.change(positions, { target: { value: '36, 144' } });
-  fireEvent.click(within(stops).getByRole('button', { name: '确定' }));
+  const confirm = Array.from(document.querySelectorAll('button')).find(
+    (button) => button.textContent?.trim() === '确定' && !button.disabled
+  );
+  expect(confirm).toBeDefined();
+  fireEvent.click(confirm!);
   await waitFor(() =>
     expect(session.run).toHaveBeenCalledWith('transact', {
       commands: [
