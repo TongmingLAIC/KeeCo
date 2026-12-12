@@ -155,6 +155,7 @@ import { OfficeSheetDataValidationDialog } from './OfficeSheetDataValidationDial
 import { OfficeSheetLinkDialog } from './OfficeSheetLinkDialog';
 import { OfficeSheetCharts } from './OfficeSheetCharts';
 import { sheetTableCellFormat } from './officeSheetTableStyle';
+import { OfficeSheetFilterMenu } from './OfficeSheetFilterMenu';
 import { OfficeSheetFontTools } from './OfficeSheetFontTools';
 import { sheetCellPosition } from './officeSheetWindow';
 import { OfficeColorPicker } from './OfficeStylePickers';
@@ -5404,6 +5405,13 @@ export function OfficeSheetEditor({
     sheet?.editable === false ||
     !sheetWindow.sheet
   );
+  const filterLocked = Boolean(cellLocked || !xlsxCommands?.includes('setFilterColumn'));
+  const applyFilterColumn = (colId: number, values: string[]) => {
+    if (filterLocked || !sheetWindow.sheet) return;
+    void session.run('transact', {
+      commands: [{ type: 'setFilterColumn', sheetId: sheetWindow.sheet.sheetId, colId, values }]
+    });
+  };
   const focusedRequest = useRef<string | undefined>(undefined);
   useEffect(() => {
     const focus = focusRequest?.selection;
@@ -6996,11 +7004,41 @@ export function OfficeSheetEditor({
               <tr>
                 <th />
                 <>
-                  {visibleColumns.map((column) => (
-                    <th key={column} scope="col">
-                      {columnName(columnStart + column)}
-                    </th>
-                  ))}
+                  {visibleColumns.map((column) => {
+                    // `columnName` is 0-based; the filter range and cell
+                    // addresses are 1-based, so convert once here.
+                    const oneBased = columnStart + column + 1;
+                    const activeSheet = sheetWindow.sheet ?? sheet;
+                    const filterBounds = activeSheet?.autoFilter
+                      ? sheetRange(activeSheet.autoFilter)
+                      : undefined;
+                    const showFilter =
+                      Boolean(filterBounds) &&
+                      oneBased >= filterBounds!.left &&
+                      oneBased <= filterBounds!.right;
+                    const filterCurrent = activeSheet?.filterColumns?.find(
+                      (item) => item.colId === oneBased - filterBounds!.left
+                    )?.values;
+                    return (
+                      <th key={column} scope="col">
+                        <span className="office-grid-column-head">
+                          {columnName(columnStart + column)}
+                          {showFilter && activeSheet ? (
+                            <OfficeSheetFilterMenu
+                              sheet={activeSheet}
+                              column={oneBased}
+                              bounds={{ top: filterBounds!.top }}
+                              current={filterCurrent}
+                              disabled={filterLocked}
+                              onApply={(values) =>
+                                applyFilterColumn(oneBased - filterBounds!.left, values)
+                              }
+                            />
+                          ) : null}
+                        </span>
+                      </th>
+                    );
+                  })}
                 </>
               </tr>
             </thead>

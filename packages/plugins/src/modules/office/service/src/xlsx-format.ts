@@ -353,6 +353,14 @@ type CellEdit =
   | { type: 'mergeCells'; sheetId: string; range: string }
   | { type: 'unmergeCells'; sheetId: string; range: string }
   | { type: 'setAutoFilter'; sheetId: string; range: string; enabled: boolean }
+  | {
+      type: 'setFilterColumn';
+      sheetId: string;
+      /** Zero-based offset from the autoFilter range's first column. */
+      colId: number;
+      /** Accepted display values; empty clears this column's filter. */
+      values: string[];
+    }
   | { type: 'setHyperlink'; sheetId: string; cell: string; url: string | null }
   | { type: 'setPrintArea'; sheetId: string; range: string }
   | {
@@ -519,6 +527,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'mergeCells',
         'unmergeCells',
         'setAutoFilter',
+        'setFilterColumn',
         'setHyperlink',
         'setPrintTitles',
         'setPrintArea',
@@ -781,6 +790,20 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         boundedInteger(command['frozenColumns'], 0, 16_383) === null
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet frozen panes are invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setFilterColumn') {
+      const values = command['values'];
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'colId', 'values'].includes(key)) ||
+        boundedInteger(command['colId'], 0, 16_383) === null ||
+        !Array.isArray(values) ||
+        values.length > 10_000 ||
+        !(values as unknown[]).every(
+          (item) => typeof item === 'string' && [...item].length <= 255 && validCellText(item)
+        )
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet filter column is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setPrintTitles') {
@@ -5554,6 +5577,58 @@ function patchAutoFilter(source: Uint8Array, range: RangeBounds, enabled: boolea
       { start: existing.start, end: existing.end, bytes: new TextEncoder().encode(markup) }
     ]);
   return insertWorksheetChild(source, root, 'autoFilter', markup);
+}
+
+/** Write or clear one column's value filter inside the worksheet autoFilter.
+ *  `values` is the accepted display list; an empty list removes that column's
+ *  `<filterColumn>` (clearing just this column, distinct from turning the whole
+ *  filter off). The autoFilter must already exist, otherwise there is no header
+ *  row for the offset to refer to. The value list round-trips: `(空白)` is the
+ *  empty string, which is written as `filters@blank` rather than a `val=""`. */
+function patchFilterColumn(source: Uint8Array, colId: number, values: string[]): Uint8Array {
+  const root = parseXml(source);
+  const autoFilter = directChildren(root, SHEET, 'autoFilter')[0];
+  if (!autoFilter)
+    throw new OfficeError(
+      'operationUnsupported',
+      'A filter column needs an auto filter over the range first.'
+    );
+  const prefix = autoFilter.prefix;
+  const name = (local: string) => (prefix ? `${prefix}:${local}` : local);
+  const columns = directChildren(autoFilter, SHEET, 'filterColumn');
+  const existing = columns.find((column) => Number(attr(column, 'colId')) === colId);
+  if (values.length === 0) {
+    if (!existing) return source;
+    return applyBytePatches(source, [
+      { start: existing.start, end: existing.end, bytes: new Uint8Array() }
+    ]);
+  }
+  const blank = values.includes('');
+  const plain = values.filter((value) => value !== '');
+  const filters =
+    `<${name('filters')}${blank ? ' blank="1"' : ''}>` +
+    plain.map((value) => `<${name('filter')} val="${xmlAttribute(value)}"/>`).join('') +
+    `</${name('filters')}>`;
+  const markup = `<${name('filterColumn')} colId="${colId}">${filters}</${name('filterColumn')}>`;
+  const bytes = new TextEncoder().encode(markup);
+  if (existing)
+    return applyBytePatches(source, [{ start: existing.start, end: existing.end, bytes }]);
+  // An empty autoFilter is self-closing (`<autoFilter ref=".."/>`), so there is
+  // no close tag to insert before; rewrite it into an open/close pair holding
+  // the new column. Otherwise insert before the first larger colId.
+  if (autoFilter.end === autoFilter.openEnd) {
+    const reopened = openMarkup(autoFilter, {}).slice(0, -2) + '>';
+    return applyBytePatches(source, [
+      {
+        start: autoFilter.start,
+        end: autoFilter.end,
+        bytes: new TextEncoder().encode(`${reopened}${markup}</${autoFilter.rawName}>`)
+      }
+    ]);
+  }
+  const following = columns.find((column) => Number(attr(column, 'colId')) > colId);
+  const at = following ? following.start : autoFilter.closeStart;
+  return applyBytePatches(source, [{ start: at, end: at, bytes }]);
 }
 
 /** Set a dropdown (list) validation over `range`, or clear validations on it.
@@ -11992,6 +12067,19 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       range: { type: 'string' }
     }
   },
+  setFilterColumn: {
+    type: 'object',
+    required: ['type', 'sheetId', 'colId', 'values'],
+    additionalProperties: false,
+    description:
+      'Filter one column of an existing auto filter to the given display values. colId is the zero-based offset from the filter range’s first column; values is the accepted list (an empty string is the (空白) entry). An empty values array clears just this column’s filter, which is different from turning the whole filter off with setAutoFilter enabled=false. The filter range must already exist.',
+    properties: {
+      type: { const: 'setFilterColumn' },
+      sheetId: { type: 'string' },
+      colId: { type: 'integer', minimum: 0, maximum: 16383 },
+      values: { type: 'array', maxItems: 10000, items: { type: 'string', maxLength: 255 } }
+    }
+  },
   setDataValidation: {
     type: 'object',
     required: ['type', 'sheetId', 'range', 'kind'],
@@ -12939,6 +13027,7 @@ export class XlsxFormatEngine {
         'mergeCells',
         'unmergeCells',
         'setAutoFilter',
+        'setFilterColumn',
         'setHyperlink',
         'setPrintTitles',
         'setPrintArea',
@@ -13847,7 +13936,7 @@ export class XlsxFormatEngine {
       // Worksheet filters do not modify chart parts or drawing anchors. Keep
       // table, pivot and external-link workbooks behind their existing guard.
       const chartFilter =
-        command.type === 'setAutoFilter' &&
+        (command.type === 'setAutoFilter' || command.type === 'setFilterColumn') &&
         tableOrChartOnly &&
         !archive.names().some((name) => name.startsWith('xl/tables/'));
       if (
@@ -13950,6 +14039,10 @@ export class XlsxFormatEngine {
           command.enabled
         );
         updated = archive.replaceParts({ [entry.part]: sheet, 'xl/workbook.xml': workbook });
+        continue;
+      } else if (command.type === 'setFilterColumn') {
+        const sheet = patchFilterColumn(archive.part(entry.part), command.colId, command.values);
+        updated = archive.replaceParts({ [entry.part]: sheet });
         continue;
       } else if (command.type === 'setHyperlink') {
         updated = placeSheetHyperlink(archive, entry, command);
