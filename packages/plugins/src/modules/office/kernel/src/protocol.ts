@@ -116,6 +116,13 @@ export interface SetNotesCommand {
   text: string;
 }
 
+export interface SetSlideFooterCommand {
+  type: 'setSlideFooter';
+  slideId: string;
+  /** Footer text; an empty string removes the footer from this slide. */
+  text: string;
+}
+
 export interface InsertSlideCommand {
   type: 'insertSlide';
   afterSlideId?: string | undefined;
@@ -705,6 +712,7 @@ export type DocumentCommand =
   | SetSlideSizeCommand
   | SetSlideHiddenCommand
   | SetSlideBackgroundCommand
+  | SetSlideFooterCommand
   | SetSlideTransitionCommand
   | SetBrandMarkCommand
   | SetSlideLayoutCommand
@@ -914,6 +922,11 @@ export const COMMAND_REGISTRY: Record<
     edit: true,
     description:
       "Set one slide's background override: '#rrggbb', 'transparent', or 'inherit' to drop the override and follow the layout/master. Fields: slideId, color. Unlike setMasterBackground this affects only the chosen slide."
+  },
+  setSlideFooter: {
+    edit: true,
+    description:
+      'Set or clear one slide’s footer text: a bottom-centred text box marked as the footer placeholder. Fields: slideId, text (an empty string removes the footer from this slide). Unlike speaker notes, the footer is visible on the slide.'
   },
   setSlideTransition: {
     edit: true,

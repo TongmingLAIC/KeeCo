@@ -60,6 +60,7 @@ import {
   applySetNotes,
   applySetSlideHidden,
   applySetSlideBackground,
+  applySetSlideFooter,
   applySetSlideTransition,
   applySetChartData,
   applySetTableCell,
@@ -138,6 +139,8 @@ export interface InspectView {
     partName: string;
     orderKey: number;
     notes?: string | undefined;
+    /** This slide's own footer text (a type="ftr" placeholder), when set. */
+    footer?: string | undefined;
     layout?: string | undefined;
     /** This slide's effective background (#rrggbb) from its own override, layout or master. */
     backgroundColor?: string | undefined;
@@ -729,6 +732,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
         ...(slide.backgroundColor ? { backgroundColor: slide.backgroundColor } : {}),
         ...(slide.transition ? { transition: slide.transition } : {}),
         notes: inspectNotes(opened.parts, slide.partName),
+        footer: inspectFooter(opened.parts, slide.partName),
         layout: layoutNameForSlide(opened.parts, slide.partName),
         empty: !elements.some(
           (element) => /^(title|body)\b|标题|正文/i.test(element.name) && element.text.trim() !== ''
@@ -766,6 +770,17 @@ function inspectNotes(parts: Map<string, Uint8Array>, slidePart: string): string
   if (!bytes) return undefined;
   const shape = elementsByNs(parseXml(bytes), NS.presentation, 'sp').find((item) =>
     elementsByNs(item, NS.presentation, 'ph').some((ph) => attr(ph, 'type') === 'body')
+  );
+  const body = shape && directChildren(shape, NS.presentation, 'txBody')[0];
+  return body ? directChildren(body, NS.drawing, 'p').map(nativeText).join('\n') : undefined;
+}
+
+/** The slide's own footer text (a type="ftr" placeholder shape), if present. */
+function inspectFooter(parts: Map<string, Uint8Array>, slidePart: string): string | undefined {
+  const bytes = parts.get(slidePart);
+  if (!bytes) return undefined;
+  const shape = elementsByNs(parseXml(bytes), NS.presentation, 'sp').find((item) =>
+    elementsByNs(item, NS.presentation, 'ph').some((ph) => attr(ph, 'type') === 'ftr')
   );
   const body = shape && directChildren(shape, NS.presentation, 'txBody')[0];
   return body ? directChildren(body, NS.drawing, 'p').map(nativeText).join('\n') : undefined;
@@ -1689,6 +1704,8 @@ export function applyCommands(
       applySetSlideHidden(parts, model, command);
     } else if (command.type === 'setSlideBackground') {
       applySetSlideBackground(parts, model, command);
+    } else if (command.type === 'setSlideFooter') {
+      applySetSlideFooter(parts, model, command);
     } else if (command.type === 'setSlideTransition') {
       applySetSlideTransition(parts, model, command);
     } else if (command.type === 'setBrandMark') {
