@@ -86,6 +86,69 @@ it('counts matches across the deck and replaces all of them', async () => {
   );
 });
 
+it('replaces only the first occurrence with replaceText', async () => {
+  const run = vi.fn(async () => true);
+  render(<OfficePptFindReplace session={sessionWith([slide, secondSlide], run)} slide={slide} />);
+  fireEvent.click(screen.getByRole('button', { name: '查找替换' }));
+  const panel = await screen.findByRole('search', { name: '查找替换幻灯片文字' });
+  fireEvent.change(within(panel).getByRole('textbox', { name: '查找内容' }), {
+    target: { value: '记录' }
+  });
+  fireEvent.change(within(panel).getByRole('textbox', { name: '替换内容' }), {
+    target: { value: '纪要' }
+  });
+  fireEvent.click(within(panel).getByRole('button', { name: '替换第一处' }));
+  expect(run).toHaveBeenCalledWith(
+    'transact',
+    expect.objectContaining({
+      baseVersion: 3,
+      baseDigest: 'v3',
+      commands: [
+        {
+          type: 'replaceText',
+          elementId: 'shape-1',
+          paragraphId: 'p1',
+          expectedText: '记录',
+          text: '纪要',
+          allowOverflow: true
+        }
+      ]
+    })
+  );
+  expect(await within(panel).findByText('已替换第一处')).toBeTruthy();
+});
+
+it('blocks the single replace when one paragraph holds several matches', async () => {
+  const doubled: OfficeSlide = {
+    slideId: 'slide-1',
+    elements: [
+      {
+        elementId: 'shape-1',
+        kind: 'shape',
+        name: '标题',
+        capability: 'editableVerified',
+        text: '记录记录',
+        paragraphs: [{ paragraphId: 'p1', text: '记录记录' }]
+      }
+    ]
+  };
+  const run = vi.fn(async () => true);
+  render(<OfficePptFindReplace session={sessionWith([doubled], run)} slide={doubled} />);
+  fireEvent.click(screen.getByRole('button', { name: '查找替换' }));
+  const panel = await screen.findByRole('search', { name: '查找替换幻灯片文字' });
+  fireEvent.change(within(panel).getByRole('textbox', { name: '查找内容' }), {
+    target: { value: '记录' }
+  });
+  const single = within(panel).getByRole('button', { name: '替换第一处' }) as HTMLButtonElement;
+  expect(single.disabled).toBe(true);
+  // Replace-all stays available: it is the correct command for several hits.
+  expect(
+    (within(panel).getByRole('button', { name: /全部替换/ }) as HTMLButtonElement).disabled
+  ).toBe(false);
+  fireEvent.click(single);
+  expect(run).not.toHaveBeenCalled();
+});
+
 it('scopes to the current slide when its radio is selected', async () => {
   const run = vi.fn(async () => true);
   render(<OfficePptFindReplace session={sessionWith([slide, secondSlide], run)} slide={slide} />);

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { OfficeSlide } from '@keeco/shared/api/types/office';
-import { countMatches } from './officePptFind';
+import { countMatches, firstReplaceTarget } from './officePptFind';
 
 function slideWith(text: string, capability = 'editableVerified'): OfficeSlide {
   return {
@@ -103,4 +103,62 @@ it('counts dense matches across supplementary and combining characters', () => {
     matchCount: 10_000,
     unsafe: true
   });
+});
+
+it('locates the first unambiguous replacement target', () => {
+  expect(firstReplaceTarget([slideWith('本周记录')], '记录')).toEqual({
+    elementId: 'shape-1',
+    paragraphId: 'p1',
+    ambiguous: false,
+    unsafe: false
+  });
+  // Two occurrences in one paragraph: the kernel rejects an ambiguous replaceText.
+  expect(firstReplaceTarget([slideWith('记录记录')], '记录')).toEqual({
+    elementId: 'shape-1',
+    paragraphId: 'p1',
+    ambiguous: true,
+    unsafe: false
+  });
+  // A locked object is never a safe target.
+  expect(firstReplaceTarget([slideWith('记录', 'locked')], '记录')).toEqual({
+    elementId: 'shape-1',
+    paragraphId: 'p1',
+    ambiguous: false,
+    unsafe: true
+  });
+  // Splitting a grapheme cluster is unsafe even in editable text.
+  expect(firstReplaceTarget([slideWith('cafe\u0301')], 'e')).toEqual({
+    elementId: 'shape-1',
+    paragraphId: 'p1',
+    ambiguous: false,
+    unsafe: true
+  });
+});
+
+it('skips paragraphs without the query and reports nothing when absent', () => {
+  const twoParagraphs: OfficeSlide = {
+    slideId: 'slide-1',
+    elements: [
+      {
+        elementId: 'shape-1',
+        kind: 'shape',
+        name: '正文',
+        capability: 'editableVerified',
+        text: '无关文字\n第二段记录',
+        paragraphs: [
+          { paragraphId: 'p1', text: '无关文字' },
+          { paragraphId: 'p2', text: '第二段记录' }
+        ]
+      }
+    ]
+  };
+  expect(firstReplaceTarget([twoParagraphs], '记录')).toEqual({
+    elementId: 'shape-1',
+    paragraphId: 'p2',
+    ambiguous: false,
+    unsafe: false
+  });
+  expect(firstReplaceTarget([twoParagraphs], '缺失')).toBeUndefined();
+  expect(firstReplaceTarget([twoParagraphs], '')).toBeUndefined();
+  expect(firstReplaceTarget([twoParagraphs], '记\n录')).toBeUndefined();
 });
