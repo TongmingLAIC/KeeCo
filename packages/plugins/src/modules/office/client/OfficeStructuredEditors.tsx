@@ -3504,9 +3504,12 @@ export function OfficeTextEditor({
             title={interfaceCopy('删除当前段落及其内容')}
             disabled={
               formatLocked ||
+              !active ||
               multiSelection.length > 1 ||
               selectedBlock?.type !== 'paragraph' ||
-              Boolean(selectedBlock?.table)
+              Boolean(selectedBlock?.table) ||
+              selectedBlock?.editable === false ||
+              Boolean(selectedBlock?.truncated)
             }
             onClick={() => void deleteSelectedParagraph()}
           >

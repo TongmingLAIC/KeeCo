@@ -2508,6 +2508,27 @@ it('deletes the selected paragraph through the deleteParagraph command', async (
   );
 });
 
+it.each([{ editable: false }, { truncated: true }])(
+  'disables paragraph deletion for unavailable blocks (%o)',
+  async (availability) => {
+    view = {
+      ...view,
+      result: {
+        inspect: {
+          kind: 'docx',
+          blocks: [{ blockId: 'p1', type: 'paragraph', text: '正文', ...availability }]
+        }
+      }
+    };
+    render(<OfficeDocumentEditor documentId="word" name="只读.docx" onClose={() => {}} />);
+    fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+    await chooseWordToolbar('专业工具栏');
+    expect(((await wordFormatControl('button', '删除段落')) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+  }
+);
+
 it('toggles a paragraph bottom border through the 段落边框 button', async () => {
   render(<OfficeDocumentEditor documentId="word" name="边框.docx" onClose={() => {}} />);
   const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
