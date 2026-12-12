@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { OfficeWordSettingsDialog } from './OfficeWordSettingsDialog';
+import type { OfficeSession } from './useOfficeSession';
 
 afterEach(cleanup);
 
@@ -57,6 +58,7 @@ it('shows the three observed paragraph categories and does not offer a working a
   expect(
     (within(dialog).getByRole('checkbox', { name: '段前分页' }) as HTMLInputElement).checked
   ).toBe(true);
+  // Without a paragraph or session the 制表位 button has nothing to edit.
   expect(
     (within(dialog).getByRole('button', { name: '制表位' }) as HTMLButtonElement).disabled
   ).toBe(true);
@@ -68,4 +70,44 @@ it('shows the three observed paragraph categories and does not offer a working a
   expect(closeIcon.classList.contains('ant-btn-variant-outlined')).toBe(false);
   fireEvent.click(closeIcon);
   expect(close).toHaveBeenCalledOnce();
+});
+
+it('opens the tab-stop editor for the selected paragraph and writes setParagraphStyle', async () => {
+  const apply = vi.fn(async () => true);
+  const session = { run: vi.fn(async () => true), apply } as unknown as OfficeSession;
+  render(
+    <OfficeWordSettingsDialog
+      kind="paragraph"
+      format={{ tabStops: [{ posPt: 36, align: 'left' }] }}
+      blockId="p2"
+      session={session}
+      onClose={() => {}}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '段落' });
+  const trigger = within(dialog).getByRole('button', { name: '制表位' });
+  expect((trigger as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(trigger);
+  await waitFor(() => expect(document.querySelector('[aria-label="制表位位置"]')).not.toBeNull());
+  const positions = document.querySelector('[aria-label="制表位位置"]') as HTMLInputElement;
+  fireEvent.change(positions, { target: { value: '36, 144' } });
+  const confirm = Array.from(document.querySelectorAll('button')).find(
+    (button) => button.textContent?.trim() === '确定' && !button.disabled
+  );
+  expect(confirm).toBeDefined();
+  fireEvent.click(confirm!);
+  await waitFor(() =>
+    expect(session.run).toHaveBeenCalledWith('transact', {
+      commands: [
+        {
+          type: 'setParagraphStyle',
+          blockId: 'p2',
+          tabStops: [
+            { posPt: 36, align: 'left' },
+            { posPt: 144, align: 'left' }
+          ]
+        }
+      ]
+    })
+  );
 });

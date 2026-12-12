@@ -6,6 +6,8 @@ import { Button, Checkbox, InputNumber, Modal, Segmented, Select } from '@keeco/
 import { ColorInput } from '@keeco/components/basic/SpecialFields';
 import type { DocxBlock, UnderlineStyle } from '@keeco/shared/api/types/office';
 import { OFFICE_THEME_EA_FONTS, OFFICE_THEME_LATIN_FONTS } from './OfficeStylePickers';
+import { OfficeWordTabStopsDialog, type TabStop } from './OfficeWordTabStopsDialog';
+import type { OfficeSession } from './useOfficeSession';
 import { underlineCssStyle, underlineStyle } from './OfficeWordStyle';
 import { underlineStyles } from './OfficeWordStyleMenus';
 import './OfficeWordSettingsDialog.css';
@@ -23,15 +25,21 @@ function underlineDraftStyle(label: string | number | boolean): UnderlineStyle {
 export function OfficeWordSettingsDialog({
   kind,
   format,
+  blockId,
+  session,
   onClose
 }: {
   kind: WordSettingsKind;
   format: Format;
+  /** The paragraph whose tab stops the 制表位 button edits. */
+  blockId?: string;
+  session?: OfficeSession;
   onClose: () => void;
 }) {
   useInterfaceLanguage();
   const id = useId();
   const [tab, setTab] = useState('0');
+  const [tabStopsOpen, setTabStopsOpen] = useState(false);
   const [draft, setDraft] = useState<Record<string, string | number | boolean>>({
     fontEa: format.fontEa || '默认字体',
     fontLatin: format.fontLatin || '(使用中文字体)',
@@ -152,7 +160,16 @@ export function OfficeWordSettingsDialog({
       footer={
         <div className="office-word-settings-footer">
           {!font ? (
-            <Button type="text" disabled title={interfaceCopy('制表位暂未接入')}>
+            <Button
+              type="text"
+              disabled={!blockId || !session}
+              title={
+                !blockId || !session
+                  ? interfaceCopy('请先选择段落')
+                  : interfaceCopy('设置段落制表位')
+              }
+              onClick={() => setTabStopsOpen(true)}
+            >
               {interfaceCopy('制表位')}
             </Button>
           ) : null}
@@ -472,6 +489,15 @@ export function OfficeWordSettingsDialog({
           {interfaceCopy(previewNotice)}
         </StatusNotice>
       </div>
+      {tabStopsOpen && blockId && session ? (
+        <OfficeWordTabStopsDialog
+          session={session}
+          blockId={blockId}
+          current={(format.tabStops ?? []) as TabStop[]}
+          locked={false}
+          onClose={() => setTabStopsOpen(false)}
+        />
+      ) : null}
     </Modal>
   );
 }
