@@ -290,6 +290,7 @@ export class AcpClientRole {
     const config = await this.deps.registry.get(input.peerId);
     if (!config)
       throw new Error(`acp client role: unknown or unapproved external agent ${input.peerId}`);
+    if (this.closed) throw new Error('acp client role: admission is closed');
     const host = this.resolveHost(config);
     const scope: AcpScope = {
       tenantId: input.principal.tenantId,
@@ -308,6 +309,13 @@ export class AcpClientRole {
       transport: `stdio:${host.isolation}`,
       now: this.now()
     });
+    if (this.closed) {
+      await this.deps.protocolStore.closeConnection({
+        connectionId: record.connectionId,
+        now: this.now()
+      });
+      throw new Error('acp client role: admission is closed');
+    }
     let child: AcpChildProcess;
     try {
       child = await host.spawn({
@@ -328,6 +336,20 @@ export class AcpClientRole {
       });
       throw error;
     }
+    if (this.closed) {
+      await child.killTree().catch(() => undefined);
+      await this.deps.protocolStore.closeConnection({
+        connectionId: record.connectionId,
+        now: this.now()
+      });
+      this.deps.observe?.observe({
+        kind: 'connection-close',
+        connectionId: record.connectionId,
+        role: 'client',
+        reason: 'role-close-during-spawn'
+      });
+      throw new Error('acp client role: admission is closed');
+    }
     const connection = new AcpClientConnection(
       this,
       this.deps,
@@ -337,6 +359,10 @@ export class AcpClientRole {
       config
     );
     this.connections.add(connection);
+    if (this.closed) {
+      await connection.close('role-close');
+      throw new Error('acp client role: admission is closed');
+    }
     this.deps.observe?.observe({
       kind: 'connection-open',
       connectionId: record.connectionId,
@@ -462,6 +488,7 @@ export class AcpClientConnection {
   private readonly closeSignal = new AbortController();
   private sdk: ClientConnection | null = null;
   private markedClosed = false;
+  private closingPromise: Promise<void> | null = null;
   /** Set the moment the child tree exit is CONFIRMED (authoritative loss class). */
   private childExit: { code: number | null; signal: string | null } | null = null;
 
@@ -1119,6 +1146,7 @@ export class AcpClientConnection {
         result: this.awaitTurnResult(existing)
       };
     }
+    if (this.markedClosed || !this.sdk) throw new Error('acp client connection: not connected');
     const claim = await this.deps.protocolStore.claimTurn({
       sessionKey: session.sessionKey,
       scope: {
@@ -1247,6 +1275,7 @@ export class AcpClientConnection {
       return { stopReason, outputText };
     } catch (error) {
       clearTimeout(timer);
+      if (session.activeTurnId === turn.turnId) session.activeTurnId = null;
       if (this.markedClosed) {
         await this.markTurnUnknown(
           turn,
@@ -1515,36 +1544,40 @@ export class AcpClientConnection {
    * streams. Borrowed stores are not touched. Idempotent.
    */
   async close(reason: string): Promise<void> {
-    if (this.markedClosed) return;
-    this.closeSignal.abort(new Error(`closing: ${reason}`));
+    if (!this.markedClosed) {
+      this.closeSignal.abort(new Error(`closing: ${reason}`));
+    }
     await this.markClosed(reason);
   }
 
   async markClosed(reason: string): Promise<void> {
-    if (this.markedClosed) return;
+    if (this.closingPromise) return this.closingPromise;
     this.markedClosed = true;
-    this.closeSignal.abort(new Error(`closed: ${reason}`));
-    this.endQueues();
-    this.revokeAllWorkspaceTurns('connection-closed');
-    try {
-      this.sdk?.close();
-    } catch {
-      /* already closed */
-    }
-    this.sdk = null;
-    // Owned process tree: abort and CONFIRM exit.
-    await this.child.killTree();
-    await this.deps.protocolStore.closeConnection({
-      connectionId: this.record.connectionId,
-      now: this.now()
-    });
-    this.role.forget(this);
-    this.deps.observe?.observe({
-      kind: 'connection-close',
-      connectionId: this.record.connectionId,
-      role: 'client',
-      reason
-    });
+    this.closingPromise = (async () => {
+      this.closeSignal.abort(new Error(`closed: ${reason}`));
+      this.endQueues();
+      this.revokeAllWorkspaceTurns('connection-closed');
+      try {
+        this.sdk?.close();
+      } catch {
+        /* already closed */
+      }
+      this.sdk = null;
+      // Owned process tree: abort and CONFIRM exit.
+      await this.child.killTree();
+      await this.deps.protocolStore.closeConnection({
+        connectionId: this.record.connectionId,
+        now: this.now()
+      });
+      this.role.forget(this);
+      this.deps.observe?.observe({
+        kind: 'connection-close',
+        connectionId: this.record.connectionId,
+        role: 'client',
+        reason
+      });
+    })();
+    return this.closingPromise;
   }
 }
 
