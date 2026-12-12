@@ -129,15 +129,23 @@ export class ServiceAccountService {
     input: ServiceAccountWriteInput
   ): ServiceAccountWriteInput {
     const name = input.name.trim();
-    if (name === '' || input.tenantId.trim() === '') {
+    const tenantId = input.tenantId.trim();
+    if (name === '' || tenantId === '') {
       throw new ServiceAccountError(
         'invalid',
         'invalid_service_account_request',
         'Service account name and tenant are required.'
       );
     }
+    if (tenantId !== actor.tenantId) {
+      throw new ServiceAccountError(
+        'forbidden',
+        'api_manage_required',
+        'Cross-tenant service account management is forbidden.'
+      );
+    }
     return {
-      tenantId: input.tenantId,
+      tenantId,
       name,
       description: (input.description ?? '').trim(),
       ownerUserId: (input.ownerUserId ?? '').trim() || actor.userId,

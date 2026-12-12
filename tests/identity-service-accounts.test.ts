@@ -125,6 +125,57 @@ describe('service account governance (C1)', () => {
     expect(await world.auditEntries()).toHaveLength(0);
   });
 
+  it('rejects cross-tenant create and update attempts with zero writes or audits', async () => {
+    const world = await makeWorld();
+    world.users.createUser({
+      id: 'manager-b',
+      tenantId: 'tenant-b',
+      email: 'manager-b@example.com',
+      displayName: 'Manager B',
+      roles: ['api_admin'],
+      passwordHash: 'test-hash'
+    });
+    const managerB = { userId: 'manager-b', tenantId: 'tenant-b' };
+    const tenantBAccount = await world.accounts.create(managerB, {
+      tenantId: 'tenant-b',
+      ownerUserId: 'foreign-owner',
+      name: 'Tenant B Bot'
+    });
+    const auditCountBefore = (await world.auditEntries()).length;
+
+    const crossCreate = await world.accounts
+      .create(manager, {
+        tenantId: 'tenant-b',
+        ownerUserId: 'foreign-owner',
+        name: 'Cross-Tenant Bot'
+      })
+      .then(
+        () => null,
+        (error: unknown) => error
+      );
+    expect(crossCreate).toBeInstanceOf(ServiceAccountError);
+    expect(crossCreate).toMatchObject({ kind: 'forbidden', code: 'api_manage_required' });
+    expect(await world.store.list('tenant-b')).toHaveLength(1);
+
+    const crossUpdate = await world.accounts
+      .update(manager, tenantBAccount.id, {
+        tenantId: 'tenant-b',
+        ownerUserId: 'foreign-owner',
+        name: 'Hijacked Bot',
+        status: 'disabled'
+      })
+      .then(
+        () => null,
+        (error: unknown) => error
+      );
+    expect(crossUpdate).toBeInstanceOf(ServiceAccountError);
+    expect(crossUpdate).toMatchObject({ kind: 'forbidden', code: 'api_manage_required' });
+    expect(await world.store.list('tenant-b')).toMatchObject([
+      { id: tenantBAccount.id, name: 'Tenant B Bot', status: 'active', revision: 1 }
+    ]);
+    expect(await world.auditEntries()).toHaveLength(auditCountBefore);
+  });
+
   it('rejects blank names and unknown/suspended/cross-tenant owners with zero writes', async () => {
     const world = await makeWorld();
     const blank = await world.accounts.create(manager, { ...baseInput, name: '   ' }).then(
