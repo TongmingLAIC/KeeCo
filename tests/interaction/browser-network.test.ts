@@ -246,9 +246,10 @@ describe.skipIf(!chromiumReady)('WP05 egress on a real browser (A14)', () => {
         resolve(typeof addr === 'object' && addr ? addr.port : 0);
       });
     });
+    const page = await session.page.context().newPage();
     try {
-      await session.page.goto(`${site.baseUrl}/`, { waitUntil: 'domcontentloaded' });
-      const opened = await session.page.evaluate(
+      await page.goto(`${site.baseUrl}/`, { waitUntil: 'domcontentloaded' });
+      const opened = await page.evaluate(
         (port) =>
           new Promise<boolean>((resolve) => {
             const ws = new WebSocket(`ws://127.0.0.1:${port}/`);
@@ -268,6 +269,7 @@ describe.skipIf(!chromiumReady)('WP05 egress on a real browser (A14)', () => {
       expect(opened).toBe(false);
       expect(upgradeCount).toBe(0);
     } finally {
+      await page.close();
       wsServer.closeAllConnections?.();
       await new Promise<void>((resolve) => wsServer.close(() => resolve()));
     }
