@@ -94,9 +94,18 @@ import { OfficePptLineArrow } from './OfficePptLineArrow';
 import { OfficePptRotateMenu } from './OfficePptRotateMenu';
 import { OfficePptLineTransparency } from './OfficePptLineTransparency';
 import { OfficePptTextInsets } from './OfficePptTextInsets';
+import { OfficePptPictureCropMenu } from './OfficePptPictureCropMenu';
+import { OfficePptTextColumnsMenu } from './OfficePptTextColumnsMenu';
+import { OfficePptTextDirectionMenu } from './OfficePptTextDirectionMenu';
+import { OfficePptPictureAdjustMenu } from './OfficePptPictureAdjustMenu';
+import { OfficePptShapePresetMenu } from './OfficePptShapePresetMenu';
 import { OfficePptTextAutoFit } from './OfficePptTextAutoFit';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
-import { OfficePptLineDashMenu, OfficePptSoftEdgeMenu, officePptSlideSize } from './OfficePptStartMenus';
+import {
+  OfficePptLineDashMenu,
+  OfficePptSoftEdgeMenu,
+  officePptSlideSize
+} from './OfficePptStartMenus';
 import {
   OfficeColorPicker,
   OFFICE_THEME_EA_FONTS,
@@ -1341,21 +1350,23 @@ export function OfficePptEditor({
     if (restoreFocus) requestAnimationFrame(() => focusObject(item.elementId));
   };
 
+  const insertTextBox = (direction?: 'eaVert') =>
+    add({
+      type: 'insertTextBox',
+      slideId: slide.slideId,
+      clientRef: createClientCorrelationToken(),
+      text: '输入文字',
+      xEmu: Math.round(pageWidth * 0.1),
+      yEmu: Math.round(pageHeight * 0.4),
+      cxEmu: Math.round(pageWidth * 0.5),
+      cyEmu: Math.round(pageHeight * 0.2),
+      ...(direction ? { direction } : {})
+    });
   const textBoxAction = (
     <OfficePptTextBoxTools
       disabled={locked}
-      onInsert={() =>
-        add({
-          type: 'insertTextBox',
-          slideId: slide.slideId,
-          clientRef: createClientCorrelationToken(),
-          text: '输入文字',
-          xEmu: Math.round(pageWidth * 0.1),
-          yEmu: Math.round(pageHeight * 0.4),
-          cxEmu: Math.round(pageWidth * 0.5),
-          cyEmu: Math.round(pageHeight * 0.2)
-        })
-      }
+      onInsert={() => insertTextBox()}
+      onInsertVertical={() => insertTextBox('eaVert')}
     />
   );
   const tableAction = (inline?: boolean) => (
@@ -2172,6 +2183,41 @@ export function OfficePptEditor({
     ]);
   };
   const orderAction = orderTarget && !locked ? reorder : undefined;
+  // 组合 needs two or more top-level, transform-editable objects; 取消组合 needs a
+  // single selected group. Both keep child absolute positions, so the refreshed
+  // SVG carries the new structure without an optimistic geometry guess.
+  const groupMembers = projected.filter(
+    (candidate) =>
+      selectedIds.includes(candidate.elementId) &&
+      !candidate.parentId &&
+      ['shape', 'picture', 'table', 'chart'].includes(candidate.kind)
+  );
+  const groupAction =
+    groupMembers.length >= 2 && !locked
+      ? () =>
+          apply(
+            `group:${groupMembers
+              .map((candidate) => candidate.elementId)
+              .sort()
+              .join(':')}`,
+            [
+              {
+                type: 'groupElements',
+                slideId: slide.slideId,
+                elementIds: groupMembers.map((candidate) => candidate.elementId)
+              }
+            ]
+          )
+      : undefined;
+  const ungroupTarget =
+    selectedIds.length === 1 && element && element.kind === 'group' ? element : undefined;
+  const ungroupAction =
+    ungroupTarget && !locked
+      ? () =>
+          apply(`ungroup:${ungroupTarget.elementId}`, [
+            { type: 'ungroupElement', elementId: ungroupTarget.elementId }
+          ])
+      : undefined;
   // Alignment rewrites geometry across the whole selection, so it only takes
   // top-level transform-editable objects: a placeholder inside a group never
   // moves on its own.
@@ -2444,6 +2490,57 @@ export function OfficePptEditor({
         }
       />
     ) : undefined;
+  // Text direction writes a:bodyPr@vert on an editable text body.
+  const directionAction =
+    element?.kind === 'shape' && !element.parentId && element.capability === 'editableVerified' ? (
+      <OfficePptTextDirectionMenu
+        key={`direction-${element.elementId}`}
+        session={session}
+        element={element}
+        locked={styleDisabled}
+      />
+    ) : undefined;
+  // Text columns write a:bodyPr@numCol on an editable text body.
+  const columnsAction =
+    element?.kind === 'shape' && !element.parentId && element.capability === 'editableVerified' ? (
+      <OfficePptTextColumnsMenu
+        key={`columns-${element.elementId}`}
+        session={session}
+        element={element}
+        locked={styleDisabled}
+      />
+    ) : undefined;
+  // Picture cropping writes a:srcRect; only a selected picture can be trimmed.
+  const cropAction =
+    element?.kind === 'picture' && !element.parentId ? (
+      <OfficePptPictureCropMenu
+        key={`crop-${element.elementId}`}
+        session={session}
+        element={element}
+        locked={styleDisabled}
+      />
+    ) : undefined;
+  // Brightness/contrast adjustment applies to a selected picture.
+  const pictureAdjustAction =
+    element?.kind === 'picture' && !element.parentId ? (
+      <OfficePptPictureAdjustMenu
+        key={element.elementId}
+        session={session}
+        element={element}
+        locked={styleDisabled}
+      />
+    ) : undefined;
+  // Swapping the geometry preset keeps the frame, fill, line and text; only a
+  // top-level editable shape carries a prstGeom the kernel can rewrite.
+  const shapePresetAction =
+    element?.kind === 'shape' && !element.parentId && element.capability === 'editableVerified' ? (
+      <OfficePptShapePresetMenu
+        key={`preset-${element.elementId}`}
+        session={session}
+        element={element}
+        locked={styleDisabled}
+      />
+    ) : undefined;
   return (
     <div
       className="office-ppt-editor office-content-surface"
@@ -2464,6 +2561,11 @@ export function OfficePptEditor({
         lineArrowAction={lineArrowAction}
         rotateAction={rotateAction}
         textInsetAction={textInsetAction}
+        cropAction={cropAction}
+        columnsAction={columnsAction}
+        directionAction={directionAction}
+        pictureAdjustAction={pictureAdjustAction}
+        shapePresetAction={shapePresetAction}
         toolbarContainer={toolbarContainer}
         onPresent={onPresent}
         onPrint={session.document ? () => setPrinting(true) : undefined}
@@ -2508,6 +2610,8 @@ export function OfficePptEditor({
         onAlign={alignAction}
         alignDisabled={locked}
         alignCount={alignCount}
+        onGroup={groupAction}
+        onUngroup={ungroupAction}
         backgroundAction={
           backgroundAction || slideBackgroundAction ? (
             <>

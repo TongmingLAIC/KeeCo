@@ -218,6 +218,17 @@ export interface SetTransformCommand {
   flipV?: boolean;
 }
 
+/** Adjust a picture's brightness and contrast through a:blip/a:lum. Both are
+ *  percent offsets in -100..100; 0/0 removes the adjustment node. */
+export interface SetPictureLumCommand {
+  type: 'setPictureLum';
+  elementId: string;
+  /** Additive brightness percent; positive lightens, negative darkens. */
+  brightness: number;
+  /** Multiplicative contrast percent; positive increases, negative flattens. */
+  contrast: number;
+}
+
 export interface DuplicateElementCommand {
   type: 'duplicateElement';
   elementId: string;
@@ -227,6 +238,15 @@ export interface DuplicateElementCommand {
   yEmu?: number;
   cxEmu?: number;
   cyEmu?: number;
+}
+
+/** Swap a shape's geometry preset (a:prstGeom@prst). The shape keeps its
+ *  position, size, fill, line and text; only the outline changes. */
+export interface SetShapePresetCommand {
+  type: 'setShapePreset';
+  elementId: string;
+  /** An OOXML preset geometry name the editor can draw, e.g. "ellipse". */
+  preset: string;
 }
 
 export type TableRowCommand = {
@@ -301,6 +321,29 @@ export interface SetTableCellFillCommand {
   fillColor: string;
 }
 
+/** Table style flags that control which bands of a DrawingML table a style
+ *  accents. All are optional so one command can flip a single option while
+ *  leaving the rest of the table's style untouched. */
+export interface SetTableStyleCommand {
+  type: 'setTableStyle';
+  elementId: string;
+  /** Table-style GUID written into a:tableStyleId. Omit to keep the current
+   *  style and only change the banding flags. */
+  styleId?: string;
+  /** Bold/filled header row. */
+  firstRow?: boolean;
+  /** Accent the last row. */
+  lastRow?: boolean;
+  /** Accent the first column. */
+  firstColumn?: boolean;
+  /** Accent the last column. */
+  lastColumn?: boolean;
+  /** Alternating column shading. */
+  bandColumn?: boolean;
+  /** Alternating row shading. */
+  bandRow?: boolean;
+}
+
 export interface SetElementStyleCommand {
   type: 'setElementStyle';
   elementId: string;
@@ -358,6 +401,45 @@ export interface SetElementStyleCommand {
   /** How the text body resizes to fit: none keeps the box and overflows,
    * shrinkText scales the text down, resizeShape grows the shape. */
   autoFit?: 'none' | 'shrinkText' | 'resizeShape';
+}
+
+/** Attach or clear an external hyperlink on one slide element. The link lives on
+ *  the element's a:cNvPr as an a:hlinkClick pointing at an External relationship. */
+export interface SetElementHyperlinkCommand {
+  type: 'setElementHyperlink';
+  elementId: string;
+  /** http(s):// or mailto: target; an empty string removes the hyperlink. */
+  url: string;
+}
+
+/** Crop a picture to a sub-rectangle of its source, expressed as edge insets in
+ *  percent (a:srcRect). The visible frame keeps the shape's geometry; the image
+ *  inside is scaled so the remaining rectangle fills it. */
+export interface SetPictureCropCommand {
+  type: 'setPictureCrop';
+  elementId: string;
+  /** Percent of the source image trimmed from each edge, 0..99. The four insets
+   *  together must leave at least one percent of the source visible. */
+  crop: { left: number; top: number; right: number; bottom: number };
+}
+
+/** Flow a shape's text body into N equal columns (a:bodyPr@numCol). Count 1
+ *  restores a single column. */
+export interface SetTextColumnsCommand {
+  type: 'setTextColumns';
+  elementId: string;
+  /** Number of text columns, 1..16. */
+  count: number;
+  /** Gap between columns in EMU, 0..914400; absent keeps the stored spacing. */
+  spacingEmu?: number;
+}
+
+/** Set the text body direction (a:bodyPr@vert): horizontal, rotated vertical, or
+ *  East-Asian vertical. 'horz' removes the attribute (the OOXML default). */
+export interface SetTextDirectionCommand {
+  type: 'setTextDirection';
+  elementId: string;
+  direction: 'horz' | 'vert' | 'vert270' | 'eaVert';
 }
 
 /** Set the OOXML baseline shift on an exact Unicode-scalar range of shape text. */
@@ -493,6 +575,19 @@ export interface SetSlideBackgroundCommand {
   color: string;
 }
 
+/** Built-in slide-show transition effects. "none" removes the transition so
+ *  the slide advances instantly. */
+export type SlideTransitionEffect =
+  'none' | 'fade' | 'push' | 'wipe' | 'cover' | 'zoom' | 'flip' | 'cut';
+
+export interface SetSlideTransitionCommand {
+  type: 'setSlideTransition';
+  slideId: string;
+  effect: SlideTransitionEffect;
+  /** Transition duration in milliseconds (0..60000); omitted uses the deck default. */
+  durationMs?: number;
+}
+
 export interface SetBrandMarkCommand {
   type: 'setBrandMark';
   /** Owner-authorized PNG or JPEG. Bytes never travel in the command. */
@@ -530,6 +625,10 @@ export interface InsertTextBoxCommand {
   yEmu: number;
   cxEmu: number;
   cyEmu: number;
+  /** Text direction: "vert" rotates glyphs 90° clockwise for a vertical box. */
+  vert?: 'vert' | 'vert270' | 'eaVert';
+  /** Vertical text flow (a:bodyPr@vert) for a 竖排文本框; omitted keeps horizontal. */
+  direction?: 'vert' | 'vert270' | 'eaVert';
 }
 
 export interface DeleteElementCommand {
@@ -544,6 +643,25 @@ export interface SetElementOrderCommand {
   type: 'setElementOrder';
   elementId: string;
   order: 'forward' | 'backward' | 'front' | 'back';
+}
+
+/** Wrap two or more sibling shapes/pictures/tables/charts on one slide into a
+ * new group. Children keep their absolute positions: the group frame is their
+ * bounding box and its child coordinate space equals that box. */
+export interface GroupElementsCommand {
+  type: 'groupElements';
+  slideId: string;
+  elementIds: string[];
+  /** Optional name for the new group. */
+  name?: string;
+}
+
+/** Dissolve one group, lifting its direct children to the group's parent with
+ * absolute positions preserved. A group holding a nested group is rejected so
+ * every lifted child is a plain shape. */
+export interface UngroupElementCommand {
+  type: 'ungroupElement';
+  elementId: string;
 }
 
 export type DocumentCommand =
@@ -561,6 +679,8 @@ export type DocumentCommand =
   | InsertChartCommand
   | SetChartDataCommand
   | SetTransformCommand
+  | SetPictureLumCommand
+  | SetShapePresetCommand
   | DuplicateElementCommand
   | TableRowCommand
   | TableColumnCommand
@@ -569,7 +689,12 @@ export type DocumentCommand =
   | SetTableColumnWidthCommand
   | SetTableRowHeightCommand
   | SetTableCellFillCommand
+  | SetTableStyleCommand
   | SetElementStyleCommand
+  | SetElementHyperlinkCommand
+  | SetPictureCropCommand
+  | SetTextColumnsCommand
+  | SetTextDirectionCommand
   | SetTextRangeStyleCommand
   | SetParagraphPropsCommand
   | InsertTableCommand
@@ -580,6 +705,7 @@ export type DocumentCommand =
   | SetSlideSizeCommand
   | SetSlideHiddenCommand
   | SetSlideBackgroundCommand
+  | SetSlideTransitionCommand
   | SetBrandMarkCommand
   | SetSlideLayoutCommand
   | RearrangeThemeCommand
@@ -587,7 +713,9 @@ export type DocumentCommand =
   | InsertDrawingCommand
   | InsertTextBoxCommand
   | DeleteElementCommand
-  | SetElementOrderCommand;
+  | SetElementOrderCommand
+  | GroupElementsCommand
+  | UngroupElementCommand;
 
 export const COMMAND_REGISTRY: Record<
   DocumentCommand['type'],
@@ -657,6 +785,16 @@ export const COMMAND_REGISTRY: Record<
     description:
       'Clone one ungrouped shape, table or picture immediately above its source in z-order. Supply elementId, clientRef, optional name and optional complete EMU frame. Use clientRef for subsequent commands in the same batch.'
   },
+  setPictureLum: {
+    edit: true,
+    description:
+      'Adjust one picture’s brightness and contrast (a:blip/a:lum). Fields: elementId, brightness and contrast, each a percent in -100..100. Positive brightness lightens, positive contrast deepens; 0 and 0 removes the adjustment. Only pictures are accepted.'
+  },
+  setShapePreset: {
+    edit: true,
+    description:
+      'Swap one shape’s geometry preset (a:prstGeom@prst) while keeping its frame, fill, line and text. Fields: elementId, preset as an OOXML preset geometry name the editor can draw (e.g. "ellipse", "roundRect", "star5"). Only ungrouped shapes are accepted.'
+  },
   insertTableRow: {
     edit: true,
     description:
@@ -697,10 +835,35 @@ export const COMMAND_REGISTRY: Record<
     description:
       "Fill one native table cell: fields elementId, row, column (zero-based), and fillColor ('#rrggbb', or 'none' to clear the explicit cell fill and inherit the table style)."
   },
+  setTableStyle: {
+    edit: true,
+    description:
+      'Restyle a native table without touching its text or geometry. Optional styleId (table-style GUID written into a:tableStyleId) plus optional boolean banding flags firstRow (bold header), lastRow, firstColumn, lastColumn, bandColumn, bandRow (alternating shading). Only the provided fields change; the rest keep their current value.'
+  },
   setElementStyle: {
     edit: true,
     description:
       'Change explicit shape fill and text style without replacing its text or geometry. Fields: fillColor, fillTransparency (0..100 percent; 0 opaque, 100 fully transparent; needs an explicit solid fill), lineColor (#rrggbb, or "none" to remove the outline), lineWidthPt (0.25..20), lineDash (solid/dash/dot/sysDash/sysDot/sysDashDot/sysDashDotDot/lgDash/lgDashDot/lgDashDotDot), lineStartArrow, lineEndArrow (triangular line arrowheads; need a visible line), lineTransparency (0..100 percent outline opacity; needs a visible line), glow (true adds a default glow, false removes it), textColor (#rrggbb, or "" to remove the explicit fill and inherit), highlightColor (#rrggbb or transparent to reset), fontSizePt, bold, italic, underline, strike, characterSpacingPt (-20 to 100 pt; 0 standard), baseline (-100000..100000; 0 standard), align, fontLatin, fontEa, textAnchor (top/center/bottom vertical anchor of the text body), textInsets ({left,right,top,bottom} inner margins in EMU; each 0..914400), autoFit (none/shrinkText/resizeShape: how the text body fits its frame), shadow (true adds a default outer shadow, false removes it), softEdgePt (soft-edge blur radius in points; 0 removes it).'
+  },
+  setElementHyperlink: {
+    edit: true,
+    description:
+      'Attach or clear an external hyperlink on one slide element. Fields: elementId, url (http(s):// or mailto:; an empty string removes the link). The link is written to the element a:cNvPr as a:hlinkClick plus an External relationship on the slide part.'
+  },
+  setPictureCrop: {
+    edit: true,
+    description:
+      'Crop a picture to a sub-rectangle of its source. Fields: elementId, crop {left,top,right,bottom} as percent insets (0..99 each; the four must leave at least 1 percent visible). The visible frame keeps the picture geometry; the source is trimmed with a:srcRect. All-zero insets remove the crop.'
+  },
+  setTextColumns: {
+    edit: true,
+    description:
+      'Flow a shape text body into equal columns. Fields: elementId, count (1..16; 1 restores a single column), optional spacingEmu (gap between columns, 0..914400). Writes a:bodyPr@numCol/@spcCol on an editable text shape.'
+  },
+  setTextDirection: {
+    edit: true,
+    description:
+      'Set the text body direction of one editable PPT shape. Fields: elementId, direction (horz, vert, vert270 or eaVert). Writes a:bodyPr@vert; horz removes the attribute.'
   },
   setTextRangeStyle: {
     edit: true,
@@ -752,6 +915,11 @@ export const COMMAND_REGISTRY: Record<
     description:
       "Set one slide's background override: '#rrggbb', 'transparent', or 'inherit' to drop the override and follow the layout/master. Fields: slideId, color. Unlike setMasterBackground this affects only the chosen slide."
   },
+  setSlideTransition: {
+    edit: true,
+    description:
+      "Set one slide's show transition (p:transition). Fields: slideId, effect (none/fade/push/wipe/cover/zoom/flip/cut), and optional durationMs (0..60000). 'none' removes the transition so the slide advances instantly; the duration lands on p:transition@spd and p:sldTransition@dur."
+  },
   setBrandMark: {
     edit: true,
     description:
@@ -790,6 +958,16 @@ export const COMMAND_REGISTRY: Record<
     edit: true,
     description:
       'Restack one ungrouped shape, picture, table or chart in its slide z-order: forward/backward move one step, front/back jump to the top or bottom.'
+  },
+  groupElements: {
+    edit: true,
+    description:
+      'Wrap two or more sibling shapes, pictures, tables or charts on one slide into a new group. Every elementId must be a top-level element of slideId; children keep their absolute positions and the group frame is their bounding box.'
+  },
+  ungroupElement: {
+    edit: true,
+    description:
+      'Dissolve one group, lifting its direct children to the group parent with absolute positions preserved. A group that contains a nested group is rejected.'
   }
 };
 

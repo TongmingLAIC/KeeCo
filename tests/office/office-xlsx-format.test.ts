@@ -4280,6 +4280,160 @@ describe('XLSX worksheet structure edits', () => {
     expect(String(chartView['svg'])).toContain('数据源已删除');
   });
 
+  /** A two-sheet workbook whose tabs each anchor one form control the way
+   * Excel writes it: a legacy VML drawing for the shape and one `ctrlProp`
+   * part for the behaviour, both related from the worksheet's own
+   * relationships (`.../vmlDrawing` and `.../ctrlProp`). Data owns drawing
+   * number 1, Keeper number 2, so each lifecycle case states exactly who
+   * owns what. `keeperLink` is the surviving control's linked-cell formula. */
+  function formControlsWorkbook(keeperLink = 'Data!$A$9'): Uint8Array {
+    const X14 = 'http://schemas.microsoft.com/office/spreadsheetml/2009/9/main';
+    const engine = new XlsxFormatEngine();
+    const base = new OoxmlPackage(
+      engine.apply(fixture(blank), [{ type: 'addSheet', name: 'Keeper' }]).document
+    );
+    const control = (link: string): Uint8Array =>
+      bytes(
+        `<formControlPr xmlns="${X14}" objectType="Checkbox" fmlaLink="${link}" lockText="1" noThreeD="1"/>`
+      );
+    const vml = (): Uint8Array =>
+      bytes(
+        '<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">' +
+          '<v:shape id="_x0000_s1025" type="#_x0000_t201" style="position:absolute" filled="f">' +
+          '<x:ClientData ObjectType="Checkbox"><x:Anchor>1, 15, 0, 10, 3, 45, 2, 5</x:Anchor>' +
+          '<x:Checked>Unchecked</x:Checked><x:NoThreeD/></x:ClientData>' +
+          '</v:shape></xml>'
+      );
+    const worksheet = (vml: string): Uint8Array =>
+      bytes(
+        `<worksheet xmlns="${SHEET}" xmlns:r="${REL}"><sheetData/><legacyDrawing r:id="${vml}"/></worksheet>`
+      );
+    const sheetRels = (vml: string, ctrl: string, drawing: number): Uint8Array =>
+      bytes(
+        `<Relationships xmlns="${PACKAGE_REL}">` +
+          `<Relationship Id="${vml}" Type="${REL}/vmlDrawing" Target="../drawings/vmlDrawing${drawing}.vml"/>` +
+          `<Relationship Id="${ctrl}" Type="${REL}/ctrlProp" Target="../ctrlProps/ctrlProp${drawing}.xml"/>` +
+          '</Relationships>'
+      );
+    return base.replaceParts({
+      'xl/worksheets/sheet9.xml': worksheet('rIdVmlA'),
+      'xl/worksheets/_rels/sheet9.xml.rels': sheetRels('rIdVmlA', 'rIdCtrlA', 1),
+      'xl/worksheets/sheet1.xml': worksheet('rIdVmlB'),
+      'xl/worksheets/_rels/sheet1.xml.rels': sheetRels('rIdVmlB', 'rIdCtrlB', 2),
+      'xl/drawings/vmlDrawing1.vml': vml(),
+      'xl/drawings/vmlDrawing2.vml': vml(),
+      'xl/ctrlProps/ctrlProp1.xml': control('Data!$A$9'),
+      'xl/ctrlProps/ctrlProp2.xml': control(keeperLink),
+      '[Content_Types].xml': bytes(
+        new TextDecoder()
+          .decode(base.part('[Content_Types].xml'))
+          .replace(
+            '</Types>',
+            '<Override PartName="/xl/drawings/vmlDrawing1.vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>' +
+              '<Override PartName="/xl/drawings/vmlDrawing2.vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>' +
+              '<Override PartName="/xl/ctrlProps/ctrlProp1.xml" ContentType="application/vnd.ms-excel.controlproperties+xml"/>' +
+              '<Override PartName="/xl/ctrlProps/ctrlProp2.xml" ContentType="application/vnd.ms-excel.controlproperties+xml"/></Types>'
+          )
+      )
+    });
+  }
+
+  test('deletes a worksheet with the form control properties it owns', () => {
+    const engine = new XlsxFormatEngine();
+    const source = formControlsWorkbook();
+    // The control is anchored on Data through a legacy drawing and its ctrlProp
+    // part is related from Data's own relationships, so the whole control dies
+    // with the sheet instead of locking the tab (#378).
+    const inspected = engine.inspect(source).metadata;
+    const inspectedSheets = inspected.sheets as Array<Record<string, unknown>>;
+    expect(inspectedSheets[0]).not.toHaveProperty('deleteBlocked');
+
+    const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    expect(result.metadata).toMatchObject({ sheets: [{ sheetId: 's6', name: 'Keeper' }] });
+    const archive = new OoxmlPackage(result.document);
+    // The control's three registrations - the ctrlProp part, the worksheet
+    // relationship that names it and the content-type override - leave with
+    // the sheet, together with the VML drawing the control is anchored on.
+    for (const part of [
+      'xl/worksheets/sheet9.xml',
+      'xl/worksheets/_rels/sheet9.xml.rels',
+      'xl/drawings/vmlDrawing1.vml',
+      'xl/ctrlProps/ctrlProp1.xml'
+    ]) {
+      expect(archive.has(part), `${part} survives the delete`).toBe(false);
+    }
+    const types = new TextDecoder().decode(archive.part('[Content_Types].xml'));
+    expect(types).not.toContain('/xl/ctrlProps/ctrlProp1.xml');
+    expect(types).not.toContain('/xl/drawings/vmlDrawing1.vml');
+    expect(types).toContain('/xl/ctrlProps/ctrlProp2.xml');
+    expectPackageConsistent(archive);
+  });
+
+  test('invalidates the surviving control that addresses the deleted sheet', () => {
+    const engine = new XlsxFormatEngine();
+    // The surviving control's linked cell sits on the deleted sheet, so its
+    // formula follows the delete to a bare #REF! exactly like a cell formula
+    // (#1026), while the control itself and its own sheet's references stay.
+    const source = formControlsWorkbook('Data!$A$9');
+    const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    const archive = new OoxmlPackage(result.document);
+    const control = new TextDecoder().decode(archive.part('xl/ctrlProps/ctrlProp2.xml'));
+    expect(control).toContain('fmlaLink="#REF!"');
+    expect(control).toContain('objectType="Checkbox"');
+    expectPackageConsistent(archive);
+  });
+
+  test("keeps another tab's form control untouched through a delete", () => {
+    const engine = new XlsxFormatEngine();
+    // The surviving control addresses only its own sheet, so deleting the
+    // neighbour must not touch a single byte of it: control property parts
+    // belong to exactly one worksheet each (#378).
+    const source = formControlsWorkbook('Keeper!$A$1');
+    const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    const archive = new OoxmlPackage(result.document);
+    for (const part of [
+      'xl/ctrlProps/ctrlProp2.xml',
+      'xl/drawings/vmlDrawing2.vml',
+      'xl/worksheets/_rels/sheet1.xml.rels'
+    ]) {
+      expect(archive.has(part), part).toBe(true);
+      expect(archive.part(part)).toEqual(new OoxmlPackage(source).part(part));
+    }
+    expectPackageConsistent(archive);
+  });
+
+  test('still refuses a delete when a ctrlProp part owns relationships the engine cannot follow', () => {
+    const engine = new XlsxFormatEngine();
+    // A repair-package artifact: the ctrlProp part carries relationships of
+    // its own - real form controls never do - and one of them addresses a
+    // table part no worksheet owns. The closure is not the engine's to guess
+    // away, so the delete keeps refusing and names the part.
+    const original = new OoxmlPackage(formControlsWorkbook());
+    const source = original.replaceParts({
+      'xl/ctrlProps/_rels/ctrlProp1.xml.rels': bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rIdTbl" Type="${REL}/table" Target="../tables/table1.xml"/></Relationships>`
+      ),
+      'xl/tables/table1.xml': bytes(
+        `<table xmlns="${SHEET}" id="1" name="Table1" displayName="Table1" ref="A1:B2"/>`
+      ),
+      '[Content_Types].xml': bytes(
+        new TextDecoder()
+          .decode(original.part('[Content_Types].xml'))
+          .replace(
+            '</Types>',
+            '<Override PartName="/xl/tables/table1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/></Types>'
+          )
+      )
+    });
+    const inspected = engine.inspect(source).metadata;
+    const inspectedSheets = inspected.sheets as Array<Record<string, unknown>>;
+    expect(inspectedSheets[0]!.deleteBlocked).toBe(true);
+    expect(String(inspectedSheets[0]!.deleteReason)).toContain('xl/tables/table1.xml');
+    expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(
+      /not removable yet/
+    );
+  });
+
   test('names the owned object a delete cannot remove yet', () => {
     const owned = { type: 'customXml', part: 'xl/customXml/item1.xml', match: /item1/ } as const;
     const engine = new XlsxFormatEngine();

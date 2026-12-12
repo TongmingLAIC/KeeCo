@@ -364,3 +364,217 @@ it('opens the outline after the layout control and navigates to a slide', async 
   expect(onSelectSlide).toHaveBeenCalledWith(1);
   expect(outline.getAttribute('aria-expanded')).toBe('false');
 });
+
+it('restyles a table from the style gallery and banding toggles', () => {
+  const apply = vi.fn();
+  const table: OfficeElement = {
+    elementId: 'table-1',
+    name: 'Table',
+    text: '',
+    kind: 'table',
+    capability: 'editableVerified',
+    transformEditable: true,
+    xEmu: 0,
+    yEmu: 0,
+    cxEmu: 3_600_000,
+    cyEmu: 1_000_000,
+    paragraphs: [],
+    cells: [{ row: 0, column: 0, text: 'A', editable: true }],
+    tableGeometry: { headerRows: 1, rowHeights: [1_000_000], columnWidths: [1_800_000] },
+    tableStyle: {
+      styleId: '{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}',
+      firstRow: true,
+      lastRow: false,
+      firstColumn: false,
+      lastColumn: false,
+      bandColumn: false,
+      bandRow: true
+    }
+  };
+  render(
+    <OfficePptAdvancedTools
+      session={
+        { apply, values: {}, document: { result: { inspect: {} } } } as unknown as OfficeSession
+      }
+      slide={{ slideId: 'slide-1', elements: [table], layout: 'bullets' }}
+      element={table}
+      pageWidth={9144000}
+      pageHeight={5143500}
+    />
+  );
+  fireEvent.click(screen.getByText('编辑表格内容'));
+  const gallery = screen.getByRole('group', { name: '表格样式' });
+  // The table's current style is pressed; choosing another dispatches setTableStyle.
+  expect(
+    within(gallery)
+      .getByRole('button', { name: '中等样式 2 - 强调 1' })
+      .getAttribute('aria-pressed')
+  ).toBe('true');
+  fireEvent.click(within(gallery).getByRole('button', { name: '主题表格样式' }));
+  expect(apply).toHaveBeenLastCalledWith(
+    'table-style:table-1:{A7C3E1B2-4D55-4F10-9B6E-0C8F2A91D4E7}',
+    [
+      {
+        type: 'setTableStyle',
+        elementId: 'table-1',
+        styleId: '{A7C3E1B2-4D55-4F10-9B6E-0C8F2A91D4E7}'
+      }
+    ]
+  );
+  // Toggling a banding flag sends only that boolean, letting the rest persist.
+  fireEvent.click(within(gallery).getByRole('checkbox', { name: '标题行' }));
+  expect(apply).toHaveBeenLastCalledWith('table-style:table-1:firstRow', [
+    { type: 'setTableStyle', elementId: 'table-1', firstRow: false }
+  ]);
+});
+
+it('applies a transition to the current slide and to the whole deck from the 切换 tab', () => {
+  const apply = vi.fn();
+  const slides = [
+    { slideId: 'slide-1', elements: [], layout: 'cover' },
+    { slideId: 'slide-2', elements: [], layout: 'bullets' }
+  ];
+  render(
+    <OfficePptAdvancedTools
+      session={
+        {
+          apply,
+          values: {},
+          document: {
+            result: {
+              inspect: { layouts: ['cover', 'bullets'], slides }
+            }
+          }
+        } as unknown as OfficeSession
+      }
+      slide={{
+        slideId: 'slide-1',
+        elements: [],
+        layout: 'cover',
+        transition: { effect: 'fade', durationMs: 1000 }
+      }}
+      pageWidth={9144000}
+      pageHeight={5143500}
+    />
+  );
+  fireEvent.click(screen.getByRole('tab', { name: '切换' }));
+  const gallery = screen.getByRole('group', { name: '切换效果' });
+  // The current transition is pressed; picking another sends setSlideTransition.
+  expect(
+    within(gallery).getByRole('button', { name: '淡出淡入' }).getAttribute('aria-pressed')
+  ).toBe('true');
+  fireEvent.click(within(gallery).getByRole('button', { name: '推入' }));
+  expect(apply).toHaveBeenLastCalledWith('transition:slide-1:push:', [
+    { type: 'setSlideTransition', slideId: 'slide-1', effect: 'push' }
+  ]);
+  // 应用到全部 writes the current transition onto every slide.
+  fireEvent.click(screen.getByRole('button', { name: '应用到全部' }));
+  expect(apply).toHaveBeenLastCalledWith('transition:all:fade:', [
+    { type: 'setSlideTransition', slideId: 'slide-1', effect: 'fade' },
+    { type: 'setSlideTransition', slideId: 'slide-2', effect: 'fade' }
+  ]);
+});
+
+it('attaches and clears an external hyperlink from the 插入 tab', () => {
+  const apply = vi.fn();
+  const element: OfficeElement = {
+    elementId: 'shape-1',
+    kind: 'text',
+    name: 'Title',
+    capability: 'editableVerified',
+    text: '标题',
+    paragraphs: []
+  } as unknown as OfficeElement;
+  render(
+    <OfficePptAdvancedTools
+      session={
+        {
+          apply,
+          values: {},
+          document: { result: { inspect: { layouts: ['cover'] } } }
+        } as unknown as OfficeSession
+      }
+      slide={{ slideId: 'slide-1', elements: [element], layout: 'cover' }}
+      pageWidth={9144000}
+      pageHeight={5143500}
+      element={element}
+    />
+  );
+  fireEvent.click(screen.getByRole('tab', { name: '插入' }));
+  fireEvent.click(screen.getByRole('button', { name: '链接' }));
+  const field = screen.getByRole('textbox', { name: '链接地址' });
+  fireEvent.change(field, { target: { value: '  https://keeco.example/a?b=1  ' } });
+  fireEvent.click(screen.getByRole('button', { name: '应用' }));
+  expect(apply).toHaveBeenLastCalledWith('hyperlink:shape-1:https://keeco.example/a?b=1', [
+    { type: 'setElementHyperlink', elementId: 'shape-1', url: 'https://keeco.example/a?b=1' }
+  ]);
+});
+
+it('refuses an invalid hyperlink address without dispatching', () => {
+  const apply = vi.fn();
+  const element: OfficeElement = {
+    elementId: 'shape-1',
+    kind: 'text',
+    name: 'Title',
+    capability: 'editableVerified',
+    text: '标题',
+    paragraphs: []
+  } as unknown as OfficeElement;
+  render(
+    <OfficePptAdvancedTools
+      session={
+        {
+          apply,
+          values: {},
+          document: { result: { inspect: { layouts: ['cover'] } } }
+        } as unknown as OfficeSession
+      }
+      slide={{ slideId: 'slide-1', elements: [element], layout: 'cover' }}
+      pageWidth={9144000}
+      pageHeight={5143500}
+      element={element}
+    />
+  );
+  fireEvent.click(screen.getByRole('tab', { name: '插入' }));
+  fireEvent.click(screen.getByRole('button', { name: '链接' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '链接地址' }), {
+    target: { value: 'javascript:alert(1)' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '应用' }));
+  expect(apply).not.toHaveBeenCalled();
+  expect(screen.getByRole('alert').textContent).toContain('请输入完整的');
+});
+
+it('removes an existing hyperlink', () => {
+  const apply = vi.fn();
+  const element: OfficeElement = {
+    elementId: 'shape-1',
+    kind: 'text',
+    name: 'Title',
+    capability: 'editableVerified',
+    text: '标题',
+    hyperlink: 'https://keeco.example/old',
+    paragraphs: []
+  } as unknown as OfficeElement;
+  render(
+    <OfficePptAdvancedTools
+      session={
+        {
+          apply,
+          values: {},
+          document: { result: { inspect: { layouts: ['cover'] } } }
+        } as unknown as OfficeSession
+      }
+      slide={{ slideId: 'slide-1', elements: [element], layout: 'cover' }}
+      pageWidth={9144000}
+      pageHeight={5143500}
+      element={element}
+    />
+  );
+  fireEvent.click(screen.getByRole('tab', { name: '插入' }));
+  fireEvent.click(screen.getByRole('button', { name: '链接' }));
+  fireEvent.click(screen.getByRole('button', { name: '移除链接' }));
+  expect(apply).toHaveBeenLastCalledWith('hyperlink:shape-1:', [
+    { type: 'setElementHyperlink', elementId: 'shape-1', url: '' }
+  ]);
+});

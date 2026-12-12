@@ -1,5 +1,5 @@
 import { isPicturePlacement } from './picture.js';
-import { isCanvasHeadline, validateDrawing } from './drawing.js';
+import { DRAWING_KINDS, isCanvasHeadline, validateDrawing } from './drawing.js';
 import {
   OFFICE_CHART_KINDS,
   validateTableCells,
@@ -92,6 +92,8 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'series'
   ],
   setTransform: ['elementId', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu', 'rotationDeg', 'flipH', 'flipV'],
+  setPictureLum: ['elementId', 'brightness', 'contrast'],
+  setShapePreset: ['elementId', 'preset'],
   duplicateElement: ['elementId', 'clientRef', 'name', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu'],
   insertTableRow: ['elementId', 'row', 'sourceRow'],
   deleteTableRow: ['elementId', 'row'],
@@ -102,6 +104,20 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   setTableColumnWidth: ['elementId', 'column', 'widthEmu'],
   setTableRowHeight: ['elementId', 'row', 'heightEmu'],
   setTableCellFill: ['elementId', 'row', 'column', 'fillColor'],
+  setTableStyle: [
+    'elementId',
+    'styleId',
+    'firstRow',
+    'lastRow',
+    'firstColumn',
+    'lastColumn',
+    'bandColumn',
+    'bandRow'
+  ],
+  setElementHyperlink: ['elementId', 'url'],
+  setPictureCrop: ['elementId', 'crop'],
+  setTextColumns: ['elementId', 'count', 'spacingEmu'],
+  setTextDirection: ['elementId', 'direction'],
   setElementStyle: [
     'elementId',
     'fillColor',
@@ -158,15 +174,18 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   ],
   applyTheme: ['theme'],
   insertDrawing: ['slideId', 'layers'],
-  insertTextBox: ['slideId', 'clientRef', 'text', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu'],
+  insertTextBox: ['slideId', 'clientRef', 'text', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu', 'direction'],
   deleteElement: ['elementId'],
   setElementOrder: ['elementId', 'order'],
+  groupElements: ['slideId', 'elementIds', 'name'],
+  ungroupElement: ['elementId'],
   setThemeColors: ['colors'],
   setThemeFonts: ['majorLatin', 'majorEa', 'minorLatin', 'minorEa'],
   setMasterBackground: ['color'],
   setSlideSize: ['size'],
   setSlideHidden: ['slideId', 'hidden'],
   setSlideBackground: ['slideId', 'color'],
+  setSlideTransition: ['slideId', 'effect', 'durationMs'],
   setBrandMark: ['assetId'],
   setSlideLayout: ['slideId', 'layout'],
   rearrangeTheme: ['theme', 'variant'],
@@ -212,6 +231,7 @@ const paragraphFields = [
   'bulletNumberType'
 ];
 const optional = new Set([
+  'durationMs',
   'picture',
   'sourceRow',
   'sourceColumn',
@@ -241,11 +261,29 @@ const optional = new Set([
   'rotationDeg',
   'flipH',
   'flipV',
+  'vert',
+  'styleId',
+  'firstRow',
+  'lastRow',
+  'firstColumn',
+  'lastColumn',
+  'bandColumn',
+  'bandRow',
+  'spacingEmu',
+  'direction',
   ...styleFields,
   ...paragraphFields
 ]);
 const hex = (value: unknown): value is string =>
   typeof value === 'string' && /^#[a-f0-9]{6}$/i.test(value);
+const TABLE_STYLE_FLAGS = new Set([
+  'firstRow',
+  'lastRow',
+  'firstColumn',
+  'lastColumn',
+  'bandColumn',
+  'bandRow'
+]);
 // The control characters are the thing being detected: untrusted command
 // strings must not carry them, so the regexes are intentional
 // (no-control-regex is suppressed locally, not by weakening the check).
@@ -348,12 +386,30 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         if (typeof item !== 'boolean') invalid('showLegend must be a boolean');
         continue;
       }
+      if (field === 'vert') {
+        if (!['vert', 'vert270', 'eaVert'].includes(item as string))
+          invalid('vert must be vert, vert270 or eaVert');
+        continue;
+      }
+      if (field === 'elementIds') {
+        if (
+          !Array.isArray(item) ||
+          item.length < 2 ||
+          item.length > 1024 ||
+          item.some((id) => typeof id !== 'string' || !id || id.length > 128) ||
+          new Set(item).size !== item.length
+        )
+          invalid('elementIds must list two or more unique element ids');
+        continue;
+      }
       if (
         ['paragraphs', 'range', 'bullets', 'colors', 'categories', 'series', 'cells'].includes(
           field
         )
       )
         continue;
+      // setPictureCrop's crop object is range-checked in its own branch below.
+      if (field === 'crop') continue;
       if (field === 'expectedMatches') {
         if (!integer(item) || item < 1) invalid();
         continue;
@@ -362,10 +418,19 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       if (paragraphFields.includes(field)) continue;
       // setTransform orientation fields are typed and range-checked below.
       if (field === 'rotationDeg' || field === 'flipH' || field === 'flipV') continue;
+      // setPictureLum brightness/contrast are finite decimals checked below.
+      if (field === 'brightness' || field === 'contrast') {
+        if (!finite(item)) invalid();
+        continue;
+      }
       // Boolean opt-out; the literal-true requirement is checked above.
       if (field === 'allowOverflow') continue;
       if (field === 'hidden') {
         if (typeof item !== 'boolean') invalid('hidden must be a boolean');
+        continue;
+      }
+      if (command.type === 'setTableStyle' && TABLE_STYLE_FLAGS.has(field)) {
+        if (typeof item !== 'boolean') invalid(`${field} must be a boolean`);
         continue;
       }
       if (
@@ -382,7 +447,10 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
           'rows',
           'columns',
           'widthEmu',
-          'heightEmu'
+          'heightEmu',
+          'durationMs',
+          'count',
+          'spacingEmu'
         ].includes(field)
       ) {
         if (
@@ -501,6 +569,63 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       !(command.color === 'transparent' || command.color === 'inherit' || hex(command.color))
     )
       invalid();
+    if (command.type === 'setSlideTransition') {
+      if (
+        !['none', 'fade', 'push', 'wipe', 'cover', 'zoom', 'flip', 'cut'].includes(command.effect)
+      )
+        invalid('effect must be one of none, fade, push, wipe, cover, zoom, flip or cut');
+      if (
+        command.durationMs !== undefined &&
+        (!integer(command.durationMs) || command.durationMs < 0 || command.durationMs > 60000)
+      )
+        invalid('durationMs must be an integer between 0 and 60000');
+    }
+    if (command.type === 'setElementHyperlink') {
+      // Empty clears the link; otherwise require an http(s) or mailto target.
+      if (command.url !== '' && !/^(https?:\/\/|mailto:)\S+$/i.test(command.url))
+        invalid('url must be an http(s):// or mailto: address, or empty to remove');
+      if (command.url.length > 2048) invalid('url is too long');
+    }
+    if (command.type === 'setTextDirection') {
+      if (!['horz', 'vert', 'vert270', 'eaVert'].includes(command.direction))
+        invalid('direction must be horz, vert, vert270 or eaVert');
+    }
+    if (
+      command.type === 'insertTextBox' &&
+      command.direction !== undefined &&
+      !['vert', 'vert270', 'eaVert'].includes(command.direction)
+    )
+      invalid('direction must be vert, vert270 or eaVert');
+    if (command.type === 'setTextColumns') {
+      if (!integer(command.count) || command.count < 1 || command.count > 16)
+        invalid('count must be an integer from 1 to 16');
+      if (
+        command.spacingEmu !== undefined &&
+        (!integer(command.spacingEmu) || command.spacingEmu < 0 || command.spacingEmu > 914400)
+      )
+        invalid('spacingEmu must be an integer from 0 to 914400');
+    }
+    if (command.type === 'setPictureCrop') {
+      const crop = command.crop as Record<string, unknown> | undefined;
+      const sides = ['left', 'top', 'right', 'bottom'];
+      if (
+        typeof crop !== 'object' ||
+        crop === null ||
+        Object.keys(crop).length !== sides.length ||
+        sides.some((side) => !(side in crop))
+      )
+        invalid('crop requires exactly left, top, right and bottom');
+      for (const side of sides) {
+        const value = crop![side];
+        if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 99)
+          invalid('crop insets must be percentages from 0 to 99');
+      }
+      // Each axis must leave at least one percent of the source visible.
+      if ((crop!.left as number) + (crop!.right as number) >= 100)
+        invalid('left plus right crop must leave at least 1 percent visible');
+      if ((crop!.top as number) + (crop!.bottom as number) >= 100)
+        invalid('top plus bottom crop must leave at least 1 percent visible');
+    }
     if (
       command.type === 'setSlideSize' &&
       command.size !== 'standard' &&
@@ -517,6 +642,27 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       !(command.fillColor === 'none' || hex(command.fillColor))
     )
       invalid();
+    if (command.type === 'setTableStyle') {
+      const keys = [
+        'styleId',
+        'firstRow',
+        'lastRow',
+        'firstColumn',
+        'lastColumn',
+        'bandColumn',
+        'bandRow'
+      ] as const;
+      // A style command must change at least one field beyond the target element.
+      if (keys.every((key) => command[key] === undefined)) invalid();
+      // A style GUID is a braced 8-4-4-4-12 hex string.
+      if (
+        command.styleId !== undefined &&
+        !/^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}$/.test(
+          command.styleId
+        )
+      )
+        invalid();
+    }
     if (
       command.type === 'setTableCellAnchor' &&
       !['top', 'center', 'bottom'].includes(command.anchor)
@@ -605,9 +751,16 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       )
         invalid();
       if (
-        ['bold', 'italic', 'underline', 'strike', 'shadow', 'lineStartArrow', 'lineEndArrow', 'glow'].some(
-          (key) => command[key] !== undefined && typeof command[key] !== 'boolean'
-        )
+        [
+          'bold',
+          'italic',
+          'underline',
+          'strike',
+          'shadow',
+          'lineStartArrow',
+          'lineEndArrow',
+          'glow'
+        ].some((key) => command[key] !== undefined && typeof command[key] !== 'boolean')
       )
         invalid();
       if (command.align !== undefined && !['left', 'center', 'right'].includes(command.align))
@@ -734,6 +887,18 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       )
         invalid();
     }
+    if (command.type === 'setPictureLum') {
+      for (const key of ['brightness', 'contrast'] as const) {
+        if (!finite(command[key]) || command[key] < -100 || command[key] > 100) invalid();
+      }
+    }
+    if (
+      command.type === 'setShapePreset' &&
+      (!DRAWING_KINDS.includes(command.preset as (typeof DRAWING_KINDS)[number]) ||
+        command.preset === 'path' ||
+        command.preset === 'text')
+    )
+      invalid('preset must be a drawable OOXML geometry name');
     if (command.type === 'setTableColumnWidth' && command.widthEmu <= 0) invalid();
     if (command.type === 'setTableRowHeight' && command.heightEmu <= 0) invalid();
     if (command.type === 'insertImage') {
