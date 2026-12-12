@@ -183,6 +183,7 @@ export function OfficePptAdvancedTools({
   tableAction,
   chartAction,
   themeAction,
+  layoutThemeAction,
   shapeAction,
   clearFormatAction,
   formatPainterAction,
@@ -244,6 +245,7 @@ export function OfficePptAdvancedTools({
   tableAction?: (inline?: boolean) => ReactNode;
   chartAction?: (inline?: boolean) => ReactNode;
   themeAction?: ReactNode;
+  layoutThemeAction?: ReactNode;
   shapeAction?: (inline?: boolean) => ReactNode;
   clearFormatAction?: ReactNode;
   formatPainterAction?: ReactNode;
@@ -554,6 +556,7 @@ export function OfficePptAdvancedTools({
                 tableAction={tableAction}
                 chartAction={chartAction}
                 themeAction={themeAction}
+                layoutThemeAction={layoutThemeAction}
                 shapeAction={shapeAction}
                 backgroundAction={backgroundAction}
                 linkAction={

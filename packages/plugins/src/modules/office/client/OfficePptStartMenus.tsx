@@ -37,6 +37,7 @@ import {
   ListStart,
   Minus,
   PaintBucket,
+  Palette,
   PenTool,
   RectangleHorizontal,
   RotateCw,
@@ -680,6 +681,73 @@ export function OfficePptSlideSizeMenu({
         {ratio('standard', '标准（4：3）', Square)}
         {ratio('widescreen', '宽屏（16：9）', RectangleHorizontal)}
         <OfficePendingCommand label={interfaceCopy('自定义比例')} icon={Scaling} />
+      </div>
+    </Flyout>
+  );
+}
+
+/** The six structural Office themes. Picking one replaces the deck master,
+ * layouts and theme (rearrangeTheme), not only the palette, so it is a separate
+ * entry from the recolour gallery. Colors mirror the shipped theme files so the
+ * swatch previews the real deck. */
+export const OFFICE_STRUCTURE_THEMES = [
+  { id: 'briefing', label: '商务汇报', colors: ['1C2834', '8C3A2F', 'F7F4EF'] },
+  { id: 'launch', label: '科技发布', colors: ['E8EEF4', '3DDCFF', '0E141B'] },
+  { id: 'defense', label: '学术答辩', colors: ['1A1A1A', '1F4E79', 'FFFFFF'] },
+  { id: 'civic', label: '政务', colors: ['2B2B2B', 'C00000', 'FFF8F6'] },
+  { id: 'studio', label: '创意', colors: ['241C15', 'E85D04', 'FBF7F2'] },
+  { id: 'plain', label: '极简', colors: ['222222', '444444', 'FFFFFF'] }
+] as const;
+
+/** Structural theme switcher. Distinct from the palette gallery: this rewrites
+ * the master and layouts, so placeholder text survives but free shapes are
+ * reported as unmatched. */
+export function OfficePptLayoutThemeMenu({
+  onApply,
+  disabled = false,
+  nested = false,
+  icon = Palette
+}: {
+  onApply?: (theme: string) => void;
+  disabled?: boolean;
+  nested?: boolean;
+  icon?: LucideIcon;
+}) {
+  useInterfaceLanguage();
+  return (
+    <Flyout label={interfaceCopy('版式主题')} icon={icon} nested={nested}>
+      <div
+        className="office-ppt-settings-menu"
+        role="group"
+        aria-label={interfaceCopy('版式主题选项')}
+      >
+        {onApply
+          ? OFFICE_STRUCTURE_THEMES.map((theme) => (
+              <Button
+                type="text"
+                key={theme.id}
+                disabled={disabled}
+                aria-label={interfaceCopy('应用版式主题 {{v0}}', {
+                  v0: interfaceCopy(theme.label)
+                })}
+                onClick={() => onApply(theme.id)}
+              >
+                <span className="office-ppt-layout-theme-swatches" aria-hidden>
+                  {theme.colors.map((color) => (
+                    <i key={color} style={{ background: `#${color}` }} />
+                  ))}
+                </span>
+                <span>{interfaceCopy(theme.label)}</span>
+              </Button>
+            ))
+          : OFFICE_STRUCTURE_THEMES.map((theme) => (
+              <OfficePendingCommand
+                key={theme.id}
+                label={interfaceCopy(theme.label)}
+                icon={Palette}
+                reason={interfaceCopy('请先打开可编辑演示文稿')}
+              />
+            ))}
       </div>
     </Flyout>
   );

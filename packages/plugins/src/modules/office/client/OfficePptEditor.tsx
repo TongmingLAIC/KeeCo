@@ -102,6 +102,7 @@ import { OfficePptShapePresetMenu } from './OfficePptShapePresetMenu';
 import { OfficePptTextAutoFit } from './OfficePptTextAutoFit';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
 import {
+  OfficePptLayoutThemeMenu,
   OfficePptLineDashMenu,
   OfficePptSoftEdgeMenu,
   officePptSlideSize
@@ -2082,6 +2083,15 @@ export function OfficePptEditor({
       onApply={(id) => apply(`theme:${id}`, [{ type: 'applyTheme', theme: id }])}
     />
   );
+  // A structural theme swaps the deck master, layouts and theme, so it is not a
+  // palette recolour: rearrangeTheme keeps placeholder text but drops free shapes
+  // from the layouts. It is the only client entry for that command.
+  const layoutThemeAction =
+    locked || !session.document ? undefined : (
+      <OfficePptLayoutThemeMenu
+        onApply={(theme) => apply(`layout-theme:${theme}`, [{ type: 'rearrangeTheme', theme }])}
+      />
+    );
   // The master background is a deck-level property: it belongs to no element,
   // so it never goes through style(). setMasterBackground already backs the
   // theme authoring panel; this exposes the same command from the 美化 tab.
@@ -2730,6 +2740,7 @@ export function OfficePptEditor({
         tableAction={tableAction}
         chartAction={chartAction}
         themeAction={themeAction}
+        layoutThemeAction={layoutThemeAction}
         shapeAction={shapeAction}
         clearFormatAction={clearFormatAction}
         formatPainterAction={formatPainterAction}

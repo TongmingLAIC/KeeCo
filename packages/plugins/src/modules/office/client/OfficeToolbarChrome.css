@@ -738,6 +738,16 @@
   justify-content: flex-start;
   height: 30px;
 }
+.office-ppt-layout-theme-swatches {
+  display: inline-flex;
+  gap: 2px;
+  margin-right: 6px;
+}
+.office-ppt-layout-theme-swatches i {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--keeco-radius-sm);
+}
 .office-ppt-submenu-trigger > svg:last-child {
   margin-left: auto;
 }

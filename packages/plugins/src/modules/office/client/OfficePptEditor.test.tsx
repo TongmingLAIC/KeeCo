@@ -1348,6 +1348,23 @@ it('applies a deck theme from the 美化 palette instead of a dead swatch', asyn
   );
 });
 
+it('swaps the deck master and layouts from the 美化 layout-theme menu', async () => {
+  render(workspace());
+  fireEvent.click(screen.getByRole('tab', { name: '美化' }));
+  const panel = await screen.findByRole('toolbar', { name: '美化工具' });
+  fireEvent.click(within(panel).getByRole('button', { name: '版式主题' }));
+  const civic = await screen.findByRole('button', { name: '应用版式主题 政务' });
+  expect((civic as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(civic);
+  // A structural theme is not a palette recolour: it must send rearrangeTheme so
+  // the master, layouts and theme all change, not applyTheme.
+  expect(session.apply).toHaveBeenLastCalledWith(
+    'layout-theme:civic',
+    [{ type: 'rearrangeTheme', theme: 'civic' }],
+    undefined
+  );
+});
+
 it('sets the deck master background from the 美化 tab instead of a placeholder', async () => {
   render(workspace());
   fireEvent.click(screen.getByRole('tab', { name: '美化' }));
