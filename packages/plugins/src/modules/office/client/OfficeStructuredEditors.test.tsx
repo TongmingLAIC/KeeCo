@@ -2487,8 +2487,47 @@ it('preserves paragraph format order and keeps the same paragraph selected after
   await waitFor(() =>
     expect(screen.getByRole('combobox', { name: '段落样式' }).hasAttribute('disabled')).toBe(false)
   );
-  expect(screen.queryByRole('button', { name: '删除段落' })).toBeNull();
+  // deleteParagraph is wired now: the paragraph-scoped button stays available
+  // after a save instead of being a dead placeholder.
+  expect(screen.getByRole('button', { name: '删除段落' })).toBeTruthy();
 });
+
+it('deletes the selected paragraph through the deleteParagraph command', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  await chooseWordToolbar('专业工具栏');
+  const remove = await wordFormatControl('button', '删除段落');
+  expect((remove as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(remove);
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({ commands: [{ type: 'deleteParagraph', blockId: 'p1' }] }),
+      expect.any(String)
+    )
+  );
+});
+
+it.each([{ editable: false }, { truncated: true }])(
+  'disables paragraph deletion for unavailable blocks (%o)',
+  async (availability) => {
+    view = {
+      ...view,
+      result: {
+        inspect: {
+          kind: 'docx',
+          blocks: [{ blockId: 'p1', type: 'paragraph', text: '正文', ...availability }]
+        }
+      }
+    };
+    render(<OfficeDocumentEditor documentId="word" name="只读.docx" onClose={() => {}} />);
+    fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+    await chooseWordToolbar('专业工具栏');
+    expect(((await wordFormatControl('button', '删除段落')) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+  }
+);
 
 it('toggles a paragraph bottom border through the 段落边框 button', async () => {
   render(<OfficeDocumentEditor documentId="word" name="边框.docx" onClose={() => {}} />);

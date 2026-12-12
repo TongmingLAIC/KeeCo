@@ -93,7 +93,8 @@ import {
   SeparatorHorizontal,
   Square,
   MoveVertical,
-  Slash
+  Slash,
+  Trash2
 } from 'lucide-react';
 import {
   useContext,
@@ -1643,6 +1644,33 @@ export function OfficeTextEditor({
         setReplacingSelection(false);
       });
     return true;
+  };
+  // deleteParagraph is the only whole-paragraph delete: the Backspace gesture
+  // needs a neighbouring paragraph and merges instead, so an empty paragraph —
+  // or one the writer wants gone outright — has no other route. The engine keeps
+  // the last paragraph of a table cell, so that refusal surfaces as a notice.
+  const deleteSelectedParagraph = async () => {
+    const block = selectedBlock;
+    if (
+      !block ||
+      !active ||
+      locked ||
+      block.type !== 'paragraph' ||
+      block.table ||
+      block.editable === false ||
+      block.truncated ||
+      multiSelection.length > 1
+    )
+      return;
+    const document = session.document;
+    if (!document) return;
+    setSelectionEditError('');
+    const saved = await session.run('transact', {
+      baseVersion: document.version,
+      baseDigest: document.digest,
+      commands: [{ type: 'deleteParagraph', blockId: block.blockId }]
+    });
+    if (!saved) setSelectionEditError('未能删除段落，请核对文档状态后重试。');
   };
   const stageSelectedInput = (parts: WordSelectionPart[], text: string, expected?: string[]) => {
     if (parts.length < 2) return false;
@@ -3469,6 +3497,23 @@ export function OfficeTextEditor({
             <span className="office-word-flow-glyph" aria-hidden>
               ⇥
             </span>
+          </TextButton>
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('删除段落')}
+            title={interfaceCopy('删除当前段落及其内容')}
+            disabled={
+              formatLocked ||
+              !active ||
+              multiSelection.length > 1 ||
+              selectedBlock?.type !== 'paragraph' ||
+              Boolean(selectedBlock?.table) ||
+              selectedBlock?.editable === false ||
+              Boolean(selectedBlock?.truncated)
+            }
+            onClick={() => void deleteSelectedParagraph()}
+          >
+            <Trash2 size={14} />
           </TextButton>
         </div>
       </section>
