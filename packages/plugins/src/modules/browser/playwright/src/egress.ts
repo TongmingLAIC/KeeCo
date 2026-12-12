@@ -10,11 +10,10 @@ export {
 export class EgressPolicy extends BrowserNetworkPolicy {
   /** Install on a Playwright browser context: every request passes the gate. */
   async install(context: import('playwright').BrowserContext): Promise<void> {
-    if (!this.allowPublicNetwork)
-      await context.routeWebSocket('**/*', (route) => {
-        if (this.check(route.url()).allowed) route.connectToServer();
-        else route.close();
-      });
+    await context.routeWebSocket('**/*', (route) => {
+      if (this.check(route.url()).allowed) route.connectToServer();
+      else void route.close();
+    });
     return context
       .route('**/*', async (route) => {
         const verdict = this.check(route.request().url());
