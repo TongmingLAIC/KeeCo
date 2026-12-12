@@ -16,8 +16,8 @@ import {
 } from '@keeco/execution-plane';
 import type { SystemCapability } from '../packages/execution-plane/src/system-capability-catalog.js';
 import { evidenceFixture } from './fixtures/session-evidence.js';
-import { AGENT_IDS, RELEASE_DIGESTS } from './execution-binding/fixtures.js';
 import { permissionControl } from './helpers/permission-policy.js';
+import { AGENT_IDS, RELEASE_DIGESTS } from './execution-binding/fixtures.js';
 
 async function fixture(
   readCapability = 'workspace.files.read',
