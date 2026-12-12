@@ -148,6 +148,7 @@ export function OfficePptRibbonPanels({
   rearrangeThemeAction,
   brandMarkAction,
   linkAction,
+  footerAction,
   slideSize,
   onSlideSize,
   slideSizeDisabled = false,
@@ -186,6 +187,8 @@ export function OfficePptRibbonPanels({
   brandMarkAction?: ReactNode;
   /** Attaches or clears an external hyperlink on the selected element. */
   linkAction?: ReactNode;
+  /** The 页脚 command: set or clear the current slide's footer text. */
+  footerAction?: ReactNode;
   slideSize?: 'standard' | 'widescreen';
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
   slideSizeDisabled?: boolean;
@@ -244,7 +247,9 @@ export function OfficePptRibbonPanels({
           {tableAction?.() ?? <OfficePptTableMenu />}
           {linkAction ?? <OfficePendingCommand label={interfaceCopy('链接')} icon={Link} />}
           {chartAction?.() ?? <OfficePptChartMenu />}
-          <OfficePendingCommand label={interfaceCopy('页脚')} icon={PanelBottom} />
+          {footerAction ?? (
+            <OfficePendingCommand label={interfaceCopy('页脚')} icon={PanelBottom} />
+          )}
         </>
       ) : null}
       {active === '美化' ? (

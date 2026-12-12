@@ -12,7 +12,6 @@ import { MultilineInput, TextInput } from '@keeco/components/basic/TextFields';
 import {
   Plus,
   Grid2X2,
-  PanelBottom,
   ChevronDown,
   PaintRoller,
   Eraser,
@@ -39,6 +38,7 @@ import type { PptAlignKind } from './OfficePptAlign';
 import { OfficePptRibbonPanels } from './OfficePptRibbonPanels';
 import { OfficePptFindReplace } from './OfficePptFindReplace';
 import { OfficePptLinkMenu } from './OfficePptLinkMenu';
+import { OfficePptFooterMenu } from './OfficePptFooterMenu';
 import {
   OfficePptTableMenu,
   OfficePptChartMenu,
@@ -403,7 +403,7 @@ export function OfficePptAdvancedTools({
       <OfficePendingCommand label={interfaceCopy('视频')} icon={Video} />
       {tableAction?.(true) ?? <OfficePptTableMenu inline />}
       <OfficePptLinkMenu session={session} element={element} locked={locked} inline />
-      <OfficePendingCommand label={interfaceCopy('页脚')} icon={PanelBottom} />
+      <OfficePptFooterMenu session={session} slide={slide} locked={locked} inline />
       {chartAction?.(true) ?? <OfficePptChartMenu inline />}
     </div>
   );
@@ -566,6 +566,9 @@ export function OfficePptAdvancedTools({
                 backgroundAction={backgroundAction}
                 linkAction={
                   <OfficePptLinkMenu session={session} element={element} locked={locked} />
+                }
+                footerAction={
+                  <OfficePptFooterMenu session={session} slide={slide} locked={locked} />
                 }
                 slideSize={slideSize}
                 onSlideSize={onSlideSize}
