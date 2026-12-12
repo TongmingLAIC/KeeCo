@@ -1,8 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, opendir, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, opendir, realpath, stat, writeFile } from 'node:fs/promises';
 import { createConnection, createServer, type Server } from 'node:net';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import type { ExecutionGrant } from '@keeco/plugins/shell';
 
 let usable: boolean | undefined;
@@ -33,11 +33,60 @@ net.createServer((socket) => {
   upstream.on('error', () => socket.destroy());
 }).listen(3128, '127.0.0.1', () => require('node:fs').writeFileSync(process.env.KEECO_PROXY_READY, ''));`;
 
+interface BoundDirectory {
+  mount: string;
+  canonical: string;
+}
+
+interface ProtectedBind {
+  path: string;
+  directory: boolean;
+}
+
+const isWithin = (target: string, base: string) => target.startsWith(base + '/');
+const isSameOrWithin = (target: string, base: string) => target === base || isWithin(target, base);
+
+/**
+ * Resolves a protected entry to a concrete bind-mount target inside the sandbox.
+ * bwrap cannot bind-mount onto a symlink directly, while dangling or out-of-sandbox
+ * symlinks are already unreachable; symlinks pointing strictly inside a bound directory
+ * mask their resolved target instead without locking out cwd.
+ */
+async function resolveProtectedTarget(
+  candidate: string,
+  kind: 'file' | 'directory' | 'symlink',
+  boundDirectories: readonly BoundDirectory[],
+  canonicalCwd: string
+): Promise<ProtectedBind | undefined> {
+  if (kind !== 'symlink') return { path: candidate, directory: kind === 'directory' };
+  let target: string;
+  let info;
+  try {
+    target = await realpath(candidate);
+    info = await stat(target);
+  } catch {
+    return undefined;
+  }
+  const bound = boundDirectories.find((directory) => isWithin(target, directory.canonical));
+  if (!bound) return undefined;
+  if (info.isDirectory() && isSameOrWithin(canonicalCwd, target)) return undefined;
+  return {
+    path: join(bound.mount, relative(bound.canonical, target)),
+    directory: info.isDirectory()
+  };
+}
+
 /** Existing entries below a directory whose name is protected. bwrap has no name rules, so
  * each is covered by an inaccessible placeholder. Entries created during the run are the
  * run's own. */
-async function protectedEntries(directory: string, pattern: RegExp, skip: string) {
-  const found: { path: string; directory: boolean }[] = [];
+async function protectedEntries(
+  directory: string,
+  pattern: RegExp,
+  skip: string,
+  boundDirectories: readonly BoundDirectory[],
+  canonicalCwd: string
+) {
+  const found: ProtectedBind[] = [];
   const walk = async (path: string): Promise<void> => {
     let entries;
     try {
@@ -48,8 +97,17 @@ async function protectedEntries(directory: string, pattern: RegExp, skip: string
     for await (const entry of entries) {
       const child = join(path, entry.name);
       if (child === skip) continue;
-      if (pattern.test(entry.name)) found.push({ path: child, directory: entry.isDirectory() });
-      else if (entry.isDirectory()) await walk(child);
+      if (pattern.test(entry.name)) {
+        const kind = entry.isSymbolicLink()
+          ? 'symlink'
+          : entry.isDirectory()
+            ? 'directory'
+            : 'file';
+        const resolved = await resolveProtectedTarget(child, kind, boundDirectories, canonicalCwd);
+        if (resolved) found.push(resolved);
+      } else if (entry.isDirectory()) {
+        await walk(child);
+      }
     }
   };
   await walk(directory);
@@ -104,11 +162,43 @@ export async function bubblewrapArguments(input: {
   await chmod(join(denied, 'directory'), 0);
   const pattern = new RegExp('^(' + grant.protectedNames.join('|') + ')$', 'i');
   const git = join(grant.root, '.git');
-  for (const directory of [grant.root, ...grant.directories.map((d) => d.path)])
-    for (const entry of await protectedEntries(directory, pattern, git))
-      args.push('--ro-bind', join(denied, entry.directory ? 'directory' : 'file'), entry.path);
-  if (grant.repositoryMetadata === 'protected' && existsSync(git))
-    args.push('--ro-bind', join(denied, 'directory'), git);
+  const boundDirectories = await Promise.all(
+    [grant.root, ...grant.directories.map((d) => d.path)].map(async (mount) => ({
+      mount,
+      canonical: await realpath(mount).catch(() => mount)
+    }))
+  );
+  const canonicalCwd = await realpath(input.cwd).catch(() => input.cwd);
+  const binds: ProtectedBind[] = [];
+  for (const directory of boundDirectories)
+    binds.push(
+      ...(await protectedEntries(directory.mount, pattern, git, boundDirectories, canonicalCwd))
+    );
+  if (grant.repositoryMetadata === 'protected') {
+    const gitStat = await lstat(git).catch(() => undefined);
+    if (gitStat) {
+      const kind = gitStat.isSymbolicLink()
+        ? 'symlink'
+        : gitStat.isDirectory()
+          ? 'directory'
+          : 'file';
+      const resolved = await resolveProtectedTarget(git, kind, boundDirectories, canonicalCwd);
+      if (resolved) binds.push(resolved);
+    }
+  }
+  binds.sort((a, b) => a.path.length - b.path.length);
+  const masked = new Set<string>();
+  const maskedDirectories: string[] = [];
+  for (const entry of binds) {
+    if (
+      masked.has(entry.path) ||
+      maskedDirectories.some((directory) => isWithin(entry.path, directory))
+    )
+      continue;
+    masked.add(entry.path);
+    if (entry.directory) maskedDirectories.push(entry.path);
+    args.push('--ro-bind', join(denied, entry.directory ? 'directory' : 'file'), entry.path);
+  }
   const env = { ...input.env };
   let argv = input.argv;
   if (input.proxyPort !== undefined) {
