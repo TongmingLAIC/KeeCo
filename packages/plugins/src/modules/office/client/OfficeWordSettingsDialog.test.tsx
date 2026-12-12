@@ -72,6 +72,95 @@ it('shows the three observed paragraph categories and does not offer a working a
   expect(close).toHaveBeenCalledOnce();
 });
 
+it('sends only the edited font field through setRunStyle once a session and paragraph are supplied', async () => {
+  const run = vi.fn(async (_operation: string, _input: Record<string, unknown>) => true);
+  const onClose = vi.fn();
+  render(
+    <OfficeWordSettingsDialog
+      kind="font"
+      format={{ bold: true, fontSizePt: 18 }}
+      blockId="p1"
+      session={{ run } as unknown as OfficeSession}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '字体' });
+  expect(within(dialog).queryByText('仅预览设置，暂不应用到文档')).toBeNull();
+  const confirm = within(dialog).getByRole<HTMLButtonElement>('button', { name: '确定' });
+  expect(confirm.disabled).toBe(false);
+  fireEvent.click(within(dialog).getByRole('checkbox', { name: '双删除线' }));
+  fireEvent.click(confirm);
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  // doubleStrike and strike are mutually exclusive, so the pair is sent together.
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setRunStyle', blockId: 'p1', strike: false, doubleStrike: true }]
+  });
+});
+
+it('sends the font dialog grid checkbox as a paragraph command', async () => {
+  const run = vi.fn(async () => true);
+  const onClose = vi.fn();
+  render(
+    <OfficeWordSettingsDialog
+      kind="font"
+      format={{}}
+      blockId="p1"
+      session={{ run } as unknown as OfficeSession}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '字体' });
+  fireEvent.click(within(dialog).getByText('高级', { exact: true }));
+  fireEvent.click(within(dialog).getByRole('checkbox', { name: '定义文档网格时对齐网格' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: '确定' }));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  // snapToGrid is a paragraph property, so it travels in its own command.
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setParagraphStyle', blockId: 'p1', snapToGrid: false }]
+  });
+});
+
+it('closes without writing when nothing was edited', async () => {
+  const run = vi.fn(async () => true);
+  const onClose = vi.fn();
+  render(
+    <OfficeWordSettingsDialog
+      kind="paragraph"
+      format={{ align: 'center', lineSpacingPercent: 150 }}
+      blockId="p2"
+      session={{ run } as unknown as OfficeSession}
+      onClose={onClose}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '确定' }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(run).not.toHaveBeenCalled();
+});
+
+it('writes the edited paragraph field through setParagraphStyle and reports a refused write', async () => {
+  const run = vi.fn(async (_operation: string, _input: Record<string, unknown>) => false);
+  const onClose = vi.fn();
+  render(
+    <OfficeWordSettingsDialog
+      kind="paragraph"
+      format={{ align: 'center', lineSpacingPercent: 150 }}
+      blockId="p2"
+      session={{ run } as unknown as OfficeSession}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '段落' });
+  fireEvent.click(within(dialog).getByText('换行和分页', { exact: true }));
+  fireEvent.click(within(dialog).getByRole('checkbox', { name: '孤行控制' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: '确定' }));
+  const notice = await within(dialog).findByRole('alert');
+  expect(notice.textContent).toBe('设置未保存，请核对文档状态后重试。');
+  expect(onClose).not.toHaveBeenCalled();
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setParagraphStyle', blockId: 'p2', widowControl: false }]
+  });
+});
+
 it('opens the tab-stop editor for the selected paragraph and writes setParagraphStyle', async () => {
   const apply = vi.fn(async () => true);
   const session = { run: vi.fn(async () => true), apply } as unknown as OfficeSession;
