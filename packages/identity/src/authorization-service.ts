@@ -584,7 +584,7 @@ export class IdentityAuthorizationService {
           if (actor.userId === input.userId) {
             throw new RoleAdministrationError('forbidden', 'forbidden', 'Not allowed');
           }
-          const target = await this.users!.getUser(input.userId);
+          const target = await directory.governanceSubject(input.userId, tx);
           if (!target || target.tenantId !== actor.tenantId) {
             throw new RoleAdministrationError('not_found', 'user_not_found', 'User not found');
           }

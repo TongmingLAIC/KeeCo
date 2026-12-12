@@ -1349,34 +1349,26 @@ describe('review round R6: transaction and concurrency guarantees', () => {
 });
 
 describe('assignTenantRole target tenant and self-assignment guards', () => {
-  function makeExpertStack() {
-    const users = new InMemoryIdentityStore();
-    const directory = new InMemoryRoleDirectoryStore(users, () => FIXED_NOW);
-    const transactor = new MemoryIdentityTransactor();
-    const audit = new InMemoryIdentityAuditLog();
+  async function makeExpertStack() {
+    const identity = await openIdentityDirectory({ now: () => FIXED_NOW });
+    opened.push(identity);
     const service = new IdentityAuthorizationService({
-      users,
-      directory,
-      transactor,
-      audit,
+      users: identity.users,
+      directory: identity.directory,
+      transactor: identity.transactor,
+      audit: identity.audit,
       customRolesEnabled: true,
       now: () => FIXED_NOW
     });
     return {
-      users,
-      directory,
-      transactor,
-      audit,
+      directory: identity.directory,
+      auditEntries: identity.auditEntries,
       service,
       async seedUser(id: string, roles: readonly string[], tenantId = TENANT) {
-        directory.defineTenantStatus(tenantId, 'active');
-        await users.createUser({
+        await identity.seedUser({
           id,
           tenantId,
-          email: `${id}@example.com`,
-          displayName: id,
-          roles: [...roles],
-          passwordHash: 'test-hash'
+          roles
         });
         return id;
       }
@@ -1384,7 +1376,7 @@ describe('assignTenantRole target tenant and self-assignment guards', () => {
   }
 
   it('rejects assigning a tenant custom role to a user from another tenant or an unknown user', async () => {
-    const stack = makeExpertStack();
+    const stack = await makeExpertStack();
     await stack.seedUser('admin-a', ['tenant_admin'], 'tenant-a');
     await stack.seedUser('member-b', ['member'], 'tenant-b');
     const actor = actorOf('admin-a', 'tenant-a');
@@ -1396,7 +1388,7 @@ describe('assignTenantRole target tenant and self-assignment guards', () => {
       name: 'API Specialist',
       permissionTemplate: 'api_admin'
     });
-    const auditBefore = stack.audit.entries.length;
+    const auditBefore = (await stack.auditEntries()).length;
 
     await expect(
       stack.service.assignTenantRole({
@@ -1427,11 +1419,11 @@ describe('assignTenantRole target tenant and self-assignment guards', () => {
     const foreignAccess = await stack.directory.effectiveAccess('tenant-a', 'member-b');
     expect(foreignAccess.roles).not.toContain('api_admin');
     expect(foreignAccess.permissions).not.toContain('api.manage');
-    expect(stack.audit.entries).toHaveLength(auditBefore);
+    expect(await stack.auditEntries()).toHaveLength(auditBefore);
   });
 
   it('rejects self-assignment of a tenant custom role while allowing distinct same-tenant targets', async () => {
-    const stack = makeExpertStack();
+    const stack = await makeExpertStack();
     await stack.seedUser('admin-a', ['tenant_admin'], 'tenant-a');
     await stack.seedUser('member-a', ['member'], 'tenant-a');
     const actor = actorOf('admin-a', 'tenant-a');
@@ -1443,7 +1435,7 @@ describe('assignTenantRole target tenant and self-assignment guards', () => {
       name: 'API Specialist',
       permissionTemplate: 'api_admin'
     });
-    const auditBefore = stack.audit.entries.length;
+    const auditBefore = (await stack.auditEntries()).length;
 
     await expect(
       stack.service.assignTenantRole({
@@ -1457,7 +1449,7 @@ describe('assignTenantRole target tenant and self-assignment guards', () => {
       kind: 'forbidden',
       code: 'forbidden'
     });
-    expect(stack.audit.entries).toHaveLength(auditBefore);
+    expect(await stack.auditEntries()).toHaveLength(auditBefore);
 
     await stack.service.assignTenantRole({
       actor,
@@ -1468,6 +1460,6 @@ describe('assignTenantRole target tenant and self-assignment guards', () => {
     const access = await stack.directory.effectiveAccess('tenant-a', 'member-a');
     expect(access.roles).toContain('api_admin');
     expect(access.permissions).toContain('api.manage');
-    expect(stack.audit.entries).toHaveLength(auditBefore + 1);
+    expect(await stack.auditEntries()).toHaveLength(auditBefore + 1);
   });
 });
