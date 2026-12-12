@@ -449,6 +449,8 @@ it('refuses one call when the scope of a run has changed and repeats the decisio
     expect(await issue('moved', 'b')).toMatchObject({ kind: 'refuse' });
     expect(await issue('again', 'b')).toMatchObject({ kind: 'grant' });
     expect(await issue('first', 'a')).toMatchObject({ kind: 'grant' });
+    expect(await issue('first', 'b')).toMatchObject({ kind: 'refuse' });
+    expect(await issue('moved', 'a')).toMatchObject({ kind: 'refuse' });
   } finally {
     await db.close();
     await rm(directory, { recursive: true, force: true });
