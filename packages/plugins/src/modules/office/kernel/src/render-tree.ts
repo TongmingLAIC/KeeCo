@@ -745,7 +745,8 @@ function paragraphOf(
   chain: StyleChain,
   theme: ThemeContext,
   defaults: TextDefaults,
-  phType: string | undefined
+  phType: string | undefined,
+  slideNumber?: number
 ): DisplayParagraph {
   const pPr = directChildren(paragraph, NS.drawing, 'pPr')[0];
   const levelValue = pPr && attr(pPr, 'lvl') !== undefined ? Number(attr(pPr, 'lvl')) : 0;
@@ -799,6 +800,20 @@ function paragraphOf(
         base
       );
       resolved.text = '\n';
+      runs.push(resolved);
+      continue;
+    }
+    if (child.localName === 'fld') {
+      // A slide-number field (a:fld type="slidenum") shows the slide's position
+      // in the deck; other fields keep their cached text.
+      const resolved = runProperties(
+        directChildren(child, NS.drawing, 'rPr')[0] ?? defRPr,
+        theme,
+        base
+      );
+      const isSlideNumber = attr(child, 'type') === 'slidenum';
+      resolved.text =
+        isSlideNumber && slideNumber !== undefined ? String(slideNumber) : runText(child);
       runs.push(resolved);
       continue;
     }
@@ -1493,6 +1508,8 @@ interface SlideContext {
   masterPart?: string | undefined;
   theme: ThemeContext;
   tableStyles?: XmlElement | undefined;
+  /** One-based position of this slide in the deck; resolves slidenum fields. */
+  slideNumber?: number | undefined;
 }
 
 function themeForSlide(
@@ -1555,6 +1572,7 @@ function contextForSlide(model: DocumentModel, slideId: string, parts: PartMap):
     layoutPart,
     master,
     masterPart,
+    slideNumber: model.slides.findIndex((item) => item.slideId === slideId) + 1,
     theme: { scheme: {}, clrMap: {}, majorLatin: '', majorEa: '', minorLatin: '', minorEa: '' }
   };
   const styleRel = relsFor(parts, 'ppt/presentation.xml').find(
@@ -1780,7 +1798,8 @@ function parseTable(
                     ea: theme.minorEa,
                     color: rowColor
                   },
-                  undefined
+                  undefined,
+                  context.slideNumber
                 )
               )
             : []
@@ -1991,7 +2010,7 @@ function convertShape(
       ea: TITLE_PH.has(ph?.type ?? '') ? theme.majorEa : theme.minorEa
     };
     item.paragraphs = directChildren(txBody, NS.drawing, 'p').map((node) => {
-      const paragraph = paragraphOf(node, chain, theme, defaults, ph?.type);
+      const paragraph = paragraphOf(node, chain, theme, defaults, ph?.type, context.slideNumber);
       let scalarOffset = 0;
       const softBreakOffsets: number[] = [];
       for (const child of node.children) {
