@@ -156,6 +156,24 @@ describe('official Cordis integration', () => {
       createPlatformRuntime(10, {}, [{ id: 'keeco-monitor', disabled: true }])
     ).rejects.toThrow();
   });
+  it('starts without permission control when the composition disables it', async () => {
+    const runtime = await createPlatformRuntime(10, {}, [
+      { id: 'keeco-permission-control', disabled: true }
+    ]);
+    cleanup.push(() => runtime.close());
+    expect(runtime.permissionControlEnabled).toBe(false);
+    expect(runtime.context.permissionControl).toBeUndefined();
+    expect(runtime.healthIssues()).toEqual([]);
+    expect(
+      runtime.monitor
+        .snapshot()
+        .events.filter((event) => event.name === 'permission_control.disabled')
+    ).toHaveLength(1);
+    const enabled = await createPlatformRuntime(10);
+    cleanup.push(() => enabled.close());
+    expect(enabled.permissionControlEnabled).toBe(true);
+    expect(enabled.context.permissionControl).toBeDefined();
+  });
   it('refuses an unknown Worker profile row before attempting database work', async () => {
     const config = configSchema.parse({
       composition: { worker: [{ id: 'unknown-worker-row', disabled: true }] }
