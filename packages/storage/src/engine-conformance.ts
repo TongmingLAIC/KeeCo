@@ -986,6 +986,18 @@ export function storageEngineConformanceChecks(): StorageEngineConformanceCheck[
         );
         if ((first as { code?: unknown }).code === 'engine_resource_result_unavailable') {
           same(ran, false, 'an engine without the result never runs its work');
+          let mutated = false;
+          const mutation = await failure(() =>
+            engine.resourceMutation('capability', writer, async () => {
+              mutated = true;
+            })
+          );
+          same(
+            (mutation as { code?: unknown }).code,
+            'engine_resource_result_unavailable',
+            'an engine without resourceResult also refuses resourceMutation'
+          );
+          same(mutated, false, 'a refused resourceMutation never runs its work');
           return;
         }
         same((first as Error).message, 'recorded', 'the rejection of the work');
@@ -1050,6 +1062,48 @@ export function storageEngineConformanceChecks(): StorageEngineConformanceCheck[
           'a mutation outside any result is not atomic'
         );
         same(await ids(engine), 'a,b,d', 'and commits on its own');
+        const seen: [EngineValue | undefined, string][] = [];
+        await engine.resourceResult('capability', writer, async (tx) => {
+          const atomic = await engine.withCommitCheck(
+            async (checkTx) => {
+              seen.push([await counter(checkTx), await ids(checkTx)]);
+            },
+            () =>
+              engine.resourceMutation('capability', writer, async (inner, joined) => {
+                await inner.query(add, ['e', 'e']);
+                return joined;
+              })
+          );
+          same(atomic, true, 'withCommitCheck inside resourceResult preserves the resource scope');
+          await tx.query(setCounter, [2]);
+        });
+        same(
+          seen,
+          [[2, 'a,b,d,e']],
+          'the commit check sees both resourceMutation and result writes'
+        );
+        same([await counter(engine), await ids(engine)], [2, 'a,b,d,e'], 'committed with check');
+        const denied = await failure(() =>
+          engine.resourceResult('capability', writer, async (tx) => {
+            await engine.withCommitCheck(
+              async () => {
+                throw new Error('denied');
+              },
+              () =>
+                engine.resourceMutation('capability', writer, async (inner, joined) => {
+                  same(joined, true, 'a rejecting commit check still preserves the resource scope');
+                  await inner.query(add, ['f', 'f']);
+                })
+            );
+            await tx.query(setCounter, [3]);
+          })
+        );
+        same((denied as Error).message, 'denied', 'a rejecting commit check aborts the result');
+        same(
+          [await counter(engine), await ids(engine)],
+          [2, 'a,b,d,e'],
+          'a rejecting commit check rolls back both resourceMutation and result writes'
+        );
       }
     }
   ];

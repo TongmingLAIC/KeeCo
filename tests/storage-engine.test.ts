@@ -87,6 +87,33 @@ describe('storage engine contract (sqlite)', () => {
     });
     expect(work).not.toHaveBeenCalled();
   });
+
+  it('refuses both resourceResult and resourceMutation when the sqlite driver has no commitChecks', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'keeco-engine-no-checks-'));
+    const db = await SqliteDatabase.open(join(directory, 'keeco.sqlite3'));
+    cleanup.push(async () => {
+      try {
+        await db.close();
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+    });
+    const engine = sqliteEngine({
+      query: (sql, params) => db.query(sql, params),
+      transaction: (statements) => db.transaction(statements),
+      transact: (work) => db.transact(work),
+      coordinate: (key, work) => db.coordinate(key, work)
+    });
+    const writer = { runId: 'run', callId: 'call', attemptId: 'attempt', writerFence: 'fence' };
+    const work = vi.fn(async () => 'ran');
+    await expect(engine.resourceResult('capability', writer, work)).rejects.toMatchObject({
+      code: 'engine_resource_result_unavailable'
+    });
+    await expect(engine.resourceMutation('capability', writer, work)).rejects.toMatchObject({
+      code: 'engine_resource_result_unavailable'
+    });
+    expect(work).not.toHaveBeenCalled();
+  });
 });
 
 (existsSync(databaseConfig) ? describe : describe.skip)(

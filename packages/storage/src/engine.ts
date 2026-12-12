@@ -879,7 +879,9 @@ export function sqliteEngine(driver: SqliteEngineDriver): StorageEngine {
       );
     },
     resourceMutation: (capability, writer, work) => {
-      const scope = driver.commitChecks?.getStore()?.resource;
+      const context = driver.commitChecks;
+      if (!context) return resourceResultUnavailable();
+      const scope = context.getStore()?.resource;
       if (!scope) return transact((tx) => work(tx, false));
       if (!namesResult(scope, capability, writer))
         return Promise.reject(new Error('resource_transaction_mismatch'));
@@ -897,7 +899,8 @@ export function sqliteEngine(driver: SqliteEngineDriver): StorageEngine {
         ? context.run(
             {
               checks: [...(scope?.checks ?? []), check],
-              ...(scope?.joined && { joined: scope.joined })
+              ...(scope?.joined && { joined: scope.joined }),
+              ...(scope?.resource && { resource: scope.resource })
             },
             () => work()
           )
