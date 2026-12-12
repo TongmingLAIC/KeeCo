@@ -25,6 +25,51 @@ function graphemeBoundaries(text: string): Set<number> {
  * boundaries. A mismatch makes the kernel reject the whole transact, so the UI
  * counts the same way before offering "replace all".
  */
+/**
+ * The first paragraph holding `find`, and whether replaceText can target it.
+ * The kernel resolves one occurrence per call and rejects an ambiguous
+ * paragraph, so a paragraph with several occurrences needs replace-all.
+ */
+export interface FirstReplaceTarget {
+  elementId: string;
+  paragraphId: string;
+  /** The paragraph holds more than one occurrence of the query. */
+  ambiguous: boolean;
+  /** The occurrence splits a grapheme cluster or sits in a non-editable object. */
+  unsafe: boolean;
+}
+
+export function firstReplaceTarget(
+  slides: readonly OfficeSlide[],
+  find: string
+): FirstReplaceTarget | undefined {
+  if (!find || /[\r\n]/u.test(find) || [...find].length > 256) return undefined;
+  for (const slide of slides) {
+    for (const element of slide.elements) {
+      const editable = element.kind === 'shape' && element.capability === 'editableVerified';
+      for (const paragraph of element.paragraphs) {
+        const index = paragraph.text.indexOf(find);
+        if (index < 0) continue;
+        let occurrences = 0;
+        for (let cursor = 0; cursor <= paragraph.text.length - find.length;) {
+          const at = paragraph.text.indexOf(find, cursor);
+          if (at < 0) break;
+          occurrences += 1;
+          cursor = at + find.length;
+        }
+        const boundaries = graphemeBoundaries(paragraph.text);
+        return {
+          elementId: element.elementId,
+          paragraphId: paragraph.paragraphId,
+          ambiguous: occurrences > 1,
+          unsafe: !editable || !boundaries.has(index) || !boundaries.has(index + find.length)
+        };
+      }
+    }
+  }
+  return undefined;
+}
+
 export function countMatches(slides: readonly OfficeSlide[], find: string): DeckSearch {
   if (!find || /[\r\n]/u.test(find)) return { matchCount: 0, unsafe: false };
   let matchCount = 0;
