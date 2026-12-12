@@ -772,7 +772,29 @@ export function OfficeSheetTools({
                 }
               }
             ]
-          : [])
+          : [
+              {
+                // The engine reserves the last row for totals, so it needs a
+                // header plus at least one data row above it.
+                key: 'table-style:totals',
+                label: interfaceCopy('创建带汇总行的表格'),
+                disabled: tableDisabled || !selected || selected.bottom - selected.top + 1 < 3,
+                onClick: () => {
+                  if (tableDisabled || !selected || selected.bottom - selected.top + 1 < 3) return;
+                  void session.run('transact', {
+                    commands: [
+                      {
+                        type: 'setTable',
+                        sheetId: sheet.sheetId,
+                        range: selected.address,
+                        styleName: SHEET_TABLE_STYLES[0],
+                        totalsRow: true
+                      }
+                    ]
+                  });
+                }
+              }
+            ])
       ]}
     />
   );
