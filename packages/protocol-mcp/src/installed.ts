@@ -174,6 +174,7 @@ async function raceAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 export class InstalledMcpOwner implements StandardResourceOwner {
   readonly ownerId = newEntityId();
   private readonly live = new Map<string, LiveBinding>();
+  private readonly locallyQuiesced = new Set<string>();
   /** Accepted tools/call promises per live connection id (B06 drain facts). */
   private readonly inFlightByConnection = new Map<string, Set<Promise<unknown>>>();
   private closed = false;
@@ -292,8 +293,12 @@ export class InstalledMcpOwner implements StandardResourceOwner {
     try {
       await raceAbort(this.quiesce(live), AbortSignal.timeout(this.closeTimeoutMs));
       await this.confirmFencedRelease(live.context.actor.tenantId, live.id);
-      if (this.live.get(live.id) === live) this.live.delete(live.id);
+      if (this.live.get(live.id) === live) {
+        this.locallyQuiesced.add(live.id);
+        this.live.delete(live.id);
+      }
     } catch (error) {
+      this.locallyQuiesced.delete(live.id);
       try {
         await this.options.store.transact(live.context.actor.tenantId, (state) => {
           const binding = state.bindings.find((row) => row.id === live.id);
@@ -896,6 +901,8 @@ export class InstalledMcpOwner implements StandardResourceOwner {
   }
   /** Publish ownership before the first await so a concurrent acquire/release sees it. */
   private publish(id: string, context: StandardResourceContext, mode: PrepareMode): LiveBinding {
+    if (this.closed) denied('closed');
+    this.locallyQuiesced.delete(id);
     const live: LiveBinding = {
       id,
       context,
@@ -1344,10 +1351,13 @@ export class InstalledMcpOwner implements StandardResourceOwner {
         }
         denied('binding_revoked');
       }
+      if (this.closed) denied('closed');
       live = this.publish(id, stored.context, 'resume');
     }
     await live.preparing;
+    if (this.closed) denied('closed');
     const current = await this.current(id, invocation.principal.tenantId);
+    if (this.closed) denied('closed');
     if (current.binding.state !== 'ready' || !live.runtime || !live.ready)
       denied('binding_not_ready');
     return { ...current, live };
@@ -1516,10 +1526,13 @@ export class InstalledMcpOwner implements StandardResourceOwner {
     if (this.closed) denied('closed');
     const resumed: string[] = [];
     const failed: { id: string; tenantId: string; code: string }[] = [];
-    for (const { tenantId, id } of await this.options.store.listRecoverable(now())) {
+    const recoverable = await this.options.store.listRecoverable(now());
+    if (this.closed) denied('closed');
+    for (const { tenantId, id } of recoverable) {
       const stored = await this.options.store.transact(tenantId, (state) =>
         structuredClone(state.bindings.find((row) => row.id === id) ?? null)
       );
+      if (this.closed) denied('closed');
       if (
         !stored ||
         stored.tenantId !== tenantId ||
@@ -1715,6 +1728,8 @@ export class InstalledMcpOwner implements StandardResourceOwner {
           await raceAbort(this.quiesce(live), AbortSignal.timeout(this.closeTimeoutMs));
           this.live.delete(id);
           ownerConfirmed = true;
+        } else if (this.locallyQuiesced.has(id) && !needsCleanupReceipt(fenced.row)) {
+          ownerConfirmed = true;
         } else if (!confirmedClosed) denied('owner_cleanup_unconfirmed');
       } else if (!confirmedClosed) {
         ownerConfirmed = await this.remoteRelease(fenced.row);
@@ -1733,6 +1748,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
         if (needsCleanupReceipt(row)) row.failure = null;
         row.updatedAt = now();
       });
+      this.locallyQuiesced.delete(id);
       this.options.onCatalogChange?.();
     } catch (error) {
       // The fence stays in place; the platform records release_failed and recover retries.
@@ -1808,8 +1824,16 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       denied('release_not_fenced');
     const live = this.live.get(binding.id);
     if (!live) {
-      if (binding.state !== 'released') denied('owner_cleanup_unconfirmed');
-      return { bindingId: binding.id, ownerId: this.ownerId, released: true };
+      if (binding.state === 'released') {
+        this.locallyQuiesced.delete(binding.id);
+        return { bindingId: binding.id, ownerId: this.ownerId, released: true };
+      }
+      if (this.locallyQuiesced.has(binding.id) && !needsCleanupReceipt(binding)) {
+        await this.confirmFencedRelease(input.tenantId, binding.id);
+        this.locallyQuiesced.delete(binding.id);
+        return { bindingId: binding.id, ownerId: this.ownerId, released: true };
+      }
+      return denied('owner_cleanup_unconfirmed');
     }
     await raceAbort(this.quiesce(live), AbortSignal.timeout(this.closeTimeoutMs));
     await this.confirmFencedRelease(input.tenantId, binding.id);
@@ -1886,6 +1910,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
     const results = await Promise.allSettled(
       [...this.live.values()].map((live) => this.suspend(live))
     );
+    this.locallyQuiesced.clear();
     if (results.some((result) => result.status === 'rejected')) denied('owner_cleanup_unconfirmed');
   }
   private async suspend(live: LiveBinding): Promise<void> {
