@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { McpBoundaryError } from '@keeco/protocol-mcp';
+import { InMemoryMcpIntentStore, McpBoundaryError } from '@keeco/protocol-mcp';
 import {
   childHost,
   connection,
@@ -118,6 +118,80 @@ describe('MCP stateful owner session (stdio child lifetime)', () => {
       for (let i = 0; i < 50 && owned.exited === 0; i++)
         await new Promise((r) => setTimeout(r, 20));
       expect(owned.exited).toBe(1);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('concurrent close calls all wait for in-flight drain and confirmed child exit', async () => {
+    const owned = childHost();
+    const client = runtime(
+      {
+        ...connection(peer.url),
+        transport: { kind: 'stdio', executableId: 'fixture', isolationProfile: 'first-party' }
+      },
+      { host: owned.host, limits: { timeoutMs: 8_000 } }
+    );
+    try {
+      const session = await client.openSession({ invocation, connectionId: 'connection' });
+      const abort = new AbortController();
+      const hanging = session.call({ ...callInput('hang'), signal: abort.signal });
+      // Allow the call to enter runSerialized before initiating concurrent closes.
+      await new Promise((r) => setTimeout(r, 30));
+      let secondResolved = false;
+      const firstClose = session.close();
+      const secondClose = session.close().then(() => {
+        secondResolved = true;
+      });
+      await new Promise((r) => setTimeout(r, 30));
+      expect(secondResolved).toBe(false);
+      expect(owned.exited).toBe(0);
+      abort.abort();
+      await Promise.all([hanging, firstClose, secondClose]);
+      expect(secondResolved).toBe(true);
+      expect(owned.exited).toBe(1);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('aborting the session lifetime signal fences new calls before intent admission', async () => {
+    const store = new InMemoryMcpIntentStore();
+    const admitSpy = store.admit.bind(store);
+    let admissions = 0;
+    store.admit = async (input) => {
+      admissions += 1;
+      return admitSpy(input);
+    };
+    const client = runtime(connection(peer.url), { store });
+    try {
+      const lifetime = new AbortController();
+      const session = await client.openSession({
+        invocation,
+        connectionId: 'connection',
+        signal: lifetime.signal
+      });
+      lifetime.abort();
+      await expect(
+        session.call(callInput('echo/a:b.c', { value: 'after-lifetime-abort' }))
+      ).rejects.toMatchObject({ code: 'closed' });
+      expect(admissions).toBe(0);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('validates resource URIs on stateful readResource identically to per-call mode', async () => {
+    const client = runtime(connection(peer.url));
+    try {
+      const session = await client.openSession({ invocation, connectionId: 'connection' });
+      await expect(session.readResource(invocation, '')).rejects.toMatchObject({
+        code: 'invalid_resource_uri'
+      });
+      await expect(session.readResource(invocation, 'file:///bad\nuri')).rejects.toMatchObject({
+        code: 'invalid_resource_uri'
+      });
+      await session.close();
     } finally {
       await client.close();
     }
