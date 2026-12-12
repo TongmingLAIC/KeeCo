@@ -135,6 +135,7 @@ export async function seedToolCreationDispatch<T extends Record<string, unknown>
       idempotencyKey: newEntityId(),
       sideEffect: 'idempotent',
       deadlineAt: new Date(now.getTime() + 60_000),
+      approvalVerdict: { kind: 'ask', reason: 'operation-confirmation' },
       now
     });
     expect(call.outcome).toBe('created');

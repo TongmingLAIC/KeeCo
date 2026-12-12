@@ -327,7 +327,10 @@ it('projects readiness independently of the sealed binding and policy revocation
     }
   });
   // The sealed binding authorizes the tool; readiness alone withholds it.
-  expect(await approve(input)).toMatchObject({ kind: 'allow' });
+  expect(await approve(input)).toMatchObject({
+    kind: 'ask',
+    approvalReason: 'operation-confirmation'
+  });
   await expect(
     permissions.assertCall(run, 'project.process.run', {}, 'once')
   ).resolves.toMatchObject({ capability: 'project.process.run' });
