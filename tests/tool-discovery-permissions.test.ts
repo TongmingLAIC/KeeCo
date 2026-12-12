@@ -18,7 +18,6 @@ import type { SystemCapability } from '../packages/execution-plane/src/system-ca
 import { evidenceFixture } from './fixtures/session-evidence.js';
 import { permissionControl } from './helpers/permission-policy.js';
 import { AGENT_IDS, RELEASE_DIGESTS } from './execution-binding/fixtures.js';
-import { permissionControl } from './helpers/permission-policy.js';
 
 async function fixture(
   readCapability = 'workspace.files.read',
