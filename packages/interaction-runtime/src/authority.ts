@@ -157,37 +157,38 @@ export class InteractionAuthority {
     provider?: ProviderCapabilities;
   }): Promise<StageVerdict> {
     const current = await this.source.currentEpoch(input.runId);
+    let snapshot: AuthoritySnapshot;
     if (current !== input.epoch) {
       const resolved = await this.snapshotFor(input.runId, true);
-      if ('refused' in resolved) {
-        return this.stageRefusal(input.stage, resolved.refused);
-      }
-      const snapshot = resolved;
-      if (input.actionKind !== undefined && input.provider !== undefined) {
-        const effective = effectiveCapabilities(input.provider, snapshot.facts.selection);
-        if (!(effective.actions as readonly string[]).includes(input.actionKind))
-          return this.stageRefusal(input.stage, {
-            kind: 'capability',
-            error: {
-              code: 'authorization_revoked',
-              message: `action ${input.actionKind} left the grant set before ${input.stage}`,
-              recovery: 'stop',
-              retryable: false
-            }
-          });
-      }
-      return { outcome: 'valid', snapshot };
-    }
-    const cached = this.cache.get(input.runId);
-    // No entry, or one past its TTL: resolve now rather than trust the
-    // caller — the epoch alone cannot vouch for facts this process never
-    // resolved (or resolved too long ago).
-    if (!cached || this.now().getTime() - cached.resolvedAt >= this.cacheTtlMs) {
-      const resolved = await this.snapshotFor(input.runId);
       if ('refused' in resolved) return this.stageRefusal(input.stage, resolved.refused);
-      return { outcome: 'valid', snapshot: resolved };
+      snapshot = resolved;
+    } else {
+      const cached = this.cache.get(input.runId);
+      // No entry, or one past its TTL: resolve now rather than trust the
+      // caller — the epoch alone cannot vouch for facts this process never
+      // resolved (or resolved too long ago).
+      if (!cached || this.now().getTime() - cached.resolvedAt >= this.cacheTtlMs) {
+        const resolved = await this.snapshotFor(input.runId);
+        if ('refused' in resolved) return this.stageRefusal(input.stage, resolved.refused);
+        snapshot = resolved;
+      } else {
+        snapshot = cached.snapshot;
+      }
     }
-    return { outcome: 'valid', snapshot: cached.snapshot };
+    if (input.actionKind !== undefined && input.provider !== undefined) {
+      const effective = effectiveCapabilities(input.provider, snapshot.facts.selection);
+      if (!(effective.actions as readonly string[]).includes(input.actionKind))
+        return this.stageRefusal(input.stage, {
+          kind: 'revoked',
+          error: {
+            code: 'authorization_revoked',
+            message: `action ${input.actionKind} left the grant set before ${input.stage}`,
+            recovery: 'stop',
+            retryable: false
+          }
+        });
+    }
+    return { outcome: 'valid', snapshot };
   }
 
   /** Drops cached facts for a run (shutdown/eviction hygiene). */
