@@ -64,6 +64,7 @@ async function makeStack(customRolesEnabled = false) {
     directory: identity.directory,
     service,
     auditEntries: () => identity.auditEntries(),
+    defineTenant: identity.defineTenant,
     async seedUser(id: string, roles: readonly string[], tenantId = TENANT) {
       await identity.seedUser({ id, tenantId, roles });
       return id;
@@ -270,5 +271,40 @@ describe('L2 tenant custom roles — expert-mode switch (default off)', () => {
     ).rejects.toMatchObject({ kind: 'invalid', code: 'invalid_roles' });
 
     expect(await stack.auditEntries()).toHaveLength(0);
+  });
+
+  it('rejects cross-tenant custom role overwrites by id (tenant_role_scope_mismatch)', async () => {
+    const stack = await makeStack(true);
+    await stack.defineTenant('tenant-b', { status: 'active' });
+    await stack.seedUser('admin-a', ['tenant_admin'], TENANT);
+    await stack.seedUser('admin-b', ['tenant_admin'], 'tenant-b');
+    await stack.seedUser('member-b', ['member'], 'tenant-b');
+
+    await stack.service.defineTenantRole({
+      actor: actorOf('admin-b', 'tenant-b'),
+      id: 'shared-role-id',
+      name: 'Tenant B API Admin',
+      permissionTemplate: 'api_admin'
+    });
+    await stack.service.assignTenantRole({
+      actor: actorOf('admin-b', 'tenant-b'),
+      userId: 'member-b',
+      roleId: 'shared-role-id',
+      scope: 'tenant'
+    });
+    const auditBefore = (await stack.auditEntries()).length;
+
+    await expect(
+      stack.service.defineTenantRole({
+        actor: actorOf('admin-a', TENANT),
+        id: 'shared-role-id',
+        name: 'Hijacked Role',
+        permissionTemplate: 'member'
+      })
+    ).rejects.toThrow('tenant_role_scope_mismatch');
+
+    const accessB = await stack.directory.effectiveAccess('tenant-b', 'member-b');
+    expect(accessB.roles).toContain('api_admin');
+    expect(await stack.auditEntries()).toHaveLength(auditBefore);
   });
 });
