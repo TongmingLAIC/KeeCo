@@ -37,8 +37,29 @@ const toolchainKinds = new Set([
   'deno'
 ]);
 
-const within = (path: string, directory: string) =>
-  path === directory || path.startsWith(directory.endsWith('/') ? directory : directory + '/');
+/** Lexical normalization for host-resolved absolute POSIX paths. The host resolves symlinks
+ *  before this policy receives roots, directories, or toolchain paths; exposesHome refuses
+ *  relative grant paths.
+ */
+const normalizePosixPath = (raw: string): string => {
+  const parts: string[] = [];
+  for (const segment of raw.split('/')) {
+    if (!segment || segment === '.') continue;
+    if (segment === '..') parts.pop();
+    else parts.push(segment);
+  }
+  return '/' + parts.join('/');
+};
+
+const within = (path: string, directory: string) => {
+  const normalizedPath = normalizePosixPath(path);
+  const normalizedDir = normalizePosixPath(directory);
+  return (
+    normalizedPath === normalizedDir ||
+    normalizedPath.startsWith(normalizedDir === '/' ? '/' : normalizedDir + '/')
+  );
+};
+
 /** A directory that holds the home or the whole file system is never a grant. */
 const exposesHome = (directory: string, home: string) =>
   !directory.startsWith('/') || within(home, directory);
@@ -76,7 +97,10 @@ export const executionPolicy = Object.freeze({
         kind: 'refuse',
         reason: '本会话的工作范围已变化，命令尚未执行。请按当前范围确认后重新发起命令。'
       };
-    if (scope.directories.some((directory) => exposesHome(directory.path, host.home)))
+    if (
+      exposesHome(scope.root, host.home) ||
+      scope.directories.some((directory) => exposesHome(directory.path, host.home))
+    )
       return { kind: 'refuse', reason: '授权目录包含整个用户目录，命令尚未执行。' };
     return {
       kind: 'grant',
