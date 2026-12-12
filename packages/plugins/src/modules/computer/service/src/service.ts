@@ -282,7 +282,9 @@ export class ComputerUseService {
       const publish = await this.deps.authority.recheck({
         runId: input.context.runId,
         stage: 'publish',
-        epoch: admitted.snapshot.epoch
+        epoch: admitted.snapshot.epoch,
+        actionKind: 'activate',
+        provider: capabilities
       });
       if (publish.outcome !== 'valid') return { error: publish.error };
       const finalGuard = await this.resourceUseGuard({
@@ -372,7 +374,9 @@ export class ComputerUseService {
     const dequeue = await this.deps.authority.recheck({
       runId: input.context.runId,
       stage: 'dequeue',
-      epoch: admitted.snapshot.epoch
+      epoch: admitted.snapshot.epoch,
+      actionKind: parsedAction.data.kind,
+      provider: capabilities
     });
     if (dequeue.outcome !== 'valid') return { error: dequeue.error };
     const dequeueGuard = await this.resourceUseGuard({
@@ -412,7 +416,9 @@ export class ComputerUseService {
     const publish = await this.deps.authority.recheck({
       runId: input.context.runId,
       stage: 'publish',
-      epoch: dequeue.outcome === 'valid' ? dequeue.snapshot.epoch : admitted.snapshot.epoch
+      epoch: dequeue.snapshot.epoch,
+      actionKind: parsedAction.data.kind,
+      provider: capabilities
     });
     // The ledger stores the receipt opaquely — parse it back before claiming it.
     const parsedReceipt = actionReceiptSchema.safeParse(dispatched.operation.receipt);

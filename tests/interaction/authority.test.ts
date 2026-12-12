@@ -260,4 +260,89 @@ describe('WP04 interaction authority', () => {
     expect(verdict.outcome).toBe('valid');
     expect(source.resolveCount).toBe(2);
   });
+
+  it('enforces action capability on recheck even when the epoch did not move (cold cache, TTL expiry, or narrowed provider)', async () => {
+    let clock = 0;
+    const source = new FakeAuthoritySource();
+    source.selection = { allowedActions: ['activate', 'set_text'] };
+    const authority = new InteractionAuthority({
+      source,
+      cacheTtlMs: 10,
+      now: () => new Date(clock)
+    });
+    // Cold cache: epoch matches caller, but action is outside the resolved selection.
+    const cold = await authority.recheck({
+      runId: RUN_ID,
+      stage: 'dequeue',
+      epoch: source.epoch,
+      actionKind: 'pointer',
+      provider: makeProvider()
+    });
+    expect(cold).toMatchObject({
+      outcome: 'refused',
+      error: { code: 'authorization_revoked', message: expect.stringContaining('pointer') }
+    });
+
+    // Warm cache hit, then provider capabilities narrow without an epoch bump.
+    const admitted = await authority.admit({
+      runId: RUN_ID,
+      provider: makeProvider(),
+      actionKind: 'set_text'
+    });
+    if ('refused' in admitted) throw new Error('admit failed');
+    const narrowedProvider: ProviderCapabilities = {
+      ...makeProvider(),
+      actions: ['activate']
+    };
+    const cachedNarrow = await authority.recheck({
+      runId: RUN_ID,
+      stage: 'node-execute',
+      epoch: admitted.snapshot.epoch,
+      actionKind: 'set_text',
+      provider: narrowedProvider
+    });
+    expect(cachedNarrow).toMatchObject({
+      outcome: 'refused',
+      error: { code: 'authorization_revoked', message: expect.stringContaining('set_text') }
+    });
+
+    // TTL expiry with unchanged epoch: selection narrowed on source without epoch bump.
+    source.selection = { allowedActions: ['activate'] };
+    clock = 1000;
+    const expiredNarrow = await authority.recheck({
+      runId: RUN_ID,
+      stage: 'dequeue',
+      epoch: admitted.snapshot.epoch,
+      actionKind: 'set_text',
+      provider: makeProvider()
+    });
+    expect(expiredNarrow).toMatchObject({
+      outcome: 'refused',
+      error: { code: 'authorization_revoked', message: expect.stringContaining('set_text') }
+    });
+  });
+
+  it('withholds rather than refuses when a narrowed grant removes the action before publish', async () => {
+    const source = new FakeAuthoritySource();
+    const authority = new InteractionAuthority({ source });
+    const admitted = await authority.admit({
+      runId: RUN_ID,
+      provider: makeProvider(),
+      actionKind: 'pointer'
+    });
+    if ('refused' in admitted) throw new Error('admit failed');
+    source.selection = { allowedActions: ['activate', 'set_text'] };
+    source.epoch = 'epoch-2';
+    const verdict = await authority.recheck({
+      runId: RUN_ID,
+      stage: 'publish',
+      epoch: admitted.snapshot.epoch,
+      actionKind: 'pointer',
+      provider: makeProvider()
+    });
+    expect(verdict).toMatchObject({
+      outcome: 'withheld',
+      error: { code: 'authorization_revoked', message: expect.stringContaining('pointer') }
+    });
+  });
 });

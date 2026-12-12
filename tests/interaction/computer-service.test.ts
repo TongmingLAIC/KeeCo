@@ -480,4 +480,93 @@ describe('native authoritative identity and replay boundaries', () => {
     expect(await service.act(input)).toEqual(first);
     expect(provider.actCalls).toBe(1);
   });
+
+  it('refuses act at dequeue and withholds at publish when the grant narrows mid-flight', async () => {
+    // Dequeue narrowing: action leaves allowedActions after admit, before provider.act runs.
+    {
+      const { service, source, provider } = setup();
+      const context = runContext();
+      const opened = await openApp(service, testScope(), context);
+      if (!opened.opened) throw new Error('open failed');
+      let allowedActions: ('activate' | 'set_text')[] = ['activate', 'set_text'];
+      const origResolve = source.resolve.bind(source);
+      source.resolve = async (input) => {
+        const resolved = await origResolve(input);
+        if ('refused' in resolved) return resolved;
+        return {
+          ...resolved,
+          facts: { ...resolved.facts, selection: { allowedActions } }
+        };
+      };
+      let epochCalls = 0;
+      const origCurrentEpoch = source.currentEpoch.bind(source);
+      source.currentEpoch = async () => {
+        epochCalls += 1;
+        // 1st call is inside admit() cache check; 2nd call is dequeue recheck.
+        if (epochCalls === 2) {
+          allowedActions = ['activate'];
+          source.epoch = 'epoch-narrowed';
+        }
+        return origCurrentEpoch();
+      };
+      const result = await service.act({
+        context,
+        resourceId: opened.resourceId,
+        invocationId: newEntityId(),
+        action: {
+          kind: 'set_text',
+          target: {
+            observationId: opened.observation.observationId,
+            revision: 1,
+            targetRef: 'el:1'
+          },
+          text: 'blocked',
+          mode: 'replace'
+        }
+      });
+      expect(result).toMatchObject({ error: { code: 'authorization_revoked' } });
+      expect(provider.actCalls).toBe(0);
+    }
+
+    // Publish narrowing: action leaves allowedActions while provider.act is running.
+    {
+      const { service, source, provider } = setup();
+      const context = runContext();
+      const opened = await openApp(service, testScope(), context);
+      if (!opened.opened) throw new Error('open failed');
+      let allowedActions: ('activate' | 'set_text')[] = ['activate', 'set_text'];
+      const origResolve = source.resolve.bind(source);
+      source.resolve = async (input) => {
+        const resolved = await origResolve(input);
+        if ('refused' in resolved) return resolved;
+        return {
+          ...resolved,
+          facts: { ...resolved.facts, selection: { allowedActions } }
+        };
+      };
+      const origAct = provider.act.bind(provider);
+      provider.act = async (action, envelope, signal) => {
+        allowedActions = ['activate'];
+        source.epoch = 'epoch-publish-narrowed';
+        return origAct(action, envelope, signal);
+      };
+      const result = await service.act({
+        context,
+        resourceId: opened.resourceId,
+        invocationId: newEntityId(),
+        action: {
+          kind: 'set_text',
+          target: {
+            observationId: opened.observation.observationId,
+            revision: 1,
+            targetRef: 'el:1'
+          },
+          text: 'withheld',
+          mode: 'replace'
+        }
+      });
+      expect(result).toMatchObject({ withheld: true, receipt: { execution: 'completed' } });
+      expect(provider.actCalls).toBe(1);
+    }
+  });
 });

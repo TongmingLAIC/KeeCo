@@ -633,7 +633,9 @@ export class BrowserUseService {
       const publish = await this.deps.authority.recheck({
         runId: input.context.runId,
         stage: 'publish',
-        epoch: admitted.snapshot.epoch
+        epoch: admitted.snapshot.epoch,
+        actionKind: 'activate',
+        provider: capabilities
       });
       if (publish.outcome !== 'valid') return { error: publish.error };
       const finalGuard = await this.resourceUseGuard({
@@ -737,11 +739,13 @@ export class BrowserUseService {
     const dequeue = await this.deps.authority.recheck({
       runId: input.context.runId,
       stage: 'dequeue',
-      epoch: admitted.snapshot.epoch
+      epoch: admitted.snapshot.epoch,
+      actionKind: parsedAction.data.kind,
+      provider: capabilities
     });
-    if (dequeue.outcome === 'refused') return { error: dequeue.error };
+    if (dequeue.outcome !== 'valid') return { error: dequeue.error };
     const dequeueGuard = await this.resourceUseGuard({
-      subjectId: input.context.subjectId,
+      subjectId: dequeue.snapshot.facts.subjectId,
       resourceId: input.resourceId
     });
     if ('refused' in dequeueGuard) return { error: dequeueGuard.refused };
@@ -749,9 +753,9 @@ export class BrowserUseService {
     const dispatched = await this.operations.dispatchOne(input.resourceId, {
       workerId: `browser:${this.deps.node.nodeId}`,
       context: {
-        subjectId: admitted.dispatch.subjectId,
-        policyRevision: admitted.dispatch.policyRevision,
-        grantRef: admitted.dispatch.grantRef
+        subjectId: dequeue.snapshot.facts.subjectId,
+        policyRevision: dequeue.snapshot.facts.policyRevision,
+        grantRef: dequeue.snapshot.facts.grantRef
       },
       action: { action: parsedAction.data }
     });
@@ -781,7 +785,9 @@ export class BrowserUseService {
     const publish = await this.deps.authority.recheck({
       runId: input.context.runId,
       stage: 'publish',
-      epoch: dequeue.outcome === 'valid' ? dequeue.snapshot.epoch : admitted.snapshot.epoch
+      epoch: dequeue.snapshot.epoch,
+      actionKind: parsedAction.data.kind,
+      provider: capabilities
     });
     const publishGuard = await this.resourceUseGuard({
       subjectId: input.context.subjectId,
