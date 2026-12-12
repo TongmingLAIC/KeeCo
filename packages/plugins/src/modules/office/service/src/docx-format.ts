@@ -9127,10 +9127,12 @@ export class DocxFormatEngine {
           const format = item[key] as Record<string, unknown> | undefined;
           if (!format) continue;
           const twips = format['_lineSpacingTwips'];
-          // Fixed spacing is already exposed as lineSpacingPt/lineSpacingRule;
-          // just drop the internal twips marker.
           delete format['_lineSpacingTwips'];
-          if (typeof twips === 'number' && format['lineSpacingPt'] === undefined) {
+          // Fixed spacing reports its exact/atLeast rule in points, but the
+          // renderer sizes line boxes from a percentage, so also resolve the
+          // twips against the inherited font size. Without this a document set
+          // to "fixed" line spacing would lose it in the editor.
+          if (typeof twips === 'number') {
             const size = Number(format['fontSizePt']) || 12;
             format['lineSpacingPercent'] = (twips / 20 / size) * 100;
           }
