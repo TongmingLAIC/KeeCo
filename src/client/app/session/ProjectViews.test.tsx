@@ -707,6 +707,12 @@ it('keeps the home-page move dialog mounted when inline creation refreshes the p
   fireEvent.click(screen.getByRole('button', { name: /^移\s*动$/ }));
   await screen.findByText('移动失败，请重试');
   // The leaving loading icon adds "loading" to the accessible name, so match by substring.
+  // In test env, antd Button clears innerLoading in useEffect; wait until ant-btn-loading clears so click is not dropped.
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: /移\s*动/ }).className).not.toContain(
+      'ant-btn-loading'
+    )
+  );
   fireEvent.click(screen.getByRole('button', { name: /移\s*动/ }));
   await waitFor(() => expect(mocks.assign).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

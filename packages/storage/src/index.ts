@@ -178,7 +178,8 @@ export async function databaseStatus(
       return 'migration-required';
     const columns = await pool.query<{ present: number }>(
       `SELECT count(*)::int AS present FROM information_schema.columns
-       WHERE table_schema=$1 AND ((table_name='sessions' AND column_name IN ('title_source','memory','execution_scope'))
+       WHERE table_schema=$1 AND ((table_name='sessions' AND column_name IN ('title_source','execution_scope'))
+         OR (table_name='session_memory' AND column_name='text')
          OR (table_name IN ('agent_runs','workflow_executions','automation_tasks','automation_runs',
              'channel_outbound_messages','channel_run_completion_routes','session_delivery_manifests',
              'surface_action_executions','session_goals','session_delegations') AND column_name='execution_scope'))`,

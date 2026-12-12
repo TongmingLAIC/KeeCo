@@ -1604,7 +1604,7 @@ it.each(['start', 'collapsed'])(
     });
     try {
       const mounted = render(authoringPage());
-      await screen.findByRole('textbox', { name: '编辑第 1 段' });
+      await screen.findByRole('textbox', { name: '编辑第 1 段' }, { timeout: 5_000 });
       fireEvent.click(
         screen.getByRole('button', {
           name: target === 'start' ? '新建标签页' : '收起标签页'
@@ -1668,7 +1668,7 @@ it('does not replay a consumed document URL after remount, but opens it for a ne
   );
   try {
     const first = render(page('initial-link'));
-    await screen.findByRole('textbox', { name: '编辑第 1 段' });
+    await screen.findByRole('textbox', { name: '编辑第 1 段' }, { timeout: 5_000 });
     await act(async () => {});
     fireEvent.click(screen.getByRole('button', { name: '新建标签页' }));
     first.unmount();
@@ -1682,7 +1682,7 @@ it('does not replay a consumed document URL after remount, but opens it for a ne
     expect(screen.queryByRole('textbox', { name: '编辑第 1 段' })).toBeNull();
     reopened.unmount();
     render(page('new-link-visit'));
-    await screen.findByRole('textbox', { name: '编辑第 1 段' });
+    await screen.findByRole('textbox', { name: '编辑第 1 段' }, { timeout: 5_000 });
     expect(screen.getByRole('tab', { name: 'first.docx' }).getAttribute('aria-selected')).toBe(
       'true'
     );

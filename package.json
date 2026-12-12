@@ -113,6 +113,7 @@
     "@types/ws": "8.18.1",
     "ajv": "8.20.0",
     "eslint": "10.10.0",
+    "postcss-selector-parser": "6.1.5",
     "prettier": "3.9.7",
     "tsx": "4.23.13",
     "typescript": "5.9.3",
