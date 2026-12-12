@@ -35,6 +35,7 @@ import type {
 } from './peer-credentials.js';
 import { A2APeerCredentialConflictError } from './peer-credentials.js';
 import type { A2APeerScope } from './client.js';
+import { canonicalJson } from './mapping.js';
 
 /*
  * Every mutation that arbitrates is one statement: the UNIQUE constraints
@@ -648,7 +649,7 @@ export class SqlA2APeerApprovalStore implements A2APeerApprovalStore {
             input.peerId,
             input.tenantId,
             input.workspaceId,
-            JSON.stringify(input.cardJson),
+            canonicalJson(input.cardJson),
             input.cardVersion,
             input.baseUrl,
             input.credentialRef,
@@ -681,7 +682,7 @@ export class SqlA2APeerApprovalStore implements A2APeerApprovalStore {
       sets.push(`${column} = ?`);
       params.push(value);
     };
-    if (input.cardJson !== undefined) add('card_json', JSON.stringify(input.cardJson));
+    if (input.cardJson !== undefined) add('card_json', canonicalJson(input.cardJson));
     if (input.cardVersion !== undefined) add('card_version', input.cardVersion);
     if (input.baseUrl !== undefined) add('base_url', input.baseUrl);
     if (input.credentialRef !== undefined) add('credential_ref', input.credentialRef);
