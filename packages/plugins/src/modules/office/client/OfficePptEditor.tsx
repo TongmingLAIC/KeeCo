@@ -2090,6 +2090,7 @@ export function OfficePptEditor({
     locked || !session.document ? undefined : (
       <OfficePptLayoutThemeMenu
         onApply={(theme) => apply(`layout-theme:${theme}`, [{ type: 'rearrangeTheme', theme }])}
+        onConvertLegacy={() => apply('convert-legacy', [{ type: 'convertLegacy' }])}
       />
     );
   // The master background is a deck-level property: it belongs to no element,

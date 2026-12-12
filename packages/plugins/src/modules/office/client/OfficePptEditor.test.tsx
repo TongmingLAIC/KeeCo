@@ -1365,6 +1365,23 @@ it('swaps the deck master and layouts from the 美化 layout-theme menu', async 
   );
 });
 
+it('maps absolute title and body shapes onto layout placeholders from the 美化 menu', async () => {
+  render(workspace());
+  fireEvent.click(screen.getByRole('tab', { name: '美化' }));
+  const panel = await screen.findByRole('toolbar', { name: '美化工具' });
+  fireEvent.click(within(panel).getByRole('button', { name: '版式主题' }));
+  const convert = await screen.findByRole('button', { name: '转换为版式占位' });
+  expect((convert as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(convert);
+  // Legacy slides carry absolute Title/Body shapes; convertLegacy reattaches them
+  // to the layout placeholders so a later rearrangeTheme can restack them.
+  expect(session.apply).toHaveBeenLastCalledWith(
+    'convert-legacy',
+    [{ type: 'convertLegacy' }],
+    undefined
+  );
+});
+
 it('sets the deck master background from the 美化 tab instead of a placeholder', async () => {
   render(workspace());
   fireEvent.click(screen.getByRole('tab', { name: '美化' }));
