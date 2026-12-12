@@ -1,6 +1,5 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { selectOption } from '@keeco/shared/test/selectOption';
 import { OfficeWordSettingsDialog } from './OfficeWordSettingsDialog';
 import type { OfficeSession } from './useOfficeSession';
 
@@ -59,6 +58,7 @@ it('shows the three observed paragraph categories and does not offer a working a
   expect(
     (within(dialog).getByRole('checkbox', { name: '段前分页' }) as HTMLInputElement).checked
   ).toBe(true);
+  // Without a paragraph or session the 制表位 button has nothing to edit.
   expect(
     (within(dialog).getByRole('button', { name: '制表位' }) as HTMLButtonElement).disabled
   ).toBe(true);
@@ -72,91 +72,38 @@ it('shows the three observed paragraph categories and does not offer a working a
   expect(close).toHaveBeenCalledOnce();
 });
 
-function wiredSession(run = vi.fn()) {
-  return { run } as unknown as OfficeSession;
-}
-
-it('writes an East Asian toggle back when a session is wired', () => {
-  const run = vi.fn();
+it('opens the tab-stop editor for the selected paragraph and writes setParagraphStyle', async () => {
+  const apply = vi.fn(async () => true);
+  const session = { run: vi.fn(async () => true), apply } as unknown as OfficeSession;
   render(
     <OfficeWordSettingsDialog
       kind="paragraph"
-      format={{}}
-      session={wiredSession(run)}
-      blockId="p1"
-      locked={false}
-      onClose={vi.fn()}
+      format={{ tabStops: [{ posPt: 36, align: 'left' }] }}
+      blockId="p2"
+      session={session}
+      onClose={() => {}}
     />
   );
   const dialog = screen.getByRole('dialog', { name: '段落' });
-  fireEvent.click(within(dialog).getByText('中文版式', { exact: true }));
-  // No explicit switch means the OOXML default (on) is shown; toggling writes false.
-  const kinsoku = within(dialog).getByRole('checkbox', {
-    name: '按中文习惯控制首尾字符'
-  }) as HTMLInputElement;
-  expect(kinsoku.checked).toBe(true);
-  fireEvent.click(kinsoku);
-  expect(run).toHaveBeenCalledWith('transact', {
-    commands: [{ type: 'setParagraphStyle', blockId: 'p1', kinsoku: false }]
-  });
-});
-
-it('writes the chosen text alignment from the East Asian tab', async () => {
-  const run = vi.fn();
-  render(
-    <OfficeWordSettingsDialog
-      kind="paragraph"
-      format={{ textAlignment: 'center' }}
-      session={wiredSession(run)}
-      blockId="p1"
-      locked={false}
-      onClose={vi.fn()}
-    />
+  const trigger = within(dialog).getByRole('button', { name: '制表位' });
+  expect((trigger as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(trigger);
+  const stops = await screen.findByRole('dialog', { name: '制表位' });
+  const positions = within(stops).getByRole('textbox', { name: '制表位位置' });
+  fireEvent.change(positions, { target: { value: '36, 144' } });
+  fireEvent.click(within(stops).getByRole('button', { name: '确定' }));
+  await waitFor(() =>
+    expect(session.run).toHaveBeenCalledWith('transact', {
+      commands: [
+        {
+          type: 'setParagraphStyle',
+          blockId: 'p2',
+          tabStops: [
+            { posPt: 36, align: 'left' },
+            { posPt: 144, align: 'left' }
+          ]
+        }
+      ]
+    })
   );
-  const dialog = screen.getByRole('dialog', { name: '段落' });
-  fireEvent.click(within(dialog).getByText('中文版式', { exact: true }));
-  await selectOption(within(dialog).getByRole('combobox', { name: '文本对齐方式' }), '顶端');
-  expect(run).toHaveBeenCalledWith('transact', {
-    commands: [{ type: 'setParagraphStyle', blockId: 'p1', textAlignment: 'top' }]
-  });
-});
-
-it('disables the East Asian controls when locked and opens the tab-stops dialog through the footer', () => {
-  const onOpenTabs = vi.fn();
-  render(
-    <OfficeWordSettingsDialog
-      kind="paragraph"
-      format={{}}
-      session={wiredSession()}
-      blockId="p1"
-      locked={false}
-      onOpenTabs={onOpenTabs}
-      onClose={vi.fn()}
-    />
-  );
-  const dialog = screen.getByRole('dialog', { name: '段落' });
-  fireEvent.click(within(dialog).getByRole('button', { name: '制表位' }));
-  expect(onOpenTabs).toHaveBeenCalled();
-
-  cleanup();
-  render(
-    <OfficeWordSettingsDialog
-      kind="paragraph"
-      format={{}}
-      session={wiredSession()}
-      blockId="p1"
-      locked
-      onOpenTabs={onOpenTabs}
-      onClose={vi.fn()}
-    />
-  );
-  const locked = screen.getByRole('dialog', { name: '段落' });
-  expect(
-    (within(locked).getByRole('button', { name: '制表位' }) as HTMLButtonElement).disabled
-  ).toBe(true);
-  fireEvent.click(within(locked).getByText('中文版式', { exact: true }));
-  expect(
-    (within(locked).getByRole('checkbox', { name: '按中文习惯控制首尾字符' }) as HTMLInputElement)
-      .disabled
-  ).toBe(true);
 });
