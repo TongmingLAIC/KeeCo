@@ -23,7 +23,8 @@ import {
   MessageSquareText,
   ZoomIn,
   Maximize,
-  ArrowRightLeft
+  ArrowRightLeft,
+  ImagePlus
 } from 'lucide-react';
 import { OfficePptTableMenu, OfficePptChartMenu } from './OfficePptInsertMenus';
 import { OfficeShapeGallery } from './OfficeShapeGallery';
@@ -145,6 +146,7 @@ export function OfficePptRibbonPanels({
   backgroundAction,
   themeAction,
   rearrangeThemeAction,
+  brandMarkAction,
   linkAction,
   slideSize,
   onSlideSize,
@@ -180,6 +182,8 @@ export function OfficePptRibbonPanels({
   themeAction?: ReactNode;
   /** The 更换主题 command: swaps master, layouts and theme (rearrangeTheme). */
   rearrangeThemeAction?: ReactNode;
+  /** Uploads a logo onto every slide master (setBrandMark). */
+  brandMarkAction?: ReactNode;
   /** Attaches or clears an external hyperlink on the selected element. */
   linkAction?: ReactNode;
   slideSize?: 'standard' | 'widescreen';
@@ -318,7 +322,9 @@ export function OfficePptRibbonPanels({
               reason={interfaceCopy('请先打开可编辑演示文稿')}
             />
           )}
-          <OfficePendingCommand label={interfaceCopy('母版编辑')} icon={LayoutTemplate} />
+          {brandMarkAction ?? (
+            <OfficePendingCommand label={interfaceCopy('母版Logo')} icon={ImagePlus} />
+          )}
         </>
       ) : null}
       {active === '切换' ? (

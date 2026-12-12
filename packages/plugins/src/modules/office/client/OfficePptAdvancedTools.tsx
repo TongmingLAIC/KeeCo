@@ -186,6 +186,7 @@ export function OfficePptAdvancedTools({
   chartAction,
   themeAction,
   rearrangeThemeAction,
+  brandMarkAction,
   shapeAction,
   clearFormatAction,
   formatPainterAction,
@@ -249,6 +250,7 @@ export function OfficePptAdvancedTools({
   themeAction?: ReactNode;
   /** The 更换主题 command: swaps master, layouts and theme (rearrangeTheme). */
   rearrangeThemeAction?: ReactNode;
+  brandMarkAction?: ReactNode;
   shapeAction?: (inline?: boolean) => ReactNode;
   clearFormatAction?: ReactNode;
   formatPainterAction?: ReactNode;
@@ -560,6 +562,7 @@ export function OfficePptAdvancedTools({
                 chartAction={chartAction}
                 themeAction={themeAction}
                 rearrangeThemeAction={rearrangeThemeAction}
+                brandMarkAction={brandMarkAction}
                 shapeAction={shapeAction}
                 backgroundAction={backgroundAction}
                 linkAction={
