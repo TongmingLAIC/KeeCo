@@ -4354,3 +4354,23 @@ test('preserves ruby base namespace bindings when removing an imported guide', (
     blocks: [{ text: '字', editable: true, runs: [{ text: '字', format: { bold: true } }] }]
   });
 });
+
+test('resolves fixed line spacing to a percent against the inherited font so the editor keeps it', () => {
+  const engine = new DocxFormatEngine();
+  const source = zipFromParts({
+    'word/document.xml': bytes(
+      `<w:document xmlns:w="${WORD}"><w:body><w:p><w:pPr><w:spacing w:line="290" w:lineRule="exact"/></w:pPr><w:r><w:rPr><w:sz w:val="32"/></w:rPr><w:t>公文</w:t></w:r></w:p></w:body></w:document>`
+    )
+  });
+  // 29 pt fixed line over a 16 pt font is ~181.25% of the line box; the reader
+  // keeps the exact rule in points but must also expose the percent the
+  // renderer uses for line-height.
+  const block = (engine.inspect(source).metadata as { blocks: Record<string, unknown>[] })
+    .blocks[0]!;
+  expect(block['format']).toMatchObject({
+    lineSpacingPt: 14.5,
+    lineSpacingRule: 'exact',
+    lineSpacingPercent: (290 / 20 / 16) * 100
+  });
+  expect(JSON.stringify(block)).not.toContain('_lineSpacingTwips');
+});
