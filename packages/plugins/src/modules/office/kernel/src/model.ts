@@ -5,7 +5,8 @@ import {
   G0_CAPABILITIES,
   OfficeError,
   type FeatureCapability,
-  type FeatureState
+  type FeatureState,
+  type SlideTransitionEffect
 } from './protocol.js';
 import { attr, directChildren, elementsByNs, NS, type XmlElement } from './xml.js';
 
@@ -92,6 +93,8 @@ export interface ElementModel {
   fontEa?: string | undefined;
   textInsetsEmu?: { left: number; right: number; top: number; bottom: number } | undefined;
   textAnchor?: 'top' | 'center' | 'bottom' | undefined;
+  /** bodyPr@vert text direction; undefined for horizontal text. */
+  textDirection?: 'vert' | 'vert270' | 'eaVert' | undefined;
   autoFit?: 'none' | 'shrinkText' | 'resizeShape' | undefined;
   /** Clockwise rotation in degrees; undefined when unrotated. */
   rotationDeg?: number | undefined;
@@ -110,6 +113,7 @@ export interface SlideModel {
   elements: ElementModel[];
   hidden: boolean;
   backgroundColor?: string | undefined;
+  transition?: { effect: SlideTransitionEffect; durationMs?: number } | undefined;
 }
 
 export interface DocumentModel {
@@ -352,12 +356,14 @@ function primaryRunProperties(txBody: XmlElement): XmlElement | undefined {
 function paragraphBullet(
   pPr: XmlElement,
   scheme?: Record<string, string>
-): {
-  kind: 'none' | 'char' | 'number';
-  char?: string;
-  color?: string;
-  numberType?: string;
-} | undefined {
+):
+  | {
+      kind: 'none' | 'char' | 'number';
+      char?: string;
+      color?: string;
+      numberType?: string;
+    }
+  | undefined {
   if (directChildren(pPr, NS.drawing, 'buNone')[0]) return { kind: 'none' };
   // buClr is a colour container holding srgbClr/schemeClr directly (no
   // solidFill wrapper), so it cannot reuse solidColor.
@@ -678,6 +684,10 @@ export function projectSlide(
               attr(bodyProperties, 'anchor') as 't'
             ]
           : undefined,
+      textDirection:
+        bodyProperties && ['vert', 'vert270', 'eaVert'].includes(attr(bodyProperties, 'vert') ?? '')
+          ? (attr(bodyProperties, 'vert') as 'vert' | 'vert270' | 'eaVert')
+          : undefined,
       autoFit: bodyProperties
         ? directChildren(bodyProperties, NS.drawing, 'normAutofit')[0]
           ? 'shrinkText'
@@ -719,7 +729,35 @@ export function projectSlide(
     hidden: ['0', 'false'].includes(attr(root, 'show') ?? ''),
     // Slides without their own background inherit the master background.
     backgroundColor:
-      solidColor(elementsByNs(root, NS.presentation, 'bgPr')[0], scheme) ?? inheritedBackground
+      solidColor(elementsByNs(root, NS.presentation, 'bgPr')[0], scheme) ?? inheritedBackground,
+    transition: transitionOf(root)
+  };
+}
+
+const TRANSITION_EFFECTS = new Set(['fade', 'push', 'wipe', 'cover', 'zoom', 'flip', 'cut']);
+
+/** Read the slide's p:transition effect child and duration. */
+function transitionOf(
+  root: XmlElement
+): { effect: SlideTransitionEffect; durationMs?: number } | undefined {
+  const node = directChildren(root, NS.presentation, 'transition')[0];
+  if (!node) return undefined;
+  const effectNode = node.children.find(
+    (child): child is XmlElement =>
+      child.kind === 'element' &&
+      child.ns === NS.presentation &&
+      TRANSITION_EFFECTS.has(child.localName)
+  );
+  if (!effectNode) return undefined;
+  const sldTransition = directChildren(node, NS.presentation, 'sldTransition')[0];
+  const durValue = sldTransition ? attr(sldTransition, 'dur') : undefined;
+  const spdValue = attr(node, 'spd');
+  const legacy =
+    spdValue === 'slow' ? 2000 : spdValue === 'fast' ? 500 : spdValue === 'med' ? 1000 : undefined;
+  const duration = durValue !== undefined ? Number(durValue) : legacy;
+  return {
+    effect: effectNode.localName as SlideTransitionEffect,
+    ...(duration !== undefined && Number.isFinite(duration) ? { durationMs: duration } : {})
   };
 }
 

@@ -114,6 +114,53 @@ it('sends a single-bound equal rule without value2', async () => {
   });
 });
 
+it('sends an expression rule with the typed formula', async () => {
+  const run = vi.fn();
+  render(
+    <OfficeSheetConditionalFormatDialog
+      sheetId="s1"
+      range={range}
+      session={session(run)}
+      onClose={vi.fn()}
+    />
+  );
+  await selectOption(screen.getByRole('combobox', { name: '规则类型' }), '公式');
+  // The value-comparison fields give way to a single formula input.
+  expect(screen.queryByRole('textbox', { name: '值' })).toBeNull();
+  fireEvent.change(screen.getByRole('textbox', { name: '公式' }), {
+    target: { value: '$B2>100' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '确定' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [
+      {
+        type: 'setConditionalFormat',
+        sheetId: 's1',
+        range: 'B2:B10',
+        rule: { expression: '$B2>100', fill: '#FFEB3B' }
+      }
+    ]
+  });
+});
+
+it('keeps confirm disabled for an expression rule until a formula is typed', async () => {
+  render(
+    <OfficeSheetConditionalFormatDialog
+      sheetId="s1"
+      range={range}
+      session={session(vi.fn())}
+      onClose={vi.fn()}
+    />
+  );
+  await selectOption(screen.getByRole('combobox', { name: '规则类型' }), '公式');
+  const confirm = () => screen.getByRole('button', { name: '确定' }) as HTMLButtonElement;
+  expect(confirm().disabled).toBe(true);
+  fireEvent.change(screen.getByRole('textbox', { name: '公式' }), {
+    target: { value: 'A1>0' }
+  });
+  expect(confirm().disabled).toBe(false);
+});
+
 it('sends a duplicate rule with no operator or value', async () => {
   const run = vi.fn();
   render(
