@@ -15,6 +15,7 @@ import {
   AlignVerticalJustifyCenter,
   AlignVerticalSpaceAround,
   ArrowDown,
+  ArrowDownAZ,
   ArrowDownToLine,
   ArrowUp,
   ArrowRightToLine,
@@ -24,6 +25,7 @@ import {
   ChevronDown,
   ChevronRight,
   Columns2,
+  Crop,
   Frame,
   Group,
   IndentDecrease,
@@ -39,7 +41,10 @@ import {
   RectangleHorizontal,
   RotateCw,
   Scaling,
+  Shapes,
   Square,
+  Ungroup,
+  SunMedium,
   WandSparkles,
   type LucideIcon
 } from 'lucide-react';
@@ -228,6 +233,8 @@ export function OfficePptParagraphTools({
   alignmentActions,
   lineSpacingAction,
   verticalAlignAction,
+  columnsAction,
+  directionAction,
   inline = false
 }: {
   paragraphActions?: ReactNode;
@@ -235,6 +242,10 @@ export function OfficePptParagraphTools({
   lineSpacingAction?: ReactNode;
   /** Vertical text anchor (top/center/bottom); absent keeps the placeholder. */
   verticalAlignAction?: ReactNode;
+  /** Text column layout control; absent keeps 分栏 as a roadmap item. */
+  columnsAction?: ReactNode;
+  /** Text direction control; absent keeps 文字方向 as a roadmap item. */
+  directionAction?: ReactNode;
   inline?: boolean;
 }) {
   useInterfaceLanguage();
@@ -282,7 +293,22 @@ export function OfficePptParagraphTools({
             reason={interfaceCopy('请先选中可编辑文字对象')}
           />
         )}
-        <OfficePendingCommand label={interfaceCopy('分栏')} icon={Columns2} compact />
+        {columnsAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('分栏')}
+            icon={Columns2}
+            compact
+            reason={interfaceCopy('请先选中可编辑文字对象')}
+          />
+        )}
+        {directionAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('文字方向')}
+            icon={ArrowDownAZ}
+            compact
+            reason={interfaceCopy('请先选中可编辑文字对象')}
+          />
+        )}
       </div>
       <div>
         {alignmentActions ?? (
@@ -342,11 +368,20 @@ export function OfficePptDrawingTools({
   rotateAction,
   lineTransparencyAction,
   textInsetAction,
+  cropAction,
+  pictureAdjustAction,
+  shapePresetAction,
   onAlign,
   alignDisabled = false,
   alignCount = 0,
+  onGroup,
+  onUngroup,
   inline = false
 }: {
+  /** Group two or more selected objects; absent keeps 组合 as a roadmap item. */
+  onGroup?: () => void;
+  /** Dissolve the selected group; absent keeps 取消组合 as a roadmap item. */
+  onUngroup?: () => void;
   fillAction?: ReactNode;
   /** Solid fill transparency picker; absent keeps 填充透明度 as a roadmap item. */
   fillTransparencyAction?: ReactNode;
@@ -374,6 +409,12 @@ export function OfficePptDrawingTools({
   lineTransparencyAction?: ReactNode;
   /** Text-body inner margins control; absent keeps 文本边距 as a roadmap item. */
   textInsetAction?: ReactNode;
+  /** Picture crop control; absent keeps 裁剪 as a roadmap item. */
+  cropAction?: ReactNode;
+  /** Picture brightness/contrast control; absent keeps 图片校正 as a roadmap item. */
+  pictureAdjustAction?: ReactNode;
+  /** Shape geometry preset picker; absent keeps 更改形状 as a roadmap item. */
+  shapePresetAction?: ReactNode;
   /** Align or distribute the selected objects; absent keeps 对齐 as a roadmap
    * placeholder. Distribution needs three or more objects. */
   onAlign?: (kind: PptAlignKind) => void;
@@ -454,7 +495,22 @@ export function OfficePptDrawingTools({
         </div>
       </Flyout>
       <div className="office-ppt-drawing-grid">
-        {inline ? <OfficePendingCommand label={interfaceCopy('组合')} icon={Group} /> : null}
+        {inline ? (
+          onGroup ? (
+            <Button type="text" aria-label={interfaceCopy('组合')} onClick={onGroup}>
+              <Group size={15} aria-hidden />
+              <span>{interfaceCopy('组合')}</span>
+            </Button>
+          ) : (
+            <OfficePendingCommand label={interfaceCopy('组合')} icon={Group} />
+          )
+        ) : null}
+        {inline && onUngroup ? (
+          <Button type="text" aria-label={interfaceCopy('取消组合')} onClick={onUngroup}>
+            <Ungroup size={15} aria-hidden />
+            <span>{interfaceCopy('取消组合')}</span>
+          </Button>
+        ) : null}
         {effectAction ?? <OfficePendingCommand label={interfaceCopy('效果')} icon={WandSparkles} />}
         {glowAction ?? (
           <OfficePendingCommand
@@ -484,7 +540,22 @@ export function OfficePptDrawingTools({
             reason={interfaceCopy('请先选中可编辑形状')}
           />
         )}
-        {!inline ? <OfficePendingCommand label={interfaceCopy('组合')} icon={Group} /> : null}
+        {!inline ? (
+          onGroup ? (
+            <Button type="text" aria-label={interfaceCopy('组合')} onClick={onGroup}>
+              <Group size={15} aria-hidden />
+              <span>{interfaceCopy('组合')}</span>
+            </Button>
+          ) : (
+            <OfficePendingCommand label={interfaceCopy('组合')} icon={Group} />
+          )
+        ) : null}
+        {!inline && onUngroup ? (
+          <Button type="text" aria-label={interfaceCopy('取消组合')} onClick={onUngroup}>
+            <Ungroup size={15} aria-hidden />
+            <span>{interfaceCopy('取消组合')}</span>
+          </Button>
+        ) : null}
         {outlineAction ?? <OfficePendingCommand label={interfaceCopy('边框设置')} icon={Square} />}
         {dashAction ?? <OfficePendingCommand label={interfaceCopy('线型')} icon={Minus} />}
         {lineTransparencyAction ?? (
@@ -512,6 +583,27 @@ export function OfficePptDrawingTools({
           <OfficePendingCommand
             label={interfaceCopy('文本边距')}
             icon={Frame}
+            reason={interfaceCopy('请先选中可编辑形状')}
+          />
+        )}
+        {cropAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('裁剪')}
+            icon={Crop}
+            reason={interfaceCopy('请先选中图片')}
+          />
+        )}
+        {pictureAdjustAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('图片校正')}
+            icon={SunMedium}
+            reason={interfaceCopy('请先选中图片')}
+          />
+        )}
+        {shapePresetAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('更改形状')}
+            icon={Shapes}
             reason={interfaceCopy('请先选中可编辑形状')}
           />
         )}
@@ -596,11 +688,14 @@ export function OfficePptSlideSizeMenu({
 export function OfficePptPageSettings({
   slideSize,
   onSlideSize,
-  disabled = false
+  disabled = false,
+  backgroundAction
 }: {
   slideSize?: 'standard' | 'widescreen';
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
   disabled?: boolean;
+  /** Slide or master background picker; absent keeps 设置背景 as a roadmap item. */
+  backgroundAction?: ReactNode;
 } = {}) {
   useInterfaceLanguage();
   return (
@@ -610,7 +705,9 @@ export function OfficePptPageSettings({
         role="group"
         aria-label={interfaceCopy('幻灯片页面设置')}
       >
-        <OfficePendingCommand label={interfaceCopy('设置背景')} icon={PaintBucket} />
+        {backgroundAction ?? (
+          <OfficePendingCommand label={interfaceCopy('设置背景')} icon={PaintBucket} />
+        )}
         <OfficePptSlideSizeMenu
           slideSize={slideSize}
           onSlideSize={onSlideSize}

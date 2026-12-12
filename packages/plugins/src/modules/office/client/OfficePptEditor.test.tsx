@@ -1563,12 +1563,46 @@ it('reuses horizontal text insertion from the split menu and inserts a table fro
   const directions = await screen.findByRole('group', { name: '文本框方向' });
   expect(
     (within(directions).getByRole('button', { name: '竖排文本框' }) as HTMLButtonElement).disabled
-  ).toBe(true);
+  ).toBe(false);
   fireEvent.click(within(directions).getByRole('button', { name: '横排文本框' }));
+  fireEvent.click(within(directions).getByRole('button', { name: '竖排文本框' }));
+  expect(session.apply).toHaveBeenCalledWith(
+    expect.any(String),
+    expect.arrayContaining([
+      expect.objectContaining({
+        type: 'insertTextBox',
+        slideId: 'slide-1',
+        text: '输入文字',
+        direction: 'eaVert'
+      })
+    ])
+  );
+  vi.mocked(session.apply).mockClear();
+  fireEvent.click(screen.getByRole('button', { name: '文本框更多选项' }));
+  fireEvent.click(
+    within(await screen.findByRole('group', { name: '文本框方向' })).getByRole('button', {
+      name: '横排文本框'
+    })
+  );
   expect(session.apply).toHaveBeenCalledWith(
     expect.any(String),
     expect.arrayContaining([
       expect.objectContaining({ type: 'insertTextBox', slideId: 'slide-1', text: '输入文字' })
+    ])
+  );
+  vi.mocked(session.apply).mockClear();
+  // The vertical variant carries the bodyPr direction so the box renders rotated.
+  fireEvent.click(screen.getByRole('button', { name: '文本框更多选项' }));
+  const verticalMenu = await screen.findByRole('group', { name: '文本框方向' });
+  fireEvent.click(within(verticalMenu).getByRole('button', { name: '竖排文本框' }));
+  expect(session.apply).toHaveBeenCalledWith(
+    expect.any(String),
+    expect.arrayContaining([
+      expect.objectContaining({
+        type: 'insertTextBox',
+        slideId: 'slide-1',
+        direction: 'eaVert'
+      })
     ])
   );
   vi.mocked(session.apply).mockClear();
@@ -2989,4 +3023,70 @@ it('leaves the painter idle when the source object has no explicit formatting', 
   fireEvent.click(screen.getByRole('button', { name: '格式刷' }));
   // Every field is inherited, so there is nothing to copy and the button stays idle.
   expect(screen.getByRole('button', { name: '格式刷' }).getAttribute('aria-pressed')).toBe('false');
+});
+
+it('groups the multi-selection into one object from the 绘图 tools', async () => {
+  render(workspace());
+  selectBoth();
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片绘图工具' });
+  fireEvent.click(within(panel).getByRole('button', { name: '组合' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.stringMatching(/^group:/),
+    [
+      {
+        type: 'groupElements',
+        slideId: 'slide-1',
+        elementIds: elements.map((item) => item.elementId)
+      }
+    ],
+    undefined
+  );
+});
+
+it('swaps the selected shape preset from the 绘图 tools', async () => {
+  render(workspace());
+  fireEvent.click(object());
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片绘图工具' });
+  fireEvent.click(within(panel).getByRole('button', { name: '更改形状' }));
+  fireEvent.click(await screen.findByRole('button', { name: '椭圆' }));
+  expect(session.apply).toHaveBeenLastCalledWith('preset:shape-0:ellipse', [
+    { type: 'setShapePreset', elementId: 'shape-0', preset: 'ellipse' }
+  ]);
+});
+
+it('keeps 更改形状 inert until a single shape is selected', async () => {
+  render(workspace());
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片绘图工具' });
+  expect(
+    (within(panel).getByRole('button', { name: '更改形状' }) as HTMLButtonElement).disabled
+  ).toBe(true);
+});
+
+it('offers 取消组合 only for a selected group', async () => {
+  const group = {
+    ...elements[0]!,
+    elementId: 'group-1',
+    kind: 'group' as const,
+    text: ''
+  };
+  render(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [group, elements[1]!] }
+    })
+  );
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片绘图工具' });
+  // The group is not selected yet, so 取消组合 is absent.
+  expect(within(panel).queryByRole('button', { name: '取消组合' })).toBeNull();
+  // Selecting the group exposes 取消组合, and clicking it ungroups the element.
+  fireEvent.click(object());
+  fireEvent.click(within(panel).getByRole('button', { name: '取消组合' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.stringMatching(/^ungroup:/),
+    [{ type: 'ungroupElement', elementId: 'group-1' }],
+    undefined
+  );
 });

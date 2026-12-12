@@ -92,11 +92,15 @@ export interface DisplayItem {
         insetR: number;
         insetB: number;
         autofitScale: number;
+        /** bodyPr@vert; when "vert" glyphs rotate 90° clockwise (vertical box). */
+        vert?: 'vert' | 'vert270' | 'eaVert' | undefined;
       }
     | undefined;
   table?: DisplayTable | undefined;
   imageUrl?: string | undefined;
   crop?: DisplayCrop | undefined;
+  /** Picture brightness/contrast adjustment (a:lum) as percent offsets. */
+  lum?: { brightness: number; contrast: number } | undefined;
   shadow?: { dx: number; dy: number; blur: number; color: string } | undefined;
   glow?: { blur: number; color: string } | undefined;
   softEdge?: number | undefined;
@@ -455,6 +459,18 @@ function srcRectOf(host: XmlElement): DisplayCrop | undefined {
   const crop = { l: read('l'), t: read('t'), r: read('r'), b: read('b') };
   if (crop.l === 0 && crop.t === 0 && crop.r === 0 && crop.b === 0) return undefined;
   return crop;
+}
+
+/** a:blip/a:lum brightness and contrast, as percent offsets (OOXML 1/1000 of a
+ *  percent), when the picture carries a non-zero adjustment. */
+function lumOf(host: XmlElement): { brightness: number; contrast: number } | undefined {
+  const blip = elementsByNs(host, NS.drawing, 'blip')[0];
+  const lum = blip && directChildren(blip, NS.drawing, 'lum')[0];
+  if (!lum) return undefined;
+  const read = (name: string) => Math.round(Number(attr(lum, name) ?? '0') / 1000);
+  const brightness = read('bright'),
+    contrast = read('contrast');
+  return brightness || contrast ? { brightness, contrast } : undefined;
 }
 
 // a:prstDash values are multipliers of the line width in the schema; the
@@ -1954,13 +1970,18 @@ function convertShape(
     const autofit = bodyPr && elementsByNs(bodyPr, NS.drawing, 'normAutofit')[0];
     const autofitScale = autofit ? Number(attr(autofit!, 'fontScale') ?? '100000') / 100000 : 1;
     const anchor = ((bodyPr && attr(bodyPr, 'anchor')) as 't' | 'ctr' | 'b' | undefined) ?? 't';
+    const vert = bodyPr && attr(bodyPr, 'vert');
     item.body = {
       anchor,
       insetL: px(Number((bodyPr && attr(bodyPr, 'lIns')) ?? '91440')),
       insetT: px(Number((bodyPr && attr(bodyPr, 'tIns')) ?? '45720')),
       insetR: px(Number((bodyPr && attr(bodyPr, 'rIns')) ?? '91440')),
       insetB: px(Number((bodyPr && attr(bodyPr, 'bIns')) ?? '45720')),
-      autofitScale
+      autofitScale,
+      vert:
+        vert && ['vert', 'vert270', 'eaVert'].includes(vert)
+          ? (vert as 'vert' | 'vert270' | 'eaVert')
+          : undefined
     };
     const textColor = styleRef.fontColor ?? `#${resolveSchemeSlot(theme, 'tx1') ?? '000000'}`;
     const defaults: TextDefaults = {
@@ -2123,6 +2144,7 @@ function collectShapes(
         imageUrl: media.imageUrl,
         vectorSvg: media.vectorSvg,
         crop: srcRectOf(node),
+        lum: lumOf(node),
         missingMedia: media.imageUrl || media.vectorSvg ? undefined : true
       });
       return;

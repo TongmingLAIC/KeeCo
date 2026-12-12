@@ -323,6 +323,37 @@ test('a native text box can be inserted, styled via alias, reopened and removed 
   );
 });
 
+test('a vertical text box writes bodyPr@vert, reads back its direction and renders rotated', () => {
+  const opened = openDocument(createPresentation('竖排'), testHost);
+  const slide = opened.model.slides[0]!;
+  const created = applyCommands(
+    opened,
+    [
+      {
+        type: 'insertTextBox',
+        slideId: slide.slideId,
+        clientRef: 'vertical',
+        text: '竖排文字',
+        xEmu: 300000,
+        yEmu: 300000,
+        cxEmu: 2000000,
+        cyEmu: 900000,
+        vert: 'vert'
+      }
+    ],
+    testHost
+  );
+  const next = openDocument(created.output, testHost);
+  const element = next.model.slides[0]!.elements.at(-1)!;
+  expect(element.text).toBe('竖排文字');
+  expect(element.textDirection).toBe('vert');
+  const part = new TextDecoder().decode(next.parts.get(slide.partName)!);
+  expect(part).toContain('vert="vert"');
+  const svg = renderSvg(displayList(next.model, next.model.slides[0]!.slideId, next.parts));
+  expect(svg).toContain('rotate(90)');
+  expect(svg).toContain('竖排文字');
+});
+
 test('invalid style batches fail without changing the source', () => {
   const opened = openDocument(createPresentation('原件'), testHost);
   const elementId = opened.model.slides[0]!.elements[0]!.elementId;
