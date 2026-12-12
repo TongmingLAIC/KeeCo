@@ -164,6 +164,56 @@ describe.skipIf(!hasShellSandbox())('local shell', () => {
     ).toMatchObject({ exitCode: 19 });
   });
 
+  it('protects git worktree .git files and symlinked credential entries without breaking sandbox startup', async () => {
+    const outsideSecret = join(directory, 'outside-secret');
+    await writeFile(outsideSecret, 'outside');
+    await writeFile(join(root, '.git'), 'gitdir: /tmp/main-repo/.git/worktrees/wt1\n');
+    await mkdir(join(root, 'real-keys'));
+    await writeFile(join(root, 'real-keys', 'id_rsa'), 'private-key');
+    await symlink(join(root, 'real-keys'), join(root, '.ssh'));
+    await mkdir(join(root, 'config'));
+    await writeFile(join(root, 'config', 'secret.txt'), 'inside-secret');
+    await symlink(join(root, 'config', 'secret.txt'), join(root, '.env'));
+    await symlink('/nonexistent/secret', join(root, '.env.dangling'));
+    await symlink(outsideSecret, join(root, '.env.outside'));
+
+    expect(
+      await shell.run({ ...scope, callId: 'worktree-ok' }, { script: 'printf ok', waitMs: 5000 })
+    ).toMatchObject({ status: 'completed', exitCode: 0, stdout: { text: 'ok' } });
+    expect(
+      await shell.run(
+        { ...scope, callId: 'worktree-git' },
+        { script: 'cat .git || exit 26', waitMs: 5000 }
+      )
+    ).toMatchObject({ exitCode: 26, stdout: { text: '' } });
+    expect(
+      await shell.run(
+        { ...scope, callId: 'dangling-env' },
+        { script: 'cat .env.dangling || exit 27', waitMs: 5000 }
+      )
+    ).toMatchObject({ exitCode: 27, stdout: { text: '' } });
+    expect(
+      await shell.run(
+        { ...scope, callId: 'outside-env' },
+        { script: 'cat .env.outside || exit 28', waitMs: 5000 }
+      )
+    ).toMatchObject({ exitCode: 28, stdout: { text: '' } });
+    if (process.platform === 'linux') {
+      expect(
+        await shell.run(
+          { ...scope, callId: 'symlink-ssh' },
+          { script: 'cat .ssh/id_rsa || exit 29', waitMs: 5000 }
+        )
+      ).toMatchObject({ exitCode: 29, stdout: { text: '' } });
+      expect(
+        await shell.run(
+          { ...scope, callId: 'symlink-env' },
+          { script: 'cat .env || exit 30', waitMs: 5000 }
+        )
+      ).toMatchObject({ exitCode: 30, stdout: { text: '' } });
+    }
+  });
+
   it('matches credential names below the root only and leaves .git to a scope without a repository owner', async () => {
     const workspace = join(directory, '.keeco', 'session-workspaces', 'one');
     await mkdir(workspace, { recursive: true });
@@ -447,5 +497,68 @@ it('refuses private IP literals and case/trailing-dot internal hosts before tunn
     controller.abort();
     upstream.closeAllConnections?.();
     await new Promise<void>((resolve) => upstream.close(() => resolve()));
+  }
+});
+
+it('maps worktree .git files and symlinked protected entries safely in bubblewrap arguments', async () => {
+  const { bubblewrapArguments } =
+    await import('../packages/execution-plane/src/shell-sandbox-linux.js');
+  const base = await realpath(await mkdtemp(join(tmpdir(), 'keeco-bwrap-args-')));
+  try {
+    const root = join(base, 'project');
+    const scratch = join(base, 'scratch');
+    const owner = join(base, 'owner');
+    const outside = join(base, 'outside-secret');
+    await mkdir(join(root, 'real-keys'), { recursive: true });
+    await mkdir(join(root, 'config'), { recursive: true });
+    await mkdir(scratch, { recursive: true });
+    await mkdir(owner, { recursive: true });
+    await writeFile(outside, 'outside');
+    await writeFile(join(root, '.git'), 'gitdir: /tmp/main/.git/worktrees/wt1\n');
+    await writeFile(join(root, 'real-keys', 'id_rsa'), 'key');
+    await writeFile(join(root, 'config', 'secret.txt'), 'secret');
+    await symlink(join(root, 'real-keys'), join(root, '.ssh'));
+    await symlink(join(root, 'config', 'secret.txt'), join(root, '.env'));
+    await symlink('/nonexistent/secret', join(root, '.env.dangling'));
+    await symlink(outside, join(root, '.env.outside'));
+    await symlink(root, join(root, '.aws'));
+
+    const grant = executionPolicy.isolated(root, memory);
+    const { args } = await bubblewrapArguments({
+      grant,
+      scratch,
+      owner,
+      node: process.execPath,
+      cwd: root,
+      argv: ['/bin/sh', '-c', 'echo ok'],
+      proxyPort: undefined,
+      env: {}
+    });
+
+    const binds: Array<[string, string]> = [];
+    for (let i = 0; i < args.length; i += 1) {
+      if (args[i] === '--ro-bind') binds.push([args[i + 1]!, args[i + 2]!]);
+    }
+    const deniedFile = join(owner, 'denied', 'file');
+    const deniedDir = join(owner, 'denied', 'directory');
+
+    expect(binds).toContainEqual([deniedFile, join(root, '.git')]);
+    expect(binds).toContainEqual([deniedDir, join(root, 'real-keys')]);
+    expect(binds).toContainEqual([deniedFile, join(root, 'config', 'secret.txt')]);
+    // Nested protected files inside an already-masked directory must not emit conflicting sub-binds.
+    expect(binds).not.toContainEqual([deniedFile, join(root, 'real-keys', 'id_rsa')]);
+    // Symlink paths themselves, dangling/outside targets, and root self-symlinks must not be bound.
+    for (const unexpected of [
+      join(root, '.ssh'),
+      join(root, '.env'),
+      join(root, '.env.dangling'),
+      join(root, '.env.outside'),
+      outside,
+      root
+    ]) {
+      expect(binds.some(([, dst]) => dst === unexpected)).toBe(false);
+    }
+  } finally {
+    await rm(base, { recursive: true, force: true });
   }
 });
