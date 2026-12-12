@@ -42,6 +42,7 @@ import {
   type PluginOperationContext,
   type PluginOperationExecutor
 } from '../../apps/api/src/plugin-execution.js';
+import { runApproval } from '../helpers/permission-policy.js';
 
 // Structural adapters verify binding/authorization logic; they do not validate real model behavior.
 /**
@@ -646,6 +647,7 @@ export function makeAuthority(
   const store = new InMemoryRunStore();
   const service = new AgentRunService({
     store,
+    approvalPolicy: runApproval(store),
     // The deps list is readonly; the service owns a mutable copy.
     targets: [...deps.targets],
     authority: 'harness',

@@ -1,17 +1,16 @@
 import { newEntityId } from '@keeco/ids';
 import { type CreatorActor } from '@keeco/creator-runtime';
 import {
-  effectiveApprovalMode,
   prepareToolInput,
   capabilitySideEffect,
   modelFacingToolSchema,
   type AgentRunService,
+  type CallDecisionPolicy,
   type RunStore,
   type ExecutionPrincipal,
   type ExecutionTarget,
   type BoundTool,
-  type ModelToolSpec,
-  type ToolApprovalPolicy
+  type ModelToolSpec
 } from '@keeco/agent-runtime';
 import type { AuthoringExecution, SessionPluginSelection } from '@keeco/contracts';
 import type { AuthoringExecutionPort } from './authoring-execution.js';
@@ -30,7 +29,7 @@ export function createAuthoringPluginExecution(options: {
     principal: ExecutionPrincipal,
     selections: readonly SessionPluginSelection[]
   ): Promise<{ tools: BoundTool[] }>;
-  approval: ToolApprovalPolicy;
+  approval: CallDecisionPolicy;
 }): AuthoringExecutionPort {
   const resolve = async (actor: CreatorActor, selections: readonly SessionPluginSelection[]) => {
     await options.authorize(actor);
@@ -140,13 +139,7 @@ export function createAuthoringPluginExecution(options: {
             const run = await options.store.getRun(id);
             if (!run || run.status !== 'running' || run.barrier.active)
               throw new Error('authoring_run_unavailable');
-            const waiver = await options.approval.waiver({
-              runId: id,
-              tenantId: actor.tenantId,
-              mode: effectiveApprovalMode(run) ?? 'on_demand',
-              capabilityId: tool,
-              arguments: args
-            });
+            const sideEffect = capabilitySideEffect(declaration, args);
             const createdCall = await options.store.createCall({
               runId: id,
               callId,
@@ -159,8 +152,14 @@ export function createAuthoringPluginExecution(options: {
                 0
               ).input,
               idempotencyKey: callId,
-              sideEffect: capabilitySideEffect(declaration, args),
-              approvalWaiver: waiver,
+              sideEffect,
+              approvalVerdict: await options.approval.decide({
+                runId: id,
+                tenantId: actor.tenantId,
+                capabilityId: tool,
+                arguments: args,
+                sideEffect
+              }),
               deadlineAt: new Date(Date.now() + 300_000),
               now: new Date()
             });

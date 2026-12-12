@@ -9,10 +9,16 @@ import {
   ExecutionBindingAuthority,
   SqliteRunStore,
   createPluginTarget,
+  type CallDecisionPolicy,
   type ExecutionPrincipal
 } from '@keeco/agent-runtime';
 import { createMcpPluginExecutorResolver } from '@keeco/protocol-mcp';
+import {
+  callDecisionFrom,
+  createRunToolApprovalPolicyCore
+} from '../packages/execution-plane/src/harness/approval-core.js';
 import { createAuthoringPluginExecution } from '../packages/execution-plane/src/authoring-plugins.js';
+import { permissionControl } from './helpers/permission-policy.js';
 import { StandardMcpSession } from '../apps/api/src/standard-mcp-session.js';
 import {
   activate,
@@ -79,6 +85,12 @@ async function setup(requireApproval = false, asynchronousPrincipal = false) {
     sessionPlugins: async (p, selections) =>
       (await Promise.all(selections.map((s) => session.compose(p, s)))).flat()
   });
+  // Explicit prior fixture approval; with `requireApproval` the policy asks instead
+  // and a person has to answer before the call runs.
+  const decision: CallDecisionPolicy = {
+    decide: async () =>
+      requireApproval ? { kind: 'ask', reason: 'operation-confirmation' } : { kind: 'allow' }
+  };
   const runs = new AgentRunService({
     store,
     targets: [target],
@@ -86,7 +98,7 @@ async function setup(requireApproval = false, asynchronousPrincipal = false) {
     scope: { tenantId: actor.tenantId, workspaceId: principal.workspaceId },
     resolver: authority,
     revalidator: authority,
-    approvalPolicy: { waiver: async () => (requireApproval ? null : 'resource-authorized') }
+    approvalPolicy: decision
   });
   cleanup.push(() => runs.quiesce({ abort: true }));
   let allowed = true;
@@ -102,8 +114,7 @@ async function setup(requireApproval = false, asynchronousPrincipal = false) {
     compose: async (p, selections) => ({
       tools: (await Promise.all(selections.map((s) => session.compose(p, s)))).flat()
     }),
-    // Explicit prior fixture approval, equivalent to an existing persistent grant.
-    approval: { waiver: async () => (requireApproval ? null : 'resource-authorized') }
+    approval: decision
   });
   const described = (await port.catalog(creatorActor)).tools[0]!;
   expect(described.inputSchema).toHaveProperty('properties.operation');
@@ -368,8 +379,17 @@ it.runIf(process.platform === 'darwin')(
       revalidator: authority,
       instructions: authority,
       graph,
-      // This case checks the pending → explicit approval transition below.
-      approvalPolicy: { waiver: async () => null }
+      // This case checks the pending → explicit approval transition below: under 修改时询问
+      // the effectful call asks, and a person has to answer.
+      approvalPolicy: callDecisionFrom(
+        createRunToolApprovalPolicyCore(
+          f.store,
+          { waiver: async () => null },
+          undefined,
+          undefined,
+          permissionControl
+        )
+      )
     });
     cleanup.push(() => service.quiesce({ abort: true }));
     const submitted = await service.submit(

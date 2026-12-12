@@ -34,7 +34,9 @@ import {
   SqliteCapabilityPermissionStorage,
   applicationDomain,
   applicationPolicyCapability,
-  createSessionToolApprovalPolicy
+  callDecisionFrom,
+  createRunToolApprovalPolicy,
+  sessionOwnershipPolicy
 } from '@keeco/execution-plane';
 import {
   openSqliteAccountConnections,
@@ -150,19 +152,29 @@ export async function composeRuntime(d: BootScope) {
       ? {
           admissionRuns: true,
           approvalPolicy: {
-            waiver: async (input) => {
+            decide: async (input) => {
               const runs = runtime.context.personalLocalRuns;
               if (!runs || !d.localPermissions || !later.sessionDocuments)
-                return 'authorization-required';
-              return createSessionToolApprovalPolicy({
-                runs: runs.store,
-                officeUse: officeUseAuthorizer(sqliteEngine(database)),
-                sessionOwnedTools: () => [
-                  ...(d.localAuthoring?.sessionOwnedTools() ?? []),
-                  ...ownerItemSessionOwnedTools
-                ],
-                permissions: d.localPermissions
-              }).waiver(input);
+                return {
+                  kind: 'deny',
+                  code: 'AUTHORIZATION_UNAVAILABLE',
+                  reason: 'tool_authorization_unavailable'
+                } as const;
+              return callDecisionFrom(
+                createRunToolApprovalPolicy(
+                  runs.store,
+                  sessionOwnershipPolicy({
+                    runs: runs.store,
+                    officeUse: officeUseAuthorizer(sqliteEngine(database)),
+                    sessionOwnedTools: () => [
+                      ...(d.localAuthoring?.sessionOwnedTools() ?? []),
+                      ...ownerItemSessionOwnedTools
+                    ]
+                  }),
+                  d.localPermissions,
+                  runtime.context.get('permissionControl')
+                )
+              ).decide(input);
             }
           },
           toolTargets: () => [

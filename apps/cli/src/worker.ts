@@ -1443,6 +1443,7 @@ export async function workerCommand(
           onObservation,
           registerModelRoutes: registerWorkerModelRoutes,
           capabilityCatalog: harness.capabilityCatalog.list,
+          permissionControl,
           registerCapabilityTools: (definitions) => harness.registerCapabilityTools(definitions),
           registerContext: (entries) => harness.registerContextEntries(entries),
           ...(workerRunOrchestrator
@@ -1517,6 +1518,7 @@ export async function workerCommand(
         onObservation,
         registerModelRoutes: registerWorkerModelRoutes,
         capabilityCatalog: harness.capabilityCatalog.list,
+        permissionControl,
         registerCapabilityTools: (definitions) => harness.registerCapabilityTools(definitions),
         registerContext: (entries) => harness.registerContextEntries(entries),
         ...(workerRunOrchestrator
@@ -1552,6 +1554,7 @@ export async function workerCommand(
         onObservation,
         registerModelRoutes: registerWorkerModelRoutes,
         capabilityCatalog: harness.capabilityCatalog.list,
+        permissionControl,
         registerCapabilityTools: (definitions) => harness.registerCapabilityTools(definitions),
         registerContext: (entries) => harness.registerContextEntries(entries),
         ...(workerRunOrchestrator

@@ -309,7 +309,10 @@ export async function openMobileApp(options: MobileAppOptions): Promise<MobileAp
       ...(makeId === undefined ? {} : { makeId }),
       ...(intervalMs === undefined ? {} : { intervalMs }),
       ...(onError === undefined ? {} : { onError }),
-      ...(unref === undefined ? {} : { unref })
+      ...(unref === undefined ? {} : { unref }),
+      ...(options.execution.approvalPolicy
+        ? { approvalPolicy: options.execution.approvalPolicy }
+        : {})
     });
     if (autoStart !== false) execution.start();
   } catch (error) {

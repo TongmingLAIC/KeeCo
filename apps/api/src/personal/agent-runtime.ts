@@ -89,7 +89,8 @@ import {
   coreMemoryInputGuard,
   createGoalModelBudgetResolver,
   createGovernedAdHocModelCall,
-  createSessionToolApprovalPolicy,
+  callDecisionFrom,
+  createRunToolApprovalPolicy,
   sessionOwnershipPolicy,
   createLedgerNativeRunResolver,
   defineNativeTargetToolDefinitions,
@@ -2363,13 +2364,19 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
                 compose: (principal, selections) =>
                   later.composeLocalPlugins(principal, selections),
                 approval: {
-                  waiver: (input) =>
-                    createSessionToolApprovalPolicy({
-                      runs: d.runtime.context.personalLocalRuns!.store,
-                      officeUse: officeUseAuthorizer(sqliteEngine(d.database)),
-                      sessionOwnedTools: () => [],
-                      ...(d.localPermissions ? { permissions: d.localPermissions } : {})
-                    }).waiver(input)
+                  decide: (input) =>
+                    callDecisionFrom(
+                      createRunToolApprovalPolicy(
+                        d.runtime.context.personalLocalRuns!.store,
+                        sessionOwnershipPolicy({
+                          runs: d.runtime.context.personalLocalRuns!.store,
+                          officeUse: officeUseAuthorizer(sqliteEngine(d.database)),
+                          sessionOwnedTools: () => []
+                        }),
+                        d.localPermissions,
+                        d.runtime.context.get('permissionControl')
+                      )
+                    ).decide(input)
                 }
               }),
               resolvePluginExecution: async (actor, content) => {

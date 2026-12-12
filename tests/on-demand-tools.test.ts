@@ -17,6 +17,7 @@ import {
 } from '@keeco/agent-runtime';
 import { NativeAgentTools } from '@keeco/execution-plane';
 import { newEntityId } from '@keeco/ids';
+import { runApproval } from './helpers/permission-policy.js';
 
 const principal: ExecutionPrincipal = {
   tenantId: 'local',
@@ -41,6 +42,7 @@ function setup(
   const targets = [new LocalTrustedTarget(model, external), native];
   const options: AgentRunServiceOptions = {
     store,
+    approvalPolicy: runApproval(store),
     targets,
     scope: principal,
     authority: 'test',

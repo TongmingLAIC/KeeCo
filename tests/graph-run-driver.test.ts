@@ -55,6 +55,7 @@ import {
   start,
   transform
 } from './helpers/graph-driver-fixtures.js';
+import { runApproval } from './helpers/permission-policy.js';
 
 const now = new Date('2026-09-23T00:00:00Z');
 const principal: ExecutionPrincipal = {
@@ -171,6 +172,7 @@ for (const backend of ['memory', 'pg'] as const) {
       observations?: ServiceObservation[]
     ) {
       return new AgentRunService({
+        approvalPolicy: runApproval(targetStore),
         store: targetStore,
         scope: principal,
         authority: 'fixture',

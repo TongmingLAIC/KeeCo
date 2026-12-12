@@ -3,6 +3,7 @@ import type { RunStore, ToolApprovalPolicy } from '@keeco/agent-runtime';
 import { CapabilityPermissions, capabilityDefinition } from '../capability-permissions.js';
 
 export type { RunToolApprovalPolicy } from './approval-core.js';
+export { callDecisionFrom } from './approval-core.js';
 import { createRunToolApprovalPolicyCore } from './approval-core.js';
 
 export function createRunToolApprovalPolicy(

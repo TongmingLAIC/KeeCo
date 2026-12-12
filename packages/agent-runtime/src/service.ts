@@ -53,12 +53,11 @@ import type {
   SubmissionRefusal
 } from './execution/binding.js';
 import {
+  APPROVAL_POLICY_UNAVAILABLE,
   approvalDigest,
-  createCallApproval,
-  requiresToolApproval,
-  effectiveApprovalMode,
-  type ApprovalWaiver,
-  type ToolApprovalPolicy
+  withoutPermissionPolicy,
+  type CallDecisionPolicy,
+  type CallVerdict
 } from './domain/approval.js';
 import {
   invocationOf,
@@ -202,8 +201,11 @@ export interface AgentRunServiceOptions {
   defaultBudget?: RunBudget;
   /** Pre-dispatch admission policy for tool calls; defaults to the run's declared tool set. */
   admission?: ToolAdmissionPolicy;
-  /** Waives human approval for calls that only change session-owned state. */
-  approvalPolicy?: ToolApprovalPolicy;
+  /**
+   * The permission policy that answers for every tool call. Without one nothing asks: a
+   * read-only call proceeds and anything else is refused with the reason stated.
+   */
+  approvalPolicy?: CallDecisionPolicy;
   /** Builds the derived model view without mutating the authoritative run transcript. */
   context?: AgentContextComposer;
   /**
@@ -387,7 +389,7 @@ export class AgentRunService {
   private readonly onDispatchSettled: AgentRunServiceOptions['onDispatchSettled'];
   private readonly defaultBudget: RunBudget;
   private readonly admission: ToolAdmissionPolicy;
-  private readonly approvalPolicy: ToolApprovalPolicy | null;
+  private readonly approvalPolicy: CallDecisionPolicy | null;
   private readonly context: AgentContextComposer;
   private readonly modelCapacity: AgentRunServiceOptions['modelCapacity'] | null;
   private readonly modelCapacityTimeoutMs: number;
@@ -461,6 +463,8 @@ export class AgentRunService {
           execution: options.graph,
           classifyEffect: (capabilityId, input, run) =>
             this.sideEffectOf(capabilityId, input, run.binding?.targetRequirements ?? null),
+          decideApproval: (run, capabilityId, input, sideEffect) =>
+            this.callVerdictOf(run, capabilityId, input, sideEffect),
           now: this.now,
           makeId: this.makeId
         })
@@ -1386,10 +1390,20 @@ export class AgentRunService {
           })
           .filter(({ idempotencyKey }) => !existingKeys.has(idempotencyKey));
         if (pending.length) {
-          const waivers = await Promise.all(
-            pending.map(({ capabilityId, prepared, declared }) =>
-              declared ? this.approvalWaiverOf(run, capabilityId, prepared.input) : null
-            )
+          const decided = await Promise.all(
+            pending.map(async ({ capabilityId, prepared, declared }) => {
+              const sideEffect = this.sideEffectOf(
+                capabilityId,
+                prepared.input,
+                run.binding?.targetRequirements ?? null
+              );
+              return {
+                sideEffect,
+                verdict: declared
+                  ? await this.callVerdictOf(run, capabilityId, prepared.input, sideEffect)
+                  : null
+              };
+            })
           );
           // Trusted correlation metadata first, the verbatim model payload under
           // rawArguments, parsed user arguments merged only when they passed
@@ -1410,12 +1424,8 @@ export class AgentRunService {
               ),
               input: prepared.input,
               idempotencyKey,
-              sideEffect: this.sideEffectOf(
-                capabilityId,
-                prepared.input,
-                run.binding?.targetRequirements ?? null
-              ),
-              approvalWaiver: waivers[index] ?? null,
+              sideEffect: decided[index]!.sideEffect,
+              approvalVerdict: decided[index]!.verdict,
               ...(!declared
                 ? {
                     preDispatchError: {
@@ -1542,20 +1552,21 @@ export class AgentRunService {
     return true;
   }
 
-  private async approvalWaiverOf(
+  /** The permission policy's answer for one call; without a policy only a read proceeds. */
+  private async callVerdictOf(
     run: RunRecord,
     capabilityId: string,
-    input: Record<string, unknown>
-  ): Promise<ApprovalWaiver | null> {
-    const mode = effectiveApprovalMode(run);
-    if (!this.approvalPolicy) return null;
+    input: Record<string, unknown>,
+    sideEffect: CallRecord['sideEffect']
+  ): Promise<CallVerdict> {
+    if (!this.approvalPolicy) return withoutPermissionPolicy(sideEffect);
     try {
-      return await this.approvalPolicy.waiver({
+      return await this.approvalPolicy.decide({
         runId: run.id,
         tenantId: run.tenantId,
-        mode: mode ?? 'on_demand',
         capabilityId,
-        arguments: toolUserArguments(input)
+        arguments: toolUserArguments(input),
+        sideEffect
       });
     } catch (error) {
       this.observe({
@@ -1568,7 +1579,11 @@ export class AgentRunService {
         })`,
         runId: run.id
       });
-      return 'authorization-denied';
+      return {
+        kind: 'deny',
+        code: 'AUTHORIZATION_UNAVAILABLE',
+        reason: 'tool_authorization_unavailable'
+      };
     }
   }
 
@@ -2134,8 +2149,12 @@ export class AgentRunService {
                       run.input.sessionContext &&
                       !(await this.store.revalidateSessionRun?.(run.id))?.ok
                     )
-                      return 'authorization-denied' as const;
-                    return this.approvalWaiverOf(run, call.capabilityId, call.input);
+                      return {
+                        kind: 'deny',
+                        code: 'SESSION_AUTHORIZATION_REVOKED',
+                        reason: 'session_authorization_revoked'
+                      } as const;
+                    return this.callVerdictOf(run, call.capabilityId, call.input, call.sideEffect);
                   }
                 }
               : {}),
@@ -3122,9 +3141,29 @@ export class AgentRunService {
       );
     }
     if (claim.call.approval?.status === 'rejected')
-      return failed('tool_approval_rejected', 'Tool call was rejected');
-    if (claim.call.approval || requiresToolApproval(effectiveApprovalMode(claim.run), claim.call)) {
-      const approval = claim.call.approval;
+      return failed(
+        'tool_approval_rejected',
+        claim.call.approval.refusal ?? 'Tool call was rejected'
+      );
+    // Human confirmation approves the operation, not future changes to the
+    // capability authority: the permission policy answers again before anything runs.
+    const verdict = await this.callVerdictOf(
+      claim.run,
+      claim.call.capabilityId,
+      claim.call.input,
+      claim.call.sideEffect
+    );
+    if (verdict.kind === 'deny')
+      return failed(
+        verdict.code === APPROVAL_POLICY_UNAVAILABLE
+          ? 'tool_approval_unavailable'
+          : 'capability_grant_revoked',
+        verdict.code === APPROVAL_POLICY_UNAVAILABLE
+          ? verdict.reason
+          : 'Capability authorization changed or could not be verified before dispatch'
+      );
+    const approval = claim.call.approval;
+    if (approval || verdict.kind === 'ask') {
       if (!approval || approval.requestDigest !== approvalDigest(claim.run, claim.call))
         return failed('tool_approval_invalid', 'Tool approval does not match the accepted call');
       if (approval.status !== 'approved')
@@ -3132,36 +3171,18 @@ export class AgentRunService {
           approval.status === 'rejected' ? 'tool_approval_rejected' : 'tool_approval_pending',
           'Tool call has not been approved'
         );
-    }
-    // Human confirmation approves the operation, not future changes to the
-    // capability authority. A current explicit denial or failed authority read
-    // still fences dispatch through the original policy port.
-    const live = await this.approvalWaiverOf(claim.run, claim.call.capabilityId, claim.call.input);
-    const decidedBy = claim.call.approval?.decidedBy;
-    // Older ledger rows carry the same revalidation requirement under their original marker.
-    const recheckResource =
-      decidedBy === 'policy:resource-authorized' || decidedBy === 'policy:persistent-grant';
-    if (
-      live === 'authorization-denied' ||
-      (recheckResource && live !== 'resource-authorized' && live !== 'session-owned')
-    )
-      return failed(
-        'capability_grant_revoked',
-        'Capability authorization changed or could not be verified before dispatch'
-      );
-    const currentApproval = createCallApproval(claim.run, { ...claim.call, approval: null }, live);
-    const principal = claim.run.input.principal;
-    if (
-      currentApproval?.status === 'pending' &&
-      !(
-        principal?.subject.kind === 'user' &&
-        claim.call.approval?.decidedBy === principal.subject.id
+      // A person's confirmation answers a call the policy still asks about. An approval
+      // the policy gave only stands while the policy still allows the call.
+      const principal = claim.run.input.principal;
+      if (
+        verdict.kind === 'ask' &&
+        !(principal?.subject.kind === 'user' && approval.decidedBy === principal.subject.id)
       )
-    )
-      return failed(
-        'tool_approval_pending',
-        'Current permission requires confirmation before dispatch'
-      );
+        return failed(
+          'tool_approval_pending',
+          'Current permission requires confirmation before dispatch'
+        );
+    }
     const decision = await this.admission.check({
       runId: claim.run.id,
       authority: claim.run.authority,
