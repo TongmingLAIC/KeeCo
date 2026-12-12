@@ -7816,6 +7816,8 @@
   "段落设置": "Paragraph settings",
   "段落设置分类": "Paragraph settings categories",
   "母版编辑": "Edit master",
+  "母版Logo": "Master logo",
+  "选择母版Logo": "Choose master logo",
   "母版背景": "Master background",
   "每 10 秒更新": "Updates every 10 seconds",
   "每一类都是一个插槽。沿用推荐、换一个，或把可选插槽留空；保存前会检查冲突、依赖和可用状态。": "Each plugin type is a slot. Keep the recommendation, choose a replacement, or leave an optional slot unplugged. Conflicts, dependencies, and availability are checked before saving.",
