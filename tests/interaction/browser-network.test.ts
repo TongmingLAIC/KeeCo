@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { chromium } from 'playwright';
+import { createServer } from 'node:http';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { chromium, type BrowserContext, type WebSocketRoute } from 'playwright';
 import { newEntityId } from '@keeco/ids';
 import { classifyHost, EgressPolicy } from '@keeco/browser-use-playwright';
 import { launchIsolatedBrowser } from '@keeco/browser-use-playwright';
@@ -134,6 +136,57 @@ describe('egress policy verdicts (unit)', () => {
     expect(policy.check('https://docs.example.com/x').allowed).toBe(true);
     expect(policy.check('https://other.example.com/x').allowed).toBe(false);
   });
+
+  it('installs the WebSocket route gate even when allowPublicNetwork is true', async () => {
+    let wsHandler: ((route: WebSocketRoute) => unknown) | undefined;
+    const context = {
+      routeWebSocket: vi.fn(
+        async (_pattern: unknown, handler: (route: WebSocketRoute) => unknown) => {
+          wsHandler = handler;
+        }
+      ),
+      route: vi.fn(async () => {})
+    } as unknown as BrowserContext;
+
+    const policy = new EgressPolicy({
+      devServices: [{ host: '127.0.0.1', port: 4567, label: 'site' }],
+      allowedPublicHosts: ['docs.example.com']
+    });
+    await policy.install(context);
+
+    expect(context.routeWebSocket).toHaveBeenCalledWith('**/*', expect.any(Function));
+    expect(wsHandler).toBeDefined();
+
+    const makeRoute = (url: string) =>
+      ({
+        url: () => url,
+        connectToServer: vi.fn(),
+        close: vi.fn(async () => {})
+      }) as unknown as WebSocketRoute & {
+        connectToServer: ReturnType<typeof vi.fn>;
+        close: ReturnType<typeof vi.fn>;
+      };
+
+    for (const blockedUrl of [
+      'ws://127.0.0.1:9222/devtools/browser',
+      'ws://localhost:4567/ws',
+      'ws://169.254.169.254/latest/meta-data',
+      'ws://10.0.0.5:8080/internal',
+      'wss://other.example.com/socket'
+    ]) {
+      const route = makeRoute(blockedUrl);
+      await wsHandler!(route);
+      expect(route.close).toHaveBeenCalledTimes(1);
+      expect(route.connectToServer).not.toHaveBeenCalled();
+    }
+
+    for (const allowedUrl of ['ws://127.0.0.1:4567/ws', 'wss://docs.example.com/socket']) {
+      const route = makeRoute(allowedUrl);
+      await wsHandler!(route);
+      expect(route.connectToServer).toHaveBeenCalledTimes(1);
+      expect(route.close).not.toHaveBeenCalled();
+    }
+  });
 });
 
 const chromiumReady = existsSync(chromium.executablePath());
@@ -169,6 +222,57 @@ describe.skipIf(!chromiumReady)('WP05 egress on a real browser (A14)', () => {
     await expect(session.page.goto('http://127.0.0.1:1/', { timeout: 10_000 })).rejects.toThrow(
       /net::ERR_BLOCKED_BY_CLIENT|ERR_BLOCKED_BY_CLIENT/i
     );
+  }, 60_000);
+
+  it('blocks WebSocket handshakes to unmapped loopback ports when allowPublicNetwork is enabled', async () => {
+    let upgradeCount = 0;
+    const wsServer = createServer();
+    wsServer.on('upgrade', (req, socket) => {
+      upgradeCount += 1;
+      const key = req.headers['sec-websocket-key'];
+      const accept = createHash('sha1')
+        .update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+        .digest('base64');
+      socket.write(
+        'HTTP/1.1 101 Switching Protocols\r\n' +
+          'Upgrade: websocket\r\n' +
+          'Connection: Upgrade\r\n' +
+          `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
+      );
+    });
+    const unmappedPort = await new Promise<number>((resolve) => {
+      wsServer.listen(0, '127.0.0.1', () => {
+        const addr = wsServer.address();
+        resolve(typeof addr === 'object' && addr ? addr.port : 0);
+      });
+    });
+    const page = await session.page.context().newPage();
+    try {
+      await page.goto(`${site.baseUrl}/`, { waitUntil: 'domcontentloaded' });
+      const opened = await page.evaluate(
+        (port) =>
+          new Promise<boolean>((resolve) => {
+            const ws = new WebSocket(`ws://127.0.0.1:${port}/`);
+            const timer = setTimeout(() => resolve(false), 3000);
+            ws.onopen = () => {
+              clearTimeout(timer);
+              ws.close();
+              resolve(true);
+            };
+            ws.onclose = () => {
+              clearTimeout(timer);
+              resolve(false);
+            };
+          }),
+        unmappedPort
+      );
+      expect(opened).toBe(false);
+      expect(upgradeCount).toBe(0);
+    } finally {
+      await page.close();
+      wsServer.closeAllConnections?.();
+      await new Promise<void>((resolve) => wsServer.close(() => resolve()));
+    }
   }, 60_000);
 
   it('aborts private-range addresses outright', async () => {
