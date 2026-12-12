@@ -192,8 +192,8 @@ function cleanScopeStrings(values: readonly string[]): string[] {
 /** Legacy subsetOrInherited, per dimension. */
 function subsetOrInherited(requested: readonly string[], allowed: readonly string[]): string[] {
   const cleanedAllowed = cleanScopeStrings(allowed);
-  if (requested.length === 0) return [...cleanedAllowed];
   const cleanedRequested = cleanScopeStrings(requested);
+  if (cleanedRequested.length === 0) return [...cleanedAllowed];
   const allowedSet = new Set(cleanedAllowed);
   for (const value of cleanedRequested) {
     if (!allowedSet.has(value)) {
