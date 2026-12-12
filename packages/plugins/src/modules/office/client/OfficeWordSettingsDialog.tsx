@@ -7,6 +7,7 @@ import { ColorInput } from '@keeco/components/basic/SpecialFields';
 import type { DocxBlock, UnderlineStyle } from '@keeco/shared/api/types/office';
 import { OFFICE_THEME_EA_FONTS, OFFICE_THEME_LATIN_FONTS } from './OfficeStylePickers';
 import { OfficeWordTabStopsDialog, type TabStop } from './OfficeWordTabStopsDialog';
+import { OfficeWordAsianTypographyDialog } from './OfficeWordAsianTypographyDialog';
 import type { OfficeSession } from './useOfficeSession';
 import { underlineCssStyle, underlineStyle } from './OfficeWordStyle';
 import { underlineStyles } from './OfficeWordStyleMenus';
@@ -187,6 +188,7 @@ export function OfficeWordSettingsDialog({
   const id = useId();
   const [tab, setTab] = useState('0');
   const [tabStopsOpen, setTabStopsOpen] = useState(false);
+  const [typographyOpen, setTypographyOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [touched, setTouched] = useState<Set<string>>(() => new Set());
@@ -649,7 +651,16 @@ export function OfficeWordSettingsDialog({
                   '底部',
                   '自动'
                 ])}
-                <Button type="text" disabled title={interfaceCopy('中文版式选项暂未接入')}>
+                <Button
+                  type="text"
+                  disabled={!blockId || !session}
+                  title={
+                    !blockId || !session
+                      ? interfaceCopy('请先选择段落')
+                      : interfaceCopy('中文版式选项')
+                  }
+                  onClick={() => setTypographyOpen(true)}
+                >
                   {interfaceCopy('选项')}
                 </Button>
               </div>
@@ -736,6 +747,14 @@ export function OfficeWordSettingsDialog({
           current={(format.tabStops ?? []) as TabStop[]}
           locked={false}
           onClose={() => setTabStopsOpen(false)}
+        />
+      ) : null}
+      {typographyOpen && blockId && session ? (
+        <OfficeWordAsianTypographyDialog
+          session={session}
+          blockId={blockId}
+          format={format}
+          onClose={() => setTypographyOpen(false)}
         />
       ) : null}
     </Modal>
