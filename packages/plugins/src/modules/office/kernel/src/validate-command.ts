@@ -185,6 +185,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   setSlideSize: ['size'],
   setSlideHidden: ['slideId', 'hidden'],
   setSlideBackground: ['slideId', 'color'],
+  setSlideFooter: ['slideId', 'text'],
   setSlideTransition: ['slideId', 'effect', 'durationMs'],
   setBrandMark: ['assetId'],
   setSlideLayout: ['slideId', 'layout'],
@@ -569,6 +570,10 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       !(command.color === 'transparent' || command.color === 'inherit' || hex(command.color))
     )
       invalid();
+    if (command.type === 'setSlideFooter') {
+      if (typeof command.text !== 'string' || command.text.length > 1024)
+        invalid('text must be a string of at most 1024 characters');
+    }
     if (command.type === 'setSlideTransition') {
       if (
         !['none', 'fade', 'push', 'wipe', 'cover', 'zoom', 'flip', 'cut'].includes(command.effect)

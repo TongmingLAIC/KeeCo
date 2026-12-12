@@ -37,6 +37,7 @@ import {
   type SetNotesCommand,
   type SetSlideHiddenCommand,
   type SetSlideBackgroundCommand,
+  type SetSlideFooterCommand,
   type SetSlideTransitionCommand,
   type SetElementHyperlinkCommand,
   type SetPictureCropCommand,
@@ -643,6 +644,84 @@ export function applySetSlideBackground(
     target.partName,
     applyBytePatches(data, [
       { start: cSld.openEnd, end: cSld.openEnd, bytes: utf8Encode(fragment) }
+    ])
+  );
+  return parts;
+}
+
+/** The slide's own footer shape, if it carries one: an sp whose nvPr placeholder
+ *  is type "ftr". A layout/master footer is inherited rather than owned. */
+function footerShape(tree: XmlElement): XmlElement | undefined {
+  return directChildren(tree, NS.presentation, 'sp').find((sp) => {
+    const nvPr = directChildren(sp, NS.presentation, 'nvSpPr')[0];
+    return (
+      nvPr !== undefined &&
+      elementsByNs(nvPr, NS.presentation, 'ph').some((ph) => attr(ph, 'type') === 'ftr')
+    );
+  });
+}
+
+/** Set or clear one slide's footer text. The footer is a bottom-centred text
+ *  box on the slide itself, tagged with a type="ftr" placeholder so readers
+ *  recognise it; an empty string removes it. Speaker notes live elsewhere. */
+export function applySetSlideFooter(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetSlideFooterCommand
+): PartMap {
+  const target = slide(model, command.slideId);
+  const data = requirePart(parts, target.partName);
+  const root = parseXml(data);
+  const tree = elementsByNs(root, NS.presentation, 'spTree')[0];
+  if (!tree) throw new OfficeError('packageInvalid', 'Shape tree is missing.');
+  const existing = footerShape(tree);
+  if (!command.text.trim()) {
+    if (!existing) return parts;
+    parts.set(
+      target.partName,
+      applyBytePatches(data, [
+        { start: existing.start, end: existing.end, bytes: new Uint8Array() }
+      ])
+    );
+    return parts;
+  }
+  const presentation = parts.get(presentationName);
+  const sldSz = presentation
+    ? elementsByNs(parseXml(presentation), NS.presentation, 'sldSz')[0]
+    : undefined;
+  const pageCx = Number(sldSz ? attr(sldSz, 'cx') : 0) || 12192000;
+  const pageCy = Number(sldSz ? attr(sldSz, 'cy') : 0) || 6858000;
+  const id =
+    Math.max(
+      1,
+      ...elementsByNs(root, NS.presentation, 'cNvPr').map((node) => Number(attr(node, 'id')))
+    ) + 1;
+  const width = Math.round(pageCx * 0.9);
+  const height = Math.round(pageCy * 0.06);
+  const x = Math.round((pageCx - width) / 2);
+  const y = Math.round(pageCy - height - pageCy * 0.02);
+  const paragraphs = command.text
+    .split('\n')
+    .map(
+      (line) =>
+        `<a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="zh-CN" sz="1000"><a:solidFill><a:srgbClr val="595959"/></a:solidFill></a:rPr><a:t xml:space="preserve">${esc(line)}</a:t></a:r></a:p>`
+    )
+    .join('');
+  const shapeId = existing
+    ? attr(elementsByNs(existing, NS.presentation, 'cNvPr')[0]!, 'id')
+    : String(id);
+  const fragment =
+    `<p:sp xmlns:p="${NS.presentation}" xmlns:a="${NS.drawing}">` +
+    `<p:nvSpPr><p:cNvPr id="${shapeId}" name="Footer ${shapeId}"/><p:cNvSpPr/><p:nvPr><p:ph type="ftr"/></p:nvPr></p:nvSpPr>` +
+    `<p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${width}" cy="${height}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></p:spPr>` +
+    `<p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr"/><a:lstStyle/>${paragraphs}</p:txBody>` +
+    `</p:sp>`;
+  parts.set(
+    target.partName,
+    applyBytePatches(data, [
+      existing
+        ? { start: existing.start, end: existing.end, bytes: utf8Encode(fragment) }
+        : { start: tree.closeStart, end: tree.closeStart, bytes: utf8Encode(fragment) }
     ])
   );
   return parts;
