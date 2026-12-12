@@ -437,7 +437,9 @@ describe('XLSX native formatting', () => {
     const superscript = engine.apply(fixture(), [
       { type: 'setCellStyle', sheetId: 's5', cell: 'C1', vertAlign: 'superscript' }
     ]);
-    expect(partText(superscript.document, 'xl/styles.xml')).toContain('vertAlign val="superscript"');
+    expect(partText(superscript.document, 'xl/styles.xml')).toContain(
+      'vertAlign val="superscript"'
+    );
     expect(readCell(superscript.document).format['vertAlign']).toBe('superscript');
     const subscript = engine.apply(superscript.document, [
       { type: 'setCellStyle', sheetId: 's5', cell: 'C1', vertAlign: 'subscript' }
@@ -2414,7 +2416,7 @@ describe('XLSX worksheet structure edits', () => {
         type: 'setCellFormula',
         sheetId: 's6',
         cell: 'A2',
-        formula: "SUM(Data!B2:B3)+SUM(Data!A:A)+SUM(Data!1:3)+Data!A1#"
+        formula: 'SUM(Data!B2:B3)+SUM(Data!A:A)+SUM(Data!1:3)+Data!A1#'
       },
       { type: 'setCellFormula', sheetId: 's6', cell: 'A3', formula: "'Data'!A1+OtherData!A1" }
     ]);
@@ -2432,9 +2434,11 @@ describe('XLSX worksheet structure edits', () => {
     expect(formulasOf(result.document, 'xl/worksheets/sheet1.xml')).toEqual([
       '#REF!+#REF!',
       'SUM(#REF!)+SUM(#REF!)+SUM(#REF!)+#REF!',
-      "#REF!+OtherData!A1"
+      '#REF!+OtherData!A1'
     ]);
-    const names = new TextDecoder().decode(new OoxmlPackage(result.document).part('xl/workbook.xml'));
+    const names = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('xl/workbook.xml')
+    );
     expect(names).toContain('<definedName name="Dead">#REF!</definedName>');
   });
 
@@ -4492,6 +4496,215 @@ describe('XLSX worksheet structure edits', () => {
     expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(
       /not removable yet/
     );
+  });
+
+  function slicerAndTimelineWorkbook(options: {
+    kind: 'slicer' | 'timeline';
+    keeperCache?: string;
+  }): Uint8Array {
+    const engine = new XlsxFormatEngine();
+    const base = new OoxmlPackage(
+      engine.apply(fixture(blank), [{ type: 'addSheet', name: 'Keeper' }]).document
+    );
+    const isSlicer = options.kind === 'slicer';
+    const ns = isSlicer
+      ? 'http://schemas.microsoft.com/office/spreadsheetml/2009/9/main'
+      : 'http://schemas.microsoft.com/office/spreadsheetml/2010/11/main';
+    const prefix = isSlicer ? 'x14' : 'x15';
+    const relBase = isSlicer
+      ? 'http://schemas.microsoft.com/office/2007/relationships'
+      : 'http://schemas.microsoft.com/office/2011/relationships';
+    const itemTag = isSlicer ? 'slicer' : 'timeline';
+    const itemsTag = isSlicer ? 'slicers' : 'timelines';
+    const cacheDir = isSlicer ? 'slicerCaches' : 'timelineCaches';
+    const itemDir = isSlicer ? 'slicers' : 'timelines';
+    const cacheTag = isSlicer ? 'slicerCache' : 'timelineCache';
+    const cachesTag = isSlicer ? 'slicerCaches' : 'timelineCaches';
+    const cacheDefTag = isSlicer ? 'slicerCacheDefinition' : 'timelineCacheDefinition';
+    const extUri = isSlicer
+      ? '{B58B0392-4F1F-4190-BB64-5DF3571DCE5F}'
+      : '{7523E5D3-25F3-45E0-1632-64F254C22452}';
+    const itemCt = isSlicer
+      ? 'application/vnd.ms-excel.slicer+xml'
+      : 'application/vnd.ms-excel.timeline+xml';
+    const cacheCt = isSlicer
+      ? 'application/vnd.ms-excel.slicerCache+xml'
+      : 'application/vnd.ms-excel.timelineCache+xml';
+
+    const dataCacheName = isSlicer ? 'Slicer_Data' : 'NativeTimeline_Data';
+    const keeperCacheName = options.keeperCache;
+    const hasSecondCache = keeperCacheName !== undefined && keeperCacheName !== dataCacheName;
+
+    const replacements: Record<string, Uint8Array> = {
+      'xl/worksheets/_rels/sheet9.xml.rels': bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rIdObj1" Type="${relBase}/${itemTag}" Target="../${itemDir}/${itemTag}1.xml"/></Relationships>`
+      ),
+      [`xl/${itemDir}/${itemTag}1.xml`]: bytes(
+        `<${itemsTag} xmlns="${ns}"><${itemTag} name="Obj1" cache="${dataCacheName}"/></${itemsTag}>`
+      ),
+      [`xl/${cacheDir}/${cacheTag}1.xml`]: bytes(
+        `<${cacheDefTag} xmlns="${ns}" name="${dataCacheName}" sourceName="Region"/>`
+      )
+    };
+
+    const extraOverrides = [
+      `<Override PartName="/xl/${itemDir}/${itemTag}1.xml" ContentType="${itemCt}"/>`,
+      `<Override PartName="/xl/${cacheDir}/${cacheTag}1.xml" ContentType="${cacheCt}"/>`
+    ];
+    const extraWbRels = [
+      `<Relationship Id="rIdCache1" Type="${relBase}/${cacheTag}" Target="${cacheDir}/${cacheTag}1.xml"/>`
+    ];
+    const extraWbCaches = [`<${prefix}:${cacheTag} r:id="rIdCache1"/>`];
+
+    if (keeperCacheName !== undefined) {
+      replacements['xl/worksheets/_rels/sheet1.xml.rels'] = bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rIdObj2" Type="${relBase}/${itemTag}" Target="../${itemDir}/${itemTag}2.xml"/></Relationships>`
+      );
+      replacements[`xl/${itemDir}/${itemTag}2.xml`] = bytes(
+        `<${itemsTag} xmlns="${ns}"><${itemTag} name="Obj2" cache="${keeperCacheName}"/></${itemsTag}>`
+      );
+      extraOverrides.push(
+        `<Override PartName="/xl/${itemDir}/${itemTag}2.xml" ContentType="${itemCt}"/>`
+      );
+      if (hasSecondCache) {
+        replacements[`xl/${cacheDir}/${cacheTag}2.xml`] = bytes(
+          `<${cacheDefTag} xmlns="${ns}" name="${keeperCacheName}" sourceName="Region"/>`
+        );
+        extraOverrides.push(
+          `<Override PartName="/xl/${cacheDir}/${cacheTag}2.xml" ContentType="${cacheCt}"/>`
+        );
+        extraWbRels.push(
+          `<Relationship Id="rIdCache2" Type="${relBase}/${cacheTag}" Target="${cacheDir}/${cacheTag}2.xml"/>`
+        );
+        extraWbCaches.push(`<${prefix}:${cacheTag} r:id="rIdCache2"/>`);
+      }
+    }
+
+    const wbXml = new TextDecoder().decode(base.part('xl/workbook.xml'));
+    replacements['xl/workbook.xml'] = bytes(
+      wbXml.replace(
+        '</workbook>',
+        `<extLst><ext uri="${extUri}" xmlns:${prefix}="${ns}"><${prefix}:${cachesTag}>${extraWbCaches.join('')}</${prefix}:${cachesTag}></ext></extLst></workbook>`
+      )
+    );
+    const wbRels = new TextDecoder().decode(base.part('xl/_rels/workbook.xml.rels'));
+    replacements['xl/_rels/workbook.xml.rels'] = bytes(
+      wbRels.replace('</Relationships>', `${extraWbRels.join('')}</Relationships>`)
+    );
+    const typesXml = new TextDecoder().decode(base.part('[Content_Types].xml'));
+    replacements['[Content_Types].xml'] = bytes(
+      typesXml.replace('</Types>', `${extraOverrides.join('')}</Types>`)
+    );
+    return base.replaceParts(replacements);
+  }
+
+  test('deletes a worksheet that owns a slicer and recycles its unreferenced slicerCache (#1027)', () => {
+    const engine = new XlsxFormatEngine();
+    const source = slicerAndTimelineWorkbook({ kind: 'slicer' });
+    const inspected = engine.inspect(source).metadata;
+    const inspectedSheets = inspected.sheets as Array<Record<string, unknown>>;
+    expect(inspectedSheets[0]!.deleteBlocked).toBeFalsy();
+
+    const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    const archive = new OoxmlPackage(result.document);
+    for (const part of [
+      'xl/worksheets/sheet9.xml',
+      'xl/worksheets/_rels/sheet9.xml.rels',
+      'xl/slicers/slicer1.xml',
+      'xl/slicerCaches/slicerCache1.xml'
+    ]) {
+      expect(archive.has(part), `${part} survives the delete`).toBe(false);
+    }
+    const wbXml = new TextDecoder().decode(archive.part('xl/workbook.xml'));
+    expect(wbXml).not.toContain('rIdCache1');
+    expect(wbXml).not.toContain('slicerCaches');
+    const wbRels = new TextDecoder().decode(archive.part('xl/_rels/workbook.xml.rels'));
+    expect(wbRels).not.toContain('slicerCache1.xml');
+    const types = new TextDecoder().decode(archive.part('[Content_Types].xml'));
+    expect(types).not.toContain('/xl/slicers/slicer1.xml');
+    expect(types).not.toContain('/xl/slicerCaches/slicerCache1.xml');
+    expectPackageConsistent(archive);
+  });
+
+  test('deletes a worksheet that owns a timeline and recycles its unreferenced timelineCache (#1027)', () => {
+    const engine = new XlsxFormatEngine();
+    const source = slicerAndTimelineWorkbook({ kind: 'timeline' });
+    const inspected = engine.inspect(source).metadata;
+    const inspectedSheets = inspected.sheets as Array<Record<string, unknown>>;
+    expect(inspectedSheets[0]!.deleteBlocked).toBeFalsy();
+
+    const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    const archive = new OoxmlPackage(result.document);
+    for (const part of [
+      'xl/worksheets/sheet9.xml',
+      'xl/worksheets/_rels/sheet9.xml.rels',
+      'xl/timelines/timeline1.xml',
+      'xl/timelineCaches/timelineCache1.xml'
+    ]) {
+      expect(archive.has(part), `${part} survives the delete`).toBe(false);
+    }
+    const wbXml = new TextDecoder().decode(archive.part('xl/workbook.xml'));
+    expect(wbXml).not.toContain('rIdCache1');
+    expect(wbXml).not.toContain('timelineCaches');
+    const wbRels = new TextDecoder().decode(archive.part('xl/_rels/workbook.xml.rels'));
+    expect(wbRels).not.toContain('timelineCache1.xml');
+    const types = new TextDecoder().decode(archive.part('[Content_Types].xml'));
+    expect(types).not.toContain('/xl/timelines/timeline1.xml');
+    expect(types).not.toContain('/xl/timelineCaches/timelineCache1.xml');
+    expectPackageConsistent(archive);
+  });
+
+  test("keeps another tab's independent slicer and slicerCache intact through a delete (#1027)", () => {
+    const engine = new XlsxFormatEngine();
+    const source = slicerAndTimelineWorkbook({ kind: 'slicer', keeperCache: 'Slicer_Keeper' });
+    const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    const archive = new OoxmlPackage(result.document);
+
+    expect(archive.has('xl/slicers/slicer1.xml')).toBe(false);
+    expect(archive.has('xl/slicerCaches/slicerCache1.xml')).toBe(false);
+    expect(archive.has('xl/slicers/slicer2.xml')).toBe(true);
+    expect(archive.has('xl/slicerCaches/slicerCache2.xml')).toBe(true);
+    expect(archive.part('xl/slicers/slicer2.xml')).toEqual(
+      new OoxmlPackage(source).part('xl/slicers/slicer2.xml')
+    );
+    expect(archive.part('xl/slicerCaches/slicerCache2.xml')).toEqual(
+      new OoxmlPackage(source).part('xl/slicerCaches/slicerCache2.xml')
+    );
+    const wbXml = new TextDecoder().decode(archive.part('xl/workbook.xml'));
+    expect(wbXml).not.toContain('rIdCache1');
+    expect(wbXml).toContain('rIdCache2');
+    expectPackageConsistent(archive);
+  });
+
+  test('retains a shared slicerCache or timelineCache when a surviving worksheet still references it (#1027)', () => {
+    const engine = new XlsxFormatEngine();
+    for (const [kind, sharedName, itemDir, itemTag, cacheDir, cacheTag] of [
+      ['slicer', 'Slicer_Data', 'slicers', 'slicer', 'slicerCaches', 'slicerCache'],
+      [
+        'timeline',
+        'NativeTimeline_Data',
+        'timelines',
+        'timeline',
+        'timelineCaches',
+        'timelineCache'
+      ]
+    ] as const) {
+      const source = slicerAndTimelineWorkbook({ kind, keeperCache: sharedName });
+      const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+      const archive = new OoxmlPackage(result.document);
+
+      expect(archive.has(`xl/${itemDir}/${itemTag}1.xml`)).toBe(false);
+      expect(archive.has(`xl/${itemDir}/${itemTag}2.xml`)).toBe(true);
+      expect(archive.has(`xl/${cacheDir}/${cacheTag}1.xml`)).toBe(true);
+      expect(archive.part(`xl/${cacheDir}/${cacheTag}1.xml`)).toEqual(
+        new OoxmlPackage(source).part(`xl/${cacheDir}/${cacheTag}1.xml`)
+      );
+      const wbXml = new TextDecoder().decode(archive.part('xl/workbook.xml'));
+      expect(wbXml).toContain('rIdCache1');
+      const wbRels = new TextDecoder().decode(archive.part('xl/_rels/workbook.xml.rels'));
+      expect(wbRels).toContain(`${cacheTag}1.xml`);
+      expectPackageConsistent(archive);
+    }
   });
 
   test('names the owned object a delete cannot remove yet', () => {
