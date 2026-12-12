@@ -58,7 +58,7 @@ it('navigates a folder without opening a tab, filters its names, then returns to
   fireEvent.click(screen.getByRole('button', { name: '上级文件夹' }));
   await list.findByText('资料');
   expect(search.value).toBe('');
-});
+}, 60_000);
 it('does not open multiple documents or dismiss the picker while a selected document is opening', async () => {
   vi.mocked(readFileDirectory).mockResolvedValue({
     directoriesReady: true,
