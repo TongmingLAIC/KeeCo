@@ -157,7 +157,7 @@ import { OfficeSheetCharts } from './OfficeSheetCharts';
 import { sheetTableCellFormat } from './officeSheetTableStyle';
 import { OfficeSheetFilterMenu } from './OfficeSheetFilterMenu';
 import { OfficeSheetFontTools } from './OfficeSheetFontTools';
-import { sheetCellPosition } from './officeSheetWindow';
+import { sheetCellPosition, sheetWindowCovers } from './officeSheetWindow';
 import { OfficeColorPicker } from './OfficeStylePickers';
 import { OfficeWordTools, officeWordPages } from './OfficeWordTools';
 import { OfficeWordCompactTools } from './OfficeWordCompactTools';
@@ -7012,8 +7012,23 @@ export function OfficeSheetEditor({
                     const filterBounds = activeSheet?.autoFilter
                       ? sheetRange(activeSheet.autoFilter)
                       : undefined;
+                    // The value list reads only the loaded window, so offer the
+                    // funnel only when the whole filter range is loaded — else a
+                    // value outside the window would be missing from the list
+                    // and filtering could hide rows the user never saw.
+                    const filterLoaded =
+                      Boolean(activeSheet && filterBounds) &&
+                      sheetWindowCovers(
+                        activeSheet!,
+                        Boolean(inspect?.partial),
+                        filterBounds!.top,
+                        filterBounds!.left,
+                        filterBounds!.bottom - filterBounds!.top + 1,
+                        filterBounds!.right - filterBounds!.left + 1
+                      );
                     const showFilter =
                       Boolean(filterBounds) &&
+                      filterLoaded &&
                       oneBased >= filterBounds!.left &&
                       oneBased <= filterBounds!.right;
                     const filterCurrent = activeSheet?.filterColumns?.find(
