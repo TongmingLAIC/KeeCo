@@ -2173,6 +2173,7 @@ it('rotates the selected shape from the 旋转 menu', async () => {
   );
 });
 it('opens the print preview from the compact toolbar too, without editing the file', async () => {
+  canvas();
   render(workspace());
   await chooseToolbarMode('简约工具栏');
   const toolbar = screen.getByRole('toolbar', { name: 'PPT 简约工具栏' });
