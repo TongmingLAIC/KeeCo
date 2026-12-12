@@ -2,6 +2,7 @@
   "name": "@keeco/highlights",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "exports": {
     ".": {
@@ -16,6 +17,7 @@
     "@keeco/ids": "0.1.0",
     "@keeco/contracts": "0.1.0",
     "pg": "8.23.0",
-    "@keeco/session": "0.1.0"
+    "@keeco/session": "0.1.0",
+    "@keeco/storage": "0.1.0"
   }
 }

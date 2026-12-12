@@ -1,0 +1,15 @@
+.login-events-list .org-list-row {
+  grid-template-columns:
+    minmax(0, 1.4fr) calc(var(--keeco-space-12) + var(--keeco-space-4))
+    calc(var(--keeco-space-12) * 3) minmax(0, 0.9fr) minmax(0, 0.7fr) minmax(0, 0.9fr)
+    minmax(0, 1.2fr);
+}
+.login-events-filters .org-list-search {
+  flex-basis: calc(var(--keeco-space-12) * 5);
+}
+.login-events-filters .org-list-select {
+  width: calc(var(--keeco-space-12) * 2 + var(--keeco-space-6));
+}
+.login-events-filters .org-list-range {
+  flex-basis: calc(var(--keeco-space-12) * 7);
+}

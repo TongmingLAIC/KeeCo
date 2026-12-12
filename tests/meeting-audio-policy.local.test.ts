@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 it('guards stopped-capture publication and persisted unbound audio reads through original attachment APIs', async () => {
   const root = await mkdtemp(join(tmpdir(), 'meeting-audio-')),

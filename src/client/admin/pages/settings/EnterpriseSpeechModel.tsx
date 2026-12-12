@@ -1,6 +1,9 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
 import { Alert, Button, Form, Select, Typography } from '@keeco/components/basic';
+import { PagePanel } from '@keeco/components/advanced/PageSkeletons';
+import { Link, useLocation } from 'react-router-dom';
+import { rebaseAdminHref, tenantRoute } from '../../routing';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { localizedAssetField, type AssetText } from '@keeco/contracts';
 import { apiQuery, apiUpdate } from '@keeco/shared/api/client';
@@ -21,6 +24,7 @@ export function EnterpriseSpeechModel({
   canManage: boolean;
 }) {
   const { i18n } = useTranslation();
+  const { pathname } = useLocation();
   const cache = useQueryClient();
   const key = ['enterprise-speech-model', tenantId];
   const [draft, setDraft] = useState<string>();
@@ -44,11 +48,11 @@ export function EnterpriseSpeechModel({
   useManagementDraft(changed, mutation.isPending);
   const missing = Boolean(data?.modelId && !data.options.some((m) => m.modelId === data.modelId));
   return (
-    <section className="settings-stack">
-      <h2>成员录音模型</h2>
+    <PagePanel title="成员录音模型" description="指定成员录音时使用的企业实时转写模型。">
       {query.isError ? (
         <Alert
           type="error"
+          showIcon
           title="无法读取成员录音模型"
           action={<Button onClick={() => void query.refetch()}>重试</Button>}
         />
@@ -78,15 +82,24 @@ export function EnterpriseSpeechModel({
             />
           </Form.Item>
           {data && (
-            <Typography.Text type="secondary">
-              {data.options.length
-                ? '成员须获得该模型的使用授权，并在录音时选择。'
-                : '请先在模型管理中配置本企业的实时转写模型。'}
+            <Typography.Text type="secondary" className="speech-model-hint">
+              {data.options.length ? (
+                '成员须获得该模型的使用授权，并在录音时选择。'
+              ) : (
+                <>
+                  请先为本企业配置实时转写模型。
+                  <Link to={rebaseAdminHref(tenantRoute(tenantId, 'models'), pathname)}>
+                    前往模型
+                  </Link>
+                </>
+              )}
             </Typography.Text>
           )}
           {mutation.isError && (
             <Alert
               type="error"
+              showIcon
+              className="speech-model-alert"
               title="保存结果待核对"
               action={
                 <Button
@@ -99,12 +112,7 @@ export function EnterpriseSpeechModel({
               }
             />
           )}
-          {saved && (
-            <StatusNotice as="span" tone="success" role="status">
-              已保存
-            </StatusNotice>
-          )}
-          <div>
+          <div className="speech-model-actions">
             <Button
               type="primary"
               loading={mutation.isPending}
@@ -113,9 +121,14 @@ export function EnterpriseSpeechModel({
             >
               保存绑定
             </Button>
+            {saved && (
+              <StatusNotice as="span" tone="success" role="status">
+                已保存
+              </StatusNotice>
+            )}
           </div>
         </Form>
       )}
-    </section>
+    </PagePanel>
   );
 }

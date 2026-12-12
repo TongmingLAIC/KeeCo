@@ -1,18 +1,18 @@
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import { existsSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
   DuplicateEmailError,
   IdentityService,
   InMemoryIdentityStore,
   LoginThrottle,
-  PgIdentityStore,
+  SqlIdentityStore,
   hashPassword,
   verifyPassword,
   verifyPasswordDetailed,
@@ -122,12 +122,12 @@ if (existsSync(databaseConfig)) {
       }
     };
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
     } catch (error) {
       await cleanup();
       throw error;
     }
-    return { store: new PgIdentityStore(pool), pool, cleanup };
+    return { store: new SqlIdentityStore(postgresEngine(pool, { detached: true })), pool, cleanup };
   });
 }
 

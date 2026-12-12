@@ -13,7 +13,6 @@ import {
   pluginMemoryLibraryHref,
   scopedMemorySections
 } from '@keeco/plugins/memory/client/sections';
-import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { useAuth } from '@keeco/shared/auth';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { homeRecentScope, recordHomeUsage } from '@keeco/shared/systemAppearance/homeRecentUsage';
@@ -22,13 +21,20 @@ import MemoryPage from './MemoryPage';
 import { MemoryLibraryBrowser } from './MemoryLibraryBrowser';
 import { MemoryLibraries } from './MemoryLibraries';
 import { MemoryManagementDialog } from './MemoryManagementDialog';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
+import { HostCapabilityUnavailable } from '@keeco/components/advanced/HostCapabilityUnavailable';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 
 export default function LinkeeMemWorkspace({ librariesOnly }: { librariesOnly: boolean }) {
-  const [params] = useSearchParams();
   const { user, status } = useAuth();
   const recentScope = status === 'authenticated' ? homeRecentScope(user) : undefined;
+  const [params, setParams] = useSearchParams();
+  const requestsLibraries =
+    params.has('library') ||
+    librarySections.some(({ value }) => value !== 'memories' && value === params.get('view'));
   const openLibraries =
-    !hasMobileNativeCarrier() && (params.has('library') || params.get('view') === 'libraries');
+    hostCapability('memoryLibraries') &&
+    (params.has('library') || params.get('view') === 'libraries');
   const unsupportedScope =
     !openLibraries && librariesOnly && (params.has('scope') || params.has('section'));
   useEffect(() => {
@@ -38,6 +44,24 @@ export default function LinkeeMemWorkspace({ librariesOnly }: { librariesOnly: b
       ]);
   }, [recentScope, unsupportedScope]);
   if (openLibraries) return <MemoryLibraries />;
+  if (requestsLibraries && !hostCapability('memoryLibraries'))
+    return (
+      <HostCapabilityUnavailable
+        capability="memoryLibraries"
+        actions={
+          <Button
+            onClick={() => {
+              const next = new URLSearchParams(params);
+              next.delete('library');
+              next.delete('view');
+              setParams(next, { replace: true });
+            }}
+          >
+            {copy('查看记忆')}
+          </Button>
+        }
+      />
+    );
   if (unsupportedScope)
     return (
       <ContentState
@@ -58,11 +82,12 @@ function MemoryWorkspaceHome({ librariesOnly }: { librariesOnly: boolean }) {
   const [connectionDialog, setConnectionDialog] = useState<'unopened' | 'open' | 'closed'>(
     'unopened'
   );
-  const supportsLibraries = !hasMobileNativeCarrier();
+  const supportsLibraries = hostCapability('memoryLibraries');
   const { libraries } = useMemoryLibraries(supportsLibraries);
   const { user } = useAuth();
   const location = useLocation();
   const materials = location.pathname === '/memory/personal';
+  const mobile = useMobileForm();
   const owner = authSubjectId(user);
   const scopes = useQuery({
     queryKey: ['memory-scopes', user?.tenantId, owner],
@@ -126,33 +151,35 @@ function MemoryWorkspaceHome({ librariesOnly }: { librariesOnly: boolean }) {
   return (
     <section className="memory-catalog memory-catalog-section">
       <header className="memory-heading">
-        <nav className="memory-library-path" aria-label={copy('记忆库路径')}>
-          <ol>
-            <li>
-              <Link
-                to={
-                  materials
-                    ? '/files'
-                    : { pathname: '/market/plugins', search: location.state?.pluginCatalogSearch }
-                }
-              >
-                {copy(materials ? '资料' : '插件')}
-              </Link>
-            </li>
-            {!materials && (
+        {(!materials || !mobile) && (
+          <nav className="memory-library-path" aria-label={copy('记忆库路径')}>
+            <ol>
               <li>
-                <ChevronRight size={14} aria-hidden />
-                <Link to="/market/plugins?plugin=linkeemem" state={location.state}>
-                  LinkeeMem
+                <Link
+                  to={
+                    materials
+                      ? '/files'
+                      : { pathname: '/market/plugins', search: location.state?.pluginCatalogSearch }
+                  }
+                >
+                  {copy(materials ? '资料' : '插件')}
                 </Link>
               </li>
-            )}
-            <li>
-              <ChevronRight size={14} aria-hidden />
-              <h1 aria-current="page">{copy('记忆库')}</h1>
-            </li>
-          </ol>
-        </nav>
+              {!materials && (
+                <li>
+                  <ChevronRight size={14} aria-hidden />
+                  <Link to="/market/plugins?plugin=linkeemem" state={location.state}>
+                    LinkeeMem
+                  </Link>
+                </li>
+              )}
+              <li>
+                <ChevronRight size={14} aria-hidden />
+                <h1 aria-current="page">{copy('记忆库')}</h1>
+              </li>
+            </ol>
+          </nav>
+        )}
         {selected === 'memories' && connections.some((row) => !row.hostedMemory) && (
           <Link
             to={pluginMemoryLibraryHref(undefined, undefined, materials)}

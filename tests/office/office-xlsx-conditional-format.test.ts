@@ -164,6 +164,38 @@ test('clears the rule on a range with none', () => {
   expect(sheetXml(cleared.document)).not.toContain('conditionalFormatting');
 });
 
+test('adds the dxfs group after cellStyles in a full stylesheet', () => {
+  // A real stylesheet carries cellStyles after cellXfs; CT_Stylesheet orders
+  // dxfs after cellStyles, so inserting right after cellXfs would be invalid.
+  const source = zipFromParts({
+    '[Content_Types].xml': bytes(
+      `<Types xmlns="${CONTENT_TYPES}"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-document.spreadsheetml.worksheet+xml"/></Types>`
+    ),
+    'xl/workbook.xml': bytes(
+      `<workbook xmlns="${SHEET}" xmlns:r="${REL}"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets></workbook>`
+    ),
+    'xl/_rels/workbook.xml.rels': bytes(
+      `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId1" Type="${REL}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${REL}/styles" Target="styles.xml"/></Relationships>`
+    ),
+    'xl/worksheets/sheet1.xml': bytes(
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>`
+    ),
+    'xl/styles.xml': bytes(
+      `<styleSheet xmlns="${SHEET}"><fonts count="1"><font/></fonts><fills count="1"><fill/></fills><borders count="1"><border/></borders><cellXfs count="1"><xf numFmtId="0"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0"/></cellStyles></styleSheet>`
+    )
+  });
+  const saved = engine.apply(source, [
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'B2:B10',
+      rule: { operator: 'greaterThan', value1: '100', fill: '#FF0000' }
+    }
+  ]);
+  const styles = stylesXml(saved.document);
+  expect(styles.indexOf('<dxfs')).toBeGreaterThan(styles.indexOf('<cellStyles'));
+});
+
 test('rejects an invalid fill color', () => {
   expect(() =>
     engine.apply(fixture(), [
@@ -172,6 +204,166 @@ test('rejects an invalid fill color', () => {
         sheetId: 's1',
         range: 'B2',
         rule: { operator: 'greaterThan', value1: '1', fill: 'red' }
+      }
+    ])
+  ).toThrow();
+});
+
+test('writes a notBetween rule with two formulas', () => {
+  const saved = engine.apply(fixture(), [
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'C1:C5',
+      rule: { operator: 'notBetween', value1: '10', value2: '20', fill: '#00FF00' }
+    }
+  ]);
+  const sheet = sheetXml(saved.document);
+  expect(sheet).toContain('operator="notBetween"');
+  expect(sheet).toContain('<formula>10</formula>');
+  expect(sheet).toContain('<formula>20</formula>');
+});
+
+test('writes the extended single-bound operators', () => {
+  for (const operator of ['greaterThanOrEqual', 'lessThanOrEqual', 'equal', 'notEqual'] as const) {
+    const saved = engine.apply(fixture(), [
+      {
+        type: 'setConditionalFormat',
+        sheetId: 's1',
+        range: 'B2:B10',
+        rule: { operator, value1: '7', fill: '#FF0000' }
+      }
+    ]);
+    const sheet = sheetXml(saved.document);
+    expect(sheet).toContain(`operator="${operator}"`);
+    expect(sheet).toContain('<formula>7</formula>');
+    // A single-bound operator carries exactly one formula.
+    expect(sheet.match(/<formula>/g)).toHaveLength(1);
+  }
+});
+
+test('quotes text operands in equal and between rules', () => {
+  const equal = engine.apply(fixture(), [
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'B2:B10',
+      rule: { operator: 'equal', value1: 'open', fill: '#FF0000' }
+    }
+  ]);
+  expect(sheetXml(equal.document)).toContain('<formula>"open"</formula>');
+
+  const between = engine.apply(fixture(), [
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'C1:C5',
+      rule: { operator: 'between', value1: 'open', value2: '10', fill: '#00FF00' }
+    }
+  ]);
+  const sheet = sheetXml(between.document);
+  expect(sheet).toContain('<formula>"open"</formula>');
+  expect(sheet).toContain('<formula>10</formula>');
+});
+
+test('escapes double quotes inside text operands', () => {
+  const saved = engine.apply(fixture(), [
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'B2:B10',
+      rule: { operator: 'equal', value1: 'say "hi"', fill: '#FF0000' }
+    }
+  ]);
+  expect(sheetXml(saved.document)).toContain('<formula>"say ""hi"""</formula>');
+});
+
+test('rejects a between operator missing value2 and an unknown operator', () => {
+  expect(() =>
+    engine.apply(fixture(), [
+      {
+        type: 'setConditionalFormat',
+        sheetId: 's1',
+        range: 'B2',
+        rule: { operator: 'notBetween', value1: '1', fill: '#FF0000' }
+      }
+    ])
+  ).toThrow();
+  expect(() =>
+    engine.apply(fixture(), [
+      {
+        type: 'setConditionalFormat',
+        sheetId: 's1',
+        range: 'B2',
+        rule: { operator: 'approx' as never, value1: '1', fill: '#FF0000' }
+      }
+    ])
+  ).toThrow();
+});
+
+test('writes a duplicate-values rule with no formulas', () => {
+  const saved = engine.apply(fixture(), [
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'B2:B10',
+      rule: { preset: 'duplicate', fill: '#FF0000' }
+    }
+  ]);
+  const sheet = sheetXml(saved.document);
+  expect(sheet).toContain('<cfRule type="duplicateValues" dxfId="0" priority="1"/>');
+  expect(sheet).not.toContain('<formula>');
+  expect(stylesXml(saved.document)).toContain('<bgColor rgb="FFFF0000"/>');
+});
+
+test('writes a unique-values rule', () => {
+  const saved = engine.apply(fixture(), [
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'C1:C5',
+      rule: { preset: 'unique', fill: '#00FF00' }
+    }
+  ]);
+  expect(sheetXml(saved.document)).toContain('type="uniqueValues"');
+});
+
+test('rejects an unknown preset', () => {
+  expect(() =>
+    engine.apply(fixture(), [
+      {
+        type: 'setConditionalFormat',
+        sheetId: 's1',
+        range: 'B2',
+        rule: { preset: 'rare' as never, fill: '#FF0000' }
+      }
+    ])
+  ).toThrow();
+});
+
+test('writes an expression rule with the escaped formula', () => {
+  const saved = engine.apply(fixture(), [
+    {
+      type: 'setConditionalFormat',
+      sheetId: 's1',
+      range: 'A1:C3',
+      rule: { expression: '$B2>100', fill: '#FFEB3B' }
+    }
+  ]);
+  const sheet = sheetXml(saved.document);
+  expect(sheet).toContain('<cfRule type="expression" dxfId="0" priority="1">');
+  // `>` is escaped inside the formula element so the sheet stays well-formed.
+  expect(sheet).toContain('<formula>$B2&gt;100</formula>');
+});
+
+test('rejects an empty expression rule', () => {
+  expect(() =>
+    engine.apply(fixture(), [
+      {
+        type: 'setConditionalFormat',
+        sheetId: 's1',
+        range: 'A1',
+        rule: { expression: '', fill: '#FF0000' }
       }
     ])
   ).toThrow();

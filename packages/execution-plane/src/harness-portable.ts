@@ -1,6 +1,6 @@
 /** Shared loop orchestration with host-provided facilities and preinstalled tools. */
 export { AgentRunOrchestrator } from './harness/run-orchestrator.js';
-export { createPersonalLocalBridgedRunRouter } from './personal-local-bridge.js';
+export { createBridgedRunRouter } from './bridged-run-router.js';
 export { GovernedLlmAdapter } from './harness/models.js';
 export {
   catalogInvocationResolver,
@@ -14,10 +14,20 @@ export { createRunToolApprovalPolicyCore } from './harness/approval-core.js';
 export { recordSessionDecisions } from './session-decisions.js';
 
 export { createSessionSteerDelivery } from './session-steer.js';
+export {
+  runApprovalRoutes,
+  runPermissionDecision,
+  type RunApprovalRouteContext
+} from './run-approval-routes.js';
+export {
+  permissionActivityRoute,
+  type PermissionActivityRouteContext
+} from './permission-activity-route.js';
 
 export {
   CapabilityPermissions,
   SYSTEM_PERMISSION_KEY,
+  permissionActivity,
   permissionDigest,
   permissionSource
 } from './capability-permissions-core.js';
@@ -25,9 +35,9 @@ export { SqliteCapabilityPermissionStorage } from './capability-permissions-sqli
 export { SystemCapabilityCatalog } from './system-capability-catalog.js';
 export { withCapabilityApprovalPolicy } from './capability-approval-policy.js';
 export { nativeReferenceRequest, registerReferenceComposer } from './harness/context.js';
-export { createSqliteLedgerNativeRunResolver } from './harness/native-tool-bridge.js';
+export { createLedgerNativeRunResolver } from './harness/native-tool-bridge.js';
 
-export { SqliteApplicationPermissionDeclarations } from './application-permission-declarations-core.js';
+export { SqliteApplicationPermissionDeclarations } from './application-permission-declarations-sqlite.js';
 export type {
   ApplicationPermissionScope,
   ApplicationInstallationPredicates

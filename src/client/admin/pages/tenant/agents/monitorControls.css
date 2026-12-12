@@ -1,0 +1,9 @@
+.monitor-refresh-state {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.monitor-refresh-state[data-failed] {
+  color: var(--keeco-color-error);
+}

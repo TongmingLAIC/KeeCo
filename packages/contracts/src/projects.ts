@@ -26,6 +26,8 @@ export type ProjectSessionQuery = z.infer<typeof projectSessionQuerySchema>;
 export interface ProjectSessionEntry {
   scheduledTask?: boolean;
   scheduledAt?: string;
+  scheduledTaskId?: string;
+  scheduledTaskName?: string;
   id: string;
   projectId: string;
   title: string;

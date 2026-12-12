@@ -17,6 +17,9 @@
       "path": "../secrets"
     },
     {
+      "path": "../storage"
+    },
+    {
       "path": "../usage"
     },
     {

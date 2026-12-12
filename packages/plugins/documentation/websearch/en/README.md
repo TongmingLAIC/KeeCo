@@ -1,10 +1,10 @@
 # Web search
 
-Uses configured search and page-reading providers under network policy, retaining sources and failures. Search snippets are not full-page reads. Private addresses, redirects and target restrictions remain governed.
+Searches with the platform's configured provider and reads pages, retaining sources and failures. Search snippets are not full-page reads. Private addresses and redirects remain restricted by the network safety rules.
 
 ## Configuration
 
-Configure providers, defaults, enabled state, endpoints and credentials in Web Search administration. Keywords, URLs and result scope are task inputs. No service keys in conversations.
+The platform startup setting websearch.defaultProvider chooses the search provider, duckduckgo or bing; neither needs a key. Each user may make 30 requests a minute and each enterprise 300. Keywords, URLs and result scope are task inputs. No service keys in conversations.
 
 [Configuration scope and validation](configuration.md)
 

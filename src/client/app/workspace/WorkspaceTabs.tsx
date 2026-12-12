@@ -1,4 +1,4 @@
-import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { useRetainedPortal } from '../../shared/hooks/useRetainedPortal';
 import { Button } from '@keeco/components/basic/Controls';
 import { parseBrowserUrl } from '@keeco/shared/browserAddress';
@@ -25,7 +25,7 @@ import {
 } from '@keeco/components/advanced';
 import { Drawer, NameAvatar, SplitHandle } from '@keeco/components/basic';
 import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
   AppWindow,
   ChevronDown,
@@ -57,6 +57,7 @@ import { workspaceTabLabel } from './workspaceTabLabel';
 import { WorkspaceTabVisibility } from './WorkspaceTabVisibility';
 import { workspaceResourceContribution } from './WorkspaceResourceContributions';
 import { workspaceResourcePolicy } from './workspaceResourceRegistry';
+import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
 
 const toolIcons = {
   changes: FileDiff,
@@ -90,6 +91,7 @@ export function WorkspaceTabs({
   renderTab,
   documentPane,
   documentTabKey,
+  directoryTab,
   hideLabel
 }: {
   scopeToken?: object;
@@ -113,11 +115,12 @@ export function WorkspaceTabs({
   renderTab: (tab: SessionTab, actionsContainer: HTMLElement | null) => ReactNode;
   documentPane: ReactNode | ((actionsContainer: HTMLElement | null) => ReactNode);
   documentTabKey?: string;
+  directoryTab?: { title: string; tabId: string; panelId: string; toolbar: ReactNode };
   hideLabel?: string;
 }) {
   useInterfaceLanguage();
   const id = useId();
-  const compact = useCompactViewport();
+  const compact = useMobileForm();
   const retained = useRetainedPortal();
   const selected = tabs.find((tab) => tab.key === active);
   const canAddTab = !tabs.some((tab) => tab.kind === 'start');
@@ -201,14 +204,83 @@ export function WorkspaceTabs({
     drag.current = null;
     setResizing(false);
   }, [active, full]);
+  async function navigateTabs(event: KeyboardEvent<HTMLElement>, key: string) {
+    if (
+      event.altKey &&
+      event.shiftKey &&
+      ['ArrowLeft', 'ArrowRight'].includes(event.key) &&
+      onReorder
+    ) {
+      const index = tabs.findIndex((tab) => tab.key === key);
+      if (index < 0) return;
+      event.preventDefault();
+      const target = tabs[index + (event.key === 'ArrowLeft' ? -1 : 1)];
+      if (target) onReorder(key, target.key, event.key === 'ArrowRight');
+      return;
+    }
+    if (event.key === 'Delete' && key !== directoryTab?.tabId) {
+      event.preventDefault();
+      void close(key);
+      return;
+    }
+    const keys = tabs.map((tab) => tab.key);
+    if (directoryTab) keys.unshift(directoryTab.tabId);
+    const index = keys.indexOf(key);
+    const next =
+      event.key === 'ArrowRight'
+        ? (index + 1) % keys.length
+        : event.key === 'ArrowLeft'
+          ? (index + keys.length - 1) % keys.length
+          : event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? keys.length - 1
+              : undefined;
+    if (next === undefined) return;
+    event.preventDefault();
+    const origin = event.currentTarget;
+    const targetKey = keys[next]!;
+    const request = ++keyboardSelection.current;
+    setKeyboardTarget(targetKey);
+    const toDirectory = targetKey === directoryTab?.tabId;
+    if (toDirectory) onHide();
+    else if ((await onSelect(targetKey)) === false) return;
+    // Do not move focus after a delayed selection if the user has moved elsewhere.
+    if (
+      keyboardSelection.current !== request ||
+      (document.activeElement !== origin &&
+        !(!origin.isConnected && document.activeElement === document.body))
+    )
+      return;
+    const target = toDirectory
+      ? document.getElementById(targetKey)
+      : [...(tabList.current?.querySelectorAll<HTMLElement>('[data-tab-key]') ?? [])]
+          .find((element) => element.dataset.tabKey === targetKey)
+          ?.querySelector<HTMLElement>('[role="tab"]');
+    target?.focus();
+  }
   function renderHeader() {
     return (
       <EditorTabHeader>
         <EditorTabList
           ref={tabList}
-          aria-label={interfaceCopy('协作内容')}
+          aria-label={interfaceCopy(directoryTab ? '文件' : '协作内容')}
           data-dragging={Boolean(sorting.draggingKey)}
         >
+          {directoryTab && (
+            <EditorTab
+              title={directoryTab.title}
+              icon={<FileTypeIcon name={directoryTab.title} folder />}
+              selected={!active}
+              tabProps={{
+                id: directoryTab.tabId,
+                'aria-controls': directoryTab.panelId,
+                tabIndex: active ? -1 : 0,
+                onClick: onHide,
+                onKeyDown: (event) => void navigateTabs(event, directoryTab.tabId)
+              }}
+            />
+          )}
           {tabs.map((tab, index) => {
             const label = workspaceTabLabel(tab, tabs);
             const site =
@@ -330,63 +402,14 @@ export function WorkspaceTabs({
                       void onSelect(tab.key);
                     },
                     onDoubleClick: () => onPin?.(tab.key),
-                    onKeyDown: async (event) => {
-                      if (
-                        event.altKey &&
-                        event.shiftKey &&
-                        ['ArrowLeft', 'ArrowRight'].includes(event.key) &&
-                        onReorder
-                      ) {
-                        event.preventDefault();
-                        const target = tabs[index + (event.key === 'ArrowLeft' ? -1 : 1)];
-                        if (target) onReorder(tab.key, target.key, event.key === 'ArrowRight');
-                        return;
-                      }
-                      const next =
-                        event.key === 'ArrowRight'
-                          ? (index + 1) % tabs.length
-                          : event.key === 'ArrowLeft'
-                            ? (index + tabs.length - 1) % tabs.length
-                            : event.key === 'Home'
-                              ? 0
-                              : event.key === 'End'
-                                ? tabs.length - 1
-                                : undefined;
-                      if (next !== undefined) {
-                        event.preventDefault();
-                        const origin = event.currentTarget;
-                        const targetKey = tabs[next]!.key;
-                        const request = ++keyboardSelection.current;
-                        setKeyboardTarget(targetKey);
-                        if ((await onSelect(targetKey)) === false) return;
-                        if (
-                          keyboardSelection.current !== request ||
-                          (document.activeElement !== origin &&
-                            !(!origin.isConnected && document.activeElement === document.body))
-                        )
-                          return;
-                        // Position can change while opening a document. Focus its identity,
-                        // and only while the user still owns this keyboard interaction.
-                        [
-                          ...(tabList.current?.querySelectorAll<HTMLElement>('[data-tab-key]') ??
-                            [])
-                        ]
-                          .find((element) => element.dataset.tabKey === targetKey)
-                          ?.querySelector<HTMLElement>('[role="tab"]')
-                          ?.focus();
-                      }
-                      if (event.key === 'Delete') {
-                        event.preventDefault();
-                        void close(tab.key);
-                      }
-                    }
+                    onKeyDown: (event) => void navigateTabs(event, tab.key)
                   }}
                 />
               </EditorTabMenu>
             );
           })}
         </EditorTabList>
-        {(onNew || onOpen || tabs.length > 0) && (
+        {(onNew || tabs.length > 0 || (directoryTab ? onReopen : onOpen)) && (
           <WorkspaceNewTabButton
             onNew={canAddTab ? onNew : undefined}
             onNewResource={onNewResource}
@@ -412,14 +435,16 @@ export function WorkspaceTabs({
             {full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
           </EditorTabAction>
         )}
-        <EditorTabAction
-          htmlType="button"
-          aria-label={hideLabel ?? interfaceCopy('收起标签页')}
-          title={hideLabel ?? interfaceCopy('收起标签页')}
-          onClick={onHide}
-        >
-          <PanelRightClose size={17} />
-        </EditorTabAction>
+        {(!directoryTab || active) && (
+          <EditorTabAction
+            htmlType="button"
+            aria-label={hideLabel ?? interfaceCopy('收起标签页')}
+            title={hideLabel ?? interfaceCopy('收起标签页')}
+            onClick={onHide}
+          >
+            <PanelRightClose size={17} />
+          </EditorTabAction>
+        )}
       </EditorTabHeader>
     );
   }
@@ -521,7 +546,7 @@ export function WorkspaceTabs({
           }}
         />
       ) : null}
-      {!compact && renderHeader()}
+      {!compact && !directoryTab && renderHeader()}
       <div className="sess-tab-workspace">
         <div className="sess-tab-workspace-content">
           <EditorActionBar
@@ -665,6 +690,12 @@ export function WorkspaceTabs({
   );
   return (
     <>
+      {directoryTab && !compact && (
+        <WindowToolbar className="files-workbench-chrome">
+          {renderHeader()}
+          {!active && directoryTab.toolbar}
+        </WindowToolbar>
+      )}
       {shell}
       {retained.render(content)}
     </>

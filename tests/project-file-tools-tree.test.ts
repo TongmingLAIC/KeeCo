@@ -8,17 +8,17 @@ import { expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import type { RunRecord } from '@keeco/agent-runtime';
-import { SqliteProjectFiles, SqliteProjects } from '@keeco/plugins/sessions';
+import { openSqliteProjectFiles, sqliteProjects } from '@keeco/plugins/sessions';
 import { projectFileNativeTools } from '@keeco/plugins/project-files';
 import { createProjectFileToolsAccess } from '@keeco/execution-plane';
 import { taskModeAllowsTool } from '../packages/execution-plane/src/harness/task-mode.js';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 const names = ['observe', 'mkdir', 'move', 'copy', 'remove_node'] as const;
 it('declares tree mutation modes and rejects model-owned authority and invalid revisions', () => {
   const tools = projectFileNativeTools(() => null);
   for (const name of names) {
-    const tool = tools.find((entry) => entry.id === `project.files.${name}`)!;
+    const tool = tools.find((entry) => entry.id === `workspace.files.${name}`)!;
     const args = {
       path: 'src',
       ...(name === 'move' || name === 'copy' ? { destination: 'lib' } : {}),
@@ -98,8 +98,8 @@ it('uses session-owned real and persisted trees through native tools with confli
       })
     ).project;
     const context = runtime.runtime.context;
-    const files = await SqliteProjectFiles.open(context.sqliteDatabase);
-    const projects = new SqliteProjects(context.sqliteDatabase);
+    const files = await openSqliteProjectFiles(context.sqliteDatabase);
+    const projects = sqliteProjects(context.sqliteDatabase);
     await setLocalPluginAvailability(runtime, headers, bootstrap.owner.ownerId, 'projects', [
       'projects.files.read',
       'projects.files.write'
@@ -140,7 +140,7 @@ it('uses session-owned real and persisted trees through native tools with confli
         args: Record<string, unknown>,
         signal?: AbortSignal
       ) => {
-        const tool = tools.find((entry) => entry.id === `project.files.${name}`)!;
+        const tool = tools.find((entry) => entry.id === `workspace.files.${name}`)!;
         return (await tool.run(tool.schema.parse(args), run, signal, {
           callId: newEntityId()
         })) as Record<string, unknown>;

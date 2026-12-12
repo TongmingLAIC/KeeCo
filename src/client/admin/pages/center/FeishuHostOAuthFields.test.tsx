@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Form } from 'antd';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { HostOAuthSettings } from '@keeco/shared/api';
 import { FeishuHostOAuthFields } from './FeishuHostOAuthFields';
 import type { HostOAuthFormValues } from './hostOAuthForm';
@@ -11,65 +11,43 @@ const emptySettings: HostOAuthSettings = {
   hasClientSecret: false,
   hasEventVerificationToken: false,
   hasEventEncryptKey: false,
-  messagingEnabled: false,
-  messagingReady: false
+  messagingEnabled: false
 };
 
-beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
-afterEach(async () => {
-  cleanup();
-  try {
-    await vi.runOnlyPendingTimersAsync();
-  } finally {
-    vi.useRealTimers();
-  }
-});
+afterEach(cleanup);
 
-function TestForm() {
+function TestForm({ settings = emptySettings }: { settings?: HostOAuthSettings }) {
   const [form] = Form.useForm<HostOAuthFormValues>();
   return (
     <Form<HostOAuthFormValues>
       form={form}
       layout="vertical"
-      initialValues={{
-        enabled: false,
-        messagingEnabled: true,
-        webhookFallbackEnabled: false,
-        clientId: 'cli-test',
-        clientSecret: 'secret',
-        redirectUri: ''
-      }}
+      initialValues={{ enabled: false, clientId: 'cli-test', redirectUri: '' }}
     >
-      <FeishuHostOAuthFields
-        botLink=""
-        botLinkLoading={false}
-        eventCallbackUrl="https://example.com/api/v1/feishu/events"
-        form={form}
-        onCopyBotLink={vi.fn()}
-        onCopyEventCallback={vi.fn()}
-        onLoadBotLink={vi.fn()}
-        settings={emptySettings}
-      />
+      <FeishuHostOAuthFields form={form} settings={settings} />
     </Form>
   );
 }
 
 describe('FeishuHostOAuthFields', () => {
-  it('keeps webhook credentials hidden in the recommended long-connection flow', () => {
+  it('asks for the callback address only after Feishu login is switched on', async () => {
     render(<TestForm />);
-
-    expect(screen.getByText('默认使用长连接（推荐）')).toBeTruthy();
-    expect(screen.queryByLabelText('Verification Token')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: /OAuth 回调地址/ })).toBeNull();
+    fireEvent.click(screen.getByRole('switch', { name: '启用 OAuth 登录' }));
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: /OAuth 回调地址/ })).toBeTruthy()
+    );
   });
 
-  it('asks for a Verification Token only after webhook fallback is enabled', async () => {
-    render(<TestForm />);
-
-    fireEvent.click(screen.getByRole('switch', { name: '同时启用 Webhook 回退' }));
-
-    await waitFor(() => {
-      expect(screen.getByLabelText('Verification Token')).toBeTruthy();
-      expect(screen.getByLabelText('Encrypt Key')).toBeTruthy();
-    });
+  it('shows bot messaging as unsupported with stored values read-only', () => {
+    render(
+      <TestForm
+        settings={{ ...emptySettings, messagingEnabled: true, hasEventVerificationToken: true }}
+      />
+    );
+    expect(screen.getByText('当前版本暂不支持')).toBeTruthy();
+    expect(screen.getByText('开启（未生效）')).toBeTruthy();
+    expect(screen.queryByLabelText('Verification Token')).toBeNull();
+    expect(screen.getAllByRole('switch')).toHaveLength(1);
   });
 });

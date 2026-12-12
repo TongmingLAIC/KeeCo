@@ -10,11 +10,11 @@ import { newEntityId } from '@keeco/ids';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import {
   createMeetingPlugin,
-  createSqliteMeetingStore,
   type MeetingStore,
   meetingSkillDefinitions,
   MEETING_SKILL_ACTOR
 } from '../packages/plugins/src/modules/meeting/index.js';
+import { createSqliteMeetingStore } from './helpers/local-stores.js';
 let root: string;
 let db: SqliteDatabase;
 let store: MeetingStore;

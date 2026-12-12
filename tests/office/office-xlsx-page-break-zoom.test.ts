@@ -55,9 +55,7 @@ test('updates an existing view without dropping its pane', () => {
   const source = fixture(
     '<sheetViews><sheetView workbookViewId="0"><pane xSplit="1" topLeftCell="B1" activePane="topRight" state="frozen"/></sheetView></sheetViews>'
   );
-  const saved = engine.apply(source, [
-    { type: 'setSheetPageBreakZoom', sheetId: 's1', zoom: 125 }
-  ]);
+  const saved = engine.apply(source, [{ type: 'setSheetPageBreakZoom', sheetId: 's1', zoom: 125 }]);
   const xml = sheetXml(saved.document);
   expect(xml).toContain('zoomScaleSheetLayoutView="125"');
   expect(xml).toContain('<pane');

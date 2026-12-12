@@ -9,7 +9,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   type AgendaCapabilities,
   type AgendaProvider,
-  type RunningAgentsSnapshot,
   type AgendaSnapshot,
   type MeetingCatalog
 } from '@keeco/contracts';
@@ -22,6 +21,7 @@ import { useHomeDisplayMode } from '../../shared/systemAppearance/homeDisplayMod
 import { HomeRunningAgents, HomeRunningAgentScope } from './HomeRunningAgents';
 import { useSessionAttention } from './useSessionAttention';
 import { useHomeRefresh } from './useHomeRefresh';
+import { useRunningAgents } from './useRunningAgents';
 import { HomeAttentionCard } from './HomeAttentionCard';
 import { HomeTodos, useHomeTodos } from '@keeco/plugins/todos/client/HomeTodos';
 import {
@@ -134,15 +134,7 @@ function HomeDashboard({
     staleTime: 30_000
   });
   const pending = useSessionAttention(identity, enabled);
-  const running = useQuery({
-    queryKey: [...prefix, 'running'],
-    queryFn: ({ signal }) => apiGet<RunningAgentsSnapshot>('/api/v1/running-agents', { signal }),
-    enabled,
-    retry: false,
-    staleTime: 4_000,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false
-  });
+  const running = useRunningAgents(identity, enabled);
   const manual = useHomeTodos(identity, enabled);
   useEffect(() => {
     const tick = window.setInterval(() => {

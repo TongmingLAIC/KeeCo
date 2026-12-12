@@ -51,3 +51,4 @@ export {
 } from './dataroot.js';
 
 export { FsObjectStore } from './fs-object-store.js';
+export { syncDirectory } from './durable-fs.js';

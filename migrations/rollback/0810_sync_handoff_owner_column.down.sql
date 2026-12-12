@@ -1,0 +1,3 @@
+DROP TRIGGER sync_handoff_local_owners_fill_owner ON sync_handoff_local_owners;
+DROP FUNCTION sync_handoff_local_owners_fill_owner();
+ALTER TABLE sync_handoff_local_owners DROP COLUMN owner_id;

@@ -4,22 +4,21 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteAccountIdentityStore } from '@keeco/identity';
-import {
-  SqliteDataRepository,
-  DataSemanticIndex,
-  DataSettingsStore,
-  textDigest
-} from '@keeco/plugins/data';
-import { initializeDataChunkSchema } from '../packages/plugins/src/modules/data/owner-schema.js';
+import { openSqliteAccountIdentityStore } from '@keeco/identity';
+import { textDigest } from '@keeco/plugins/data';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
+import {
+  openSqliteDataRepository,
+  openDataSemanticIndex,
+  openDataSettingsStore
+} from './helpers/local-stores.js';
 
 it('preserves generation parts, vectors and settings across owner migration and reopening', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-data-owner-'));
   const path = join(root, 'data.sqlite');
   let db = await SqliteDatabase.open(path);
   try {
-    const old = await SqliteAccountIdentityStore.open(db, {
+    const old = await openSqliteAccountIdentityStore(db, {
       sessionTtlMs: 60000,
       rememberMeTtlMs: 60000
     });
@@ -55,7 +54,12 @@ it('preserves generation parts, vectors and settings across owner migration and 
       JSON.stringify(value)
     ]);
     await db.query('INSERT INTO data_heads VALUES(?,?,?)', [accountId, key, value.id]);
-    await initializeDataChunkSchema(db);
+    await db.migrate('data-chunk-index', 1, [
+      {
+        sql: 'CREATE TABLE data_chunk_vectors(account_id TEXT NOT NULL,generation_id TEXT NOT NULL REFERENCES data_generations(id) ON DELETE CASCADE,profile TEXT NOT NULL,chunk_offset INTEGER NOT NULL,digest TEXT NOT NULL,vector TEXT NOT NULL,PRIMARY KEY(account_id,generation_id,profile,chunk_offset))'
+      },
+      { sql: 'CREATE INDEX data_chunk_reuse ON data_chunk_vectors(account_id,profile,digest)' }
+    ]);
     await db.query('INSERT INTO data_chunk_vectors VALUES(?,?,?,?,?,?)', [
       accountId,
       value.id,
@@ -72,21 +76,21 @@ it('preserves generation parts, vectors and settings across owner migration and 
     const modelId = newEntityId();
     await db.query('INSERT INTO data_settings VALUES(?,?,7)', [accountId, modelId]);
     const owner = await ensureTestLocalOwner(db);
-    let repository = await SqliteDataRepository.open(db);
-    await DataSemanticIndex.open(db);
+    let repository = await openSqliteDataRepository(db);
+    await openDataSemanticIndex(db);
     expect(await repository.readGeneration(owner.ownerId, value.id)).toEqual(value);
     expect(await repository.readGeneration(accountId, value.id)).toBeUndefined();
     expect((await db.query('SELECT owner_id,vector FROM data_chunk_vectors')).rows).toEqual([
       { owner_id: owner.ownerId, vector: '[0.25,0.75]' }
     ]);
-    expect(await (await DataSettingsStore.open(db)).read(owner.ownerId)).toEqual({
+    expect(await (await openDataSettingsStore(db)).read(owner.ownerId)).toEqual({
       embeddingModelId: modelId,
       revision: 7
     });
     await db.close();
     db = await SqliteDatabase.open(path);
-    repository = await SqliteDataRepository.open(db);
-    await DataSemanticIndex.open(db);
+    repository = await openSqliteDataRepository(db);
+    await openDataSemanticIndex(db);
     expect(await repository.readGeneration(owner.ownerId, value.id)).toEqual(value);
     expect((await db.query('PRAGMA foreign_key_check')).rows).toEqual([]);
   } finally {

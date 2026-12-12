@@ -1,0 +1,96 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, expect, it, vi } from 'vitest';
+import { App } from '@keeco/components/basic';
+import { ManagementScopeContext } from '@keeco/shared/auth/ManagementScopeContext';
+import type { TenantQuota } from '@keeco/shared/api';
+import QuotasPage from './QuotasPage';
+
+const quota: TenantQuota = {
+  id: 'enterprise',
+  tenantId: 'enterprise',
+  maxUsers: 100,
+  maxInstances: 10,
+  maxRunningInstances: 5,
+  billingCycleDay: 1,
+  monthlyTokenLimit: 1_000_000,
+  monthlyCostLimitCents: 50_000,
+  memberMonthlyTokenLimit: 0,
+  memberMonthlyCostLimitCents: 0,
+  createdAt: '2026-11-01T00:00:00.000Z',
+  updatedAt: '2026-11-01T00:00:00.000Z'
+};
+const state = vi.hoisted(() => ({ mutateAsync: vi.fn() }));
+vi.mock('@keeco/shared/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@keeco/shared/auth')>()),
+  useCan: () => true
+}));
+vi.mock('@keeco/shared/hooks', () => ({
+  useTenantQuota: () => ({ data: quota, isFetching: false, refetch: vi.fn() }),
+  useTenantUsage: () => ({
+    data: {
+      from: '',
+      to: '',
+      billingPeriod: {
+        cycleDay: 1,
+        key: '2026-12',
+        start: '2026-11-30T16:00:00.000Z',
+        end: '2026-12-31T16:00:00.000Z'
+      },
+      totals: { totalTokens: 900_000, cost: '120.5', pricingStatus: 'complete' }
+    },
+    isFetching: false,
+    refetch: vi.fn()
+  }),
+  useQuotaRisks: () => ({ data: [], isFetching: false, refetch: vi.fn() }),
+  useUpdateTenantQuota: () => ({ mutateAsync: state.mutateAsync, isPending: false })
+}));
+
+afterEach(() => state.mutateAsync.mockReset());
+
+function open() {
+  render(
+    <App>
+      <MemoryRouter initialEntries={['/tenant/quotas?tid=enterprise']}>
+        <ManagementScopeContext.Provider value={{ tenantId: 'enterprise' }}>
+          <QuotasPage />
+        </ManagementScopeContext.Provider>
+      </MemoryRouter>
+    </App>
+  );
+}
+
+async function saveTokenLimit(value: string) {
+  fireEvent.click(screen.getByRole('button', { name: '编辑预算' }));
+  fireEvent.change(screen.getByLabelText('企业月度 Tokens'), { target: { value } });
+  fireEvent.click(screen.getByRole('button', { name: '保存预算' }));
+  await screen.findByText('企业月度 Tokens：1,000,000 Tokens → 2,000,000 Tokens');
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: /^保\s*存$/ }));
+  });
+}
+
+it('shows the billing-period consumption against the enterprise budget', () => {
+  open();
+  expect(screen.getByText('900,000')).toBeTruthy();
+  expect(screen.getByText('上限 1,000,000 Tokens · 已用 90%')).toBeTruthy();
+  expect(screen.getByText('上限 ¥500.00 · 已用 24%')).toBeTruthy();
+  expect(screen.getByText('12-01 — 12-31')).toBeTruthy();
+});
+
+it('confirms and sends only the changed budget fields', async () => {
+  state.mutateAsync.mockResolvedValue(quota);
+  open();
+  await saveTokenLimit('2000000');
+  await waitFor(() =>
+    expect(state.mutateAsync).toHaveBeenCalledWith({ monthlyTokenLimit: 2_000_000 })
+  );
+});
+
+it('keeps the form open and reports a rejected save', async () => {
+  state.mutateAsync.mockRejectedValue(new Error('预算数值无效'));
+  open();
+  await saveTokenLimit('2000000');
+  expect(await screen.findByText('预算未保存：预算数值无效')).toBeTruthy();
+  expect(screen.getByRole('button', { name: '保存预算' })).toBeTruthy();
+});

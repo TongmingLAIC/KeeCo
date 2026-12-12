@@ -55,7 +55,7 @@
   min-height: 0;
   overflow: auto;
 }
-.sess-tab-panel > :is(.sess-changes-card, .sess-hl-card) {
+.sess-tab-panel > .sess-hl-card {
   position: static;
   width: 100%;
   max-height: none;

@@ -1,16 +1,11 @@
 import type { HostFacts, Principal } from '@keeco/contracts';
-import {
-  credentialKey,
-  type CredentialStore,
-  type CredentialMutationReader
-} from '@keeco/credentials';
+import { credentialKey, type CredentialStore, type CredentialReader } from '@keeco/credentials';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import type { ConnectionIndexRecord, ProviderAppOwner } from './connection-core-store.js';
 import { parseLegacyConnectionRecord, type ConnectionsOptions } from './connectors.js';
 import type {
   ConnectionMigrationStore,
-  LegacyConnectionMigrationPlan,
-  LegacyMigrationReader
+  LegacyConnectionMigrationPlan
 } from './legacy-migration.js';
 import type { ConnectionManagementGate } from './management-authorization.js';
 import type { ConnectorRegistry } from './registry.js';
@@ -54,7 +49,7 @@ export class LegacyConnectionMigrationService {
         ? { kind: 'account', id: principal.accountId }
         : { kind: 'local-owner', id: principal.ownerId };
     const scope = { ...principal.scope, connectionId, owner };
-    const proveIdentity = async (reader?: CredentialMutationReader) => {
+    const proveIdentity = async (reader?: CredentialReader) => {
       const resolve =
         owner.kind === 'account'
           ? this.options.identity.resolveAccountId
@@ -70,14 +65,13 @@ export class LegacyConnectionMigrationService {
           403
         );
     };
-    // Policy/audit may use its own transaction. Do not borrow its pool while holding
-    // the credential lock. Identity and sealed-record ownership are rechecked below.
+    // Policy and audit may open their own transaction, so they run before the
+    // migration's. Identity and sealed-record ownership are rechecked inside it.
     await proveIdentity();
     await this.options.management.authorizeLegacyMigration(principal, connectionId);
     // Migration imports application configuration, so it requires the same
     // management authority as saving an application (also when reusing one).
-    // Perform policy calls before borrowing the transactional reader. The sealed
-    // record and owner are still re-read under the migration lock below.
+    // The sealed record and owner are read again under the migration lock below.
     let applicationAuthorized = false;
     const preview = await this.options.credentials.readRecord(
       scope.tenantId,
@@ -116,7 +110,7 @@ export class LegacyConnectionMigrationService {
           owner.kind === 'local-owner'
             ? (record.ownerId ??
               (record.ownerAccountId
-                ? this.options.identity.legacyOwner?.(record.ownerAccountId)
+                ? await this.options.identity.legacyOwner?.(record.ownerAccountId, reader)
                 : null))
             : record.ownerId
               ? null
@@ -246,7 +240,7 @@ export class LegacyConnectionMigrationService {
   }
 
   private async prepareApplication(
-    reader: LegacyMigrationReader,
+    reader: CredentialReader,
     tenantId: string,
     owner: ProviderAppOwner,
     providerId: string,
@@ -262,7 +256,7 @@ export class LegacyConnectionMigrationService {
       new ConnectionMigrationError('migration_conflict', '既有应用或外部账号与历史连接不一致', 409);
     const app = (
       await reader.query(
-        `SELECT * FROM ${reader.table('connection_provider_apps')} WHERE provider_id=? AND app_type='personal'
+        `SELECT * FROM connection_provider_apps WHERE provider_id=? AND app_type='personal'
         AND owner_kind=? AND owner_id=? AND client_id=?`,
         [providerId, owner.kind, owner.id, mapping.clientId]
       )
@@ -304,7 +298,7 @@ export class LegacyConnectionMigrationService {
       });
     const external = (
       await reader.query(
-        `SELECT * FROM ${reader.table('connection_external_accounts')} WHERE provider_app_id=? AND subject=?`,
+        'SELECT * FROM connection_external_accounts WHERE provider_app_id=? AND subject=?',
         [providerAppId, mapping.subject]
       )
     ).rows[0];

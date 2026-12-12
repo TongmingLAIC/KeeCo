@@ -9,13 +9,12 @@ import { ProductStatus } from '@keeco/components/basic/ProductStatus';
 import { localizedAssetField, meetingStatusLabel } from '@keeco/contracts';
 
 import { useTranslation } from 'react-i18next';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   Mic,
   Pause,
   Play,
   Square,
-  X,
   CircleDot,
   Check,
   AudioLines,
@@ -32,12 +31,24 @@ import {
   CircleHelp,
   TriangleAlert,
   CircleAlert,
-  Settings2
+  Settings2,
+  MessageCircle
 } from 'lucide-react';
-import { Button, IconButton } from '@keeco/components/basic/Controls';
+import { Button, CloseButton, IconButton } from '@keeco/components/basic/Controls';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { Modal, Select, Switch } from '@keeco/components/basic';
-import { meetingCaptureIssueLabel, type MeetingPoint } from '@keeco/contracts';
+import {
+  MEETING_SCENES,
+  MEETING_WHISPER_LEVELS,
+  MEETING_WHISPER_LIMITS,
+  MEETING_WHISPER_POLICY,
+  meetingCaptureIssueLabel,
+  meetingSceneLabel,
+  meetingWhisperKindLabel,
+  meetingWhisperLevelLabel,
+  type MeetingPoint,
+  type MeetingWhisper
+} from '@keeco/contracts';
 import { formatMeetingClock } from './transcription';
 import { meetingMarkdown } from './markdown';
 import { meetingDetailSections, meetingTopicGroups } from './digest';
@@ -54,7 +65,18 @@ export function MeetingControls({ meeting: m }: { meeting: UnifiedMeeting }) {
   const { i18n } = useTranslation();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [ending, setEnding] = useState(false);
+  const settingsId = useId();
   if (!m.open && !m.record) return null;
+  const consumption = [
+    m.record?.whisperUsage
+      ? `回应已用 ${m.record.whisperUsage.rounds} 次模型调用，约 ${Math.ceil(m.record.whisperUsage.tokens / 1000)} 千 Token（本场上限 ${
+          m.live.level === 'off' ? 0 : MEETING_WHISPER_POLICY[m.live.level].tokens / 1000
+        } 千）`
+      : '',
+    m.recognizedAudio
+      ? `本段送识别 ${formatMeetingClock(m.recognizedAudio.sentMs)}，跳过静音 ${formatMeetingClock(m.recognizedAudio.skippedMs)}`
+      : ''
+  ].filter(Boolean);
   const choices = speechModelSelections(m.speechModels, m.transcriptionModel);
   const phase = m.busy
     ? 'busy'
@@ -103,7 +125,7 @@ export function MeetingControls({ meeting: m }: { meeting: UnifiedMeeting }) {
                           ? '录音已中断'
                           : m.record
                             ? '录音已暂停'
-                            : '会议模式')}
+                            : '友声')}
             </span>
           </strong>
           <time role="timer" aria-label="录音时长">
@@ -112,7 +134,7 @@ export function MeetingControls({ meeting: m }: { meeting: UnifiedMeeting }) {
         </div>
         <div className="sess-meeting-strip-actions" role="group" aria-label="录音工具">
           <IconButton
-            label="会议设置"
+            label="友声设置"
             icon={<Settings2 size={16} aria-hidden />}
             onClick={() => setSettingsOpen(true)}
           />
@@ -228,7 +250,7 @@ export function MeetingControls({ meeting: m }: { meeting: UnifiedMeeting }) {
       ) : null}
       {m.record?.status === 'ended' && !m.record.sources.length && (
         <StatusNotice as="p" tone="info" role="status">
-          没有可整理的转写。可以继续录音，或在会议设置中检查语音服务。
+          没有可整理的转写。可以继续录音，或在友声设置中检查语音服务。
         </StatusNotice>
       )}
       {m.audioError || (!m.recording && !m.busy && m.audioPending > 0) ? (
@@ -297,7 +319,7 @@ export function MeetingControls({ meeting: m }: { meeting: UnifiedMeeting }) {
         <p>将停止录音并保存已记录的内容。</p>
       </Modal>
       <Modal
-        title="会议设置"
+        title="友声设置"
         open={settingsOpen}
         onCancel={() => setSettingsOpen(false)}
         footer={null}
@@ -341,6 +363,60 @@ export function MeetingControls({ meeting: m }: { meeting: UnifiedMeeting }) {
             />
           )}
           <small>语音模型与插件默认选择同步；录音来源单独保存。</small>
+          <Select
+            aria-label="场景"
+            variant="borderless"
+            value={m.live.scene}
+            onChange={(scene) => m.setLive({ ...m.live, scene })}
+            options={MEETING_SCENES.map((scene) => ({
+              value: scene,
+              label: `场景：${meetingSceneLabel(scene)}`
+            }))}
+          />
+          <Select
+            aria-label="回应频度"
+            variant="borderless"
+            value={m.live.level}
+            onChange={(level) => m.setLive({ ...m.live, level })}
+            options={MEETING_WHISPER_LEVELS.map((level) => ({
+              value: level,
+              label: `回应：${meetingWhisperLevelLabel(level)}`
+            }))}
+          />
+          <Select
+            aria-label="回应模型"
+            variant="borderless"
+            value={m.live.modelId ?? ''}
+            onChange={(modelId) => {
+              const { modelId: _previous, ...live } = m.live;
+              m.setLive(modelId ? { ...live, modelId } : live);
+            }}
+            options={[
+              { value: '', label: '回应模型：跟随整理模型' },
+              ...m.models.map((model) => ({
+                value: model.id,
+                label: `回应模型：${model.label}`
+              })),
+              ...(m.live.modelId && !m.models.some((model) => model.id === m.live.modelId)
+                ? [{ value: m.live.modelId, label: `回应模型：${m.live.modelId}` }]
+                : [])
+            ]}
+          />
+          <small>回应调用频繁，选一个响应快、价格低的模型能明显降低消耗。</small>
+          <div className="sess-meeting-settings-followup">
+            <label className="sess-meeting-research-label" htmlFor={`${settingsId}-gate`}>
+              静音时不送识别
+            </label>
+            <Switch
+              id={`${settingsId}-gate`}
+              aria-label="静音时不送识别"
+              checked={m.gateSilence}
+              disabled={m.recording || m.busy}
+              onChange={m.setGateSilence}
+            />
+            <span>语音识别按送出的音频时长计费；原始录音不受影响。</span>
+          </div>
+          {consumption.length ? <small role="status">{consumption.join('；')}</small> : null}
           {m.settingsError ? (
             <StatusNotice as="div" tone="error" role="alert">
               <small>{m.settingsError}</small>
@@ -384,6 +460,33 @@ export function MeetingTranscript({ meeting: m }: { meeting: UnifiedMeeting }) {
   const [expanded, setExpanded] = useState(false);
   if (!m.record || (!m.record.sources.length && !m.recording)) return null;
   const sources = expanded ? m.record.sources : m.recording ? m.record.sources.slice(-3) : [];
+  const anchor = (whisper: MeetingWhisper) => Math.max(...whisper.sources);
+  // Collapsed, a remark outlives the three visible sentences it answered.
+  const whispers = expanded
+    ? (m.record.whispers ?? [])
+    : m.recording
+      ? (m.record.whispers ?? [])
+          .filter(
+            (whisper) => anchor(whisper) > m.record!.sources.length - MEETING_WHISPER_LIMITS.fresh
+          )
+          .slice(-2)
+      : [];
+  const first = sources[0]?.position ?? Infinity;
+  const remarks = (items: MeetingWhisper[]) =>
+    items.map((whisper) => (
+      <p key={whisper.id} className="sess-meeting-whisper">
+        <MessageCircle size={16} aria-hidden="true" />
+        <span>
+          <strong>{meetingWhisperKindLabel(whisper.kind)}</strong>
+          {whisper.text}
+        </span>
+        {whisper.kind === 'translation' ? null : (
+          <Button size="small" onClick={() => m.followUp(whisper)}>
+            追问
+          </Button>
+        )}
+      </p>
+    ));
   return (
     <div className="sess-meeting-transcript-group">
       <div className="sess-meeting-start">
@@ -395,7 +498,7 @@ export function MeetingTranscript({ meeting: m }: { meeting: UnifiedMeeting }) {
         </time>
         开始录音
       </div>
-      <section className="sess-meeting-timeline" aria-label="会议实时转写">
+      <section className="sess-meeting-timeline" aria-label="实时转写与友声">
         <header>
           <Mic size={22} />
           <strong>实时转写</strong>
@@ -409,11 +512,22 @@ export function MeetingTranscript({ meeting: m }: { meeting: UnifiedMeeting }) {
             <ChevronDown size={15} />
           </Button>
         </header>
+        {remarks(whispers.filter((whisper) => anchor(whisper) < first))}
         {sources.map((source) => (
-          <p key={source.position}>
-            <time>{formatMeetingClock(source.elapsedMs)}</time>
-            <span>{source.text}</span>
-          </p>
+          <Fragment key={source.position}>
+            <p>
+              <time>{formatMeetingClock(source.elapsedMs)}</time>
+              <span>
+                {source.speaker ? (
+                  <em className="sess-meeting-speaker">
+                    {source.speaker === 'me' ? '我' : '对方'}
+                  </em>
+                ) : null}
+                {source.text}
+              </span>
+            </p>
+            {remarks(whispers.filter((whisper) => anchor(whisper) === source.position))}
+          </Fragment>
         ))}
         {m.recording ? (
           <p className="sess-meeting-interim">
@@ -781,9 +895,7 @@ function MeetingRecordContent({
             <strong>会议记录</strong>
           </div>
           <span className="sess-meeting-strip-spacer" />
-          <Button aria-label="关闭会议记录" onClick={() => m.setOpen(false)}>
-            <X size={18} />
-          </Button>
+          <CloseButton label="关闭会议记录" onClick={() => m.setOpen(false)} />
         </header>
       ) : null}
       {controls}
@@ -999,7 +1111,19 @@ function MeetingRecordContent({
                       回听
                     </Button>
                   </div>
-                  <p>{source.text}</p>
+                  <p>
+                    {value.marks?.some((mark) => mark.position === source.position) ? (
+                      <em className="sess-meeting-speaker" data-marked>
+                        已记下
+                      </em>
+                    ) : null}
+                    {source.speaker ? (
+                      <em className="sess-meeting-speaker">
+                        {source.speaker === 'me' ? '我' : '对方'}
+                      </em>
+                    ) : null}
+                    {source.text}
+                  </p>
                 </li>
               ))}
               {m.interim ? <li className="sess-meeting-interim">{m.interim}</li> : null}

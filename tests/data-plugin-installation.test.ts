@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import Fastify from 'fastify';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
-import { ArtifactService, SqliteArtifactMetaStore, FsBlobStore } from '@keeco/artifacts';
+import { ArtifactService, FsBlobStore, openSqliteArtifactMetaStore } from '@keeco/artifacts';
 import {
   trustedServiceSignaturePayload,
   trustedServiceArtifactRetainer,
@@ -15,6 +15,8 @@ import { newEntityId } from '@keeco/ids';
 import { sessionRunner } from './fixtures/data-plugin/session.js';
 import { openLocalPluginHost } from '../apps/api/src/local-plugin-platform.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
+import { registerPluginMarketRoutes } from '../apps/api/src/plugin-market.js';
+import { registerStandardPluginRoutes } from '../apps/api/src/standard-plugin-import.js';
 const keys = generateKeyPairSync('ed25519');
 const actor = { tenantId: newEntityId(), subjectId: newEntityId(), subjectKind: 'user' as const };
 let artifacts: ArtifactService;
@@ -29,9 +31,12 @@ async function open(sealedContext?: () => Promise<StandardResourceContext | null
   const owner = await ensureTestLocalOwner(db);
   Object.assign(actor, { tenantId: owner.tenantId, subjectId: owner.userId });
   app = Fastify();
-  const meta = new SqliteArtifactMetaStore(db);
-  await meta.initialize();
+  const meta = await openSqliteArtifactMetaStore(db);
   host = await openLocalPluginHost({
+    product: {
+      standardPlugins: (options) => registerStandardPluginRoutes(app, options),
+      pluginMarket: (options) => registerPluginMarketRoutes(app, options)
+    },
     app,
     database: db,
     artifacts: (references) =>

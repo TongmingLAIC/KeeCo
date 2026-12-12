@@ -53,20 +53,50 @@ vi.mock('@keeco/components/advanced', () => ({
   ),
   PageHeader: ({
     title,
+    description,
+    back,
     actions,
+    primaryAction,
     children
   }: {
     title: React.ReactNode;
+    description?: React.ReactNode;
+    back?: { label?: string; onBack: () => void };
     actions?: React.ReactNode;
+    primaryAction?: React.ReactNode;
     children?: React.ReactNode;
   }) => (
     <div data-testid="page-header">
       <div className="keeco-page-header-main">
+        {back && <button type="button" aria-label={back.label} onClick={back.onBack} />}
         <h1>{title}</h1>
-        <div className="keeco-page-actions">{actions}</div>
+        {description && <p>{description}</p>}
+        <div className="keeco-page-actions">
+          {actions}
+          {primaryAction}
+        </div>
       </div>
       {children}
     </div>
+  ),
+  PagePanel: ({
+    title,
+    description,
+    children,
+    className,
+    onFocus
+  }: {
+    title?: React.ReactNode;
+    description?: React.ReactNode;
+    children: React.ReactNode;
+    className?: string;
+    onFocus?: React.FocusEventHandler<HTMLElement>;
+  }) => (
+    <section className={className} onFocus={onFocus}>
+      {title && <h2>{title}</h2>}
+      {description && <p>{description}</p>}
+      {children}
+    </section>
   ),
   ListToolbar: ({
     children,
@@ -213,7 +243,7 @@ describe('editId 参数驱动视图', () => {
   it('无editId →渲染列表视图（DataProTable）', () => {
     mountPage('/');
     expect(screen.getByTestId('data-pro-table')).toBeTruthy();
-    expect(screen.getByText('修改会影响各处引用，不受当前企业筛选限制。')).toBeTruthy();
+    expect(screen.getByText(/只用于标注和筛选模型与智能体，不改变它们的行为/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: '返回标签列表' })).toBeNull();
   });
 
@@ -394,7 +424,9 @@ describe('保存、失败与焦点', () => {
     updateMutate.mockRejectedValueOnce(new Error('暂时无法写入'));
     mountPage(`/?editId=${tag.id}`);
     const label = await screen.findByRole('textbox', { name: '标签文本' });
-    expect(screen.getByText('修改将应用到当前标签的各处引用。')).toBeTruthy();
+    expect(
+      screen.getByText('标签只用于标注和筛选；名称与样式的修改会同步到各处引用的标签展示。')
+    ).toBeTruthy();
     label.focus();
     fireEvent.change(label, { target: { value: '未保存名称' } });
     const description = screen.getByRole('textbox', { name: '描述' });

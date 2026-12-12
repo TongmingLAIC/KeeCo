@@ -3,16 +3,15 @@ import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { SqliteDatabase, createPool, migrate } from '@keeco/storage';
+import { SqliteDatabase, createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId, isEntityId } from '@keeco/ids';
 import {
   UnifiedDataStore,
-  SqliteDataRepository,
-  PgDataRepository,
+  SqlDataRepository,
   textDigest,
   encodeDataArchive,
   type DataRepository,
@@ -20,7 +19,12 @@ import {
   type VersionRef,
   type Representation
 } from '@keeco/plugins/data';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
+import { openSqliteDataRepository } from './helpers/local-stores.js';
 
 for (const driver of ['sqlite', 'postgres'] as const) {
   const test = driver === 'postgres' && !existsSync('.local/test-database.yaml') ? it.skip : it;
@@ -39,14 +43,14 @@ for (const driver of ['sqlite', 'postgres'] as const) {
         cleanup.push(() => db.close());
         await ensureTestLocalOwner(db);
         const opened = await Promise.all([
-          SqliteDataRepository.open(db),
-          SqliteDataRepository.open(db)
+          openSqliteDataRepository(db),
+          openSqliteDataRepository(db)
         ]);
         repository = opened[0]!;
         reopen = async () => {
           await db.close();
           db = await SqliteDatabase.open(path);
-          return SqliteDataRepository.open(db);
+          return openSqliteDataRepository(db);
         };
         countGenerations = async () =>
           Number((await db.query('SELECT count(*) AS n FROM data_generations')).rows[0]?.n);
@@ -65,12 +69,12 @@ for (const driver of ['sqlite', 'postgres'] as const) {
             await pool.end();
           }
         });
-        await migrate(pool, resolve('migrations'), schema);
-        repository = new PgDataRepository(pool);
+        await migrateTestSchema(pool, schema);
+        repository = new SqlDataRepository(postgresEngine(pool, { detached: true }));
         reopen = async () => {
           await pool.end();
           pool = createPool(database, () => {});
-          return new PgDataRepository(pool);
+          return new SqlDataRepository(postgresEngine(pool, { detached: true }));
         };
         countGenerations = async () =>
           Number((await pool.query('SELECT count(*) AS n FROM data_generations')).rows[0]?.n);

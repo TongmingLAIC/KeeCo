@@ -4,6 +4,8 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import {
   Select as AntSelect,
   Button as TextButton,
+  Checkbox,
+  ListItemButton,
   Popover,
   Tooltip
 } from '@keeco/components/basic';
@@ -21,7 +23,6 @@ import {
   FilePlus,
   Printer,
   WandSparkles,
-  Link,
   Music,
   Video
 } from 'lucide-react';
@@ -39,6 +40,7 @@ import { OfficeToolbarTabs, OfficePendingCommand } from './OfficeToolbarChrome';
 import type { PptAlignKind } from './OfficePptAlign';
 import { OfficePptRibbonPanels } from './OfficePptRibbonPanels';
 import { OfficePptFindReplace } from './OfficePptFindReplace';
+import { OfficePptLinkMenu } from './OfficePptLinkMenu';
 import {
   OfficePptTableMenu,
   OfficePptChartMenu,
@@ -54,8 +56,39 @@ import {
 } from './OfficePptStartMenus';
 import { useState, type ReactNode } from 'react';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
-import type { OfficeElement, OfficeSlide } from '@keeco/shared/api/types/office';
+import type {
+  OfficeElement,
+  OfficeSlide,
+  OfficeSlideTransition
+} from '@keeco/shared/api/types/office';
 import type { OfficeSession } from './useOfficeSession';
+
+/** The two table styles the package can render: the built-in "Medium Style 2 -
+ *  Accent 1" GUID the engine writes by default and the deck's own ThemeTable
+ *  style. PowerPoint/WPS resolve both natively. */
+const PPT_TABLE_STYLES: ReadonlyArray<{ styleId: string; name: string; accent: string }> = [
+  {
+    styleId: '{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}',
+    name: '中等样式 2 - 强调 1',
+    accent: '#4472C4' // token-exempt: swatch previews a native table-style accent, a document-model value independent of the app theme
+  },
+  {
+    styleId: '{A7C3E1B2-4D55-4F10-9B6E-0C8F2A91D4E7}',
+    name: '主题表格样式',
+    accent: '#B4C6E7' // token-exempt: swatch previews a native table-style accent, a document-model value independent of the app theme
+  }
+];
+
+/** Boolean a:tblPr flags exposed as checkboxes below the gallery. */
+const PPT_TABLE_STYLE_OPTIONS: ReadonlyArray<
+  ['firstRow' | 'lastRow' | 'firstColumn' | 'lastColumn' | 'bandRow' | 'bandColumn', string]
+> = [
+  ['firstRow', '标题行'],
+  ['bandRow', '镶边行'],
+  ['firstColumn', '第一列'],
+  ['lastColumn', '最后一列'],
+  ['bandColumn', '镶边列']
+];
 
 export function insertSlideLayoutIds(packageLayouts: readonly string[] | undefined): string[] {
   const names = (packageLayouts ?? []).filter((name) => name !== '');
@@ -160,6 +193,8 @@ export function OfficePptAdvancedTools({
   alignmentActions,
   lineSpacingAction,
   verticalAlignAction,
+  columnsAction,
+  directionAction,
   fillAction,
   fillTransparencyAction,
   outlineAction,
@@ -171,12 +206,17 @@ export function OfficePptAdvancedTools({
   rotateAction,
   lineTransparencyAction,
   textInsetAction,
+  cropAction,
+  pictureAdjustAction,
+  shapePresetAction,
   onOrder,
   orderDisabled,
   layersAction,
   onAlign,
   alignDisabled,
   alignCount,
+  onGroup,
+  onUngroup,
   backgroundAction,
   slideSize,
   onSlideSize,
@@ -214,6 +254,8 @@ export function OfficePptAdvancedTools({
   alignmentActions?: ReactNode;
   lineSpacingAction?: ReactNode;
   verticalAlignAction?: ReactNode;
+  columnsAction?: ReactNode;
+  directionAction?: ReactNode;
   fillAction?: ReactNode;
   fillTransparencyAction?: ReactNode;
   outlineAction?: ReactNode;
@@ -225,12 +267,19 @@ export function OfficePptAdvancedTools({
   rotateAction?: ReactNode;
   lineTransparencyAction?: ReactNode;
   textInsetAction?: ReactNode;
+  cropAction?: ReactNode;
+  pictureAdjustAction?: ReactNode;
+  shapePresetAction?: ReactNode;
   onOrder?: (order: 'forward' | 'backward' | 'front' | 'back') => void;
   orderDisabled?: boolean;
   layersAction?: ReactNode;
   onAlign?: (kind: PptAlignKind) => void;
   alignDisabled?: boolean;
   alignCount?: number;
+  /** Group the multi-selection; absent keeps 组合 as a roadmap item. */
+  onGroup?: () => void;
+  /** Dissolve the selected group; absent keeps 取消组合 as a roadmap item. */
+  onUngroup?: () => void;
   backgroundAction?: ReactNode;
   slideSize?: 'standard' | 'widescreen';
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
@@ -320,6 +369,27 @@ export function OfficePptAdvancedTools({
       }
     />
   );
+  const transition = slide.transition?.effect ?? 'none';
+  const applyTransition = (effect: OfficeSlideTransition, durationMs?: number) =>
+    session.apply(`transition:${slide.slideId}:${effect}:${durationMs ?? ''}`, [
+      {
+        type: 'setSlideTransition',
+        slideId: slide.slideId,
+        effect,
+        ...(durationMs !== undefined ? { durationMs } : {})
+      }
+    ]);
+  const applyTransitionAll = (effect: OfficeSlideTransition, durationMs?: number) => {
+    const slides = session.document?.result?.inspect?.slides ?? [];
+    session.apply(`transition:all:${effect}:${durationMs ?? ''}`, [
+      ...slides.map((item) => ({
+        type: 'setSlideTransition' as const,
+        slideId: item.slideId,
+        effect,
+        ...(durationMs !== undefined ? { durationMs } : {})
+      }))
+    ]);
+  };
   const insertContent = (
     <div className="office-ppt-insert-menu">
       {insertBlankSlide(true)}
@@ -329,7 +399,7 @@ export function OfficePptAdvancedTools({
       <OfficePendingCommand label={interfaceCopy('音频')} icon={Music} />
       <OfficePendingCommand label={interfaceCopy('视频')} icon={Video} />
       {tableAction?.(true) ?? <OfficePptTableMenu inline />}
-      <OfficePendingCommand label={interfaceCopy('链接')} icon={Link} />
+      <OfficePptLinkMenu session={session} element={element} locked={locked} inline />
       <OfficePendingCommand label={interfaceCopy('页脚')} icon={PanelBottom} />
       {chartAction?.(true) ?? <OfficePptChartMenu inline />}
     </div>
@@ -355,6 +425,8 @@ export function OfficePptAdvancedTools({
             alignmentActions={alignmentActions}
             lineSpacingAction={lineSpacingAction}
             verticalAlignAction={verticalAlignAction}
+            columnsAction={columnsAction}
+            directionAction={directionAction}
             fillAction={fillAction}
             fillTransparencyAction={fillTransparencyAction}
             outlineAction={outlineAction}
@@ -366,6 +438,9 @@ export function OfficePptAdvancedTools({
             rotateAction={rotateAction}
             lineTransparencyAction={lineTransparencyAction}
             textInsetAction={textInsetAction}
+            pictureAdjustAction={pictureAdjustAction}
+            backgroundAction={backgroundAction}
+            shapePresetAction={shapePresetAction}
             slideSize={slideSize}
             onSlideSize={onSlideSize}
             locked={locked}
@@ -375,6 +450,8 @@ export function OfficePptAdvancedTools({
             onAlign={onAlign}
             alignDisabled={alignDisabled}
             alignCount={alignCount}
+            onGroup={onGroup}
+            onUngroup={onUngroup}
             presentDisabled={locked || Boolean(session.dirty) || !onPresent}
             onPresent={onPresent}
           />
@@ -422,6 +499,8 @@ export function OfficePptAdvancedTools({
                     alignmentActions={alignmentActions}
                     lineSpacingAction={lineSpacingAction}
                     verticalAlignAction={verticalAlignAction}
+                    columnsAction={columnsAction}
+                    directionAction={directionAction}
                   />
                 ) : null}
                 {!toolbarHidden ? (
@@ -437,12 +516,17 @@ export function OfficePptAdvancedTools({
                     rotateAction={rotateAction}
                     lineTransparencyAction={lineTransparencyAction}
                     textInsetAction={textInsetAction}
+                    cropAction={cropAction}
+                    pictureAdjustAction={pictureAdjustAction}
+                    shapePresetAction={shapePresetAction}
                     onOrder={onOrder}
                     orderDisabled={orderDisabled}
                     layersAction={layersAction}
                     onAlign={onAlign}
                     alignDisabled={alignDisabled}
                     alignCount={alignCount}
+                    onGroup={onGroup}
+                    onUngroup={onUngroup}
                   />
                 ) : null}
                 <OfficePendingCommand label={interfaceCopy('动画')} icon={WandSparkles} />
@@ -451,6 +535,7 @@ export function OfficePptAdvancedTools({
                     slideSize={slideSize}
                     onSlideSize={onSlideSize}
                     disabled={locked}
+                    backgroundAction={backgroundAction}
                   />
                 ) : null}
                 {onPrint ? (
@@ -473,6 +558,9 @@ export function OfficePptAdvancedTools({
                 themeAction={themeAction}
                 shapeAction={shapeAction}
                 backgroundAction={backgroundAction}
+                linkAction={
+                  <OfficePptLinkMenu session={session} element={element} locked={locked} />
+                }
                 slideSize={slideSize}
                 onSlideSize={onSlideSize}
                 slideSizeDisabled={locked}
@@ -492,6 +580,10 @@ export function OfficePptAdvancedTools({
                 onToggleGuides={onToggleGuides}
                 grid={grid}
                 onToggleGrid={onToggleGrid}
+                transition={transition}
+                transitionDurationMs={slide.transition?.durationMs}
+                onTransition={applyTransition}
+                onTransitionAll={applyTransitionAll}
               />
             ) : null}
           </OfficeToolbarTabs>
@@ -536,6 +628,67 @@ export function OfficePptAdvancedTools({
             <Grid2X2 size={14} />
             {interfaceCopy('编辑表格内容')}
           </Disclosure.Summary>
+          <div
+            className="office-ppt-table-styles"
+            role="group"
+            aria-label={interfaceCopy('表格样式')}
+          >
+            <span className="office-ppt-table-styles-label">{interfaceCopy('表格样式')}</span>
+            <div className="office-ppt-table-style-grid">
+              {PPT_TABLE_STYLES.map((style) => {
+                const active = element.tableStyle?.styleId === style.styleId;
+                return (
+                  <ListItemButton
+                    key={style.styleId}
+                    variant="option"
+                    className="office-ppt-table-style-swatch"
+                    aria-label={interfaceCopy(style.name)}
+                    aria-pressed={active}
+                    disabled={locked}
+                    onClick={() =>
+                      session.apply(`table-style:${element.elementId}:${style.styleId}`, [
+                        {
+                          type: 'setTableStyle',
+                          elementId: element.elementId,
+                          styleId: style.styleId
+                        }
+                      ])
+                    }
+                  >
+                    <span
+                      className="office-ppt-table-style-swatch-bar"
+                      style={{ background: style.accent }}
+                      aria-hidden
+                    />
+                    <span className="office-ppt-table-style-swatch-name">
+                      {interfaceCopy(style.name)}
+                    </span>
+                  </ListItemButton>
+                );
+              })}
+            </div>
+            <div className="office-ppt-table-style-options">
+              {PPT_TABLE_STYLE_OPTIONS.map(([field, label]) => (
+                <label key={field}>
+                  <Checkbox
+                    checked={element.tableStyle?.[field] ?? false}
+                    disabled={locked}
+                    aria-label={interfaceCopy(label)}
+                    onChange={(event) =>
+                      session.apply(`table-style:${element.elementId}:${field}`, [
+                        {
+                          type: 'setTableStyle',
+                          elementId: element.elementId,
+                          [field]: event.target.checked
+                        }
+                      ])
+                    }
+                  />
+                  <span>{interfaceCopy(label)}</span>
+                </label>
+              ))}
+            </div>
+          </div>
           {element.tableGeometry?.columnWidths.length ? (
             <div
               className="office-ppt-table-columns"

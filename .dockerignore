@@ -16,8 +16,10 @@
 !migrations-sqlite
 !scripts
 scripts/*
+!scripts/build-model-services.mjs
 !scripts/build-plugin-bundles.mjs
 !scripts/check-container.mjs
+!scripts/check-plugin-platforms.mjs
 !scripts/prepare-terminal-runtime.mjs
 !scripts/reconcile-plugin-releases.mjs
 !scripts/release-manifest.mjs
@@ -32,7 +34,6 @@ deploy/*
 !vendor/svgr-plugin-svgo-8.1.0-keeco.1/dist
 # The sealed AppWeave engine stack ships with the desktop backend only (vendor/appweave/PROVENANCE.md).
 vendor/appweave/*.tar.gz
-**/.docusaurus
 **/.git
 **/.local
 **/.DS_Store
@@ -64,6 +65,5 @@ apps/mobile/dist-ui
 apps/mobile/dist-trusted
 apps/desktop/release
 apps/desktop/staging
-src/documentation/build
 public/ui
 public/.ui-*

@@ -20,11 +20,12 @@ export {
  */
 
 export {
-  BigModelParameterError,
+  ProviderParameterRefusalError,
   ProviderHttpError,
   ProviderOutputLimitError,
   isProviderHttpError
 } from './providers/errors.js';
+export { retriesParameterRefusal, routeWire } from './providers/compatibility.js';
 export {
   supportsEmbeddingTranslation,
   resolveEmbeddingMedia,

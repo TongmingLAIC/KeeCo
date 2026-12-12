@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   ChannelError,
   ConfirmedDeliveryRejection,
@@ -13,8 +13,8 @@ import {
   OutboundDispatcher,
   OutboundRunCompletion,
   OutboundService,
-  PgOutboundStore,
-  PgRunCompletionRouteStore,
+  SqlOutboundStore,
+  SqlRunCompletionRouteStore,
   RunCompletionReconciler,
   outboundFailureCode,
   type OutboundCipher,
@@ -26,6 +26,7 @@ import {
   type RunLaunchRequest,
   type RunOutcome
 } from '@keeco/channels';
+import { migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /**
  * P15 batch 2 contract: channel outbound outbox + fenced run-completion
@@ -473,8 +474,11 @@ describePg('channel stores (PostgreSQL)', () => {
     const pool = createPool({ ...fileConfig.database, schema }, () => {});
     cleanup.push(() => pool.end());
     cleanup.push(() => pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`));
-    await migrate(pool, resolve('migrations'), schema);
-    return { outbound: new PgOutboundStore(pool), routes: new PgRunCompletionRouteStore(pool) };
+    await migrateTestSchema(pool, schema);
+    return {
+      outbound: new SqlOutboundStore(postgresEngine(pool, { detached: true })),
+      routes: new SqlRunCompletionRouteStore(postgresEngine(pool, { detached: true }))
+    };
   }
 
   contractSuite('pg', makePg);

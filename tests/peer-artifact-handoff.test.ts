@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { it, expect } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { ArtifactService, SqliteArtifactMetaStore, FsBlobStore } from '@keeco/artifacts';
-import { SqliteHandoffStore } from '@keeco/session';
+import { ArtifactService, FsBlobStore, openSqliteArtifactMetaStore } from '@keeco/artifacts';
+import { openSqliteHandoffStore } from '@keeco/session';
 import { LocalArtifactHandoff } from '../apps/api/src/local-artifact-handoff.js';
 
 it('hands the original artifact identity to an independent account with atomic activation and source fencing', async () => {
@@ -16,11 +16,9 @@ it('hands the original artifact identity to an independent account with atomic a
     const boot = async (name: string) => {
       const db = await SqliteDatabase.open(join(root, `${name}.sqlite`));
       databases.push(db);
-      const meta = new SqliteArtifactMetaStore(db);
-      await meta.initialize();
+      const meta = await openSqliteArtifactMetaStore(db);
       const artifacts = new ArtifactService(meta, new FsBlobStore(join(root, name)));
-      const store = new SqliteHandoffStore(db);
-      await store.initialize();
+      const store = await openSqliteHandoffStore(db);
       const nodeId = newEntityId();
       const owner = {
         ...(await ensureTestLocalOwner(db)),

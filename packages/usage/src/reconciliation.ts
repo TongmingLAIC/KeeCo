@@ -1,6 +1,8 @@
 import { newEntityId } from '@keeco/ids';
-import type { Pool } from 'pg';
-import type { MonthlyBudgetService } from './monthly-budget.js';
+import type { StorageEngine, StorageTransaction } from '@keeco/storage/driver';
+import { reservationRow } from './budget-store.js';
+import type { MonthlyBudgetEngine } from './monthly-budget-engine.js';
+import { decimalToPicos, formatPicos } from './money.js';
 import type { UsageMeter } from './service.js';
 import type { TokenUsage, UsageEventInput } from './types.js';
 
@@ -19,17 +21,38 @@ export type UsageLookupResult =
   | { status: 'pending' | 'manual'; code: string };
 export type UsageLookup = (request: UsageLookupRequest) => Promise<UsageLookupResult>;
 
-export class PgMonthlyReconciliation {
-  constructor(private readonly pool: Pool) {}
+export interface ReconciliationClaim {
+  id: string;
+  tenant_id: string;
+  request_id: string;
+  dispatch_state: string;
+  reconciliation_context: ReconciliationContext | null;
+  recovery_receipt: RecoveryReceipt | null;
+  upstream_request_id: string | null;
+  reconciliation_lease: string;
+  reconciliation_attempts: number;
+}
+
+const PENDING = "state IN ('reserved','uncertain')";
+const DUE = `${PENDING} AND reconciliation_state IN ('pending','retry') AND reconciliation_next_at<=?
+  AND (reconciliation_lease_until IS NULL OR reconciliation_lease_until<?)`;
+
+/**
+ * Dispatch and reconciliation progress of reservations, for every host. Each
+ * write is one conditional statement, or follows a write to the same row, so
+ * it applies to the reservation as committed and never undoes a settlement.
+ */
+export class SqlMonthlyReconciliation {
+  constructor(private readonly engine: StorageEngine) {}
 
   async markDispatched(tenantId: string, requestId: string): Promise<void> {
-    const result = await this.pool.query(
-      `UPDATE monthly_quota_reservations SET dispatch_state='dispatched',updated_at=now()
-       WHERE tenant_id=$1 AND request_id=$2 AND state='reserved' AND dispatch_state='prepared'
+    const result = await this.engine.query(
+      `UPDATE monthly_quota_reservations SET dispatch_state='dispatched',updated_at=?
+       WHERE tenant_id=? AND request_id=? AND state='reserved' AND dispatch_state='prepared'
        RETURNING id`,
-      [tenantId, requestId]
+      [new Date().toISOString(), tenantId, requestId]
     );
-    if (!result.rowCount)
+    if (!result.rows.length)
       throw Object.assign(new Error('billing_dispatch_expired'), {
         code: 'billing_dispatch_expired',
         httpStatus: 409
@@ -42,51 +65,64 @@ export class PgMonthlyReconciliation {
     upstreamRequestId: string
   ): Promise<void> {
     if (!/^[\x21-\x7e]{1,256}$/.test(upstreamRequestId)) return;
-    await this.pool.query(
-      `UPDATE monthly_quota_reservations SET upstream_request_id=$3
-       WHERE tenant_id=$1 AND request_id=$2 AND dispatch_state='dispatched'
-       AND (upstream_request_id IS NULL OR upstream_request_id=$3)`,
-      [tenantId, requestId, upstreamRequestId]
+    await this.engine.query(
+      `UPDATE monthly_quota_reservations SET upstream_request_id=?
+       WHERE tenant_id=? AND request_id=? AND dispatch_state='dispatched'
+       AND (upstream_request_id IS NULL OR upstream_request_id=?)`,
+      [upstreamRequestId, tenantId, requestId, upstreamRequestId]
     );
   }
 
   async saveReceipt(receipt: RecoveryReceipt): Promise<void> {
-    await this.pool.query(
-      `UPDATE monthly_quota_reservations SET recovery_receipt=$3,reconciliation_next_at=now(),
-       reconciliation_state='pending',reconciliation_error=NULL
-       WHERE tenant_id=$1 AND request_id=$2 AND state IN ('reserved','uncertain')
-       AND reconciliation_context->'event'->>'id'=$4
-       AND (recovery_receipt IS NULL OR recovery_receipt->>'errorCode'='usage_unavailable')`,
-      [receipt.tenantId, receipt.requestId, JSON.stringify(receipt), receipt.id]
-    );
+    await this.engine.transact(async (tx) => {
+      const row = (
+        await tx.query(
+          `UPDATE monthly_quota_reservations SET updated_at=updated_at
+           WHERE tenant_id=? AND request_id=? AND ${PENDING}
+           RETURNING reconciliation_context,recovery_receipt`,
+          [receipt.tenantId, receipt.requestId]
+        )
+      ).rows[0];
+      if (!row) return;
+      const { reconciliation_context: context, recovery_receipt: previous } = reservationRow(row);
+      if (
+        (context as ReconciliationContext | null)?.event?.id !== receipt.id ||
+        (previous && (previous as RecoveryReceipt).errorCode !== 'usage_unavailable')
+      )
+        return;
+      await tx.query(
+        `UPDATE monthly_quota_reservations SET recovery_receipt=?,reconciliation_next_at=?,
+         reconciliation_state='pending',reconciliation_error=NULL WHERE tenant_id=? AND request_id=?`,
+        [JSON.stringify(receipt), new Date().toISOString(), receipt.tenantId, receipt.requestId]
+      );
+    });
   }
 
-  async claim(limit = 25) {
-    return (
-      await this.pool.query<{
-        id: string;
-        tenant_id: string;
-        request_id: string;
-        dispatch_state: string;
-        reconciliation_context: ReconciliationContext | null;
-        recovery_receipt: RecoveryReceipt | null;
-        upstream_request_id: string | null;
-        reconciliation_lease: string;
-        reconciliation_attempts: number;
-      }>(
-        `WITH due AS (
-         SELECT id FROM monthly_quota_reservations
-         WHERE state IN ('reserved','uncertain') AND reconciliation_state IN ('pending','retry')
-         AND reconciliation_next_at<=now()
-         AND (reconciliation_lease_until IS NULL OR reconciliation_lease_until<now())
-         ORDER BY reconciliation_next_at,id FOR UPDATE SKIP LOCKED LIMIT $1
-       ) UPDATE monthly_quota_reservations r SET reconciliation_lease=$2,
-         reconciliation_lease_until=now()+interval '10 minutes',
-         reconciliation_attempts=reconciliation_attempts+1
-       FROM due WHERE r.id=due.id RETURNING r.*`,
-        [limit, newEntityId()]
+  /** Each due row is claimed by a statement that re-checks it is still due and unleased. */
+  async claim(limit = 25): Promise<ReconciliationClaim[]> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 1000)
+      throw new Error('invalid_reconciliation_limit');
+    const now = new Date().toISOString();
+    const lease = newEntityId();
+    const due = (
+      await this.engine.query(
+        `SELECT id FROM monthly_quota_reservations WHERE ${DUE}
+         ORDER BY reconciliation_next_at,id LIMIT ?`,
+        [now, now, limit]
       )
     ).rows;
+    const claimed: ReconciliationClaim[] = [];
+    for (const { id } of due) {
+      const row = (
+        await this.engine.query(
+          `UPDATE monthly_quota_reservations SET reconciliation_lease=?,reconciliation_lease_until=?,
+           reconciliation_attempts=reconciliation_attempts+1 WHERE id=? AND ${DUE} RETURNING *`,
+          [lease, new Date(Date.parse(now) + 600_000).toISOString(), id!, now, now]
+        )
+      ).rows[0];
+      if (row) claimed.push(reservationRow(row) as ReconciliationClaim);
+    }
+    return claimed;
   }
 
   async finish(
@@ -95,51 +131,68 @@ export class PgMonthlyReconciliation {
     state: 'done' | 'retry' | 'manual',
     code: string | null,
     attempts: number
-  ) {
-    const result = await this.pool.query<{ reconciliation_state: 'done' | 'retry' | 'manual' }>(
-      `UPDATE monthly_quota_reservations SET reconciliation_state=CASE WHEN state IN ('settled','released') THEN 'done' ELSE $3 END,
-       reconciliation_error=CASE WHEN state IN ('settled','released') AND $3<>'done' THEN NULL ELSE $4 END,
-       reconciliation_next_at=now()+($5::bigint * interval '1 millisecond'),
-       reconciliation_lease=NULL,reconciliation_lease_until=NULL,
-       reconciled_at=CASE WHEN $3='done' THEN now() ELSE reconciled_at END
-       WHERE id=$1 AND reconciliation_lease=$2 RETURNING reconciliation_state`,
-      [id, lease, state, code, Math.min(3_600_000, 30_000 * 2 ** Math.min(attempts - 1, 7))]
+  ): Promise<'done' | 'retry' | 'manual' | undefined> {
+    const now = Date.now();
+    const terminal = "state IN ('settled','released')";
+    const result = await this.engine.query(
+      `UPDATE monthly_quota_reservations SET reconciliation_state=CASE WHEN ${terminal} THEN 'done' ELSE ? END,
+       reconciliation_error=CASE WHEN ${terminal} THEN ? ELSE ? END,
+       reconciliation_next_at=?,reconciliation_lease=NULL,reconciliation_lease_until=NULL
+       ${state === 'done' ? ',reconciled_at=?' : ''}
+       WHERE id=? AND reconciliation_lease=? RETURNING reconciliation_state`,
+      [
+        state,
+        state === 'done' ? code : null,
+        code,
+        new Date(now + Math.min(3_600_000, 30_000 * 2 ** Math.min(attempts - 1, 7))).toISOString(),
+        ...(state === 'done' ? [new Date(now).toISOString()] : []),
+        id,
+        lease
+      ]
     );
-    return result.rows[0]?.reconciliation_state;
+    return result.rows[0]?.['reconciliation_state'] as 'done' | 'retry' | 'manual' | undefined;
   }
 
   async list(tenantId: string, after: string | null = null) {
     const items = (
-      await this.pool.query(
+      await this.engine.query(
         `SELECT id,request_id,user_id,account_id,state,estimated_cost,created_at,dispatch_state,
-       upstream_request_id,reconciliation_state,reconciliation_attempts,reconciliation_error,
-       reconciliation_next_at,reconciled_at
-       FROM monthly_quota_reservations WHERE tenant_id=$1 AND state IN ('reserved','uncertain')
-       AND ($2::text IS NULL OR id>$2) ORDER BY id LIMIT 201`,
-        [tenantId, after]
+         upstream_request_id,reconciliation_state,reconciliation_attempts,reconciliation_error,
+         reconciliation_next_at,reconciled_at
+         FROM monthly_quota_reservations WHERE tenant_id=? AND ${PENDING}
+         AND (CAST(? AS TEXT) IS NULL OR id>?) ORDER BY id LIMIT 201`,
+        [tenantId, after, after]
       )
     ).rows;
-    const summary = (
-      await this.pool.query(
-        `SELECT reconciliation_state,count(*)::integer AS count,sum(estimated_cost)::text AS reserved_cost
-       FROM monthly_quota_reservations WHERE tenant_id=$1 AND state IN ('reserved','uncertain')
-       GROUP BY reconciliation_state`,
+    const groups = new Map<string, { count: number; reserved: bigint }>();
+    for (const row of (
+      await this.engine.query(
+        `SELECT reconciliation_state,estimated_cost FROM monthly_quota_reservations
+         WHERE tenant_id=? AND ${PENDING}`,
         [tenantId]
       )
-    ).rows;
+    ).rows) {
+      const group = groups.get(String(row['reconciliation_state'])) ?? { count: 0, reserved: 0n };
+      group.count++;
+      group.reserved += decimalToPicos(String(row['estimated_cost']));
+      groups.set(String(row['reconciliation_state']), group);
+    }
     return {
       items: items.slice(0, 200),
-      nextCursor: items.length > 200 ? (items[199]!.id as string) : null,
-      summary
+      nextCursor: items.length > 200 ? String(items[199]!['id']) : null,
+      summary: Array.from(groups, ([state, group]) => ({
+        reconciliation_state: state,
+        count: group.count,
+        reserved_cost: formatPicos(group.reserved)
+      }))
     };
   }
 }
 
 export type MonthlyReconciliationStore = Pick<
-  PgMonthlyReconciliation,
+  SqlMonthlyReconciliation,
   'markDispatched' | 'observeResponse' | 'saveReceipt' | 'claim' | 'finish' | 'list'
 >;
-export type ReconciliationClaim = Awaited<ReturnType<PgMonthlyReconciliation['claim']>>[number];
 
 export class MonthlyQuotaReconciler {
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -148,7 +201,7 @@ export class MonthlyQuotaReconciler {
   constructor(
     private readonly store: MonthlyReconciliationStore,
     private readonly monthly: Pick<
-      MonthlyBudgetService,
+      MonthlyBudgetEngine<StorageTransaction>,
       'recoverStoredReceipt' | 'releaseUndispatched'
     >,
     private readonly meter: UsageMeter,

@@ -1,5 +1,9 @@
 import { managementCookie } from './helpers/account-world.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { Context } from '@keeco/cordis';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
@@ -8,7 +12,7 @@ import { resolve } from 'node:path';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import { configSchema, loadConfig } from '@keeco/config';
 import { composeExecutionWorker } from '@keeco/execution-plane';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../apps/api/src/app.js';
 import { loopbackPeer } from './fixtures/mcp-installed/helpers.js';
@@ -166,7 +170,7 @@ describePg('worker MCP tool sync through registerCapabilityTools (PostgreSQL)', 
       disposed: [] as string[][]
     };
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const config = configSchema.parse({
         database,
         artifacts: { directory: artifactDir },
@@ -236,7 +240,7 @@ describePg('worker MCP tool sync through registerCapabilityTools (PostgreSQL)', 
       disposed: [] as string[][]
     };
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const config = configSchema.parse({
         database,
         artifacts: { directory: artifactDir },

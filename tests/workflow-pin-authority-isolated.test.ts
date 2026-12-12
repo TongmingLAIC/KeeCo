@@ -1,20 +1,18 @@
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createHash, randomBytes } from 'node:crypto';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { SqliteDatabase, createPool, migrate } from '@keeco/storage';
+import { SqliteDatabase, createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
-  PgModelCatalogStore,
-  SqliteModelCatalogStore,
-  type ModelCatalogStore
+  type ModelCatalogStore,
+  SqlModelCatalogStore,
+  openSqliteModelCatalogStore
 } from '@keeco/model-gateway';
 import {
-  SqliteAgentPlatformStore,
-  PgAgentPlatformStore,
   WorkflowAuthoringService,
   AgentAuthoringService,
   AgentLifecycleService,
@@ -25,21 +23,27 @@ import {
   newPluginDefinition,
   newPluginProviderRevision,
   encodeAgentDebugPluginSeal,
-  type AgentPlatformStore
+  type AgentPlatformStore,
+  SqlAgentPlatformStore,
+  openSqliteAgentPlatformStore
 } from '@keeco/agent-platform';
 import {
   PgWorkflowRuntime,
   WorkflowAgentPinAuthority,
   StoredWorkflowGraphArtifacts,
-  PgWorkflowExecutionStore,
-  SqliteWorkflowExecutionStore,
+  SqlWorkflowExecutionStore,
+  openSqliteWorkflowExecutionStore,
   NativeGraphExecutionPort,
   GraphWaitInteractions,
+  sqliteWorkflowInteractionStore,
   type WorkflowExecutionStore
 } from '@keeco/execution-plane';
 import { PgRunStore, SqliteRunStore, type RunStore } from '@keeco/agent-runtime';
-import { SqliteGraphWaitPersistence } from '../apps/api/src/local-graph-waits.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import {
   definition,
   fixtures,
@@ -66,18 +70,16 @@ for (const driver of ['sqlite', 'postgres'] as const) {
       if (driver === 'sqlite') {
         const db = await SqliteDatabase.open(join(root, 'pins.sqlite'));
         cleanup.push(() => db.close());
-        store = await SqliteAgentPlatformStore.open(db);
-        const queue = new SqliteWorkflowExecutionStore(db);
-        await queue.initialize();
+        store = await openSqliteAgentPlatformStore(db);
+        const queue = await openSqliteWorkflowExecutionStore(db);
         executions = queue;
         runs = await SqliteRunStore.open(db);
         graph = new NativeGraphExecutionPort({
           agentPins: null,
           artifacts: new StoredWorkflowGraphArtifacts(store, executions),
-          interactions: new GraphWaitInteractions(new SqliteGraphWaitPersistence(db))
+          interactions: new GraphWaitInteractions(sqliteWorkflowInteractionStore(db))
         });
-        const catalog = new SqliteModelCatalogStore(db);
-        await catalog.initialize();
+        const catalog = await openSqliteModelCatalogStore(db);
         models = catalog;
       } else {
         const config = await loadConfig('.local/test-database.yaml');
@@ -88,11 +90,15 @@ for (const driver of ['sqlite', 'postgres'] as const) {
           await dropTestSchema(pool, schema);
           await pool.end();
         });
-        await migrate(pool, resolve('migrations'), schema);
+        await migrateTestSchema(pool, schema);
         pg = pool;
-        store = new PgAgentPlatformStore(pool);
-        executions = new PgWorkflowExecutionStore(pool);
-        models = new PgModelCatalogStore(pool);
+        store = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+          personalDataOwner: 'accountId'
+        });
+        executions = new SqlWorkflowExecutionStore(postgresEngine(pool, { detached: true }));
+        models = new SqlModelCatalogStore(postgresEngine(pool, { detached: true }), {
+          preferences: { owner: 'account' }
+        });
         runs = new PgRunStore(pool);
         runtime = new PgWorkflowRuntime({
           pool,
@@ -607,9 +613,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
         ...agentReference,
         snapshotId: mismatchedSnapshotId
       });
-      if (driver === 'postgres')
-        await expect(mismatchedRead).rejects.toMatchObject({ code: 'plugin_invalid' });
-      else expect(await mismatchedRead).toBeUndefined();
+      await expect(mismatchedRead).rejects.toMatchObject({ code: 'plugin_invalid' });
       const admissionSnapshotId = newEntityId();
       await store.insertAgentSnapshot({
         ...agentSnapshot,

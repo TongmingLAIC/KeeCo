@@ -1,3 +1,7 @@
+import { SqlTenantStore } from '../apps/api/src/storage/tenant-store.js';
+import { usageTenantSummaries } from '../apps/api/src/storage/usage-statistics-store.js';
+import { postgresEngine, sqliteEngine } from '@keeco/storage';
+import { MonthlyBudgetService } from '@keeco/usage';
 import Fastify from 'fastify';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -7,12 +11,21 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
-import { SqliteTenantStore } from '../apps/api/src/storage/tenant-store-sqlite.js';
-import { PgTenantStore } from '../apps/api/src/storage/tenant-store-pg.js';
+import { openSqliteTenantStore } from '../apps/api/src/storage/tenant-store.js';
 import type { TenantStore } from '../apps/api/src/storage/tenant-store.js';
+import type { Pool } from 'pg';
 import { registerTenantRoutes } from '../apps/api/src/tenants.js';
 import { openMigratedTestPool } from './helpers/bounded-test-database.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
+
+function pgTenantStore(pool: Pool) {
+  const budget = new MonthlyBudgetService(pool);
+  return new SqlTenantStore(
+    budget.ledger,
+    budget,
+    usageTenantSummaries(postgresEngine(pool, { detached: true }), { runs: async () => true })
+  );
+}
 
 const pgConfig = resolve(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml');
 for (const engine of ['sqlite', 'postgresql'] as const) {
@@ -33,7 +46,17 @@ for (const engine of ['sqlite', 'postgresql'] as const) {
             cleanup.push(() => db.close());
             const owner = await ensureTestLocalOwner(db);
             personalId = owner.tenantId;
-            store = await SqliteTenantStore.open(db);
+            store = await openSqliteTenantStore(
+              db,
+              usageTenantSummaries(sqliteEngine(db), {
+                runs: async () =>
+                  !!(
+                    await db.query(
+                      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='agent_runs'"
+                    )
+                  ).rows.length
+              })
+            );
             auditCount = async () =>
               Number(
                 (
@@ -51,7 +74,7 @@ for (const engine of ['sqlite', 'postgresql'] as const) {
               "INSERT INTO identity_tenants(id,name,kind) VALUES($1,'Personal','personal')",
               [personalId]
             );
-            store = new PgTenantStore(pool);
+            store = pgTenantStore(pool);
             auditCount = async () =>
               Number(
                 (

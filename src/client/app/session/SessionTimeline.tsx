@@ -1,7 +1,11 @@
+import { isOlderArtifactVersion } from '../../shared/domain/artifactPayload';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { useInRouterContext, useLocation } from 'react-router-dom';
+import { Link, useInRouterContext, useLocation } from 'react-router-dom';
 import { transcriptPolicy } from './sessionTranscriptPolicy';
 import { AuthContext } from '@keeco/shared/auth/AuthContext';
+import { isLocalOwner } from '@keeco/shared/auth/subject';
+import { readHostBridge } from '@keeco/shared/host/hostBridge';
+import { localFilesHref } from '../workspace/materialSections';
 import { sessionPluginLifecycleSchema } from '@keeco/contracts';
 import { discussionAuthor } from './discussionAuthor';
 import {
@@ -16,9 +20,10 @@ import { DisclosureRow } from '@keeco/components/advanced/conversation/dsh/Discl
 import { useSessionDisclosure } from '@keeco/components/advanced/conversation/useSessionDisclosure';
 import {
   providerFailure,
-  isToolRecoveryExhausted,
+  toolRetryStopReason,
   knownFailureText,
   modelFailureText,
+  isRunRecoveryFailure,
   sessionCapabilityRefusalText,
   toolFailureText
 } from './executionFailure';
@@ -39,7 +44,7 @@ import { ModelRoutingDecisionRow } from '@keeco/plugins/model-routing/client';
 import type { DeliveryMedia } from './SessionMedia';
 import { PluginDeliveryMessage } from './PluginDeliveryMessage';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { useMobileForm } from '../../shared/hooks/useMobileForm';
 import { GoalCompletion } from './GoalCompletion';
 import { externalActivityName } from './callPresentation';
 import { MessageActionButton } from '@keeco/components/advanced/MessageActionButton';
@@ -63,9 +68,11 @@ import {
  */
 
 import type { JSX, ReactNode } from 'react';
-import type { ConnectionInteractionView } from '@keeco/contracts';
+import type { ConnectionInteractionView, SessionResourceLink } from '@keeco/contracts';
+import { placeSessionFiles, visibleSessionFiles, type TimelineFile } from './sessionTimelineFiles';
 
 import {
+  createContext,
   Fragment,
   memo,
   useCallback,
@@ -85,12 +92,15 @@ import {
 } from '@keeco/session/conversation';
 import { ProcessNodeContent } from './ProcessNodeContent';
 import { PluginProcessRow } from './PluginProcessRow';
+import { ScheduledTaskCard, type ScheduledTaskView } from './ScheduledTaskCard';
 import { sessionPluginRows, type SessionPluginRow } from './pluginSessionModel';
 import {
   ArrowDown,
   CircleAlert,
   Check,
   Copy,
+  CornerUpLeft,
+  Link2,
   Split,
   ListChecks,
   Target,
@@ -168,6 +178,7 @@ export interface BranchFrom {
 }
 
 interface SessionTimelineProps {
+  deliveries?: readonly SessionResourceLink[] | undefined;
   /** Compact assistant entry: current exchange and results; full history remains in the main session. */
   presentation?: 'full' | 'assistant' | 'member';
   /** Participants whose admissions open a member conversation. */
@@ -188,6 +199,7 @@ interface SessionTimelineProps {
   callExtensions?: boolean;
   openBrowserResource?: (resourceId: string) => Promise<void>;
   agentProfile?: { name: string; avatarUrl?: string };
+  scrollIntro?: ReactNode;
   children?: ReactNode;
   /** Renders the scroll hint and active run timer above the composer. */
   tail?: (
@@ -196,6 +208,7 @@ interface SessionTimelineProps {
   ) => ReactNode;
   state: SessionViewState;
   draft: boolean;
+  emptyMessage?: string | undefined;
   sessionKey?: string;
   bottomRequest?: number;
   inheritedMessages?: SessionForkOriginView['messages'];
@@ -207,7 +220,6 @@ interface SessionTimelineProps {
   onSurfaceApplied: () => void;
   /** Opens a file in the artifact panel. */
   onOpenArtifact?: (resourceId: string, versionRef: string, mode?: 'snapshot') => void;
-  onContinueRead?: (callId: string) => Promise<void>;
   onBranch?: (from: BranchFrom) => void;
   onRestore?: (inputSeq: number) => void;
   restoring?: number;
@@ -225,6 +237,9 @@ interface ItemPayload {
   attention?: import('@keeco/contracts').SessionGoalAttention | null;
   completion?: import('@keeco/contracts').SessionGoalCompletion | null;
   origin?: string;
+  scheduledTask?: ScheduledTaskView;
+  automationReply?: boolean;
+  senderDevice?: unknown;
   runId?: string;
   enterpriseProvided?: boolean;
   decision?: Parameters<typeof decisionSummary>[0];
@@ -290,34 +305,14 @@ interface ItemPayload {
 const payloadOf = (item: SessionItemView): ItemPayload =>
   (item.payload && typeof item.payload === 'object' ? item.payload : {}) as ItemPayload;
 
-function savedReadCallId(payload: ItemPayload, items: readonly SessionItemView[]) {
-  const savedRead =
-    payload.failure?.code === 'recovery_unavailable' &&
-    payload.runId &&
-    items.findLast((candidate) => {
-      if (candidate.kind !== 'call' || payloadOf(candidate).runId !== payload.runId) return false;
-      const call = presentCall(candidate.payload);
-      return (
-        call.identity === 'browser.read' &&
-        call.status === 'succeeded' &&
-        typeof record(call.output)?.text === 'string' &&
-        !!record(call.output)?.text &&
-        !!payloadOf(candidate).callId
-      );
-    });
-  return savedRead ? payloadOf(savedRead).callId : undefined;
-}
-
-function retainsFailedWork(item: SessionItemView, items: readonly SessionItemView[]): boolean {
+function retainsFailedWork(item: SessionItemView): boolean {
   const payload = payloadOf(item);
   if (
     payload.status !== 'failed' ||
     (payload.lastEventType !== 'run.settled' && !payload.modelMessageProjection)
   )
     return false;
-  return (
-    !!modelFailureText(payload) || (!knownFailureText(payload) && !savedReadCallId(payload, items))
-  );
+  return isRunRecoveryFailure(payload) || !!modelFailureText(payload) || !knownFailureText(payload);
 }
 
 function isTaskBlockSettlement(item: SessionItemView, items: readonly SessionItemView[]) {
@@ -341,8 +336,9 @@ function isTaskBlockSettlement(item: SessionItemView, items: readonly SessionIte
   });
 }
 
-function ModelFailureNotice({ item }: { item: SessionItemView }) {
+function RetainedFailureNotice({ item }: { item: SessionItemView }) {
   const payload = payloadOf(item);
+  if (isRunRecoveryFailure(payload)) return <FailureMessage item={item} />;
   const description = modelFailureText(payload) ?? interfaceCopy('这次回复未完成');
   const code = providerFailure(payload)?.code;
   const retryCount = payload.failure?.retryCount;
@@ -365,20 +361,21 @@ function ModelFailureNotice({ item }: { item: SessionItemView }) {
 
 function FailureMessage({
   item,
-  onContinueRead,
   items
 }: {
   item: SessionItemView;
-  onContinueRead?: ((callId: string) => Promise<void>) | undefined;
-  items: readonly SessionItemView[];
-}): JSX.Element | null {
+  items?: readonly SessionItemView[];
+}): JSX.Element {
   useInterfaceLanguage();
   const [copyFailed, setCopyFailed] = useState(false);
+  const remote = useRemoteSession();
+  const viewer = useContext(AuthContext)?.user;
   const payload = payloadOf(item);
-  const toolRecovery = isToolRecoveryExhausted(payload);
+  const recovery = isRunRecoveryFailure(payload);
+  const toolRecovery = !recovery && toolRetryStopReason(payload);
   const failedItem =
     toolRecovery && payload.runId
-      ? items.findLast((candidate) => {
+      ? items?.findLast((candidate) => {
           if (candidate.kind !== 'call' || payloadOf(candidate).runId !== payload.runId)
             return false;
           const call = presentCall(candidate.payload);
@@ -389,21 +386,16 @@ function FailureMessage({
   const toolReason =
     failedCall &&
     (failedCall.publicFailure ?? toolFailureText(failedCall.error, failedCall.failureCode));
-  const [continuing, setContinuing] = useState(false);
-  const [continueError, setContinueError] = useState('');
-  const savedCallId = savedReadCallId(payload, items);
   const reason = toolReason ?? knownFailureText(payload);
-  const description = savedCallId
-    ? interfaceCopy('已读取的网页内容已保留。')
-    : failedCall && reason
+  const description =
+    failedCall && !failedCall.localSearchDenied && reason
       ? interfaceCopy('{{v0}} · {{v1}}', { v0: failedCall.label, v1: reason })
       : (reason ?? interfaceCopy('这次回复未完成'));
-  const title = savedCallId
-    ? interfaceCopy('回复生成中断')
-    : toolRecovery
-      ? interfaceCopy('操作重试已停止')
-      : undefined;
-  const code = failedCall?.failureCode ?? providerFailure(payload)?.code ?? payload.failure?.code;
+  const title =
+    toolRecovery && !failedCall?.localSearchDenied ? interfaceCopy('操作重试已停止') : undefined;
+  const code = recovery
+    ? payload.failure?.code
+    : (failedCall?.failureCode ?? providerFailure(payload)?.code ?? payload.failure?.code);
   const diagnostic = [
     interfaceCopy('错误标识：{{v0}}', {
       v0: code && /^[a-zA-Z0-9_.:-]{1,100}$/.test(code) ? code : interfaceCopy('未记录')
@@ -429,35 +421,18 @@ function FailureMessage({
         </div>
         {title && <p className="sess-failure-description">{description}</p>}
       </div>
-      {savedCallId && onContinueRead ? (
-        <ActionButton
-          size="small"
-          disabled={continuing}
-          onClick={async () => {
-            setContinuing(true);
-            setContinueError('');
-            try {
-              await onContinueRead(savedCallId);
-            } catch (cause) {
-              setContinueError(
-                cause instanceof Error ? cause.message : interfaceCopy('发送失败，请重试。')
-              );
-            } finally {
-              setContinuing(false);
-            }
-          }}
-        >
-          {interfaceCopy('基于已读内容继续')}
-        </ActionButton>
+      {failedCall?.localSearchDenied &&
+      !remote &&
+      isLocalOwner(viewer) &&
+      readHostBridge()?.localFiles ? (
+        <p className="sess-failure-description">
+          <Link to={localFilesHref}>{interfaceCopy('浏览本机文件')}</Link>
+        </p>
       ) : null}
-      {continueError ? (
-        <StatusNotice as="p" tone="error" role="alert">
-          {continueError}
-        </StatusNotice>
-      ) : null}
-      {savedCallId ? (
-        <Disclosure>
+      {recovery || failedCall?.localSearchDenied ? (
+        <Disclosure className="sess-failure-details">
           <Disclosure.Summary>{interfaceCopy('问题详情')}</Disclosure.Summary>
+          <p className="sess-failure-diagnostic">{diagnostic}</p>
           {copyButton}
         </Disclosure>
       ) : (
@@ -470,9 +445,21 @@ function FailureMessage({
 const messageTextOf = (item: SessionItemView): string | undefined =>
   payloadOf(item).origin === 'goal-continuation'
     ? interfaceCopy('目标自动续行')
-    : (payloadOf(item).text ?? payloadOf(item).excerpt);
+    : payloadOf(item).origin === 'scheduled-task'
+      ? interfaceCopy('定时任务「{{v0}}」已触发', {
+          v0: payloadOf(item).scheduledTask?.name ?? ''
+        })
+      : (payloadOf(item).text ?? payloadOf(item).excerpt);
 
-function CopyButton({ text, label }: { text: string; label: string }): JSX.Element {
+function CopyButton({
+  text,
+  label,
+  icon = <Copy size={14} aria-hidden />
+}: {
+  text: string;
+  label: string;
+  icon?: ReactNode;
+}): JSX.Element {
   useInterfaceLanguage();
   const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle');
   useEffect(() => {
@@ -501,7 +488,7 @@ function CopyButton({ text, label }: { text: string; label: string }): JSX.Eleme
         }
       }}
     >
-      {copied === 'copied' ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+      {copied === 'copied' ? <Check size={14} aria-hidden /> : icon}
     </MessageActionButton>
   );
 }
@@ -513,6 +500,8 @@ function messageSourceHref(search: string, itemId: string): string {
   params.set('highlightItem', itemId);
   return '?' + params.toString();
 }
+
+const ViewerDeviceContext = createContext<string | undefined>(undefined);
 
 function UserMessageItem({
   item,
@@ -527,7 +516,23 @@ function UserMessageItem({
   const payload = item ? payloadOf(item) : {};
   const author = discussionAuthor(item);
   const viewer = useContext(AuthContext)?.user;
+  const remoteSession = useRemoteSession();
+  const viewerDeviceId = useContext(ViewerDeviceContext);
   const authorId = author?.id ?? item?.requestedExecution?.actorId;
+  // A paired host can accept inputs under its own local principal.
+  const fromPeer = !!viewer && !!authorId && authorId !== viewer.id && (!!author || !remoteSession);
+  const name =
+    author?.name?.trim() ||
+    (fromPeer || author ? interfaceCopy(authorId === viewer?.id ? '你' : '成员') : undefined);
+  const sender = record(payload.senderDevice);
+  const deviceLabel =
+    viewerDeviceId &&
+    typeof sender?.id === 'string' &&
+    sender.id.trim() &&
+    sender.id !== viewerDeviceId &&
+    typeof sender.label === 'string'
+      ? sender.label.trim()
+      : undefined;
   if (payload.origin === 'goal-continuation')
     return (
       <p className="sess-notice-item" data-kind="goal-continuation">
@@ -540,32 +545,16 @@ function UserMessageItem({
         {payload.rejected ? interfaceCopy('方案制定未执行') : interfaceCopy('按助手建议制定方案')}
       </p>
     );
+  if (payload.origin === 'scheduled-task')
+    return (
+      <ScheduledTaskCard
+        task={payload.scheduledTask ?? {}}
+        note={payload.text ?? payload.excerpt}
+        rejected={payload.rejected}
+      />
+    );
   return (
-    <SessionUserMessage
-      itemId={item?.itemId}
-      actions={actions}
-      fromPeer={!!viewer && !!authorId && authorId !== viewer.id}
-    >
-      {authorId && (author || authorId !== viewer?.id) && (
-        <span className="sess-goal-help" title={authorId}>
-          {author?.name || (viewer?.id === authorId ? '你' : '成员 · ' + authorId.slice(-8))}
-          {author?.relation && (
-            <>
-              {' '}
-              ·{' '}
-              <a
-                href={messageSourceHref(window.location.search, 'input:' + author.relation.inputId)}
-              >
-                {author.relation.kind === 'review'
-                  ? '受托核对的原发言'
-                  : author.relation.kind === 'correction'
-                    ? '更正原发言'
-                    : '回应原发言'}
-              </a>
-            </>
-          )}
-        </span>
-      )}
+    <SessionUserMessage itemId={item?.itemId} actions={actions} fromPeer={fromPeer}>
       <SessionMessagePlugins value={payload.plugins} />
       <SessionMessageApplications value={payload.applications} />
       {Array.isArray(payload.attachmentVersionIds) && payload.attachmentVersionIds.length ? (
@@ -574,6 +563,23 @@ function UserMessageItem({
         />
       ) : null}
       <SessionUserBubble>
+        {(name || deviceLabel || author?.relation) && (
+          <div className="sess-user-byline">
+            {name && <span>{name}</span>}
+            {deviceLabel && <span>{interfaceCopy('来自{{v0}}', { v0: deviceLabel })}</span>}
+            {author?.relation && (
+              <a
+                href={messageSourceHref(window.location.search, 'input:' + author.relation.inputId)}
+              >
+                {author.relation.kind === 'review'
+                  ? interfaceCopy('受托核对的原发言')
+                  : author.relation.kind === 'correction'
+                    ? interfaceCopy('更正原发言')
+                    : interfaceCopy('回应原发言')}
+              </a>
+            )}
+          </div>
+        )}
         {text ??
           (item ? messageTextOf(item) : undefined) ??
           interfaceCopy('输入 #{{v0}}', { v0: payload.inputSeq ?? '—' })}
@@ -731,12 +737,14 @@ function ForkOrigin({
 /** Animate only this bubble while the conversation and the reader's scroll position stay stable. */
 const StreamingAgentMessage = memo(function StreamingAgentMessage({
   reasoningKey,
+  attentionSources,
   text,
   epoch,
   summary,
   phase
 }: {
   reasoningKey: string;
+  attentionSources: boolean;
   text: string;
   epoch: string;
   summary: string;
@@ -747,6 +755,7 @@ const StreamingAgentMessage = memo(function StreamingAgentMessage({
   return fragment || summary || phase === 'recovering' ? (
     <AgentMessageItem
       preview={fragment ?? ''}
+      attentionSources={attentionSources}
       summaryPreview={summary}
       phase={phase}
       reasoningKey={reasoningKey}
@@ -760,6 +769,7 @@ function AgentMessageItem({
   projectFileAction,
   text: savedText,
   memberReport = false,
+  attentionSources = false,
   compactFailure = false,
   preview,
   summaryPreview,
@@ -774,6 +784,7 @@ function AgentMessageItem({
   text?: string;
   compactFailure?: boolean;
   memberReport?: boolean;
+  attentionSources?: boolean;
   preview?: string;
   summaryPreview?: string;
   reasoningKey?: string;
@@ -841,11 +852,12 @@ function AgentMessageItem({
         {text && pageLabel && payload.phase !== 'final_answer' ? (
           <Disclosure className="sess-reasoning">
             <Disclosure.Summary>{pageLabel}</Disclosure.Summary>
-            <SessionMessageText text={text} />
+            <SessionMessageText text={text} attentionSources={attentionSources} />
           </Disclosure>
         ) : text ? (
           <SessionMessageText
             text={text}
+            attentionSources={attentionSources}
             deliveredFileIds={deliveredFileIds}
             projectFileAction={projectFileAction}
             memberReport={memberReport}
@@ -895,106 +907,51 @@ function AgentMessageItem({
   );
 }
 
-function RouterAgentAnswerSource({
-  answer,
-  request,
-  loadOlder
-}: {
-  answer: SessionItemView;
-  request: SessionItemView | undefined;
-  loadOlder?: (() => void) | undefined;
-}) {
+function OriginalRequestLink({ itemId, search }: { itemId: string; search: string }) {
+  return (
+    <MessageActionButton
+      href={messageSourceHref(search, itemId)}
+      aria-label={interfaceCopy('查看原始请求')}
+    >
+      <CornerUpLeft size={14} aria-hidden />
+    </MessageActionButton>
+  );
+}
+
+function RoutedOriginalRequestLink({ itemId }: { itemId: string }) {
   const { search } = useLocation();
-  return (
-    <AgentAnswerSourceView
-      answer={answer}
-      request={request}
-      loadOlder={loadOlder}
-      search={search}
-    />
-  );
+  return <OriginalRequestLink itemId={itemId} search={search} />;
 }
 
-function AgentAnswerSource({
-  answer,
-  request,
-  loadOlder
+function ReplyLinkActions({
+  reply,
+  request
 }: {
-  answer: SessionItemView;
+  reply: SessionItemView;
   request: SessionItemView | undefined;
-  loadOlder?: (() => void) | undefined;
 }) {
+  useInterfaceLanguage();
   const routed = useInRouterContext();
-  if (!answer.contribution) return null;
-  if (routed)
-    return <RouterAgentAnswerSource answer={answer} request={request} loadOlder={loadOlder} />;
-  return (
-    <AgentAnswerSourceView
-      answer={answer}
-      request={request}
-      loadOlder={loadOlder}
-      search={window.location.search}
-    />
-  );
-}
-
-function AgentAnswerSourceView({
-  answer,
-  request,
-  loadOlder,
-  search
-}: {
-  answer: SessionItemView;
-  request: SessionItemView | undefined;
-  loadOlder?: (() => void) | undefined;
-  search: string;
-}) {
-  const viewer = useContext(AuthContext)?.user;
   const remote = useRemoteSession();
-  const source = answer.contribution;
-  if (!source) return null;
-  const actor = request?.requestedExecution?.actorId;
   const permalink = new URL(
-    remote ? remoteSessionLink(remote) : '/session/' + encodeURIComponent(answer.sessionId),
+    remote ? remoteSessionLink(remote) : '/session/' + encodeURIComponent(reply.sessionId),
     window.location.origin
   );
-  permalink.searchParams.set('highlightItem', answer.itemId);
+  permalink.searchParams.set('highlightItem', reply.itemId);
   return (
-    <Disclosure className="sess-reasoning sess-answer-source" aria-label="答复来源">
-      <Disclosure.Summary>查看答复来源</Disclosure.Summary>
-      <dl>
-        <dt>执行智能体</dt>
-        <dd>
-          {source.name} · <code>{source.agentId}</code>
-        </dd>
-        <dt>执行时的版本</dt>
-        <dd>
-          <code>{source.revisionId}</code>
-        </dd>
-        <dt>运行记录</dt>
-        <dd>
-          <code>{source.runId}</code>
-        </dd>
-        {request && actor && (
-          <>
-            <dt>发起请求的成员</dt>
-            <dd>
-              <span title={actor}>{actor === viewer?.id ? '你' : '成员 · ' + actor.slice(-8)}</span>{' '}
-              · <a href={messageSourceHref(search, request.itemId)}>查看原始请求</a>
-            </dd>
-          </>
-        )}
-      </dl>
-      <CopyTextButton value={permalink.href}>复制答复链接</CopyTextButton>
-      {!request &&
-        (loadOlder ? (
-          <ActionButton htmlType="button" onClick={loadOlder}>
-            从更早的会话记录查找请求
-          </ActionButton>
+    <>
+      <CopyButton
+        text={permalink.href}
+        label={interfaceCopy('复制答复链接')}
+        icon={<Link2 size={14} aria-hidden />}
+      />
+      {request &&
+        (routed ? (
+          <RoutedOriginalRequestLink itemId={request.itemId} />
         ) : (
-          <p>当前可见记录中没有关联的成员请求。</p>
+          <OriginalRequestLink itemId={request.itemId} search={window.location.search} />
         ))}
-    </Disclosure>
+    </>
   );
 }
 
@@ -1018,7 +975,7 @@ function PlanItem({
   completedOnly?: boolean;
 }): JSX.Element {
   useInterfaceLanguage();
-  const compact = useCompactViewport();
+  const compact = useMobileForm();
   const payload = payloadOf(item);
   const [expanded, setExpanded] = useState(false);
   if (payload.goalId)
@@ -1142,6 +1099,7 @@ function AgentTurn({
   profile,
   toolPreviews,
   projectId,
+  openProjectReceipt,
   onOpenArtifact,
   runtime,
   background = false,
@@ -1157,8 +1115,13 @@ function AgentTurn({
   toolPreviews?: ReadonlySet<string>;
   runtime?: TurnRuntimeSummary | undefined;
   turn: TurnEntry;
-  renderEntry: (entry: TimelineEntry, projectFileAction?: ProjectFileAction) => JSX.Element | null;
+  renderEntry: (
+    entry: TimelineEntry,
+    projectFileAction?: ProjectFileAction,
+    linksInTurnActions?: boolean
+  ) => JSX.Element | null;
   projectId?: string | null | undefined;
+  openProjectReceipt?: OpenSessionArtifact | undefined;
   onOpenArtifact?: OpenSessionArtifact | undefined;
   state: SessionViewState;
   items: readonly SessionItemView[];
@@ -1166,26 +1129,35 @@ function AgentTurn({
 }): JSX.Element {
   useInterfaceLanguage();
   const incomplete = turn.incomplete;
-  const fileAction = useTurnProjectFiles(projectId, turn.projectFiles);
-  const artifacts = turn.files.flatMap((entry) =>
-    entry.kind === 'item' && entry.item.kind === 'artifact_version' ? [entry.item] : []
+  const fileAction = useTurnProjectFiles(projectId, turn.projectFiles, openProjectReceipt);
+  const artifacts: Pick<SessionItemView, 'itemId' | 'sessionId' | 'payload'>[] = turn.files.flatMap(
+    (entry) => (entry.kind === 'item' && entry.item.kind === 'artifact_version' ? [entry.item] : [])
   );
+  for (const file of turn.linkedFiles ?? []) {
+    const i = artifacts.findIndex((item) => record(item.payload)?.resourceId === file.resourceId);
+    const linked = { itemId: 'resource:' + file.linkId, sessionId: file.sessionId, payload: file };
+    if (i < 0) artifacts.push(linked);
+    else if (!isOlderArtifactVersion(file.versionRef, record(artifacts[i]!.payload)?.versionRef))
+      artifacts[i] = linked;
+  }
   const fileCount = artifacts.length + (fileAction ? (turn.projectFiles?.length ?? 0) : 0);
   const fileList = fileCount > 5;
-  const renderStep = (entry: TimelineEntry) =>
-    entry.kind === 'item' && entry.item.kind === 'plan' ? (
+  const renderStep = (entry: TimelineEntry) => {
+    if (entry.kind === 'item' && entry.item.kind === 'plan') {
       // Only the running checklist moves to the status row; a settled one stays as the record.
-      hoistLivePlan && entry === turn.plan ? null : (
+      return hoistLivePlan && entry === turn.plan ? null : (
         <PlanItem
           key={entry.item.itemId}
           item={entry.item}
           live={entry === turn.plan}
           completedOnly={!!incomplete}
         />
-      )
-    ) : (
-      renderEntry(entry, entry === turn.answer ? fileAction : undefined)
-    );
+      );
+    }
+    if (entry === turn.answer)
+      return renderEntry(entry, fileAction, !compact && !incomplete && !turn.running);
+    return renderEntry(entry);
+  };
   const showProcess = !compact || turn.process?.attention;
   const live = turn.live ?? ({ kind: 'running' } as const);
   const liveStatus = turn.running && (
@@ -1288,7 +1260,7 @@ function AgentTurn({
       )}
       {incomplete || turn.live?.kind === 'model-retry' ? (
         <div className="sess-turn-model-status">
-          {incomplete ? <ModelFailureNotice item={incomplete.notice} /> : liveStatus}
+          {incomplete ? <RetainedFailureNotice item={incomplete.notice} /> : liveStatus}
         </div>
       ) : (
         !groupActivity && liveStatus
@@ -1380,7 +1352,6 @@ interface RoundLookupIndex {
   readonly profileItemByRunId: ReadonlyMap<string, SessionItemView>;
   readonly runtimeByRunId: ReadonlyMap<string, RunRuntimeRecord>;
   readonly lastFailedToolByRunId: ReadonlyMap<string, SessionItemView>;
-  readonly savedReadByRunId: ReadonlyMap<string, SessionItemView>;
   readonly childrenByParentId: ReadonlyMap<string, readonly SessionItemView[]>;
   readonly runControlByRunId: ReadonlyMap<string, SessionItemView>;
   readonly callLookupRefsByItemId: ReadonlyMap<string, readonly SessionItemView[]>;
@@ -1460,7 +1431,6 @@ function buildRoundLookupIndex(
   const profileItemByRunId = new Map<string, SessionItemView>();
   const runtimeByRunId = new Map<string, RunRuntimeRecord>();
   const lastFailedToolByRunId = new Map<string, SessionItemView>();
-  const savedReadByRunId = new Map<string, SessionItemView>();
   const childrenByParentId = new Map<string, SessionItemView[]>();
   const runControlByRunId = new Map<string, SessionItemView>();
   const firstPluginByProvider = new Map<string, SessionItemView>();
@@ -1564,15 +1534,6 @@ function buildRoundLookupIndex(
       const callView = presentCall(item.payload);
       if (callView.category !== 'model' && callView.status === 'failed')
         lastFailedToolByRunId.set(callRunId, item);
-      if (
-        callView.identity === 'browser.read' &&
-        callView.status === 'succeeded' &&
-        typeof record(callView.output)?.text === 'string' &&
-        !!record(callView.output)?.text &&
-        !!payload.callId
-      ) {
-        savedReadByRunId.set(callRunId, item);
-      }
     }
 
     const statusLower = String(payload?.status).toLowerCase();
@@ -1716,7 +1677,6 @@ function buildRoundLookupIndex(
     indexByItemId,
     profileItemByRunId,
     runtimeByRunId,
-    savedReadByRunId,
     lastFailedToolByRunId,
     childrenByParentId,
     runControlByRunId,
@@ -1725,6 +1685,7 @@ function buildRoundLookupIndex(
 }
 
 interface TimelineRoundData {
+  linkedFiles?: readonly TimelineFile[] | undefined;
   key: string;
   head?: SessionItemView;
   entries: PresentationEntry[];
@@ -1813,7 +1774,8 @@ function renderUserActions(params: {
     !text ||
     payload.rejected ||
     payload.origin === 'goal-continuation' ||
-    payload.origin === 'task-handoff'
+    payload.origin === 'task-handoff' ||
+    payload.origin === 'scheduled-task'
   )
     return null;
   return (
@@ -1829,6 +1791,7 @@ function renderTurnActions(params: {
   presentation: 'full' | 'assistant' | 'member';
   runtime?: TurnRuntimeSummary | undefined;
   state: SessionViewState;
+  memberRequests: ReadonlyMap<string, SessionItemView>;
   onBranch?: ((from: BranchFrom) => void) | undefined;
   draft: boolean;
   remoteSession: ReturnType<typeof useRemoteSession>;
@@ -1840,6 +1803,7 @@ function renderTurnActions(params: {
     presentation,
     runtime,
     state,
+    memberRequests,
     onBranch,
     draft,
     remoteSession,
@@ -1859,16 +1823,18 @@ function renderTurnActions(params: {
     <TurnTokenUsage inputTokens={inputTokens} outputTokens={outputTokens} />
   ) : null;
   if (turn.running) return usage;
-  if (!text && !modelName && !hasUsage) return null;
+  const links = renderReplyLinkActions(reply, memberRequests);
+  if (!text && !modelName && !hasUsage && !links) return null;
   const canBranch = !!text && !!onBranch && !draft && turn.inputSeq !== undefined;
   return (
     <div
       className="sess-turn-actions"
       role="group"
       aria-label={interfaceCopy('回复操作')}
-      tabIndex={text ? undefined : 0}
+      tabIndex={text || links ? undefined : 0}
     >
       {text ? <CopyButton text={text} label={interfaceCopy('复制回复')} /> : null}
+      {links}
       {presentation !== 'member' && !remoteSession && text && !draft && reply && feedbackItemId ? (
         <ReplyFeedback
           key={`${reply.sessionId}:${feedbackItemId}`}
@@ -1895,6 +1861,14 @@ function renderTurnActions(params: {
       {usage}
     </div>
   );
+}
+
+function renderReplyLinkActions(
+  reply: SessionItemView | undefined,
+  memberRequests: ReadonlyMap<string, SessionItemView>
+) {
+  if (!reply?.contribution) return null;
+  return <ReplyLinkActions reply={reply} request={memberRequests.get(reply.contribution.runId)} />;
 }
 
 interface SessionRoundRowProps {
@@ -1930,8 +1904,6 @@ interface SessionRoundRowProps {
   openBrowserResource?: ((resourceId: string) => Promise<void>) | undefined;
   remoteSession: ReturnType<typeof useRemoteSession>;
   draft: boolean;
-  hasOlder: boolean;
-  loadingOlder: boolean;
   interfaceLanguage: string;
   branching?: string | undefined;
   restoring?: number | undefined;
@@ -1939,12 +1911,10 @@ interface SessionRoundRowProps {
   approvalsByItemId: ReadonlyMap<string, readonly ApprovalRequest[]>;
   renderApprovalInteraction?: ((approvals: readonly ApprovalRequest[]) => ReactNode) | undefined;
   renderInteraction?: ((itemId: string) => ReactNode) | undefined;
-  onLoadOlder?: (() => Promise<void>) | undefined;
   onSurfaceApplied: () => void;
   onOpenArtifact?:
     ((resourceId: string, versionRef: string, mode?: 'snapshot') => void) | undefined;
   onBranch?: ((from: BranchFrom) => void) | undefined;
-  onContinueRead?: ((callId: string) => Promise<void>) | undefined;
   onRestore?: ((inputSeq: number) => void) | undefined;
 }
 
@@ -2027,7 +1997,10 @@ function sameProjectFiles(a: TurnEntry['projectFiles'], b: TurnEntry['projectFil
   return a.every((file, index) => {
     const other = b[index]!;
     return (
-      file.path === other.path && file.version === other.version && file.digest === other.digest
+      file.itemId === other.itemId &&
+      file.path === other.path &&
+      file.version === other.version &&
+      file.digest === other.digest
     );
   });
 }
@@ -2053,6 +2026,8 @@ function samePresentationEntry(a: PresentationEntry, b: PresentationEntry): bool
     sameTimelineEntryArray(a.inline, b.inline) &&
     sameTimelineEntryArray(a.surfaces, b.surfaces) &&
     sameTimelineEntryArray(a.files, b.files) &&
+    a.linkedFiles?.length === b.linkedFiles?.length &&
+    !a.linkedFiles?.some((file, index) => file !== b.linkedFiles?.[index]) &&
     sameProjectFiles(a.projectFiles, b.projectFiles) &&
     sameTimelineEntryArray(a.notices, b.notices) &&
     (a.incomplete === b.incomplete ||
@@ -2077,9 +2052,38 @@ function samePresentationEntry(a: PresentationEntry, b: PresentationEntry): bool
   );
 }
 
+function LinkedFileCards({
+  files,
+  open
+}: {
+  files: readonly TimelineFile[];
+  open?: SessionTimelineProps['onOpenArtifact'] | undefined;
+}) {
+  return (
+    <ul className="sess-turn-files" aria-label={interfaceCopy('文件')}>
+      {files.map((file) => (
+        <li key={file.linkId}>
+          <ArtifactCard
+            item={{ sessionId: file.sessionId, itemId: 'resource:' + file.linkId, payload: file }}
+            onOpen={open}
+            list={files.length > 5}
+          />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function sameTimelineRound(a: TimelineRoundData, b: TimelineRoundData): boolean {
   if (a === b) return true;
-  if (a.key !== b.key || a.head !== b.head || a.entries.length !== b.entries.length) return false;
+  if (
+    a.key !== b.key ||
+    a.head !== b.head ||
+    a.entries.length !== b.entries.length ||
+    a.linkedFiles?.length !== b.linkedFiles?.length ||
+    a.linkedFiles?.some((file, i) => file !== b.linkedFiles?.[i])
+  )
+    return false;
   for (let i = 0; i < a.entries.length; i++)
     if (!samePresentationEntry(a.entries[i]!, b.entries[i]!)) return false;
   return true;
@@ -2311,7 +2315,6 @@ function buildRoundSlice(params: {
   const roundItemsById = new Map<string, SessionItemView>();
   const descendantQueue: string[] = [];
   const runIds = new Set<string>();
-  const recoveryRunIds = new Set<string>();
   const toolRecoveryRunIds = new Set<string>();
   const contributionRunIds = new Set<string>();
   const savedPageKeys = new Set<string>();
@@ -2328,10 +2331,7 @@ function buildRoundSlice(params: {
     const payload = payloadOf(item);
     if (typeof payload.runId === 'string') {
       runIds.add(payload.runId);
-      if (isToolRecoveryExhausted(payload)) toolRecoveryRunIds.add(payload.runId);
-      if (payload.failure?.code === 'recovery_unavailable') {
-        recoveryRunIds.add(payload.runId);
-      }
+      if (toolRetryStopReason(payload)) toolRecoveryRunIds.add(payload.runId);
     }
     if (typeof item.process?.runId === 'string') runIds.add(item.process.runId);
     if (item.contribution?.runId) {
@@ -2432,9 +2432,6 @@ function buildRoundSlice(params: {
   }
   for (const runId of toolRecoveryRunIds) {
     addLookupRef(roundLookup.lastFailedToolByRunId.get(runId));
-  }
-  for (const runId of recoveryRunIds) {
-    addLookupRef(roundLookup.savedReadByRunId.get(runId));
   }
 
   const usageByTurnKey = new Map<string, TurnRuntimeSummary>();
@@ -2624,16 +2621,12 @@ function areSessionRoundPropsEqual(
     prev.openBrowserResource === next.openBrowserResource &&
     prev.remoteSession === next.remoteSession &&
     prev.draft === next.draft &&
-    prev.hasOlder === next.hasOlder &&
-    prev.loadingOlder === next.loadingOlder &&
     prev.interfaceLanguage === next.interfaceLanguage &&
     prev.renderInteraction === next.renderInteraction &&
     prev.onSurfaceApplied === next.onSurfaceApplied &&
     prev.onOpenArtifact === next.onOpenArtifact &&
     prev.onBranch === next.onBranch &&
-    prev.onContinueRead === next.onContinueRead &&
-    prev.onRestore === next.onRestore &&
-    prev.onLoadOlder === next.onLoadOlder
+    prev.onRestore === next.onRestore
   );
 }
 
@@ -2668,19 +2661,15 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
     openBrowserResource,
     remoteSession,
     draft,
-    hasOlder,
-    loadingOlder,
     branching,
     restoring,
     restoreDisabled,
     approvalsByItemId,
     renderApprovalInteraction,
     renderInteraction,
-    onLoadOlder,
     onSurfaceApplied,
     onOpenArtifact,
     onBranch,
-    onContinueRead,
     onRestore
   } = props;
 
@@ -2695,7 +2684,8 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
 
   const renderEntry = (
     entry: PresentationEntry,
-    projectFileAction?: ProjectFileAction
+    projectFileAction?: ProjectFileAction,
+    linksInTurnActions = false
   ): JSX.Element | null => {
     if (entry.kind === 'item') {
       if (entry.memberArrival && hasCollaboration && collaborationOnOpen) {
@@ -2709,8 +2699,10 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
       if (plugin) return <PluginProcessRow key={plugin.itemId} row={plugin} />;
       if (
         node &&
+        entry.item.kind !== 'artifact_version' &&
+        entry.item.kind !== 'resource_notice' &&
         (record(entry.item.payload)?.lastEventType === 'process.updated' ||
-          ['skill', 'unavailable'].includes(node.process.kind))
+          ['skill', 'unavailable', 'context'].includes(node.process.kind))
       )
         return <ProcessNodeContent key={node.key} node={node} />;
     }
@@ -2735,6 +2727,9 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
               ? state.session?.projectId
               : undefined
           }
+          openProjectReceipt={
+            remoteSession && !draft && state.connection !== 'revoked' ? onOpenArtifact : undefined
+          }
           onOpenArtifact={onOpenArtifact}
           state={state}
           items={items}
@@ -2745,6 +2740,7 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
             presentation,
             runtime: usageByTurnKey.get(entry.key),
             state,
+            memberRequests,
             onBranch,
             draft,
             remoteSession,
@@ -2770,6 +2766,7 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
           key={entry.itemId}
           reasoningKey={JSON.stringify([state.session?.id, 'reasoning', entry.itemId])}
           epoch={preview.streamEpoch}
+          attentionSources={!!round.head && payloadOf(round.head).origin === 'scheduled-task'}
           text={receivedPreviews[`${entry.itemId}:text`] ?? ''}
           summary={receivedPreviews[`${entry.itemId}:reasoning_summary`] ?? ''}
           phase={previewPhase(state, entry.itemId)}
@@ -2795,20 +2792,13 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
       ) : null;
     }
     if (failureCards.retained.has(item.itemId))
-      return <ModelFailureNotice key={item.itemId} item={item} />;
+      return <RetainedFailureNotice key={item.itemId} item={item} />;
     if (
       payload.lastEventType === 'run.settled' &&
       ['failed', 'canceled', 'cancelled'].includes(payload.status ?? '')
     ) {
       if (payload.status === 'failed')
-        return (
-          <FailureMessage
-            key={item.itemId}
-            item={item}
-            items={items}
-            onContinueRead={onContinueRead}
-          />
-        );
+        return <FailureMessage key={item.itemId} item={item} items={items} />;
       return (
         <StatusNotice
           as="div"
@@ -2861,28 +2851,36 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
             />
           );
         }
+        const links = linksInTurnActions ? null : renderReplyLinkActions(item, memberRequests);
         return (
-          <Fragment key={item.itemId}>
-            <AgentMessageItem
-              item={item}
-              projectFileAction={projectFileAction}
-              memberReport={presentation === 'member'}
-              compactFailure={
-                entry.retainedStep || (!!payload.runId && failureCards.runs.has(payload.runId))
-              }
-              deliveredFileIds={payload.runId ? deliveredFilesByRun.get(payload.runId) : undefined}
-              pageLabel={savedPages.get(
-                JSON.stringify([payload.runId, record(item.payload)?.callId])
-              )}
-            />
-            {item.contribution && (
-              <AgentAnswerSource
-                answer={item}
-                request={memberRequests.get(item.contribution.runId)}
-                loadOlder={hasOlder && !loadingOlder ? onLoadOlder : undefined}
-              />
+          <AgentMessageItem
+            key={item.itemId}
+            item={item}
+            projectFileAction={projectFileAction}
+            memberReport={presentation === 'member'}
+            attentionSources={
+              payload.automationReply === true ||
+              (!!round.head && payloadOf(round.head).origin === 'scheduled-task')
+            }
+            compactFailure={
+              entry.retainedStep || (!!payload.runId && failureCards.runs.has(payload.runId))
+            }
+            deliveredFileIds={payload.runId ? deliveredFilesByRun.get(payload.runId) : undefined}
+            pageLabel={savedPages.get(
+              JSON.stringify([payload.runId, record(item.payload)?.callId])
             )}
-          </Fragment>
+            actions={
+              links && (
+                <div
+                  className="sess-message-actions"
+                  role="group"
+                  aria-label={interfaceCopy('回复操作')}
+                >
+                  {links}
+                </div>
+              )
+            }
+          />
         );
       }
       case 'call':
@@ -2926,6 +2924,11 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
             question={payload.question ?? interfaceCopy('需要你的回应')}
             answer={typeof payload.answer === 'string' ? payload.answer : undefined}
             answered={answered}
+            followUpRefusal={
+              payload.lastEventType === 'question.follow_up_refused'
+                ? (payload.reason ?? '')
+                : undefined
+            }
           />
         );
       }
@@ -3184,6 +3187,7 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
       }
     >
       <QuestionResultSequence entries={round.entries} renderEntry={renderEntry} />
+      {round.linkedFiles && <LinkedFileCards files={round.linkedFiles} open={onOpenArtifact} />}
       {awaitingTurn ? (
         <AgentTurn
           compact={presentation === 'assistant'}
@@ -3202,7 +3206,29 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
   );
 }, areSessionRoundPropsEqual);
 
+function UnplacedSessionFiles({
+  files,
+  open
+}: {
+  files: readonly TimelineFile[];
+  open?: SessionTimelineProps['onOpenArtifact'] | undefined;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <section className="sess-unplaced-files">
+      <h3>{interfaceCopy('会话文件')}</h3>
+      <LinkedFileCards files={expanded ? files : files.slice(0, 3)} open={open} />
+      {files.length > 3 && (
+        <ActionButton type="text" aria-expanded={expanded} onClick={() => setExpanded((x) => !x)}>
+          {interfaceCopy(expanded ? '收起' : '更多文件')}
+        </ActionButton>
+      )}
+    </section>
+  );
+}
+
 export default function SessionTimeline({
+  deliveries,
   presentation = 'full',
   collaboration,
   hoistLivePlan = false,
@@ -3218,6 +3244,7 @@ export default function SessionTimeline({
   callExtensions,
   openBrowserResource,
   draft,
+  emptyMessage,
   sessionKey = state.session?.id ?? 'new',
   bottomRequest = 0,
   inheritedMessages = EMPTY_INHERITED_MESSAGES,
@@ -3229,12 +3256,12 @@ export default function SessionTimeline({
   onSurfaceApplied,
   onOpenArtifact,
   onBranch,
-  onContinueRead,
   branching,
   onRestore,
   restoring,
   restoreDisabled,
   onOpenSession,
+  scrollIntro,
   children,
   tail
 }: SessionTimelineProps): JSX.Element {
@@ -3272,10 +3299,8 @@ export default function SessionTimeline({
     onSurfaceApplied,
     onOpenArtifact,
     onBranch,
-    onContinueRead,
     openBrowserResource,
     onRestore,
-    onLoadOlder,
     collaborationOnOpen: collaboration?.onOpen
   });
   useLayoutEffect(() => {
@@ -3283,10 +3308,8 @@ export default function SessionTimeline({
       onSurfaceApplied,
       onOpenArtifact,
       onBranch,
-      onContinueRead,
       openBrowserResource,
       onRestore,
-      onLoadOlder,
       collaborationOnOpen: collaboration?.onOpen
     };
   });
@@ -3302,10 +3325,6 @@ export default function SessionTimeline({
   const handleBranch = useCallback((from: BranchFrom) => {
     actionHandlersRef.current.onBranch?.(from);
   }, []);
-  const handleContinueRead = useCallback(
-    (callId: string) => actionHandlersRef.current.onContinueRead?.(callId) ?? Promise.resolve(),
-    []
-  );
   const handleOpenBrowserResource = useCallback(async (resourceId: string) => {
     const open = actionHandlersRef.current.openBrowserResource;
     if (!open) throw new Error(interfaceCopy('本次运行的网页已不可用。'));
@@ -3314,24 +3333,24 @@ export default function SessionTimeline({
   const handleRestore = useCallback((inputSeq: number) => {
     actionHandlersRef.current.onRestore?.(inputSeq);
   }, []);
-  const handleLoadOlder = useCallback(
-    () => actionHandlersRef.current.onLoadOlder?.() ?? Promise.resolve(),
-    []
-  );
   const handleCollaborationOpen = useCallback((key: string, name: string) => {
     actionHandlersRef.current.collaborationOnOpen?.(key, name);
   }, []);
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const introRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const [pinned, setPinned] = useState(true);
-  const pinnedRef = useRef(true);
+  const hasIntro = Boolean(scrollIntro);
+  const [pinned, setPinned] = useState(!hasIntro);
+  const pinnedRef = useRef(!hasIntro);
   const programmaticTop = useRef<number | undefined>(undefined);
   const previousScrollTop = useRef(0);
   const touchStartY = useRef<number | undefined>(undefined);
   const historyWheel = useRef<{ at: number; requested: boolean } | undefined>(undefined);
   const prefetchingHistory = useRef(false);
   const previousSessionKey = useRef(sessionKey);
+  const previousBottomRequest = useRef(bottomRequest);
+  const historyStart = () => introRef.current?.offsetHeight ?? 0;
   const setFollowing = (following: boolean) => {
     if (following) prefetchingHistory.current = false;
     pinnedRef.current = following;
@@ -3439,7 +3458,14 @@ export default function SessionTimeline({
     target: EventTarget,
     request: () => void = requestOlder
   ) => {
-    if (!hasOlder || olderHistoryFailed || node.scrollTop > 1) return;
+    const start = historyStart();
+    if (
+      !hasOlder ||
+      olderHistoryFailed ||
+      node.scrollTop > start + 1 ||
+      (start > 0 && node.scrollTop + node.clientHeight <= start)
+    )
+      return;
     for (
       let inner = target instanceof HTMLElement ? target : null;
       inner && inner !== node;
@@ -3454,7 +3480,20 @@ export default function SessionTimeline({
     request();
   };
 
-  const items = useMemo(() => orderedItems(state), [state.items, state.itemOrder, state.inputs]);
+  const ordered = useMemo(() => orderedItems(state), [state.items, state.itemOrder, state.inputs]);
+  const files = useMemo(
+    () => visibleSessionFiles(state.session?.id ?? '', ordered, deliveries),
+    [state.session?.id, ordered, deliveries]
+  );
+  const items = useMemo(() => {
+    if (!deliveries) return ordered;
+    const active = new Set(files.map((file) => JSON.stringify([file.resourceId, file.versionRef])));
+    return ordered.filter((item) => {
+      if (item.kind !== 'artifact_version') return true;
+      const p = record(item.payload);
+      return active.has(JSON.stringify([p?.resourceId, p?.versionRef]));
+    });
+  }, [ordered, deliveries, files]);
   const roundLookup = useMemo(
     () => buildRoundLookupIndex(items, interfaceLanguage),
     [items, interfaceLanguage]
@@ -3480,7 +3519,7 @@ export default function SessionTimeline({
         taskReports.set(item.itemId, runId && answeredRuns.has(runId) ? 'delivered' : 'missing');
         continue;
       }
-      if (!retainsFailedWork(item, items)) continue;
+      if (!retainsFailedWork(item)) continue;
       retained.add(item.itemId);
       if (runId) runs.add(runId);
     }
@@ -3574,10 +3613,14 @@ export default function SessionTimeline({
       historyWheel.current = undefined;
     }
     readingPosition.current = undefined;
-    setFollowing(true);
+    prefetchingHistory.current = false;
+    const following = !hasIntro || previousBottomRequest.current !== bottomRequest;
+    previousBottomRequest.current = bottomRequest;
+    setFollowing(following);
     setNewContent(false);
-    followBottom();
-  }, [sessionKey, bottomRequest]);
+    if (following) followBottom();
+    else moveTo(0);
+  }, [sessionKey, bottomRequest, hasIntro]);
 
   const updateReadingPosition = (node: HTMLDivElement) => {
     const top = node.scrollTop;
@@ -3587,7 +3630,12 @@ export default function SessionTimeline({
     previousScrollTop.current = top;
     if ((expected !== undefined && Math.abs(top - expected) <= 1) || delta === 0) return;
 
-    const readingEarlier = delta < 0 && hasOlder && top <= Math.max(240, node.clientHeight);
+    const start = historyStart();
+    const readingEarlier =
+      delta < 0 &&
+      hasOlder &&
+      (start === 0 || top + node.clientHeight > start) &&
+      top <= start + Math.max(240, node.clientHeight);
     if (delta > 0) prefetchingHistory.current = false;
     const following =
       !readingEarlier && node.scrollHeight - top - node.clientHeight <= followThreshold;
@@ -3719,8 +3767,8 @@ export default function SessionTimeline({
       ? activeTurn
       : undefined;
   // A question asked in one round splits into rounds of its own.
-  const rounds = useMemo(() => {
-    const grouped: { key: string; head?: SessionItemView; entries: PresentationEntry[] }[] = [];
+  const { grouped: rounds, unplaced } = useMemo(() => {
+    const grouped: TimelineRoundData[] = [];
     for (const entry of entries) {
       if (entry.kind === 'item' && entry.item.kind === 'user_message') {
         grouped.push({ key: entry.item.itemId, head: entry.item, entries: [] });
@@ -3729,8 +3777,29 @@ export default function SessionTimeline({
       if (!grouped.length) grouped.push({ key: 'lead', entries: [] });
       grouped.at(-1)!.entries.push(entry);
     }
-    return grouped;
-  }, [entries]);
+    const { byRound, byTurn, projectFilesByTurn } = placeSessionFiles(
+      state.session?.id ?? '',
+      grouped,
+      items,
+      files
+    );
+    for (const round of grouped) {
+      round.linkedFiles = byRound.get(round.key);
+      if (projectFilesByTurn.size || byTurn.size)
+        round.entries = round.entries.map((entry) => {
+          if (entry.kind !== 'turn') return entry;
+          const projectFiles = projectFilesByTurn.get(entry),
+            linkedFiles = byTurn.get(entry);
+          if (!projectFiles && !linkedFiles) return entry;
+          return {
+            ...entry,
+            ...(projectFiles && { projectFiles }),
+            ...(linkedFiles && { linkedFiles })
+          };
+        });
+    }
+    return { grouped, unplaced: byRound.get('') };
+  }, [entries, items, files, state.session?.id]);
 
   const memberRows = useMemo(
     () => memberActivityRows(collaboration?.members ?? [], state, viewer),
@@ -3756,9 +3825,10 @@ export default function SessionTimeline({
 
     // Keep a screen of history available on open. While browsing, replenish before
     // reaching the top and leave room for more than one scroll gesture.
+    const start = historyStart();
     const needsHistoryBuffer = pinnedRef.current
-      ? node.scrollHeight < 2 * node.clientHeight
-      : prefetchingHistory.current && node.scrollTop < 2 * node.clientHeight;
+      ? node.scrollHeight - start < 2 * node.clientHeight
+      : prefetchingHistory.current && node.scrollTop - start < 2 * node.clientHeight;
     if (!needsHistoryBuffer) prefetchingHistory.current = false;
     const lead = rounds[0]?.key === 'lead' ? rounds[0] : undefined;
     const leadBounds =
@@ -3772,7 +3842,9 @@ export default function SessionTimeline({
     const needsRoundStart =
       leadBounds !== undefined &&
       leadBounds.bottom > node.getBoundingClientRect().top &&
-      (needsHistoryBuffer || leadBounds.bottom - leadBounds.top <= node.clientHeight) &&
+      (remoteSession ||
+        needsHistoryBuffer ||
+        leadBounds.bottom - leadBounds.top <= node.clientHeight) &&
       !!leadTurns?.length &&
       (leadTurns.some(
         (turn) =>
@@ -3827,8 +3899,9 @@ export default function SessionTimeline({
     });
     observer.observe(contentRef.current);
     if (scrollRef.current) observer.observe(scrollRef.current);
+    if (introRef.current) observer.observe(introRef.current);
     return () => observer.disconnect();
-  }, []);
+  }, [hasIntro]);
 
   const inheritedRounds = useMemo(() => {
     const grouped: {
@@ -4106,7 +4179,7 @@ export default function SessionTimeline({
 
   const timeline = (
     <div className="sess-timeline-frame" data-presentation={presentation}>
-      {!draft && presentation !== 'assistant' ? (
+      {!hasIntro && !draft && presentation !== 'assistant' ? (
         <SessionNavigation
           key={sessionKey}
           entries={navigationEntries}
@@ -4163,7 +4236,7 @@ export default function SessionTimeline({
           if (event.touches.length !== 1) touchStartY.current = undefined;
           const start = touchStartY.current;
           if (start === undefined || event.touches[0].clientY - start < 10) return;
-          if (event.currentTarget.scrollTop > 1) return;
+          if (event.currentTarget.scrollTop > historyStart() + 1) return;
           touchStartY.current = undefined;
           readEarlierAtEdge(event.currentTarget, event.target);
         }}
@@ -4177,6 +4250,11 @@ export default function SessionTimeline({
             readEarlierAtEdge(event.currentTarget, event.target);
         }}
       >
+        {hasIntro && (
+          <div className="sess-timeline-intro" ref={introRef}>
+            {scrollIntro}
+          </div>
+        )}
         {openingHistory ? (
           <div className="sess-history-opening">
             <StatusNotice as="span" tone="loading" className="sess-muted" role="status">
@@ -4203,6 +4281,18 @@ export default function SessionTimeline({
                   {interfaceCopy('重试')}
                 </ActionButton>
               </>
+            ) : hasIntro && onLoadOlder ? (
+              <ActionButton
+                size="small"
+                htmlType="button"
+                onClick={() => {
+                  setFollowing(false);
+                  rememberPosition();
+                  requestOlder();
+                }}
+              >
+                {interfaceCopy('加载更早的对话')}
+              </ActionButton>
             ) : null}
           </div>
         ) : null}
@@ -4234,10 +4324,11 @@ export default function SessionTimeline({
             !state.session?.externalAgent &&
             !inheritedMessages.length &&
             !supplementalEntries.length &&
+            !unplaced?.length &&
             items.length === 0 &&
             !streamingItemIds.length ? (
               <div className="sess-empty">
-                <p>{interfaceCopy('还没有消息')}</p>
+                <p>{emptyMessage || interfaceCopy('还没有消息')}</p>
               </div>
             ) : null}
             {!draft
@@ -4368,18 +4459,14 @@ export default function SessionTimeline({
                       }
                       remoteSession={remoteSession}
                       draft={draft}
-                      hasOlder={hasOlder}
-                      loadingOlder={loadingOlder}
                       interfaceLanguage={interfaceLanguage}
                       branching={branching}
                       restoring={restoring}
                       restoreDisabled={restoreDisabled}
                       renderInteraction={renderInteraction}
-                      onLoadOlder={onLoadOlder ? handleLoadOlder : undefined}
                       onSurfaceApplied={handleSurfaceApplied}
                       onOpenArtifact={onOpenArtifact ? handleOpenArtifact : undefined}
                       onBranch={onBranch ? handleBranch : undefined}
-                      onContinueRead={onContinueRead ? handleContinueRead : undefined}
                       onRestore={onRestore ? handleRestore : undefined}
                     />
                   )
@@ -4391,6 +4478,9 @@ export default function SessionTimeline({
               .map((entry) => (
                 <Fragment key={entry.key}>{entry.node}</Fragment>
               ))}
+            {unplaced?.length ? (
+              <UnplacedSessionFiles key={sessionKey} files={unplaced} open={onOpenArtifact} />
+            ) : null}
           </div>
           {children}
         </div>
@@ -4398,5 +4488,11 @@ export default function SessionTimeline({
       </div>
     </div>
   );
-  return timeline;
+  return (
+    <ViewerDeviceContext.Provider
+      value={state.session?.remoteAccess?.viewerDeviceId ?? viewer?.deviceId}
+    >
+      {timeline}
+    </ViewerDeviceContext.Provider>
+  );
 }

@@ -3,14 +3,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { SqliteDatabase } from '@keeco/storage';
+import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import {
   SqliteRunStore,
   buildExecutionBinding,
   type ExecutionPrincipal
 } from '@keeco/agent-runtime';
 import { toolReviewApprovalPrefix } from '@keeco/contracts';
-import { SqliteRunToolApprovalPort } from '@keeco/plugin-platform';
+import { SqlRunToolApprovalPort } from '@keeco/plugin-platform';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
 it('releases authorized reads and requires current review or consent for effectful operations in on_risk', async () => {
@@ -67,7 +67,7 @@ it('releases authorized reads and requires current review or consent for effectf
       }),
       runId
     ]);
-    const approvals = new SqliteRunToolApprovalPort(db);
+    const approvals = new SqlRunToolApprovalPort(sqliteEngine(db));
     const base = {
       runId,
       runtimeSessionId: 'risk-session',

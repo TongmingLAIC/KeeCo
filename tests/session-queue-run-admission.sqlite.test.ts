@@ -6,24 +6,29 @@ import type { RunBudget } from '@keeco/contracts';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
-  SqliteAdmissionRunPort,
-  SqliteSessionAdmission,
-  SqliteSessionStore,
   type AcceptSubmissionInput,
   type SessionAdmissionRunPort,
-  type SessionInputRecord
+  type SessionInputRecord,
+  openSqliteSessionStore,
+  type SqlSessionStore
 } from '@keeco/session';
 import { buildExecutionBinding, type SubmitRunInput } from '@keeco/agent-runtime';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { dispatchedEarlierSql } from '../packages/agent-runtime/src/store/queue-position.js';
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
-import { PgMirroringSessionLedgerQueries } from '../packages/agent-runtime/src/store/sqlite-session-ledger.js';
-import { SqliteSessionDelegationStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-sqlite.js';
+import { PgMirroringSessionLedgerQueries } from '../packages/agent-runtime/src/store/session-ledger.js';
 import {
   queueRunAdmissionCases,
   type QueueRunAdmissionBackend,
   type QueuedMessage
 } from './helpers/session-queue-run-admission.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
+import {
+  localAdmissionRunPort,
+  localSessionAdmission,
+  localSessionDelegations
+} from './helpers/local-stores.js';
+import { applySessionDelegationSchema } from '@keeco/local-schema';
+import type { LocalSessionAdmission, SqlSessionDelegationStore } from '@keeco/session';
 
 const T0 = new Date();
 const after = (ms: number) => new Date(T0.getTime() + ms);
@@ -36,9 +41,9 @@ const scope = { tenantId: 'tenant-a' };
 
 let directory: string;
 let database: SqliteDatabase;
-let sessions: SqliteSessionStore;
-let admission: SqliteSessionAdmission;
-let delegations: SqliteSessionDelegationStore;
+let sessions: SqlSessionStore;
+let admission: LocalSessionAdmission;
+let delegations: SqlSessionDelegationStore;
 let runs: SqliteRunStore;
 let tokens = 0;
 
@@ -292,13 +297,10 @@ async function submitChildRun(
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'keeco-queue-run-admission-'));
   database = await SqliteDatabase.open(join(directory, 'owner.db'));
-  sessions = new SqliteSessionStore(database, {
-    bindSessionRun: async () => ({ outcome: 'bound' })
-  });
-  await sessions.initialize();
-  delegations = new SqliteSessionDelegationStore(database);
-  await delegations.initialize();
-  admission = new SqliteSessionAdmission(database, port());
+  sessions = await openSqliteSessionStore(database);
+  delegations = localSessionDelegations(database);
+  await applySessionDelegationSchema(database);
+  admission = localSessionAdmission(database, port());
   runs = await SqliteRunStore.open(database, {
     sessions: new PgMirroringSessionLedgerQueries(database)
   });
@@ -312,7 +314,7 @@ afterEach(async () => {
 queueRunAdmissionCases(describe, () => backend);
 
 it('gives a queued advance the claim time and run identity of its own admission', async () => {
-  admission = new SqliteSessionAdmission(database, new SqliteAdmissionRunPort(database));
+  admission = localSessionAdmission(database, localAdmissionRunPort(database));
   const { sessionId, inputId: firstInputId } = await backend.queue();
   await backend.claimNext(sessionId, 3000);
   const predecessor = await backend.submit({ sessionId, inputId: firstInputId });
@@ -378,7 +380,7 @@ it('dispatches a released task and its descendants through the native ledger unt
   if (child.outcome !== 'created') throw new Error(child.outcome);
   const grandchild = await backend.submitChild({ ...parent, runId: child.run.id });
   if (grandchild.outcome !== 'created') throw new Error(grandchild.outcome);
-  const ledger = new SqliteRunLedgerPort(database, { now: () => after(60_000) });
+  const ledger = localRunLedger(database, { now: () => after(60_000) });
   const dispatches = [];
   for (const runId of [parent.runId, child.run.id, grandchild.run.id]) {
     const mapping = {

@@ -5,7 +5,7 @@ export type { ApplicationInvocation } from '@keeco/contracts';
 import type { ApplicationInvocation } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { FileError, fileOperation } from './operations.js';
-import type { SqliteFileCatalog } from './sqlite.js';
+import type { SqlFileCatalog } from './sql-catalog.js';
 
 type Actor = { tenantId: string; userId: string };
 export type FileAdmission = <T>(
@@ -20,7 +20,7 @@ export class PersonalFilesService {
   private closed = false;
   private readonly incarnation = newEntityId();
   constructor(
-    private readonly catalog: SqliteFileCatalog,
+    private readonly catalog: SqlFileCatalog,
     private readonly admission: FileAdmission,
     private readonly available: () => Promise<void>,
     private readonly canManage: (
@@ -62,7 +62,7 @@ export class PersonalFilesService {
       actor: Actor,
       capability: string,
       args: Record<string, unknown>,
-      action: (catalog: SqliteFileCatalog) => Promise<T>
+      action: (catalog: SqlFileCatalog) => Promise<T>
     ) => {
       this.checkActive();
       const result = await this.admission(invocation, actor, capability, args, async () => {
@@ -86,13 +86,13 @@ export class PersonalFilesService {
       return result;
     };
     return {
-      search: (actor: Actor, input: Parameters<SqliteFileCatalog['search']>[1]) =>
+      search: (actor: Actor, input: Parameters<SqlFileCatalog['search']>[1]) =>
         call(actor, 'files.list', input, (catalog) => catalog.search(actor, input)),
       list: (
         actor: Actor,
         input: {
-          [K in keyof Parameters<SqliteFileCatalog['list']>[1]]?:
-            Parameters<SqliteFileCatalog['list']>[1][K] | undefined;
+          [K in keyof Parameters<SqlFileCatalog['list']>[1]]?:
+            Parameters<SqlFileCatalog['list']>[1][K] | undefined;
         }
       ) =>
         call(actor, 'files.list', input, async (catalog) => ({
@@ -107,9 +107,9 @@ export class PersonalFilesService {
           })),
           access: { manage: await this.canManage(invocation, actor), commands: true }
         })),
-      get: (actor: Actor, input: Parameters<SqliteFileCatalog['get']>[1]) =>
+      get: (actor: Actor, input: Parameters<SqlFileCatalog['get']>[1]) =>
         call(actor, 'files.read', input, (catalog) => catalog.get(actor, input)),
-      createFolder: (actor: Actor, input: Parameters<SqliteFileCatalog['createFolder']>[1]) =>
+      createFolder: (actor: Actor, input: Parameters<SqlFileCatalog['createFolder']>[1]) =>
         call(
           actor,
           'files.manage',
@@ -122,22 +122,22 @@ export class PersonalFilesService {
           },
           (catalog) => catalog.createFolder(actor, input)
         ),
-      place: (actor: Actor, input: Parameters<SqliteFileCatalog['place']>[1]) =>
+      place: (actor: Actor, input: Parameters<SqlFileCatalog['place']>[1]) =>
         call(actor, 'files.manage', { placement: input }, (catalog) => catalog.place(actor, input)),
-      operate: (actor: Actor, input: Parameters<SqliteFileCatalog['operate']>[1]) =>
+      operate: (actor: Actor, input: Parameters<SqlFileCatalog['operate']>[1]) =>
         call(actor, 'files.manage', { operation: fileOperation.parse(input) }, (catalog) =>
           catalog.operate(actor, input)
         ),
       nativeOperate: (
         actor: Actor,
-        input: Parameters<SqliteFileCatalog['operate']>[1],
+        input: Parameters<SqlFileCatalog['operate']>[1],
         commandId: string
       ) =>
         call(actor, 'files.manage', { operation: input }, (catalog) =>
           catalog.nativeOperate(actor, input, commandId)
         ),
       version: (actor: Actor) => call(actor, 'files.read', {}, (catalog) => catalog.version(actor)),
-      command: (actor: Actor, input: Parameters<SqliteFileCatalog['command']>[1]) =>
+      command: (actor: Actor, input: Parameters<SqlFileCatalog['command']>[1]) =>
         call(actor, 'files.manage', { operation: input.operation }, (catalog) =>
           catalog.command(actor, input)
         ),

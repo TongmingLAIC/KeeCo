@@ -9,6 +9,7 @@ import {
   createMemorySessionCore
 } from '@keeco/session';
 import { createSessionAutoCompaction } from '../packages/execution-plane/src/session-auto-compaction.js';
+import { sessionCompactionEvents } from '../packages/execution-plane/src/context-compaction-progress.js';
 import { createRequestedSessionCompaction } from '../apps/api/src/session-context-compaction.js';
 
 async function fixture(
@@ -62,7 +63,13 @@ async function fixture(
     admission,
     context,
     workspaceId,
-    compact: createSessionAutoCompaction(call, async () => null),
+    compact: createSessionAutoCompaction(
+      call,
+      async () => null,
+      undefined,
+      undefined,
+      sessionCompactionEvents(store)
+    ),
     ...overrides
   });
   const input = {
@@ -180,6 +187,9 @@ describe('requested model compaction', () => {
     expect(recorded.find((event) => event.type === 'context.compacted')?.payload).toMatchObject({
       automatic: true,
       modelId: 'selected-model'
+    });
+    expect(recorded.find((event) => event.type === 'context.compaction')?.payload).toMatchObject({
+      compaction: { trigger: 'manual', phase: 'started' }
     });
     const snapshot = await f.context.buildSnapshot(f.scope, f.sessionId);
     expect(snapshot.sections.filter((section) => section.role === 'summary')).toHaveLength(1);

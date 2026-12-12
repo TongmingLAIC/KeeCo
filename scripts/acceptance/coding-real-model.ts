@@ -14,7 +14,6 @@ import type {
   ProjectExecutionReview
 } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { readNativeFinalization } from '@keeco/agent-runtime';
 import type { SessionEvent } from '@keeco/harness/runtime/session';
 import { createLocalCodeSandbox } from '../../packages/execution-plane/src/local-code-sandbox.js';
@@ -37,6 +36,7 @@ import {
   manifestObjective,
   manifestIndependentCheck
 } from './coding-manifest-scenario.js';
+import { localRunLedger } from '../../apps/api/src/local-run-ledger.js';
 
 export const codingProject = {
   'AGENTS.md':
@@ -342,6 +342,7 @@ export async function runCodingAcceptance(
       )
     );
     const requirements = [
+      { domain: 'sessions', ids: ['sessions.files.read', 'sessions.files.write'] },
       {
         domain: 'projects',
         ids: ['projects.files.read', 'projects.files.write', 'projects.execute']
@@ -496,7 +497,7 @@ export async function runCodingAcceptance(
       }
       await new Promise((done) => setTimeout(done, 250));
     }
-    const ledger = new SqliteRunLedgerPort(owner.runtime.context.sqliteDatabase);
+    const ledger = localRunLedger(owner.runtime.context.sqliteDatabase);
     for (const runId of runIds) {
       const { approvals } = await call<{
         approvals: { capabilityId: string; status: string; actionable: boolean }[];
@@ -515,8 +516,8 @@ export async function runCodingAcceptance(
     ).flat();
     for (const runId of runIds) {
       const attempts = await owner.runtime.context.sqliteDatabase.query(
-        `SELECT e.seq, e.event FROM runtime_session_events e
-         JOIN agent_session_mappings m ON m.runtime_session_id = e.session_id
+        `SELECT e.seq, e.event FROM agent_session_events e
+         JOIN agent_session_mappings m ON m.runtime_session_id = e.runtime_session_id
          WHERE m.run_id = ? AND json_extract(e.event, '$.type') = 'compaction/result'
          ORDER BY e.seq`,
         [runId]
@@ -531,8 +532,8 @@ export async function runCodingAcceptance(
           });
       }
       const persisted = await owner.runtime.context.sqliteDatabase.query(
-        `SELECT e.seq, e.event FROM runtime_session_events e
-         JOIN agent_session_mappings m ON m.runtime_session_id = e.session_id
+        `SELECT e.seq, e.event FROM agent_session_events e
+         JOIN agent_session_mappings m ON m.runtime_session_id = e.runtime_session_id
          WHERE m.run_id = ? AND json_extract(e.event, '$.type') = 'user/message'
            AND json_extract(e.event, '$.data.source.kind') = 'run-summary'
          ORDER BY e.seq`,
@@ -660,14 +661,14 @@ export async function runCodingAcceptance(
     check(
       'real file read, versioned edit and diff receipts',
       scenario.mutablePaths.every((path) =>
-        ['project.files.read', 'project.files.edit', 'project.git.diff'].every((name) =>
+        ['workspace.files.read', 'workspace.files.edit', 'git.diff'].every((name) =>
           correlations.some(
             (row) =>
               row.kind === 'tool' &&
               row.providerOrTool === name &&
               row.receipt?.outcome === 'succeeded' &&
               (row.intent?.arguments.path === path ||
-                (name === 'project.git.diff' && row.intent?.arguments.path === undefined))
+                (name === 'git.diff' && row.intent?.arguments.path === undefined))
           )
         )
       )
@@ -685,7 +686,7 @@ export async function runCodingAcceptance(
         `model inspected the complete final diff for ${path}`,
         Boolean(expectedPatch) &&
           correlations.some((row) => {
-            if (row.providerOrTool !== 'project.git.diff' || row.receipt?.outcome !== 'succeeded')
+            if (row.providerOrTool !== 'git.diff' || row.receipt?.outcome !== 'succeeded')
               return false;
             const value = (
               row.receipt.result as

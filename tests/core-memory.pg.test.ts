@@ -1,5 +1,9 @@
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
-import { PgIdentityStore } from '@keeco/identity';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
+import { SqlIdentityStore } from '@keeco/identity';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,8 +11,8 @@ import { newEntityId } from '@keeco/ids';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgSessionStore } from '@keeco/session';
+import { createPool, postgresEngine } from '@keeco/storage';
+import { pgSessionStore } from '@keeco/session';
 import { PgRunStore, createReferenceAssembly } from '@keeco/agent-runtime';
 import { sealModelDispatchInput } from '@keeco/harness';
 import { scopedMemoryLineageGuard, PgCoreMemoryProvider } from '@keeco/execution-plane';
@@ -26,7 +30,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
     const pool = createPool(database, () => {}, 'keeco-local');
     let app: Awaited<ReturnType<typeof buildApp>>['app'] | undefined;
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       app = (
         await buildApp(
           configSchema.parse({
@@ -220,7 +224,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
         )
       ).rows[0]!;
       const sessionId = newEntityId();
-      await new PgSessionStore(pool).createSession({
+      await pgSessionStore(pool).createSession({
         sessionId,
         tenantId: own.tenant_id,
         workspaceId: 'default',
@@ -240,7 +244,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
         ])
       );
       const historical = await provider.readMaterials(request);
-      const sessionStore = new PgSessionStore(pool);
+      const sessionStore = pgSessionStore(pool);
       const liveSession = (await sessionStore.getSession({ tenantId: own.tenant_id }, sessionId))!;
       await sessionStore.setLifecycle(
         { tenantId: own.tenant_id },
@@ -469,7 +473,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       expect((await getScopes(alice)).find((s) => s.kind === 'personal')?.id).toBe(scope.id);
       // Global scope is deployment-wide; only a current platform role can publish.
       const platformUserId = newEntityId();
-      await new PgIdentityStore(pool).createUser({
+      await new SqlIdentityStore(postgresEngine(pool, { detached: true })).createUser({
         id: platformUserId,
         tenantId: '',
         email: 'platform@example.test',

@@ -173,7 +173,7 @@ export interface A2AProtocolPluginDeps {
   readonly sessionProjection?: A2ASessionProjection | null;
   /** REQUIRED: run store for reads/events. */
   readonly runStore: RunStore;
-  /** REQUIRED: protocol fact store (InMemoryA2AProtocolStore or PgA2AProtocolStore). */
+  /** REQUIRED: protocol fact store (InMemoryA2AProtocolStore or SqlA2AProtocolStore). */
   readonly protocolStore: A2AProtocolStore;
   /** Outbound half needs BOTH peers and credentials; otherwise it stays off. */
   readonly peers?: A2APeerRegistry;

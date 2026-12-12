@@ -1,14 +1,14 @@
-import { ArtifactService, InMemoryBlobStore, PgArtifactMetaStore } from '@keeco/artifacts';
+import { ArtifactService, InMemoryBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
 import { loadConfig } from '@keeco/config';
 import { Context } from '@keeco/cordis';
 import {
   compositionArtifactVerifier,
   executionCompositionScope,
-  PgCompositionPublicationStore,
+  SqlCompositionPublicationStore,
   prepareOwnedPublishedComposition,
   type CompositionOwnerClaim
 } from '@keeco/plugins';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import Fastify from 'fastify';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -16,6 +16,7 @@ import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { registerPluginCompositionPublicationRoutes } from '../apps/api/src/plugin-composition-publications.js';
 import { trustedWorkerModules } from '../apps/cli/src/trusted-worker-modules.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /** B01 test seam: minimal config for the module table; no runtime reads. */
 function configOfWorkerTest() {
@@ -41,9 +42,12 @@ it.skipIf(!existsSync(configPath))(
     if (!config.database) throw new Error('Test database is not configured');
     const schema = `market_publication_${randomUUID().replaceAll('-', '')}`;
     const pool = createPool({ ...config.database, schema }, () => undefined);
-    await migrate(pool, resolve('migrations'), schema);
-    const artifacts = new ArtifactService(new PgArtifactMetaStore(pool), new InMemoryBlobStore());
-    const store = new PgCompositionPublicationStore(pool);
+    await migrateTestSchema(pool, schema);
+    const artifacts = new ArtifactService(
+      new SqlArtifactMetaStore(postgresEngine(pool), postgresIsolatedEngine(pool)),
+      new InMemoryBlobStore()
+    );
+    const store = new SqlCompositionPublicationStore(postgresEngine(pool, { detached: true }));
     const module = (
       await trustedWorkerModules({
         config: configOfWorkerTest(),
@@ -266,7 +270,7 @@ it.skipIf(!existsSync(configPath))(
     } finally {
       for (const owner of owners.reverse()) expect(await owner.dispose()).toBe(true);
       await app.close();
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   }

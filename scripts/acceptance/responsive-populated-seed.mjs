@@ -1,4 +1,4 @@
-import { PgSessionStore } from '@keeco/session';
+import { pgSessionStore } from '@keeco/session';
 export async function seed({
   api,
   pool,
@@ -230,7 +230,7 @@ export async function seed({
       title: title + ' 收藏 ' + i,
       note: description.repeat(5)
     });
-  const sessions = new PgSessionStore(pool);
+  const sessions = pgSessionStore(pool);
   const sessionId = newEntityId();
   await sessions.createSession({
     sessionId,

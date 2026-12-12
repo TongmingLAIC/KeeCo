@@ -89,7 +89,7 @@
   max-width: 100%;
   overflow-wrap: anywhere;
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .keeco-button.ant-btn {
     min-height: 40px;
   }
@@ -97,6 +97,12 @@
   .keeco-icon-button.ant-btn {
     width: 40px;
     min-height: 40px;
+  }
+  .keeco-close-button.ant-btn {
+    flex: none;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
   }
 }
 

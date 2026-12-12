@@ -2,10 +2,11 @@ import type { Pool } from 'pg';
 import { newEntityId } from '@keeco/ids';
 import type { RunRecord } from '@keeco/agent-runtime';
 import {
-  PgProjects,
-  PgProjectMaterials,
+  pgProjects,
+  pgProjectMaterials,
   type ProjectMaterialStore,
-  PgSessionStore,
+  PgSessionDelegationStore,
+  pgSessionStore,
   PgSessionAdmission,
   SessionTitles,
   SessionEventReader,
@@ -23,7 +24,9 @@ import {
   type SessionAction
 } from '@keeco/session';
 import { permissionSource, type CapabilityPermissionPort } from '@keeco/plugin-permissions';
+import { postgresEngine } from '@keeco/storage';
 import { workManagementSpecs } from './specs.js';
+import { SqlWorkManagementReader } from './reader.js';
 
 /** The document read call the project-material flow needs (host-owned store). */
 export interface WorkManagementDocumentsPort {
@@ -40,7 +43,7 @@ export interface WorkManagementOptions {
     projects: ProjectRepository;
     materials?: ProjectMaterialStore;
     sessions: SessionStore & SessionProjectionStore;
-    questions: Pick<PgSessionStore, 'listQuestions'>;
+    questions: Pick<PgSessionDelegationStore, 'listQuestions'>;
     admission: SessionAdmissionStore;
     reader: WorkManagementReader;
   };
@@ -89,16 +92,18 @@ export class WorkManagement {
   private readonly admission: SessionAdmissionStore;
   private readonly reader: WorkManagementReader;
   private readonly titles: SessionTitles;
-  private readonly questions: Pick<PgSessionStore, 'listQuestions'>;
+  private readonly questions: Pick<PgSessionDelegationStore, 'listQuestions'>;
   constructor(private readonly options: WorkManagementOptions) {
     const services = options.services;
     if (!services && !options.pool) throw new Error('work_management_storage_required');
-    this.projects = services?.projects ?? new PgProjects(options.pool!);
-    this.materials = services ? services.materials : new PgProjectMaterials(options.pool!);
-    this.sessions = services?.sessions ?? new PgSessionStore(options.pool!);
+    this.projects = services?.projects ?? pgProjects(options.pool!);
+    this.materials = services ? services.materials : pgProjectMaterials(options.pool!);
+    this.sessions = services?.sessions ?? pgSessionStore(options.pool!);
     this.admission = services?.admission ?? new PgSessionAdmission(options.pool!);
-    this.reader = services?.reader ?? new PgWorkManagementReader(options.pool!);
-    this.questions = services?.questions ?? new PgSessionStore(options.pool!);
+    this.reader =
+      services?.reader ??
+      new SqlWorkManagementReader(postgresEngine(options.pool!, { detached: true }));
+    this.questions = services?.questions ?? new PgSessionDelegationStore(options.pool!);
     this.titles = new SessionTitles({ store: this.sessions });
   }
 
@@ -571,73 +576,5 @@ export class WorkManagement {
     }
     await fresh();
     return result;
-  }
-}
-
-/** Managed storage reads; business decisions stay in WorkManagement. */
-export class PgWorkManagementReader implements WorkManagementReader {
-  constructor(private readonly pool: Pool) {}
-  async projectOwner(projectId: string) {
-    return (
-      await this.pool.query<{ tenant_id: string; owner_user_id: string }>(
-        'SELECT tenant_id,owner_user_id FROM projects WHERE id=$1',
-        [projectId]
-      )
-    ).rows[0];
-  }
-  async sessionScope(sessionId: string) {
-    return (
-      await this.pool.query<{ tenant_id: string }>('SELECT tenant_id FROM sessions WHERE id=$1', [
-        sessionId
-      ])
-    ).rows[0];
-  }
-  async searchProjects(
-    actors: ProjectActor[],
-    lifecycle: string,
-    query: string,
-    limit: number,
-    offset: number
-  ) {
-    const subjects = JSON.stringify(actors);
-    return (
-      await this.pool.query<{ id: string }>(
-        `SELECT p.id FROM projects p JOIN jsonb_to_recordset($1::jsonb) a("tenantId" text,"userId" text)
-         ON p.tenant_id=a."tenantId" AND p.owner_user_id=a."userId"
-         WHERE ($2='all' OR p.lifecycle=$2) AND ($3='' OR strpos(lower(p.name||' '||p.description),lower($3))>0)
-         ORDER BY p.updated_at DESC,p.id LIMIT $4 OFFSET $5`,
-        [subjects, lifecycle, query, limit, offset]
-      )
-    ).rows;
-  }
-  async searchSessions(
-    actors: ProjectActor[],
-    lifecycle: string,
-    query: string,
-    projectId: string | null,
-    limit: number,
-    offset: number
-  ) {
-    const subjects = JSON.stringify(actors);
-    return (
-      await this.pool.query<{ id: string }>(
-        `SELECT DISTINCT s.id,s.updated_at FROM sessions s JOIN session_memberships m ON m.session_id=s.id AND m.tenant_id=s.tenant_id
-         JOIN jsonb_to_recordset($1::jsonb) a("tenantId" text,"userId" text) ON a."tenantId"=m.tenant_id AND a."userId"=m.principal_id
-         WHERE m.principal_type='human' AND m.status='active' AND s.lifecycle<>'tombstoned'
-         AND ($2='all' OR s.lifecycle=$2) AND ($3='' OR strpos(lower(s.title),lower($3))>0)
-         AND ($4::text IS NULL OR EXISTS(SELECT 1 FROM project_sessions ps WHERE ps.session_id=s.id AND ps.tenant_id=s.tenant_id AND ps.project_id=$4))
-         ORDER BY s.updated_at DESC,s.id LIMIT $5 OFFSET $6`,
-        [subjects, lifecycle, query, projectId, limit, offset]
-      )
-    ).rows;
-  }
-  async latestRun(tenantId: string, sessionId: string, fromSeq: number) {
-    return (
-      await this.pool.query<{ id: string; status: string; updated_at: Date }>(
-        `SELECT id,status,updated_at FROM agent_runs WHERE tenant_id=$1 AND session_id=$2 AND run_role<>'child'
-           AND ($3=0 OR (input->'sessionContext'->>'sourceInputSeq')::bigint >= $3) ORDER BY created_at DESC,id DESC LIMIT 1`,
-        [tenantId, sessionId, fromSeq]
-      )
-    ).rows[0];
   }
 }

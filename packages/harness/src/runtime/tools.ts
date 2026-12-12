@@ -7,7 +7,8 @@ import {
   sessionActivityActionSchema,
   type AssetLocalization,
   type PluginCapabilityPermission,
-  type SessionActivityAction
+  type SessionActivityAction,
+  type ToolApprovalMode
 } from '@keeco/contracts';
 /**
  * Tool registry and execution pipeline (C07 native capability surface).
@@ -1432,6 +1433,8 @@ export interface ToolDefinition extends ToolSchema {
   readonly sideEffect?: 'none' | 'idempotent' | 'external-unknown';
   /** Declared resource requirements. The host and resource owner still authorize each call. */
   readonly permissions?: readonly PluginCapabilityPermission[];
+  /** Declared effects of a call. `network` names the argument that lists the hosts it asks to reach. */
+  readonly effects?: { readonly network?: string };
   /** Owner attests that both preparation and the body are non-interactive reads. */
   readonly taskReadScope?: 'session-folder' | 'pinned-instructions';
   readonly streamingRead?: true;
@@ -1970,6 +1973,8 @@ export function toolFailureGuidance(
     return 'Check the original operation status or receipt before attempting another write. If its effect cannot be confirmed, report the uncertainty.';
   if (info?.code === 'INVALID_ARGS')
     return 'Use the declared schema and the reported field violations to correct this call.';
+  if (info?.code === 'APPLICATION_CALL_DECLARATION_REQUIRED')
+    return 'The host could not authorize this call before execution. Changing search terms or requesting approval again cannot fix this check. Continue any independently authorized work. If blocked, tell the user which part of their request is still pending and give one available next step in their language. Do not imply the user denied access or the requested resource was missing.';
   if (info?.name === 'CapabilityPolicyError' || info?.code === 'TOOL_APPROVAL_REJECTED')
     return 'This route is unavailable under the current policy. Explain the blocker once if required for the task. A different tool under the same permission cannot resolve it.';
 }
@@ -3448,6 +3453,38 @@ type Projector = (
   exec: Readonly<ToolExecution>,
   result: Readonly<ToolExecutionResult>
 ) => ContentBlock[] | undefined;
+
+/** Host-resolved facts of one managed tool call. A level is the policy owner's vocabulary. */
+export interface ToolDecisionFacts {
+  mode: ToolApprovalMode;
+  revision: number;
+  sideEffect: 'none' | 'idempotent' | 'external-unknown';
+  risk: NonNullable<Extract<PreToolDecision, { kind: 'ask' }>['operationRisk']>;
+  authorization: { kind: 'granted' } | { kind: 'missing' | 'denied'; reason: string };
+  delegationKey?: string;
+  mandatoryReason?: string | undefined;
+  sessionOwned?: boolean;
+  taskCoversOperation?: boolean;
+  review?: () => Promise<{ choice: 'allow' | 'ask' | 'deny'; reason: string } | undefined>;
+}
+
+/** Why a verdict came out the way it did. */
+export type ToolDecisionRule =
+  'authority' | 'delegation' | 'mandatory' | 'session-owned' | 'task-grant' | 'mode' | 'review';
+
+export interface ToolDecisionVerdict {
+  rule: ToolDecisionRule;
+  decision: PreToolDecision;
+}
+
+/**
+ * The only source of a managed tool call's verdict. A host composes a permission
+ * policy and gathers the facts; no host library owns a decision, and a host that
+ * composes none can neither allow nor ask.
+ */
+export interface ToolDecisionPolicy {
+  decide(facts: ToolDecisionFacts): Promise<ToolDecisionVerdict>;
+}
 
 export interface ApprovalService {
   authorizeDeclared?(

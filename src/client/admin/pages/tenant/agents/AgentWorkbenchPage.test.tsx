@@ -2346,11 +2346,12 @@ describe('AgentWorkbenchPage', () => {
     expect(screen.queryByText('子画布 · loop-customer-records')).toBeNull();
   });
 
-  it('keeps canvas secondary actions inline until the toolbar runs out of room', async () => {
+  it('offers draft suggestions from the workflow header and layout from the canvas', async () => {
     renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     expect(await screen.findByRole('button', { name: '自动整理节点' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '生成草稿建议' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '在 KeeCo 中优化' }));
+    expect(await screen.findByRole('dialog', { name: '生成草稿建议' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: '更多画布操作' })).toBeNull();
   });
 
@@ -2460,7 +2461,26 @@ describe('AgentWorkbenchPage', () => {
     expect(screen.queryByRole('button', { name: '返回会话式配置' })).toBeNull();
   });
 
-  it('edits and saves a legacy workflow name from the canvas header', async () => {
+  it('keeps edits to the workflow goal in the draft and undoes a whole edit', () => {
+    renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
+
+    fireEvent.click(screen.getByRole('button', { name: '编辑目标' }));
+    const goal = screen.getByRole('textbox', { name: '工作流目标' });
+    fireEvent.change(goal, { target: { value: '整理工单' } });
+    fireEvent.change(goal, { target: { value: '整理工单并按库存分流' } });
+    fireEvent.click(screen.getByRole('button', { name: '完成' }));
+    expect(screen.getByText('整理工单并按库存分流')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '保存草稿' })).toHaveProperty('disabled', false);
+
+    fireEvent.click(screen.getByRole('button', { name: '撤销' }));
+    fireEvent.click(screen.getByRole('button', { name: '编辑目标' }));
+    expect(screen.getByRole('textbox', { name: '工作流目标' })).toHaveProperty(
+      'value',
+      '回答支持问题'
+    );
+  });
+
+  it('edits and saves a legacy workflow name from the settings panel', async () => {
     workflowDraftQueryResult.data = buildDraftData(customSpec);
     workflowDraftQueryResult.data.spec.metadata.name = '自定义编排';
     projectQueryResult.data = { id: 'project-1', name: '自定义编排', version: 7 };

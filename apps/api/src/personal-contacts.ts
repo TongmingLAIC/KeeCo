@@ -1,15 +1,20 @@
-import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ApplicationInvocation } from '@keeco/contracts';
-import { z } from 'zod';
-import { isEntityId } from '@keeco/ids';
+import { RouteError } from '@keeco/contracts/host-route';
 import {
   PersonalContacts,
-  ContactError,
-  personalContactListSchema,
-  personalContactCreateSchema,
-  personalContactUpdateSchema,
-  personalContactRemoveSchema
+  personalContactInvalid,
+  personalContactRefusal,
+  personalContactRoutes,
+  type PersonalContactRouteContext
 } from '@keeco/plugins/directory';
+import { mountHostRoutes } from './host-routes.js';
+
+function failure(error: unknown): RouteError {
+  const refusal = personalContactRefusal(error);
+  if (!refusal) throw error;
+  return refusal;
+}
 
 export function registerPersonalContactRoutes(
   app: FastifyInstance,
@@ -20,66 +25,26 @@ export function registerPersonalContactRoutes(
     ): Promise<{ ownerId: string; invocation: ApplicationInvocation } | null>;
   }
 ) {
-  type Access = ReturnType<PersonalContacts['forInvocation']>;
-  const handle =
-    (action: (access: Access, ownerId: string, request: FastifyRequest) => Promise<unknown>) =>
-    async (request: FastifyRequest, reply: FastifyReply) => {
-      reply.header('cache-control', 'private, no-store');
+  mountHostRoutes(app, personalContactRoutes, {
+    async context(request): Promise<PersonalContactRouteContext> {
+      let access: Awaited<ReturnType<typeof options.resolve>>;
       try {
-        const access = await options.resolve(request);
-        if (!access)
-          return reply
-            .code(401)
-            .send({ error: { code: 'authentication_required', message: '身份暂不可用。' } });
-        return await action(
-          options.service.forInvocation(access.invocation),
-          access.ownerId,
-          request
-        );
+        access = await options.resolve(request);
       } catch (error) {
-        if (error instanceof z.ZodError)
-          return reply
-            .code(400)
-            .send({ error: { code: 'contact_invalid', message: '请输入有效的联系人信息。' } });
-        if (error instanceof ContactError)
-          return reply
-            .code(error.statusCode)
-            .send({ error: { code: 'contact_conflict', message: error.message } });
-        if (error instanceof Error && 'statusCode' in error && 'applicationPublicMessage' in error)
-          return reply.code(Number(error.statusCode)).send({
-            error: { code: 'directory_access_denied', message: error.applicationPublicMessage }
-          });
-        throw error;
+        throw failure(error);
       }
-    };
-  const idOf = (request: FastifyRequest) =>
-    z.strictObject({ id: z.string().refine(isEntityId) }).parse(request.params).id;
-  app.get(
-    '/api/v1/personal-contacts',
-    handle((service, ownerId, request) =>
-      service.list(ownerId, personalContactListSchema.parse(request.query))
-    )
-  );
-  app.post(
-    '/api/v1/personal-contacts',
-    handle(async (service, ownerId, request) => ({
-      contact: await service.create(ownerId, personalContactCreateSchema.parse(request.body))
-    }))
-  );
-  app.post(
-    '/api/v1/personal-contacts/:id',
-    handle(async (service, ownerId, request) => ({
-      contact: await service.update(
-        ownerId,
-        idOf(request),
-        personalContactUpdateSchema.parse(request.body)
-      )
-    }))
-  );
-  app.post(
-    '/api/v1/personal-contacts/:id/remove',
-    handle((service, ownerId, request) =>
-      service.remove(ownerId, idOf(request), personalContactRemoveSchema.parse(request.body))
-    )
-  );
+      if (!access) throw new RouteError(401, 'authentication_required', '身份暂不可用。');
+      const contacts = options.service.forInvocation(access.invocation);
+      const { ownerId } = access;
+      return {
+        list: (input) => contacts.list(ownerId, input),
+        create: (input) => contacts.create(ownerId, input),
+        update: (id, input) => contacts.update(ownerId, id, input),
+        remove: (id, input) => contacts.remove(ownerId, id, input)
+      };
+    },
+    invalid: personalContactInvalid,
+    failure,
+    refusal: (error) => ({ error: { code: error.code, message: error.message } })
+  });
 }

@@ -62,13 +62,15 @@ export class WebPluginAdmission {
   }
 
   async installation(proof: ResourceAuthentication, domain: string) {
-    await this.provision(proof);
+    if (proof.kind !== 'device-resource') await this.provision(proof);
     const actor = await this.actor(proof);
     const bundle = this.options.bundles.find(
       (row) => row.supply.packageKey === `@keeco/plugins/${domain}`
     );
     if (!bundle) throw new PluginUnavailableError();
-    const installation = await initializeHostBundle(this.options.service, actor, bundle);
+    const installation = await initializeHostBundle(this.options.service, actor, bundle, {
+      enabled: this.options.host.available(bundle.supply.digest)
+    });
     if (installation.owner?.kind !== 'account' || installation.owner.id !== proof.accountId)
       throw Object.assign(new Error('plugin_owner_changed'), { statusCode: 403 });
     return { actor, installation };

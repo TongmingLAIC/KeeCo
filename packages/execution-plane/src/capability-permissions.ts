@@ -10,10 +10,10 @@ import {
   setEnterpriseCapabilityPolicy,
   type EnterpriseCapabilityPolicyCommand
 } from './capability-policy-evidence.js';
-import { ownedSessionProjectFile } from '@keeco/plugins/sessions';
+import { ownedSessionProjectFile, pgProjects } from '@keeco/plugins/sessions';
 import { PgRunStore } from '@keeco/agent-runtime';
-import { pgSessionOwnershipPolicy } from './session-tool-waivers.js';
-import { pgExecutor } from '@keeco/storage';
+import { pgSessionOwnershipPolicy } from './session-tool-waivers-pg.js';
+import { pgExecutor, postgresEngine, postgresTransactionEngine } from '@keeco/storage';
 import type { Pool, PoolClient } from 'pg';
 import type { SystemCapabilitySource } from './system-capability-catalog.js';
 import {
@@ -21,6 +21,7 @@ import {
   type CapabilityPermissionStorage,
   type CapabilityAvailabilitySource
 } from './capability-permissions-core.js';
+import { SqlCapabilityPermissionStorage } from './capability-permission-storage.js';
 export * from './capability-permissions-core.js';
 
 /** Node host composition; the policy and storage-owned path are shared unchanged. */
@@ -53,8 +54,21 @@ export class CapabilityPermissions extends Core {
         participation: (pool) => new AccountParticipationService(pool),
         sessionOwnership: pgSessionOwnershipPolicy,
         runs: (pool) => new PgRunStore(pool),
+        // A checked-out client keeps reads and writes inside the caller's transaction.
+        storage: (pool) =>
+          new SqlCapabilityPermissionStorage(
+            'release' in pool
+              ? postgresTransactionEngine(pool as unknown as PoolClient)
+              : postgresEngine(pool, { detached: true }),
+            new PgRunStore(pool),
+            { owner: 'account' }
+          ),
+        transactionClient: (pool) => {
+          const database = pgExecutor(pool);
+          return database === pool ? null : (database as PoolClient);
+        },
         sessionFolder: async (pool, actor, id) => {
-          const target = await ownedSessionProjectFile(pool, actor, id);
+          const target = await ownedSessionProjectFile(pgProjects(pool), actor, id);
           return target && 'projectId' in target && target.lifecycle === 'active'
             ? target.projectId
             : null;

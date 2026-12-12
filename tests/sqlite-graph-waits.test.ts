@@ -4,9 +4,12 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { AgentRunService, SqliteRunStore } from '@keeco/agent-runtime';
-import { GraphWaitInteractions, NativeGraphExecutionPort } from '@keeco/execution-plane';
+import {
+  GraphWaitInteractions,
+  NativeGraphExecutionPort,
+  sqliteWorkflowInteractionStore
+} from '@keeco/execution-plane';
 import { parseGraphValue, type GraphExecutionPort } from '@keeco/agent-runtime/graph';
-import { SqliteGraphWaitPersistence } from '../apps/api/src/local-graph-waits.js';
 import {
   baseNode,
   compile,
@@ -46,7 +49,7 @@ it.each(['success', 'timeout', 'cancel'])(
     );
     const open = async () => {
       const store = await SqliteRunStore.open(db);
-      const waits = new GraphWaitInteractions(new SqliteGraphWaitPersistence(db), () => now);
+      const waits = new GraphWaitInteractions(sqliteWorkflowInteractionStore(db), () => now);
       const driver = new NativeGraphExecutionPort({ agentPins: null, interactions: waits });
       const graph: GraphExecutionPort = {
         load: async () => ({ plan, input: parseGraphValue('"input"') }),
@@ -74,7 +77,7 @@ it.each(['success', 'timeout', 'cancel'])(
       expect(accepted.outcome).toBe('created');
       if (accepted.outcome !== 'created') throw new Error('submission failed');
       const runId = accepted.run.id;
-      const [initial] = (await db.query('SELECT * FROM native_graph_waits')).rows;
+      const [initial] = (await db.query('SELECT * FROM workflow_runtime_waits')).rows;
       expect(initial?.id).toMatch(
         /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
       );
@@ -90,7 +93,7 @@ it.each(['success', 'timeout', 'cancel'])(
         outcome === 'cancel' ? 'canceled' : 'succeeded'
       );
       expect(await host.store.listCalls(runId)).toEqual([]);
-      const rows = (await db.query('SELECT * FROM native_graph_waits')).rows;
+      const rows = (await db.query('SELECT * FROM workflow_runtime_waits')).rows;
       expect(rows).toHaveLength(1);
       expect(rows[0]?.id).toBe(initial?.id);
       expect(rows[0]?.deadline).toBe(initial?.deadline);

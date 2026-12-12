@@ -6,13 +6,13 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   ArtifactService,
-  SqliteArtifactMetaStore,
-  SqliteArtifactReferenceIndex,
   FsBlobStore,
   MaterialTransfer,
-  ResumableMaterialTransfer
+  ResumableMaterialTransfer,
+  openSqliteArtifactReferenceIndex,
+  openSqliteArtifactMetaStore
 } from '@keeco/artifacts';
-import { SqliteHandoffStore } from '@keeco/session';
+import { openSqliteHandoffStore } from '@keeco/session';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { LocalArtifactHandoff } from '../apps/api/src/local-artifact-handoff.js';
 import { LocalPeerHandoff } from '../apps/api/src/local-peer-handoff.js';
@@ -32,17 +32,14 @@ it('rechecks personal owner/source and read/peer policy for persisted handoff ch
       },
       nodeId = newEntityId(),
       targetId = newEntityId();
-    const meta = new SqliteArtifactMetaStore(db);
-    await meta.initialize();
+    const meta = await openSqliteArtifactMetaStore(db);
     const artifacts = new ArtifactService(meta, new FsBlobStore(join(root, 'objects')));
-    const refs = new SqliteArtifactReferenceIndex(db);
-    await refs.initialize();
+    const refs = await openSqliteArtifactReferenceIndex(db);
     const policy = { review: async () => ({ allowed: true, disposition: 'fixed-copy' as const }) };
     const materials = new MaterialTransfer(artifacts, refs, policy);
     const transfers = new ResumableMaterialTransfer(db, join(root, 'staging'), materials);
     await transfers.initialize();
-    const handoffs = new SqliteHandoffStore(db);
-    await handoffs.initialize();
+    const handoffs = await openSqliteHandoffStore(db);
     let allowed = true,
       peerAllowed = true;
     // Deterministic policy port, real SQLite original owners, handoff and cached transfer bytes. No model or network claim.

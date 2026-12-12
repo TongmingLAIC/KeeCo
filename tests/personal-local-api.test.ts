@@ -3,25 +3,28 @@ import { LocalBootstrapProofs } from '../apps/api/src/local-host-auth.js';
 import { Context } from '@keeco/cordis';
 import { openTestLocalOwner } from './helpers/local-owner.js';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
-import { SqliteStandardPluginStore, StandardPluginService } from '@keeco/plugin-platform';
+import { openSqliteStandardPluginStore, StandardPluginService } from '@keeco/plugin-platform';
 import { SessionCommandPlugins } from '../apps/api/src/session-command-plugins.js';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { SqliteDatabase } from '@keeco/storage/local';
+import { resolvePersonalDataRoot, SqliteDatabase } from '@keeco/storage/local';
 import { newEntityId } from '@keeco/ids';
-import { SessionContextService, SqliteSessionAdmission, SqliteSessionStore } from '@keeco/session';
+import {
+  SessionContextService,
+  openSqliteSessionStore,
+  type SqlSessionStore
+} from '@keeco/session';
 import { unavailableSessionRunPorts } from '@keeco/plugins';
 import type { LocalRuntimeStatus } from '@keeco/contracts';
 import { readLocalReport } from '../apps/api/src/local-file-artifacts.js';
 import { REPORT_MEDIA_TYPE } from '@keeco/plugins/research';
-import {
-  createLocalHttpApp,
-  mountLocalArtifactRoutes,
-  mountLocalSessionRoutes
-} from '../apps/api/src/app-core.js';
+import { createLocalHttpApp, mountLocalArtifactRoutes } from '../apps/api/src/app-core.js';
+import { createSessionService, sessionRouteOptions } from '../apps/api/src/session-host.js';
+import { registerSessionRoutes } from '../apps/api/src/sessions.js';
 import type { FastifyInstance } from 'fastify';
+import { localSessionAdmission } from './helpers/local-stores.js';
 
 /**
  * Personal-local HTTP base (app-core, interfaces.md §7) — sources only, never
@@ -44,7 +47,7 @@ describe('personal-local HTTP base', () => {
   let directory: string;
   let database: SqliteDatabase;
   let app: FastifyInstance;
-  let store: SqliteSessionStore;
+  let store: SqlSessionStore;
   const reportMeta = new InMemoryArtifactMetaStore();
   const reportArtifacts = new ArtifactService(reportMeta, new InMemoryBlobStore());
   let allowFileRead = true;
@@ -53,13 +56,12 @@ describe('personal-local HTTP base', () => {
   const bootstrapProofs = new LocalBootstrapProofs();
   beforeAll(async () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-local-api-'));
-    database = await SqliteDatabase.open(join(directory, 'data', 'keeco.sqlite3'));
+    database = await SqliteDatabase.open(resolvePersonalDataRoot(directory).databaseFile);
     // The production A1 wiring: honest no-ledger ports over the real SQLite
     // adapters, so the refusal under test is the one users will see.
     const runPorts = unavailableSessionRunPorts();
-    store = new SqliteSessionStore(database, runPorts.binding);
-    await store.initialize();
-    const admission = new SqliteSessionAdmission(database, runPorts.admission);
+    store = await openSqliteSessionStore(database);
+    const admission = localSessionAdmission(database, runPorts.admission);
 
     const owners = await openTestLocalOwner(database);
     const boot = await owners.bootstrap({ ip: null, userAgent: null });
@@ -77,12 +79,12 @@ describe('personal-local HTTP base', () => {
       ]
     });
 
-    const documentationDirectory = join(directory, 'documentation');
-    await mkdir(join(documentationDirectory, 'app'), { recursive: true });
-    await writeFile(join(documentationDirectory, 'app/changelog.html'), '<h1>Changelog</h1>');
+    const staticRoot = join(directory, 'ui');
+    await mkdir(staticRoot);
+    await writeFile(join(staticRoot, 'index.html'), '<title>KeeCo</title>');
     app = createLocalHttpApp({
-      documentationDirectory,
       bootstrapProofs,
+      staticRoot,
       loggingLevel: 'silent',
       host: HOST,
       origin: ORIGIN,
@@ -125,7 +127,7 @@ describe('personal-local HTTP base', () => {
     const commandPlugins = new SessionCommandPlugins(commandRoot);
     commandPlugins.setService(
       new StandardPluginService(
-        await SqliteStandardPluginStore.open(database, async (tenantId) => ({
+        await openSqliteStandardPluginStore(database, async (tenantId) => ({
           kind: 'enterprise',
           id: tenantId
         })),
@@ -137,18 +139,29 @@ describe('personal-local HTTP base', () => {
       )
     );
     app.addHook('onClose', () => commandRoot.fiber.dispose());
-    mountLocalSessionRoutes(app, {
-      application: allowedSessionApplication,
-      commandPlugins,
-      store,
-      admission,
-      context,
-      workspaceId: 'ws-1',
-      compactAutomatically: async (input) => {
-        automaticRequests.push(input);
-        return { status: 'unchanged' };
-      }
-    });
+    registerSessionRoutes(
+      app,
+      sessionRouteOptions(
+        { workspaceId: 'ws-1', actor: (request) => request.localActor ?? null },
+        {
+          service: createSessionService(app, {
+            application: allowedSessionApplication,
+            commandPlugins,
+            store,
+            admission
+          }),
+          application: allowedSessionApplication,
+          commandPlugins,
+          store,
+          admission,
+          context,
+          compactAutomatically: async (input) => {
+            automaticRequests.push(input);
+            return { status: 'unchanged' };
+          }
+        }
+      )
+    );
     await app.ready();
   });
 
@@ -158,15 +171,10 @@ describe('personal-local HTTP base', () => {
     if (directory) await rm(directory, { recursive: true, force: true });
   });
 
-  it('opens the documentation page with a live owner session', async () => {
-    const url = '/docs/app/changelog';
-    expect((await app.inject({ url, headers: { host: HOST } })).statusCode).toBe(401);
-    const headers = { host: HOST, cookie: `${COOKIE}=${TOKEN}` };
-    const page = await app.inject({ url, headers });
-    expect(page.statusCode).toBe(200);
-    expect(page.headers['cache-control']).toContain('no-store');
-    expect(page.body).toBe('<h1>Changelog</h1>');
-    expect((await app.inject({ url: '/docs/missing', headers })).statusCode).toBe(404);
+  it('redirects local documentation links to the standalone site', async () => {
+    const page = await app.inject({ url: '/docs/app/changelog', headers: { host: HOST } });
+    expect(page.statusCode).toBe(302);
+    expect(page.headers.location).toBe('https://keeco.ac.cn/docs/app/changelog');
   });
 
   it('admits previews and downloads of the owner’s published reports through file authorization', async () => {
@@ -223,6 +231,12 @@ describe('personal-local HTTP base', () => {
     // MIME-sniffing guard and no frame policy. These headers are the baseline
     // the Web composition root (app.ts) already ships.
     const page = await app.inject({ url: '/', headers: { host: HOST } });
+    expect(page.statusCode).toBe(200);
+    expect(page.body).toBe('<title>KeeCo</title>');
+    const probe = await app.inject({ method: 'HEAD', url: '/', headers: { host: HOST } });
+    expect(probe.statusCode).toBe(200);
+    expect(probe.headers['content-type']).toBe(page.headers['content-type']);
+    expect(probe.body).toBe('');
     expect(page.headers['content-security-policy']).toContain("default-src 'self'");
     expect(page.headers['content-security-policy']).toContain("script-src 'self'");
     expect(page.headers['content-security-policy']).not.toContain("'unsafe-eval'");

@@ -146,8 +146,12 @@ import {
 } from './officeSheetEditing';
 import { OfficeSheetTools } from './OfficeSheetTools';
 import { OfficeSheetConditionalFormatDialog } from './OfficeSheetConditionalFormatDialog';
+import { OfficeSheetNameManagerDialog } from './OfficeSheetNameManagerDialog';
+import { OfficeSheetQuickNameDialog } from './OfficeSheetQuickNameDialog';
+import { OfficeSheetFunctionDialog } from './OfficeSheetFunctionDialog';
 import { OfficeSheetPrintPreview } from './OfficeSheetPrintPreview';
 import { OfficeSheetDataValidationDialog } from './OfficeSheetDataValidationDialog';
+import { OfficeSheetLinkDialog } from './OfficeSheetLinkDialog';
 import { OfficeSheetCharts } from './OfficeSheetCharts';
 import { sheetTableCellFormat } from './officeSheetTableStyle';
 import { OfficeSheetFontTools } from './OfficeSheetFontTools';
@@ -168,6 +172,7 @@ import { OfficePendingCommand } from './OfficeToolbarChrome';
 import { OfficeToolbarPopover } from './OfficeToolbarPopover';
 import { OfficeWordCharacterTools } from './OfficeWordCharacterTools';
 import { OfficeWordLinkDialog, wordLinkSelection, type WordLinkSelection } from './OfficeWordLink';
+import { OfficeWordRubyDialog, type WordRubySelection } from './OfficeWordRubyDialog';
 import { OfficeWordSymbolDialog, type WordSymbolSelection } from './OfficeWordSymbol';
 import { OfficeWordBookmarkDialog, type WordBookmarkSelection } from './OfficeWordBookmark';
 import { OfficeWordHeaderFooterDialog } from './OfficeWordHeaderFooter';
@@ -414,6 +419,7 @@ export function OfficeTextEditor({
   const [captionDialog, setCaptionDialog] = useState<{ afterBlockId?: string }>();
   const [tabStopsOpen, setTabStopsOpen] = useState(false);
   const [textBoxDialog, setTextBoxDialog] = useState<{ afterBlockId?: string }>();
+  const [rubyDialog, setRubyDialog] = useState<WordRubySelection>();
   const [noteDialog, setNoteDialog] = useState<{
     kind: 'footnote' | 'endnote';
     blockId: string;
@@ -423,6 +429,7 @@ export function OfficeTextEditor({
   useEffect(() => setStoryDialog(undefined), [session.document?.documentId]);
   useEffect(() => setCaptionDialog(undefined), [session.document?.documentId]);
   useEffect(() => setTextBoxDialog(undefined), [session.document?.documentId]);
+  useEffect(() => setRubyDialog(undefined), [session.document?.documentId]);
   useEffect(() => setNoteDialog(undefined), [session.document?.documentId]);
   const [recentWordColors, setRecentWordColors] = useState<string[]>([]);
   const [recentWordShading, setRecentWordShading] = useState<string[]>([]);
@@ -847,12 +854,6 @@ export function OfficeTextEditor({
     selectedBlock?.type === 'cell' && selectedBlock.table
       ? blocks.find((block) => block.blockId === selectedBlock.table && block.type === 'table')
       : undefined;
-  const selectedCell = selectedTable?.cells?.find(
-    (cell) =>
-      cell.row === selectedBlock?.row &&
-      cell.column === selectedBlock?.column &&
-      !cell.mergedInto
-  );
   const selectedCell =
     selectedTable && selectedBlock
       ? selectedTable.cells?.find(
@@ -867,23 +868,14 @@ export function OfficeTextEditor({
     | {
         background?: string;
         verticalAlign?: 'top' | 'middle' | 'bottom';
+        hideMark?: boolean;
+        fitText?: boolean;
+        widthPt?: number;
+        noWrap?: boolean;
         cellMarginPt?: number;
         textDirection?: 'lrTb' | 'tbRl' | 'btLr';
+        border?: 'box';
       }
-    | undefined = selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
-    | {
-        background?: string;
-        verticalAlign?: 'top' | 'middle' | 'bottom';
-        hideMark?: boolean;
-      }
-    | {
-        background?: string;
-        verticalAlign?: 'top' | 'middle' | 'bottom';
-        fitText?: boolean;
-      }
-    | undefined = selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
-    | { background?: string; verticalAlign?: 'top' | 'middle' | 'bottom'; widthPt?: number }
-    | { background?: string; verticalAlign?: 'top' | 'middle' | 'bottom'; noWrap?: boolean }
     | undefined = selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
   const imageBlock = blocks.find((block) => block.blockId === imageTarget?.blockId);
   const selectedImage = imageBlock?.images?.find(
@@ -1387,6 +1379,33 @@ export function OfficeTextEditor({
   const openTextBox = () => {
     if (pageBreakUnavailable || !selectedBlock) return;
     setTextBoxDialog({ afterBlockId: selectedBlock.blockId });
+  };
+  const existingRuby =
+    selectedBlock?.ruby?.find((guide) => guide.start === textRange.start) ??
+    selectedBlock?.ruby?.[0];
+  const rubyUnavailable =
+    locked ||
+    textLocked ||
+    !active ||
+    !session.document ||
+    !selectedBlock ||
+    selectedBlock.type !== 'paragraph' ||
+    Boolean(selectedBlock.table) ||
+    Boolean(selectedBlock.truncated) ||
+    multiSelection.length > 1 ||
+    (!existingRuby && (formatLocked || textRange.count === 0));
+  const openRuby = () => {
+    if (rubyUnavailable || !selectedBlock) return;
+    setRubyDialog({
+      blockId: selectedBlock.blockId,
+      start: existingRuby?.start ?? textRange.start,
+      count: existingRuby ? [...existingRuby.text].length : textRange.count,
+      paragraphText: selectedText,
+      text:
+        existingRuby?.text ??
+        [...selectedText].slice(textRange.start, textRange.start + textRange.count).join(''),
+      existing: Boolean(existingRuby)
+    });
   };
   const tocUnavailable =
     formatLocked || locked || !active || !session.document || !hasHeadings || hasTableOfContents;
@@ -1899,12 +1918,14 @@ export function OfficeTextEditor({
   const setCellStyle = (change: {
     background?: string;
     verticalAlign?: 'top' | 'center' | 'bottom';
-    cellMarginPt?: number;
     hideMark?: boolean;
     fitText?: boolean;
     widthPt?: number;
     noWrap?: boolean;
+    cellMarginPt?: number;
     textDirection?: 'lrTb' | 'tbRl' | 'btLr';
+    border?: 'box' | 'none';
+    horizontalAlign?: 'left' | 'center' | 'right';
   }) => {
     if (formatLocked || selectedBlock?.type !== 'cell') return;
     session.stage(`cell-style:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
@@ -1922,6 +1943,7 @@ export function OfficeTextEditor({
     session.stage(`table-autofit:${selectedBlock.blockId}`, [
       { type: 'setTableAutofit', blockId: selectedBlock.blockId, autofit }
     ]);
+  };
   const setTableLayout = (change: { align?: 'left' | 'center' | 'right'; indentPt?: number }) => {
     if (formatLocked || selectedBlock?.type !== 'cell') return;
     session.stage(`table-layout:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
@@ -1933,6 +1955,7 @@ export function OfficeTextEditor({
     session.stage(`row-style:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
       { type: 'setTableRowStyle', blockId: selectedBlock.blockId, ...change }
     ]);
+  };
   // A list applies to whole paragraphs; stage one command per selected block.
   const setList = (format: WordListFormat | 'none') => {
     if (formatLocked) return;
@@ -2858,7 +2881,20 @@ export function OfficeTextEditor({
             </TextButton>
           </Dropdown>
           <OfficePendingCommand label={interfaceCopy('带圈字符')} icon={Circle} compact />
-          <OfficePendingCommand label={interfaceCopy('拼音指南')} icon={Languages} compact />
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('拼音指南')}
+            title={
+              rubyUnavailable
+                ? interfaceCopy('请选择同一文本段内的文字')
+                : interfaceCopy('拼音指南')
+            }
+            disabled={rubyUnavailable}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={openRuby}
+          >
+            <Languages size={14} aria-hidden />
+          </TextButton>
         </>
       }
     />
@@ -3412,7 +3448,11 @@ export function OfficeTextEditor({
             </TextButton>
           ))}
         </div>
-        <div className="office-word-alignment-buttons" role="group" aria-label={interfaceCopy('制表位')}>
+        <div
+          className="office-word-alignment-buttons"
+          role="group"
+          aria-label={interfaceCopy('制表位')}
+        >
           <TextButton
             type="text"
             aria-label={interfaceCopy('制表位')}
@@ -3465,21 +3505,6 @@ export function OfficeTextEditor({
                 { value: 'bottom', label: <>{interfaceCopy('底端对齐')}</> }
               ]}
             />
-            <AntSelect
-              size={toolbarView.expanded ? 'small' : undefined}
-              variant={toolbarView.expanded ? 'borderless' : undefined}
-              aria-label={interfaceCopy('单元格边距')}
-              disabled={formatLocked}
-              value={String(selectedCellStyle?.cellMarginPt ?? '')}
-              onChange={(selectedValue) => setCellStyle({ cellMarginPt: Number(selectedValue) })}
-              options={[
-                { value: '', label: <>{interfaceCopy('默认边距')}</>, disabled: true },
-                { value: '0', label: <>{interfaceCopy('无内边距')}</> },
-                { value: '2', label: <>{interfaceCopy('2 磅')}</> },
-                { value: '5', label: <>{interfaceCopy('5 磅')}</> },
-                { value: '10', label: <>{interfaceCopy('10 磅')}</> }
-              ]}
-            />
             <TextButton
               type="text"
               size="small"
@@ -3501,28 +3526,7 @@ export function OfficeTextEditor({
               onClick={() => setCellStyle({ fitText: !selectedCellStyle?.fitText })}
             >
               <Minimize2 size={14} />
-              size={toolbarView.expanded ? 'small' : undefined}
-              variant={toolbarView.expanded ? 'borderless' : undefined}
-              aria-label={interfaceCopy('单元格宽度')}
-              disabled={formatLocked}
-              value={
-                selectedCellStyle?.widthPt === undefined
-                  ? ''
-                  : String(Math.round(selectedCellStyle.widthPt))
-              }
-              onChange={(selectedValue) =>
-                setCellStyle({
-                  widthPt: selectedValue === '' ? undefined : Number(selectedValue)
-                })
-              }
-              options={[
-                { value: '', label: <>{interfaceCopy('自动')}</> },
-                ...[36, 72, 108, 144, 216].map((width) => ({
-                  value: String(width),
-                  label: <>{interfaceCopy('{{v0}} 磅', { v0: width })}</>
-                }))
-              ]}
-            />
+            </TextButton>
             <TextButton
               autoInsertSpace={false}
               htmlType="button"
@@ -3553,6 +3557,50 @@ export function OfficeTextEditor({
             >
               {interfaceCopy('自动调整')}
             </TextButton>
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('单元格边框')}
+              title={interfaceCopy('为单元格四周加边框')}
+              aria-pressed={selectedCellStyle?.border === 'box'}
+              disabled={formatLocked}
+              onClick={() =>
+                setCellStyle({ border: selectedCellStyle?.border === 'box' ? 'none' : 'box' })
+              }
+            >
+              <Square size={14} />
+            </TextButton>
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('单元格边距')}
+              disabled={formatLocked}
+              value={String(selectedCellStyle?.cellMarginPt ?? '')}
+              onChange={(selectedValue) => setCellStyle({ cellMarginPt: Number(selectedValue) })}
+              options={[
+                { value: '', label: <>{interfaceCopy('默认边距')}</>, disabled: true },
+                { value: '0', label: <>{interfaceCopy('无内边距')}</> },
+                { value: '2', label: <>{interfaceCopy('2 磅')}</> },
+                { value: '5', label: <>{interfaceCopy('5 磅')}</> },
+                { value: '10', label: <>{interfaceCopy('10 磅')}</> }
+              ]}
+            />
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('单元格文字方向')}
+              disabled={formatLocked}
+              value={selectedCellStyle?.textDirection ?? 'lrTb'}
+              onChange={(selectedValue) =>
+                setCellStyle({ textDirection: selectedValue as 'lrTb' | 'tbRl' | 'btLr' })
+              }
+              options={[
+                { value: 'lrTb', label: <>{interfaceCopy('横排')}</> },
+                { value: 'tbRl', label: <>{interfaceCopy('顺时针旋转')}</> },
+                { value: 'btLr', label: <>{interfaceCopy('逆时针旋转')}</> }
+              ]}
+            />
+            <AntSelect
               size={toolbarView.expanded ? 'small' : undefined}
               variant={toolbarView.expanded ? 'borderless' : undefined}
               aria-label={interfaceCopy('表格对齐')}
@@ -3582,6 +3630,48 @@ export function OfficeTextEditor({
                 { value: '72', label: <>{interfaceCopy('缩进 72 磅')}</> }
               ]}
             />
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('单元格宽度')}
+              disabled={formatLocked}
+              value={
+                selectedCellStyle?.widthPt === undefined
+                  ? ''
+                  : String(Math.round(selectedCellStyle.widthPt))
+              }
+              onChange={(selectedValue) =>
+                setCellStyle({
+                  widthPt: selectedValue === '' ? undefined : Number(selectedValue)
+                })
+              }
+              options={[
+                { value: '', label: <>{interfaceCopy('自动')}</> },
+                ...[36, 72, 108, 144, 216].map((width) => ({
+                  value: String(width),
+                  label: <>{interfaceCopy('{{v0}} 磅', { v0: width })}</>
+                }))
+              ]}
+            />
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('单元格水平对齐')}
+              disabled={formatLocked}
+              value={
+                ['left', 'center', 'right'].includes(String(format.align))
+                  ? String(format.align)
+                  : 'left'
+              }
+              onChange={(selectedValue) =>
+                setCellStyle({ horizontalAlign: selectedValue as 'left' | 'center' | 'right' })
+              }
+              options={[
+                { value: 'left', label: <>{interfaceCopy('左对齐')}</> },
+                { value: 'center', label: <>{interfaceCopy('居中')}</> },
+                { value: 'right', label: <>{interfaceCopy('右对齐')}</> }
+              ]}
+            />
           </div>
           <div className="office-format-section-heading">
             <strong>{interfaceCopy('行属性')}</strong>
@@ -3608,21 +3698,6 @@ export function OfficeTextEditor({
             >
               {interfaceCopy('禁止跨页断行')}
             </TextButton>
-            <AntSelect
-              size={toolbarView.expanded ? 'small' : undefined}
-              variant={toolbarView.expanded ? 'borderless' : undefined}
-              aria-label={interfaceCopy('单元格文字方向')}
-              disabled={formatLocked}
-              value={selectedCellStyle?.textDirection ?? 'lrTb'}
-              onChange={(selectedValue) =>
-                setCellStyle({ textDirection: selectedValue as 'lrTb' | 'tbRl' | 'btLr' })
-              }
-              options={[
-                { value: 'lrTb', label: <>{interfaceCopy('横排')}</> },
-                { value: 'tbRl', label: <>{interfaceCopy('顺时针旋转')}</> },
-                { value: 'btLr', label: <>{interfaceCopy('逆时针旋转')}</> }
-              ]}
-            />
           </div>
         </section>
       ) : null}
@@ -4835,6 +4910,16 @@ export function OfficeTextEditor({
           onClose={() => setNoteDialog(undefined)}
         />
       ) : null}
+      {rubyDialog && active ? (
+        <OfficeWordRubyDialog
+          session={session}
+          selection={rubyDialog}
+          onClose={() => {
+            setRubyDialog(undefined);
+            returnToText();
+          }}
+        />
+      ) : null}
       {linkDialog && active && linkDialog.documentId === session.document?.documentId ? (
         <OfficeWordLinkDialog
           session={session}
@@ -5085,6 +5170,11 @@ export function OfficeSheetEditor({
   const [sheetPainter, setSheetPainter] = useState<XlsxCellFormat>();
   const [dataValidationOpen, setDataValidationOpen] = useState(false);
   const [conditionalFormatOpen, setConditionalFormatOpen] = useState(false);
+  /** The cell whose hyperlink is being edited, when the link dialog is open. */
+  const [linkCell, setLinkCell] = useState<string>();
+  const [nameManagerOpen, setNameManagerOpen] = useState(false);
+  const [quickNameOpen, setQuickNameOpen] = useState(false);
+  const [functionLibraryOpen, setFunctionLibraryOpen] = useState(false);
   const [sheetPrinting, setSheetPrinting] = useState(false);
   /** Find is a local scan of the loaded window, not a document query. */
   const [findText, setFindText] = useState('');
@@ -5099,6 +5189,7 @@ export function OfficeSheetEditor({
   )?.commands;
   const styleLocked = !xlsxCommands?.includes('setCellStyle');
   const cellStyles = inspect?.cellStyles ?? [];
+  const definedNames = inspect?.definedNames ?? [];
   // Rename follows charts, tables, pivots and external links, so it is blocked
   // per sheet only by protection. Delete is per sheet too: the objects the
   // sheet owns, and the charts or pivot caches that name it, state their own
@@ -5595,6 +5686,13 @@ export function OfficeSheetEditor({
       );
     }
   };
+  // Follow an external cell link in a new tab. Internal `#` jumps stay in the
+  // workbook and are left to the sheet the link names, which this view may not
+  // show; a plain click still selects the cell.
+  const openSheetHyperlink = (target: string) => {
+    if (/^(?:https?:|mailto:|file:)/i.test(target))
+      window.open(target, '_blank', 'noopener,noreferrer');
+  };
   const beginCellEdit = (cell: string, replacement?: string) => {
     const value = cells.get(cell);
     const merge = merged.find((area) => inRange(cell, area));
@@ -6059,6 +6157,32 @@ export function OfficeSheetEditor({
         onConditionalFormat={
           !cellLocked && xlsxCommands?.includes('setConditionalFormat')
             ? () => setConditionalFormatOpen(true)
+            : undefined
+        }
+        onHyperlink={
+          !cellLocked && xlsxCommands?.includes('setHyperlink')
+            ? (cell) => setLinkCell(cell)
+            : undefined
+        }
+        onNameManager={
+          !cellLocked && xlsxCommands?.includes('setDefinedName')
+            ? () => setNameManagerOpen(true)
+            : undefined
+        }
+        onQuickName={
+          !cellLocked && xlsxCommands?.includes('setDefinedName')
+            ? () => setQuickNameOpen(true)
+            : undefined
+        }
+        onFunctionLibrary={
+          !cellLocked && xlsxCommands?.includes('setCellFormula')
+            ? () => setFunctionLibraryOpen(true)
+            : undefined
+        }
+        calcMode={inspect?.calcMode ?? 'auto'}
+        onCalcMode={
+          !cellLocked && xlsxCommands?.includes('setCalcMode')
+            ? (mode) => void session.run('transact', { commands: [{ type: 'setCalcMode', mode }] })
             : undefined
         }
         clearFormatAction={
@@ -6871,6 +6995,13 @@ export function OfficeSheetEditor({
                         (value?.calculation === 'deferred'
                           ? '待重算'
                           : (value?.displayValue ?? value?.value ?? ''));
+                      // A link only shows in its resting state; an open editor
+                      // keeps the plain value so the URL styling never fights
+                      // the caret.
+                      const cellLink =
+                        editingCell?.sheetId === sheet.sheetId && editingCell.cell === cell
+                          ? undefined
+                          : value?.hyperlink;
                       const textStyle: CSSProperties = {
                         fontWeight: style.bold ? 700 : 400,
                         fontStyle: style.italic ? 'italic' : 'normal',
@@ -6949,6 +7080,13 @@ export function OfficeSheetEditor({
                               (editingCell?.cell === cell && editingCell.sheetId === sheet.sheetId)
                             )
                               return;
+                            // Ctrl/⌘+click follows a link, matching Excel; a
+                            // plain click still selects the cell.
+                            if (cellLink && (event.ctrlKey || event.metaKey)) {
+                              event.preventDefault();
+                              openSheetHyperlink(cellLink);
+                              return;
+                            }
                             if (event.pointerType !== 'touch') event.preventDefault();
                             const anchor = event.shiftKey ? activeCell : cell;
                             draggingCells.current =
@@ -7081,9 +7219,21 @@ export function OfficeSheetEditor({
                             title={
                               value?.formula
                                 ? `=${value.formula}${value.calculation === 'deferred' ? ' · 结果待重算' : ''}`
-                                : undefined
+                                : cellLink
+                                  ? `${cellLink} · Ctrl/⌘ 单击打开`
+                                  : undefined
                             }
-                            style={rotating ? { ...textStyle, display: 'none' } : textStyle}
+                            style={
+                              rotating
+                                ? { ...textStyle, display: 'none' }
+                                : cellLink
+                                  ? {
+                                      ...textStyle,
+                                      color: 'var(--color-primary)',
+                                      textDecoration: 'underline'
+                                    }
+                                  : textStyle
+                            }
                             onFocus={() => {
                               // Only F2/double-click/programmatic editing focuses the inner input.
                               if (
@@ -7448,6 +7598,39 @@ export function OfficeSheetEditor({
           session={session}
           disabled={cellLocked || !xlsxCommands?.includes('setConditionalFormat')}
           onClose={() => setConditionalFormatOpen(false)}
+        />
+      ) : null}
+      {linkCell && sheet ? (
+        <OfficeSheetLinkDialog
+          sheetId={sheet.sheetId}
+          cell={linkCell}
+          current={cells.get(linkCell)?.hyperlink}
+          session={session}
+          onClose={() => setLinkCell(undefined)}
+        />
+      ) : null}
+      {nameManagerOpen ? (
+        <OfficeSheetNameManagerDialog
+          session={session}
+          names={definedNames}
+          disabled={cellLocked || !xlsxCommands?.includes('setDefinedName')}
+          onClose={() => setNameManagerOpen(false)}
+        />
+      ) : null}
+      {quickNameOpen && sheet && range ? (
+        <OfficeSheetQuickNameDialog
+          session={session}
+          sheetName={sheet.name}
+          range={range}
+          names={definedNames}
+          disabled={cellLocked || !xlsxCommands?.includes('setDefinedName')}
+          onClose={() => setQuickNameOpen(false)}
+        />
+      ) : null}
+      {functionLibraryOpen ? (
+        <OfficeSheetFunctionDialog
+          onPick={(draft) => beginCellEdit(activeCell, draft)}
+          onClose={() => setFunctionLibraryOpen(false)}
         />
       ) : null}
       {sheetPrinting ? (

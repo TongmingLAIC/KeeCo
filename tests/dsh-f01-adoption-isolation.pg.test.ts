@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { Context } from '@keeco/cordis';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   AgentRunService,
   LocalTrustedTarget,
@@ -21,9 +21,9 @@ import {
   type ExecutionBinding
 } from '@keeco/agent-runtime';
 import {
-  createPgSessionPersistencePlugin,
+  createSessionPersistencePlugin,
   PgRunLedgerPort,
-  PgSessionPersistence
+  SqlSessionPersistence
 } from '@keeco/plugin-platform';
 import { ModuleResolver } from '@keeco/harness';
 import {
@@ -38,7 +38,7 @@ import {
   scanBridgeRecoverableRuns,
   type BridgeRecoverableRun
 } from '@keeco/execution-plane';
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const TENANT = 'tenant-f01pg';
@@ -88,13 +88,16 @@ describe.skipIf(!existsSync(configPath))('F01.5 adoption round (PostgreSQL)', ()
     if (!loaded.database) throw new Error('Integration database is not configured');
     schema = `f01pg_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
     pool = createPool({ ...loaded.database, schema, maxConnections: 3 }, () => undefined);
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     store = new PgRunStore(pool);
     ledger = new PgRunLedgerPort(pool, { leaseMs: 30_000 });
     bootstrap = new HarnessBootstrap({
       role: 'api',
       ownerId: 'f01pg-owner',
-      sessionPersistence: createPgSessionPersistencePlugin({ pool })
+      sessionPersistence: createSessionPersistencePlugin({
+        engine: postgresEngine(pool, { detached: true }),
+        ownership: 'mapping-lease'
+      })
     });
     publicationGenerationId = (
       await bootstrap.mount({
@@ -124,7 +127,10 @@ describe.skipIf(!existsSync(configPath))('F01.5 adoption round (PostgreSQL)', ()
     const claim = await ledger.claimQueuedRun(ownership, { leaseMs: 30_000 });
     if (!claim.claimed) throw new Error('f01pg: the previous holder could not claim its run');
     const writer = new Context();
-    const backend = new PgSessionPersistence(writer, { pool });
+    const backend = new SqlSessionPersistence(writer, {
+      engine: postgresEngine(pool, { detached: true }),
+      ownership: 'mapping-lease'
+    });
     const handle = await backend.create({
       version: SESSION_FORMAT_VERSION,
       id: SessionId(ownership.runtimeSessionId),

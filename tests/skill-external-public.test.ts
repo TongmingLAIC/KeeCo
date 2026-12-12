@@ -1,9 +1,9 @@
 import { itWithExternalScanner as it } from './helpers/real-external-scanner.js';
 import { expect } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { SkillService, SqliteSkillStore } from '@keeco/skills';
+import { SkillService, openSqliteSkillStore } from '@keeco/skills';
 import { SqliteRunStore } from '@keeco/agent-runtime';
-import { SqliteAppStoreInstallations } from '@keeco/plugin-platform/resources';
+import { openSqliteAppStoreInstallations } from '@keeco/plugin-platform/resources';
 import { externalSkillPackageAccess } from '@keeco/plugins/composition';
 import { localResourceInsights } from '../apps/api/src/plugin-resource-insights.js';
 import { externalWorld } from './helpers/external-publication-world.js';
@@ -51,7 +51,7 @@ it('retains the publisher identity for a public external skill consumed by anoth
       scope
     }));
     const skills = new SkillService(
-      await SqliteSkillStore.open(w.db!),
+      await openSqliteSkillStore(w.db!),
       undefined,
       undefined,
       access
@@ -66,7 +66,7 @@ it('retains the publisher identity for a public external skill consumed by anoth
     await expect(
       skills.readInstruction(w.actor.scope.tenantId, imported.revision.id)
     ).rejects.toThrow();
-    const installations = await SqliteAppStoreInstallations.open(w.db!);
+    const installations = await openSqliteAppStoreInstallations(w.db!);
     const plan = await installations.createPlan(
       owner,
       {

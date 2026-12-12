@@ -4257,7 +4257,8 @@ function authoredTableWidths(
 function applyStructure(
   documentPart: Uint8Array,
   command: InsertParagraphCommand | DeleteParagraphCommand | InsertTableCommand,
-  design: WordTableDesign
+  design: WordTableDesign,
+  inserted?: (blockId: string) => void
 ): Uint8Array {
   const root = parseXml(documentPart);
   const body = child(root, 'body');
@@ -4297,10 +4298,11 @@ function applyStructure(
         node.ns === WORD &&
         ['p', 'tbl'].includes(node.localName)
     );
+    let last = allocate();
     const paragraphMarkup = insertedParagraph(
       command.text,
       command.style ?? '',
-      allocate(),
+      last,
       prefix,
       command.border,
       command.link,
@@ -4308,8 +4310,9 @@ function applyStructure(
     );
     const trailing =
       command.border === 'horizontal' && (anchor ? !following : true)
-        ? insertedParagraph('', '', allocate(), prefix)
+        ? insertedParagraph('', '', (last = allocate()), prefix)
         : '';
+    inserted?.(`p${last}`);
     return insertAt(documentPart, body, anchor, paragraphMarkup + trailing);
   }
   const geometry = pageLayout(body);
@@ -4455,8 +4458,12 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
   const sizeXml = `<${name('pgSz')} w:w="${sizeValues.w}" w:h="${sizeValues.h}" w:orient="${sizeValues.orient}"/>`;
   const gutterXml =
     marginValues['gutter'] !== undefined ? ` w:gutter="${marginValues['gutter']}"` : '';
+  const headerXml =
+    marginValues['header'] !== undefined ? ` w:header="${marginValues['header']}"` : '';
+  const footerXml =
+    marginValues['footer'] !== undefined ? ` w:footer="${marginValues['footer']}"` : '';
   const mirrorAttr = layout.mirrorMargins ? ' w:mirrorMargins="1"' : '';
-  const marginXml = `<${name('pgMar')} w:top="${marginValues['top']}" w:bottom="${marginValues['bottom']}" w:left="${marginValues['left']}" w:right="${marginValues['right']}"${gutterXml}${mirrorAttr}/>`;
+  const marginXml = `<${name('pgMar')} w:top="${marginValues['top']}" w:bottom="${marginValues['bottom']}" w:left="${marginValues['left']}" w:right="${marginValues['right']}"${headerXml}${footerXml}${gutterXml}${mirrorAttr}/>`;
   const numTypeXml =
     layout.pageNumberFormat !== undefined || layout.pageNumberStart !== undefined
       ? `<${name('pgNumType')}${
@@ -4482,12 +4489,19 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
     layout.columns !== undefined || layout.columnSpacePt !== undefined
       ? `<${name('cols')}${layout.columns !== undefined ? ` w:num="${layout.columns}"` : ''}${layout.columnSpacePt !== undefined ? ` w:space="${Math.round(layout.columnSpacePt * 20)}"` : ''}/>`
       : '';
+  // docGrid follows cols in CT_SectPr. A freshly built section carries the line
+  // grid here; the guarded block below only edits an existing (non self-closing)
+  // section, so the build paths must include it or the grid is silently lost.
+  const docGridXml =
+    layout.lineGridPt !== undefined && layout.lineGridPt > 0
+      ? `<${name('docGrid')} w:type="lines" w:linePitch="${Math.round(layout.lineGridPt * 20)}"/>`
+      : '';
   if (!section)
     return insertAt(
       documentPart,
       body,
       undefined,
-      `<${name('sectPr')}>${layout.differentFirstPage ? `<${name('titlePg')}/>` : ''}${sizeXml}${marginXml}${numTypeXml}${lineXml}${borderXml}${colsXml}${vAlignXml}</${name('sectPr')}>`
+      `<${name('sectPr')}>${layout.differentFirstPage ? `<${name('titlePg')}/>` : ''}${sizeXml}${marginXml}${numTypeXml}${lineXml}${borderXml}${colsXml}${docGridXml}${vAlignXml}</${name('sectPr')}>`
     );
   const size = child(section, 'pgSz');
   const margin = child(section, 'pgMar');
@@ -4495,12 +4509,13 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
     ...(size ? pageAttributePatches(documentPart, size, sizeValues) : []),
     ...(margin ? pageAttributePatches(documentPart, margin, marginValues) : [])
   ];
+  const titlePgXml = layout.differentFirstPage ? `<${name('titlePg')}/>` : '';
   if (documentPart[section.openEnd - 2] === 47) {
     patches.push({
       start: section.openEnd - 2,
       end: section.openEnd,
       bytes: encode(
-        `>${sizeXml}${marginXml}${numTypeXml}${lineXml}${borderXml}${colsXml}${vAlignXml}</${section.rawName}>`
+        `>${titlePgXml}${sizeXml}${marginXml}${numTypeXml}${lineXml}${borderXml}${colsXml}${docGridXml}${vAlignXml}</${section.rawName}>`
       )
     });
   } else {
@@ -4513,7 +4528,7 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
       patches.push({ start: offset, end: offset, bytes: encode(marginXml) });
     }
   }
-  if (layout.differentFirstPage !== undefined) {
+  if (layout.differentFirstPage !== undefined && documentPart[section.openEnd - 2] !== 47) {
     const titlePg = child(section, 'titlePg');
     if (layout.differentFirstPage && !titlePg) {
       // titlePg precedes pgSz in CT_SectPr; insert it right before the page size.
@@ -8195,7 +8210,7 @@ export class DocxFormatEngine {
         }
       },
       paragraphWorkflow:
-        'DOCX commands execute sequentially. To append a section, batch insertParagraph commands in reading order and omit afterBlockId on every command: each paragraph is appended to the document body. Reusing the same afterBlockId inserts each paragraph immediately after that anchor, reversing their order. Do not guess new blockIds; inspect the saved revision before addressing new paragraphs. To update an existing paragraph use setTextBody with blockId and text; deleteParagraph accepts blockId. insertParagraph accepts optional link ("#bookmark") to wrap its text in an internal hyperlink and leftChars for a left indent. insertTableOfContents bookmarks every heading and appends one hyperlinked entry paragraph per heading, indented by heading level; it requires at least one heading and is meant to run once near the top of the document.',
+        'DOCX commands execute sequentially. To append a section, batch insertParagraph commands in reading order and omit afterBlockId on every command: each paragraph is appended to the document body. To fill the section under an existing heading, give every insertParagraph of the batch that heading as afterBlockId in reading order: paragraphs one batch inserts after the same anchor keep their command order. Do not guess new blockIds; inspect the saved revision before addressing new paragraphs. To update an existing paragraph use setTextBody with blockId and text; deleteParagraph accepts blockId. insertParagraph accepts optional link ("#bookmark") to wrap its text in an internal hyperlink and leftChars for a left indent. insertTableOfContents bookmarks every heading and appends one hyperlinked entry paragraph per heading, indented by heading level; it requires at least one heading and is meant to run once near the top of the document.',
       tableWorkflow:
         'insertTable creates empty cells. Inspect the saved revision for each table-cell paragraph blockId, then write cell text with setTextBody using the new version and digest.',
       pictureTextWorkflow:
@@ -8363,6 +8378,8 @@ export class DocxFormatEngine {
     const commands = textCommands(rawCommands);
     let archive = new OoxmlPackage(content);
     let documentPart = ensureParagraphIDs(archive.part('word/document.xml'));
+    // Paragraphs a batch inserts after one anchor keep their command order.
+    const lastAfter = new Map<string, string>();
     for (const command of commands) {
       if (
         (command.type === 'insertParagraph' || command.type === 'setParagraphStyle') &&
@@ -8585,7 +8602,20 @@ export class DocxFormatEngine {
         command.type === 'deleteParagraph' ||
         command.type === 'insertTable'
       ) {
-        documentPart = applyStructure(documentPart, command, wordTableDesign(archive));
+        const design = wordTableDesign(archive);
+        if (command.type === 'deleteParagraph') {
+          for (const [key, id] of lastAfter) if (id === command.blockId) lastAfter.delete(key);
+          documentPart = applyStructure(documentPart, command, design);
+          continue;
+        }
+        const anchor = command.afterBlockId;
+        const previous = anchor ? lastAfter.get(anchor) : undefined;
+        documentPart = applyStructure(
+          documentPart,
+          previous ? { ...command, afterBlockId: previous } : command,
+          design,
+          (id) => anchor && lastAfter.set(anchor, id)
+        );
         continue;
       }
       if (command.type === 'insertCaption') {

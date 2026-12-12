@@ -335,6 +335,35 @@
   align-items: center;
   color: var(--sess-muted);
 }
+.sess-meeting-speaker {
+  margin-right: 8px;
+  color: var(--sess-muted);
+  font-size: 12px;
+  font-style: normal;
+}
+.sess-meeting-speaker[data-marked] {
+  color: var(--sess-accent);
+}
+.sess-meeting-timeline .sess-meeting-whisper {
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 12px;
+  border-left: 2px solid var(--sess-accent);
+  border-radius: var(--keeco-radius-md);
+  background: var(--sess-subtle);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.sess-meeting-whisper svg {
+  color: var(--sess-accent);
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+.sess-meeting-whisper strong {
+  margin-right: 8px;
+  color: var(--sess-accent);
+  font-size: 12px;
+}
 .sess-meeting-interim svg {
   color: var(--sess-accent);
   flex-shrink: 0;
@@ -473,7 +502,7 @@
     display: none;
   }
 }
-@media (max-width: 950px) {
+@media (max-width: 767px) {
   .sess-meeting-pane {
     border-left: 0;
     border-top: 1px solid var(--sess-border);
@@ -599,7 +628,7 @@
 .sess-meeting-tabs {
   gap: clamp(12px, 3vw, 24px);
 }
-@media (max-width: 480px) {
+@container meeting-record (max-width: 480px) {
   .sess-meeting-pane-body {
     padding-inline: 14px;
   }

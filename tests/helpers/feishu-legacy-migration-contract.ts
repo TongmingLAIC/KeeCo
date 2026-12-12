@@ -1,19 +1,14 @@
 import { expect, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
-import {
-  credentialKey,
-  type CredentialMutationReader,
-  type CredentialStore
-} from '@keeco/credentials';
+import { credentialKey, type CredentialReader, type CredentialStore } from '@keeco/credentials';
 import type { Principal } from '@keeco/contracts';
 import {
   ConnectionsHost,
   ConnectionAuthService,
   EgressService,
   createOAuthPkceAuthMethod,
-  type PgConnectionCoreStore,
-  type SqliteConnectionCoreStore
+  type SqlConnectionCoreStore
 } from '@keeco/connections';
 import { feishuProviderDefinition } from '../../packages/plugins/src/modules/feishu/provider/provider.js';
 import { createFeishuNativeCalendarConnector } from '../../packages/plugins/src/modules/feishu/provider/calendar.js';
@@ -21,13 +16,13 @@ import { createFeishuNativeCalendarConnector } from '../../packages/plugins/src/
 /** Same actual service/auth/transaction contract on isolated SQLite and PostgreSQL.
  * OAuth exchange and user_info use isolated protocol data; no model is invoked. */
 export async function assertFeishuLegacyMigrationContract(input: {
-  core: PgConnectionCoreStore | SqliteConnectionCoreStore;
+  core: SqlConnectionCoreStore;
   credentials: CredentialStore;
   principal: Extract<Principal, { kind: 'account' }>;
   resolveAccountId(
     tenantId: string,
     userId: string,
-    reader?: CredentialMutationReader
+    reader?: CredentialReader
   ): Promise<string | null>;
   query(
     sql: string,

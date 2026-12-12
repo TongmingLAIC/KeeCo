@@ -251,8 +251,8 @@ export const RESOURCE_ROLE_GRANTS: Readonly<Record<string, readonly ResourcePerm
 
 /**
  * Legacy 43 + resource 11 permission definitions, for environments that
- * seed both generations at once (the InMemoryRoleDirectoryStore extension
- * parameter; the PG authority gets the same set from 0040 + 0050 + 0055).
+ * seed both generations at once (the Web host gets the same set from
+ * 0040 + 0050 + 0055).
  */
 export function combinedPermissionDefinitions(): PermissionDefinition[] {
   const legacyCodes = new Set(PERMISSION_DEFINITIONS.map((definition) => definition.code));

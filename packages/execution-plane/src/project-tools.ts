@@ -2,8 +2,8 @@ import type { ProjectApplicationGuard } from '@keeco/plugins/projects';
 import type { SessionServiceOptions } from '@keeco/plugins/sessions';
 import type { Pool } from 'pg';
 import type { DocumentStore, DocumentConsumerGuard } from '@keeco/document';
-import { DocumentError } from '@keeco/document';
-import { projectMaterialForRead, searchProjectSessions } from '@keeco/plugins/sessions';
+import { DocumentError, documentTextPage } from '@keeco/document/portable';
+import { pgProjectMaterials, type SqlProjectMaterials } from '@keeco/plugins/sessions';
 
 /** Session-domain project tools: every call rechecks ownership and source state. */
 export interface ProjectToolsAccess {
@@ -23,7 +23,6 @@ export interface ProjectToolsAccess {
   }): Promise<Record<string, unknown>>;
 }
 
-const TEXT_PAGE_CHARACTERS = 20_000;
 const BINARY_FORMATS = new Set(['pptx', 'docx', 'xlsx', 'pdf']);
 
 /**
@@ -32,20 +31,11 @@ const BINARY_FORMATS = new Set(['pptx', 'docx', 'xlsx', 'pdf']);
  * extracted text; the pinned document stays openable through document tools.
  */
 export function createProjectToolsAccess(
-  storage:
-    | Pick<Pool, 'query'>
+  source:
+    | Pool
     | {
-        materialForRead: (
-          actor: Parameters<typeof projectMaterialForRead>[1],
-          sessionId: string,
-          materialId: string
-        ) => ReturnType<typeof projectMaterialForRead>;
-        searchSessions: (
-          actor: Parameters<typeof searchProjectSessions>[1],
-          sessionId: string,
-          query: string,
-          limit: number
-        ) => ReturnType<typeof searchProjectSessions>;
+        materialForRead: SqlProjectMaterials['forRead'];
+        searchSessions: SqlProjectMaterials['searchSessions'];
       },
   documents: Pick<DocumentStore, 'readDocument'>,
   documentAccess?: DocumentConsumerGuard,
@@ -54,19 +44,33 @@ export function createProjectToolsAccess(
     sessionApplication?: SessionServiceOptions['application'];
   }
 ): ProjectToolsAccess {
+  const storage =
+    'materialForRead' in source
+      ? source
+      : (() => {
+          const materials = pgProjectMaterials(source);
+          return {
+            materialForRead: materials.forRead.bind(materials),
+            searchSessions: materials.searchSessions.bind(materials)
+          };
+        })();
   const access: ProjectToolsAccess = {
     async readMaterial(input) {
       input.signal?.throwIfAborted();
-      const resolved = await ('materialForRead' in storage
-        ? storage.materialForRead(input.actor, input.sessionId, input.materialId)
-        : projectMaterialForRead(storage, input.actor, input.sessionId, input.materialId));
+      const resolved = await storage.materialForRead(
+        input.actor,
+        input.sessionId,
+        input.materialId
+      );
       if (!resolved) throw new Error('material_not_in_project');
       if ('unavailable' in resolved) throw new Error(resolved.unavailable);
       const validate = async () => {
         input.signal?.throwIfAborted();
-        const current = await ('materialForRead' in storage
-          ? storage.materialForRead(input.actor, input.sessionId, input.materialId)
-          : projectMaterialForRead(storage, input.actor, input.sessionId, input.materialId));
+        const current = await storage.materialForRead(
+          input.actor,
+          input.sessionId,
+          input.materialId
+        );
         if (JSON.stringify(current) !== JSON.stringify(resolved))
           throw new Error('material_source_changed');
       };
@@ -114,57 +118,35 @@ export function createProjectToolsAccess(
                 : 'current',
           currentVersion
         };
-        if (BINARY_FORMATS.has(material.format))
-          return {
-            ...base,
-            formatClass: 'binary',
-            contentLength: document.content.length,
-            note: '该格式是二进制文档，项目资料读取不提取其正文；请说明可在文档工具中打开的版本信息。'
-          };
-        let text: string;
-        try {
-          text = new TextDecoder('utf-8', { fatal: true }).decode(document.content);
-        } catch {
-          return {
-            ...base,
-            formatClass: 'binary',
-            contentLength: document.content.length,
-            note: '内容不是有效 UTF-8 文本，无法分页读取。'
-          };
-        }
-        // eslint-disable-next-line no-control-regex -- binary sniffing is the point
-        if (/[\u0000-\u0008\u000e-\u001f]/u.test(text))
-          return {
-            ...base,
-            formatClass: 'binary',
-            contentLength: document.content.length,
-            note: '内容包含二进制字节，无法分页读取。'
-          };
-        const offset = Math.max(0, Math.min(input.offset, text.length));
-        return {
-          ...base,
-          formatClass: 'text',
-          offset,
-          text: text.slice(offset, offset + TEXT_PAGE_CHARACTERS),
-          totalCharacters: text.length,
-          nextOffset:
-            offset + TEXT_PAGE_CHARACTERS < text.length ? offset + TEXT_PAGE_CHARACTERS : null
-        };
+        const page = BINARY_FORMATS.has(material.format)
+          ? null
+          : documentTextPage(document.content, input.offset);
+        return page
+          ? { ...base, formatClass: 'text', ...page }
+          : {
+              ...base,
+              formatClass: 'binary',
+              contentLength: document.content.length,
+              documentReference: {
+                documentId: material.documentId,
+                documentVersion: material.pinnedVersion
+              },
+              note: '二进制文档请通过已授权的文档工具读取此固定版本。'
+            };
       };
-      return documentAccess ? documentAccess(input.actor, 'read', validate, read) : read();
+      if (documentAccess) return documentAccess(input.actor, 'read', validate, read);
+      const result = await read();
+      await validate();
+      return result;
     },
     async searchSessions(input) {
       input.signal?.throwIfAborted();
-      const search =
-        'materialForRead' in storage
-          ? storage.searchSessions
-          : (
-              actor: Parameters<typeof searchProjectSessions>[1],
-              sessionId: string,
-              query: string,
-              limit: number
-            ) => searchProjectSessions(storage, actor, sessionId, query, limit);
-      const result = await search(input.actor, input.sessionId, input.query, input.limit);
+      const result = await storage.searchSessions(
+        input.actor,
+        input.sessionId,
+        input.query,
+        input.limit
+      );
       if (!result) throw new Error('project_session_required');
       if ('unavailable' in result) throw new Error(result.unavailable);
       return {

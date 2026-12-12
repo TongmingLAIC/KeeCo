@@ -13,7 +13,7 @@ import {
   ContainerRepositoryCloneRunner,
   ContainerRepositoryGitRuntime
 } from '@keeco/execution-plane';
-import { PgProjectFiles, PgProjects } from '@keeco/plugins/sessions';
+import { pgProjectFiles, pgProjects } from '@keeco/plugins/sessions';
 import type { RepositoryCloneView } from '@keeco/contracts';
 import type { RepositoryHostingOptions } from '@keeco/repository-hosting';
 import { accountCookie, accountWorld } from './helpers/account-world.js';
@@ -309,9 +309,9 @@ testPg.each(
       expect(starts).toBe(1);
       if (outcome === 'completed') {
         expect(projectId).not.toBeNull();
-        const file = await new PgProjectFiles(world.pool).read(actor, projectId!, 'main.ts');
+        const file = await pgProjectFiles(world.pool).read(actor, projectId!, 'main.ts');
         expect('text' in file && file.text).toBe('export const fromRepository = true;\n');
-      } else expect((await new PgProjects(world.pool).list(actor)).projects).toHaveLength(0);
+      } else expect((await pgProjects(world.pool).list(actor)).projects).toHaveLength(0);
       await worker.close();
       recovering = true;
       worker = await openWorker();

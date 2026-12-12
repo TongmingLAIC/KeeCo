@@ -1,14 +1,17 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresIsolatedEngine, postgresEngine } from '@keeco/storage';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
-import { PgAgentPlatformStore } from '@keeco/agent-platform';
-import { PgCreatorStore } from '@keeco/creator-runtime';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import { SqlAgentPlatformStore } from '@keeco/agent-platform';
+import { SqlCreatorStore } from '@keeco/creator-runtime';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import {
   nativeDerivationContract,
   creatorDerivationContract
@@ -24,7 +27,7 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
       const database = boundedTestDatabase(config.database, schema);
       const pool = createPool(database, () => {}),
         reader = createPool(database, () => {});
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       return {
         pool,
         reader,
@@ -43,12 +46,17 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
           const result = await nativeDerivationContract(
             new PgRunStore(w.pool),
             new PgRunLedgerPort(w.pool),
-            new PgAgentPlatformStore(w.pool),
+            new SqlAgentPlatformStore(postgresEngine(w.pool, { detached: true }), {
+              personalDataOwner: 'accountId'
+            }),
             legacy
           );
           expect(
-            (await new PgAgentPlatformStore(w.reader).getDraft(result.tenantId, result.agentId))
-              ?.sourceEvidence?.derivations?.[0]?.candidateId
+            (
+              await new SqlAgentPlatformStore(postgresEngine(w.reader, { detached: true }), {
+                personalDataOwner: 'accountId'
+              }).getDraft(result.tenantId, result.agentId)
+            )?.sourceEvidence?.derivations?.[0]?.candidateId
           ).toBe(result.source.id);
         } finally {
           await w.close();
@@ -59,16 +67,25 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
       const w = await world();
       try {
         const result = await creatorDerivationContract(
-          new PgCreatorStore(w.pool),
-          new PgAgentPlatformStore(w.pool)
+          new SqlCreatorStore(postgresIsolatedEngine(w.pool)),
+          new SqlAgentPlatformStore(postgresEngine(w.pool, { detached: true }), {
+            personalDataOwner: 'accountId'
+          })
         );
         expect(
-          (await new PgAgentPlatformStore(w.reader).getDraft(result.actor.tenantId, result.agentId))
-            ?.sourceEvidence?.derivations?.[0]?.candidateId
+          (
+            await new SqlAgentPlatformStore(postgresEngine(w.reader, { detached: true }), {
+              personalDataOwner: 'accountId'
+            }).getDraft(result.actor.tenantId, result.agentId)
+          )?.sourceEvidence?.derivations?.[0]?.candidateId
         ).toBe(result.source.id);
         expect(
-          (await new PgCreatorStore(w.reader).get(result.actor, result.jobId))?.artifacts[0]
-            ?.content?.['sourceCandidate']
+          (
+            await new SqlCreatorStore(postgresIsolatedEngine(w.reader)).get(
+              result.actor,
+              result.jobId
+            )
+          )?.artifacts[0]?.content?.['sourceCandidate']
         ).toEqual(result.source);
       } finally {
         await w.close();

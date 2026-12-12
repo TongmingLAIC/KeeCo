@@ -6,10 +6,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { AccountParticipationService, PgIdentityStore } from '@keeco/identity';
-import { PgSkillStore, SkillService, sha256Digest } from '@keeco/skills';
-import { createPool, migrate } from '@keeco/storage';
+import { AccountParticipationService, SqlIdentityStore } from '@keeco/identity';
+import { SqlSkillStore, SkillService, sha256Digest } from '@keeco/skills';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { buildApp } from '../apps/api/src/app.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -28,7 +29,7 @@ async function database() {
   const pool = createPool(config, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
@@ -38,7 +39,7 @@ async function database() {
 
 async function world() {
   const db = await database();
-  await migrate(db.pool, resolve('migrations'), db.schema);
+  await migrateTestSchema(db.pool, db.schema);
   const directory = await mkdtemp(join(tmpdir(), 'keeco-personal-skill-test-'));
   cleanup.push(() => rm(directory, { recursive: true, force: true }));
   const config = configSchema.parse({
@@ -113,7 +114,7 @@ describePg('personal Skill ownership and private authors (PostgreSQL)', () => {
     expect(second.statusCode, second.body).toBe(201);
     expect(first.json().id).toBe(second.json().id);
     expect(first.json()).toMatchObject({ latestRevisionStatus: 'ready', latestRevisionNumber: 1 });
-    const service = new SkillService(new PgSkillStore(w.pool));
+    const service = new SkillService(new SqlSkillStore(postgresEngine(w.pool, { detached: true })));
     const instruction = await service.readInstruction(
       person.actor.tenantId,
       first.json().latestRevisionId
@@ -139,7 +140,9 @@ describePg('personal Skill ownership and private authors (PostgreSQL)', () => {
     const content = '{\n  "title": "输入字段"\n}\n';
     const digest = sha256Digest(content);
     const { tenantId, userId } = person.actor;
-    await new SkillService(new PgSkillStore(w.pool)).registerAssetMeta({
+    await new SkillService(
+      new SqlSkillStore(postgresEngine(w.pool, { detached: true }))
+    ).registerAssetMeta({
       tenantId,
       actor: userId,
       mediaType: 'application/json',
@@ -396,7 +399,7 @@ describePg('personal Skill ownership and private authors (PostgreSQL)', () => {
     const contexts = (
       await w.app.inject({ url: '/api/v1/account/contexts', headers: person.headers })
     ).json();
-    const identities = new PgIdentityStore(w.pool);
+    const identities = new SqlIdentityStore(postgresEngine(w.pool, { detached: true }));
     await identities.createUser({
       id: 'historical-other',
       tenantId: person.actor.tenantId,
@@ -449,7 +452,9 @@ describePg('personal Skill ownership and private authors (PostgreSQL)', () => {
         await cp(resolve('migrations', name), join(directory, name));
     }
     await migrate(db.pool, directory, db.schema);
-    const service = new SkillService(new PgSkillStore(db.pool));
+    const service = new SkillService(
+      new SqlSkillStore(postgresEngine(db.pool, { detached: true }))
+    );
     const skill = { id: newEntityId() };
     await db.pool.query(
       "INSERT INTO skills(id,tenant_id,key,name,created_by) VALUES($1,'historical','historical.skill','Existing','old-author')",
@@ -498,6 +503,6 @@ describePg('personal Skill ownership and private authors (PostgreSQL)', () => {
     expect(
       (await db.pool.query('SELECT count(*)::int AS count FROM skill_drafts')).rows[0]?.count
     ).toBe(2);
-    expect(await migrate(db.pool, resolve('migrations'), db.schema)).toEqual([]);
+    expect(await migrateTestSchema(db.pool, db.schema)).toEqual([]);
   }, 60_000);
 });

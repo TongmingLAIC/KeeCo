@@ -1,8 +1,8 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { useSessionApi } from './SessionAccess';
+import { useRemoteSession, useSessionApi } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { Button as ControlButton, CloseButton } from '@keeco/components/basic/Controls';
 /**
  * 统一 Session — ArtifactPane: the session's files, preview first (US10;
  * UX §6.3). Within one conversation a file is shown as its latest result
@@ -14,7 +14,7 @@ import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import type { JSX } from 'react';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Code2, Download, Eye, MessageSquarePlus, PanelLeftOpen, X } from 'lucide-react';
+import { Code2, Download, Eye, MessageSquarePlus, PanelLeftOpen } from 'lucide-react';
 import { useOfficePreview } from '@keeco/plugins/documents/client/OfficePreview';
 import {
   artifactKind,
@@ -26,7 +26,8 @@ import { ArtifactPreview, artifactHasSource, useResourceDescription } from './Ar
 import type { SessionItemView } from './types';
 import type { SessionResourceDescription } from './sessionApi';
 import { FileTabActions } from '@keeco/plugins/documents/client/FileTabActions';
-import { FileSystemExplorer } from '../workspace/FileSystemExplorer';
+import { DocumentBrowser } from '@keeco/components/advanced/fileExplorer/DocumentBrowser';
+import { MaterialDetailHeader } from '@keeco/components/advanced/resourceDocument/MaterialsCatalog';
 
 export interface ArtifactReference {
   resourceId: string;
@@ -39,6 +40,7 @@ interface ArtifactPaneProps {
   artifacts: SessionItemView[];
   actionsContainer?: HTMLElement | null;
   browseOnly?: boolean;
+  listLabel?: string;
   onOpen?: (resourceId: string, versionRef: string) => void;
   onTitle?: (title: string) => void;
   onBrowse?: () => void;
@@ -73,11 +75,12 @@ function ArtifactDetail({
   onClose?: () => void;
 }) {
   const { downloadSessionResource } = useSessionApi();
+  const remote = useRemoteSession();
 
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { resourceId, versionRef, sessionId } = address;
-  const { description, failed } = useResourceDescription(sessionId, resourceId, versionRef);
+  const { description, failed, retry } = useResourceDescription(sessionId, resourceId, versionRef);
   const { openOfficePreview, officeWorkspaceAvailable } = useOfficePreview();
   const [mode, setMode] = useState<'preview' | 'source'>('preview');
   const [downloading, setDownloading] = useState(false);
@@ -139,7 +142,8 @@ function ArtifactDetail({
           <MessageSquarePlus size={16} />
         </ControlButton>
       ) : null}
-      {description?.documentId &&
+      {!remote &&
+      description?.documentId &&
       officeWorkspaceAvailable &&
       !['pdf', 'word', 'sheet', 'slides'].includes(kind) ? (
         <ControlButton
@@ -178,28 +182,20 @@ function ArtifactDetail({
       {actionsContainer !== undefined ? (
         <FileTabActions container={actionsContainer} more={actions} />
       ) : (
-        <header className="sess-artifact-detail-head">
-          <nav className="file-system-path" aria-label={interfaceCopy('文件夹路径')}>
-            <ControlButton
-              htmlType="button"
-              aria-label={interfaceCopy('返回文件列表')}
-              onClick={onBack}
+        <MaterialDetailHeader
+          title={name}
+          meta={meta.join(' · ')}
+          onBack={onBack}
+          actions={
+            <div
+              className="sess-artifact-actions"
+              role="group"
+              aria-label={interfaceCopy('文件工具栏')}
             >
-              {interfaceCopy('文件')}
-            </ControlButton>
-            <span aria-hidden>›</span>
-            <h3 aria-current="page" title={[name, ...meta].join(' · ')}>
-              {name}
-            </h3>
-          </nav>
-          <div
-            className="sess-artifact-actions"
-            role="group"
-            aria-label={interfaceCopy('文件工具栏')}
-          >
-            {actions}
-          </div>
-        </header>
+              {actions}
+            </div>
+          }
+        />
       )}
       {error ? (
         <StatusNotice as="p" tone="error" role="alert" className="sess-artifact-inline-error">
@@ -214,6 +210,7 @@ function ArtifactDetail({
             role="alert"
             className="sess-artifact-placeholder"
             data-tone="error"
+            actions={<ControlButton onClick={retry}>{interfaceCopy('重试')}</ControlButton>}
           >
             {interfaceCopy('无法读取这份文件，请检查资源权限后重试。')}
           </StatusNotice>
@@ -245,15 +242,13 @@ function ArtifactCloseButton({ onClose }: { onClose: () => void }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   return (
-    <ControlButton
-      htmlType="button"
+    <CloseButton
       className="sess-icon-button"
-      aria-label={interfaceCopy('关闭面板')}
+      label={interfaceCopy('关闭面板')}
       title={interfaceCopy('关闭面板')}
+      iconSize={17}
       onClick={onClose}
-    >
-      <X size={17} />
-    </ControlButton>
+    />
   );
 }
 
@@ -262,6 +257,7 @@ export default function ArtifactPane({
   artifacts,
   actionsContainer,
   browseOnly = false,
+  listLabel = interfaceCopy('文件'),
   onOpen,
   onTitle,
   onBrowse,
@@ -340,6 +336,7 @@ export default function ArtifactPane({
   return (
     <ArtifactFileList
       files={files}
+      label={listLabel}
       onOpen={(resourceId) => {
         const version = files.find(([id]) => id === resourceId)?.[1].payload.versionRef;
         if (onOpen && version) onOpen(resourceId, version);
@@ -352,10 +349,12 @@ export default function ArtifactPane({
 
 function ArtifactFileList({
   files,
+  label,
   onOpen,
   onClose
 }: {
   files: [string, ArtifactRow][];
+  label: string;
   onOpen: (resourceId: string) => void;
   onClose?: () => void;
 }) {
@@ -363,7 +362,9 @@ function ArtifactFileList({
 
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const [descriptions, setDescriptions] = useState<Record<string, SessionResourceDescription>>({});
+  const [descriptions, setDescriptions] = useState<
+    Record<string, { versionRef: string; description: SessionResourceDescription }>
+  >({});
   const [revision, setRevision] = useState(0);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -371,16 +372,21 @@ function ArtifactFileList({
     setFailed(false);
     void Promise.all(
       files.map(async ([id, row]) => {
-        if (!row.payload.resourceId || !row.payload.versionRef) return;
+        const { resourceId, versionRef } = row.payload;
+        if (!resourceId || !versionRef) return;
         try {
           const description = await describeSessionResource(
             row.item.sessionId,
-            row.payload.resourceId,
-            row.payload.versionRef
+            resourceId,
+            versionRef
           );
-          if (active) setDescriptions((current) => ({ ...current, [id]: description }));
+          if (active)
+            setDescriptions((current) => ({ ...current, [id]: { versionRef, description } }));
         } catch {
-          if (active) setFailed(true);
+          if (active) {
+            setFailed(true);
+            setDescriptions(({ [id]: _, ...current }) => current);
+          }
         }
       })
     );
@@ -390,24 +396,34 @@ function ArtifactFileList({
   }, [files, revision]);
   return (
     <section className="sess-artifacts" aria-label={interfaceCopy('文件列表')}>
-      <FileSystemExplorer
+      <DocumentBrowser
         compact
+        browse
         showItemCount={false}
-        label={interfaceCopy('文件')}
+        label={label}
+        columns={['size']}
         items={files.map(([id, row]) => {
-          const description = descriptions[id];
+          const cached = descriptions[id];
+          const description =
+            cached?.versionRef === row.payload.versionRef ? cached?.description : undefined;
           const kind = artifactKind(description?.name, description?.mediaType);
           return {
             id,
             name: description?.name || '文件',
             row,
             mediaType: description?.mediaType,
-            type: artifactTypeLabel(kind),
+            type: [
+              artifactTypeLabel(kind),
+              row.payload.state === 'stale' && interfaceCopy('待复核')
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            canPreview: Boolean(description),
             size: description ? formatByteSize(description.contentLength) : undefined
           };
         })}
-        onOpen={(item) => onOpen(item.id)}
-        onPreview={(item) => onOpen(item.id)}
+        onOpen={(item) => item.canPreview && onOpen(item.id)}
+        onPreview={(item) => item.canPreview && onOpen(item.id)}
         onRefresh={() => setRevision((value) => value + 1)}
         onDownload={(item) => {
           const { resourceId, versionRef } = item.row.payload;

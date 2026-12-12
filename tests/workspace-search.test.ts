@@ -1,13 +1,13 @@
-import { PgDocumentStore, documentDigest } from '@keeco/document';
+import { SqlDocumentStore, documentDigest } from '@keeco/document';
 import { testDocumentContent } from './helpers/document-content.js';
 import Fastify from 'fastify';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import type { Pool } from 'pg';
 import { describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { registerWorkspaceSearchRoutes } from '../apps/api/src/workspace-search.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 function appFor(actor: { tenantId: string; userId: string } | null, query = vi.fn()) {
   const app = Fastify({ logger: false });
@@ -169,7 +169,7 @@ describePg('workspace search SQL (PostgreSQL)', () => {
     const pool = createPool({ ...config.database, schema }, () => {});
     const app = Fastify({ logger: false });
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       let actor = { tenantId: 'tenant-a', userId: 'user-a' };
       registerWorkspaceSearchRoutes(app, {
         pool,
@@ -224,7 +224,7 @@ describePg('workspace search SQL (PostgreSQL)', () => {
       ]);
       const bytes = Buffer.from('外置搜索独有内容');
       const digest = documentDigest(bytes);
-      await new PgDocumentStore(pool, testDocumentContent(pool)).commitBatch(
+      await new SqlDocumentStore(postgresEngine(pool), testDocumentContent(pool)).commitBatch(
         actor,
         'external-document',
         {
@@ -265,7 +265,7 @@ describePg('workspace search SQL (PostgreSQL)', () => {
       expect(otherTenant.json().items).toEqual([]);
     } finally {
       await app.close();
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   });

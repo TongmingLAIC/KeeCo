@@ -1,13 +1,18 @@
 import { spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import { RedisNamespace, connectRedis, createRateLimiter } from '@keeco/redis';
 import {
   InMemoryRateWindow,
   QuotaExceededError,
   QuotaGuard,
   createInMemoryRateWindows,
+  createSqlRateWindows,
   type RateWindowFactory
 } from '@keeco/quota';
 
@@ -85,6 +90,44 @@ describe('in-memory rate window (unit)', () => {
 });
 
 quotaContract('in-memory', async () => createInMemoryRateWindows());
+
+const opened: { db: SqliteDatabase; directory: string }[] = [];
+afterEach(async () => {
+  for (const { db, directory } of opened.splice(0)) {
+    await db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+async function rateWindowDatabase(): Promise<SqliteDatabase> {
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-rate-windows-'));
+  const db = await SqliteDatabase.open(join(directory, 'db.sqlite'));
+  opened.push({ db, directory });
+  // The Web host's table from migrations/0078; no SQLite host keeps shared windows.
+  await db.query(`CREATE TABLE quota_rate_windows (tenant_id TEXT NOT NULL, bucket TEXT NOT NULL,
+    window_ms INTEGER NOT NULL, window_start INTEGER NOT NULL, consumed INTEGER NOT NULL,
+    PRIMARY KEY (tenant_id, bucket, window_ms))`);
+  return db;
+}
+
+quotaContract('SQL', async () => createSqlRateWindows(sqliteEngine(await rateWindowDatabase())));
+
+describe('SQL rate windows', () => {
+  it('count a lagging clock against the newer window instead of reopening the older one', async () => {
+    const engine = sqliteEngine(await rateWindowDatabase());
+    const ahead = createSqlRateWindows(engine, undefined, () => 20_100).forTenant('t1');
+    const behind = createSqlRateWindows(engine, undefined, () => 19_900).forTenant('t1');
+    expect(await behind.consume('b', 2, 10_000)).toMatchObject({
+      allowed: true,
+      resetAtMs: 20_000
+    });
+    expect(await behind.consume('b', 2, 10_000)).toMatchObject({ allowed: true, remaining: 0 });
+    expect(await ahead.consume('b', 2, 10_000)).toMatchObject({ allowed: true, resetAtMs: 30_000 });
+    expect(await behind.consume('b', 2, 10_000)).toMatchObject({ allowed: true, remaining: 0 });
+    expect(await behind.consume('b', 2, 10_000, 5)).toMatchObject({ allowed: false });
+    expect(await ahead.status!('b', 2, 10_000)).toMatchObject({ consumed: 7, allowed: false });
+  });
+});
 
 const hasRedisServer = spawnSync('redis-server', ['--version'], { stdio: 'ignore' }).status === 0;
 const describeRedis = hasRedisServer ? describe : describe.skip;

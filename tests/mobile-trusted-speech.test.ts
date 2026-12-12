@@ -94,9 +94,7 @@ it('persists personal speech preferences through the shared encrypted owner and 
       providerConfig: { apiKey: { configured: true, last4: 'cret' } }
     });
     expect(
-      JSON.stringify(
-        (await f.driver.query('SELECT sealed_config FROM host_speech_preferences', [])).rows
-      )
+      JSON.stringify((await f.driver.query('SELECT * FROM asr_user_preferences', [])).rows)
     ).not.toContain('test-only-secret');
     await f.host.dispose();
     const restored = await openTrustedSpeech(f.options);

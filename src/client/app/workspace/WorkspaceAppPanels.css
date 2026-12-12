@@ -202,8 +202,3 @@ html.theme-dark .workspace-app-page {
   --os-surface: var(--keeco-color-bg-container);
   --os-inner: var(--keeco-color-bg-container);
 }
-@media (max-width: 640px) {
-  .workspace-market-page {
-    padding: 12px;
-  }
-}

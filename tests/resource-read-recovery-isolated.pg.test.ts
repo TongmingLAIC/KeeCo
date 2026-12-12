@@ -3,7 +3,7 @@ import { probeResourceProcess, killResourceWriter } from './helpers/probe-resour
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { officeRegistration } from '@keeco/plugins';
-import { PgSessionStore, PgSessionAdmission } from '@keeco/session';
+import { PgSessionAdmission, pgSessionStore } from '@keeco/session';
 import { pgExecutor } from '@keeco/storage';
 import { PgRunStore } from '@keeco/agent-runtime';
 import {
@@ -134,8 +134,8 @@ it('rechecks original file, project and memory access across a Web host restart'
       'project.read',
       'session.attachment.read',
       'memory.read',
-      'project.files.read',
-      'project.files.write',
+      'workspace.files.read',
+      'workspace.files.write',
       'memory.write'
     ]);
     const calls = [
@@ -146,7 +146,7 @@ it('rechecks original file, project and memory access across a Web host restart'
       }),
       await dispatch('project.read', { projectId }),
       await dispatch('memory.read', {}),
-      await dispatch('project.files.read', { path: 'original.txt' })
+      await dispatch('workspace.files.read', { path: 'original.txt' })
     ];
     const readRun = async (index: number, target: NativeAgentTools) => {
       const current = await w.runStore!.getRun(run.id);
@@ -237,7 +237,7 @@ it('rechecks original file, project and memory access across a Web host restart'
         )
       ).rejects.toThrow();
     const otherSession = newEntityId();
-    await new PgSessionStore(w.pool).createSession({
+    await pgSessionStore(w.pool).createSession({
       ...actor,
       sessionId: otherSession,
       workspaceId: 'default',
@@ -349,7 +349,7 @@ it('rechecks original file, project and memory access across a Web host restart'
       content: 'One committed replacement',
       expectedVersion: 1
     };
-    const writeCall = await dispatch('project.files.write', writeArgs);
+    const writeCall = await dispatch('workspace.files.write', writeArgs);
     const write = () =>
       workerTarget!.invokeTool(writeCall.capability, writeArgs, run, undefined, writeCall);
     const fileState = async () =>
@@ -509,7 +509,7 @@ it('rechecks original file, project and memory access across a Web host restart'
     expect((await w.app.inject({ url: receiptUrl, headers: revokedHeaders })).statusCode).toBe(401);
     // This unfinished call still has the correct resource version. Only
     // the execution generation and writer fence should invalidate it.
-    const lateCall = await dispatch('project.files.write', {
+    const lateCall = await dispatch('workspace.files.write', {
       path: writeArgs.path,
       content: 'Late obsolete writer',
       expectedVersion: 2
@@ -627,7 +627,7 @@ it('rechecks original file, project and memory access across a Web host restart'
       return stored!.receipt!;
     };
     const siblingArgs = { path: 'sibling.txt', expectedVersion: 0, content: 'Concurrent writer' };
-    const sibling = await dispatch('project.files.write', siblingArgs, true);
+    const sibling = await dispatch('workspace.files.write', siblingArgs, true);
     const reader = await w.pool.connect();
     try {
       await reader.query('BEGIN');
@@ -661,7 +661,7 @@ it('rechecks original file, project and memory access across a Web host restart'
       }
     }
     const retryArgs = { ...writeArgs, expectedVersion: 2, content: 'Recovered once' };
-    const retryCall = await dispatch('project.files.write', retryArgs, true);
+    const retryCall = await dispatch('workspace.files.write', retryArgs, true);
     const beforeRetry = await crashBeforeTakeover(retryCall);
     expect(beforeRetry.result).toMatchObject({ file: { version: 3 } });
     expect(await fileState()).toEqual([[2, writeArgs.content]]);
@@ -672,7 +672,7 @@ it('rechecks original file, project and memory access across a Web host restart'
     });
     expect(await fileState()).toEqual([[3, retryArgs.content]]);
     const revokedArgs = { ...writeArgs, expectedVersion: 3, content: 'Revoked project edit' };
-    const revokedCall = await dispatch('project.files.write', revokedArgs, true);
+    const revokedCall = await dispatch('workspace.files.write', revokedArgs, true);
     await expect(
       workerTarget!.invokeTool(revokedCall.capability, revokedArgs, run, undefined, revokedCall)
     ).rejects.toThrow('resource_transaction_required');

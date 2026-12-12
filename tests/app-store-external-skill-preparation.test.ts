@@ -1,16 +1,12 @@
 import { itWithExternalScanner as it } from './helpers/real-external-scanner.js';
 import { AsyncResource } from 'node:async_hooks';
 import { expect, vi } from 'vitest';
-import {
-  SkillService,
-  SqliteSkillStore,
-  SqliteSkillPublicationStore,
-  SkillPublicationService
-} from '@keeco/skills';
+import { SkillService, openSqliteSkillStore, SkillPublicationService } from '@keeco/skills';
 import * as composition from '@keeco/plugins/composition';
-import { SqliteAppStoreInstallations } from '@keeco/plugin-platform/resources';
+import { openSqliteAppStoreInstallations } from '@keeco/plugin-platform/resources';
 import { newEntityId } from '@keeco/ids';
 import { externalWorld } from './helpers/external-publication-world.js';
+import { openSqliteSkillPublicationStore } from './helpers/local-stores.js';
 
 it('refuses original Skill writes when an external install is disabled at the actual import boundary', async () => {
   const w = await externalWorld();
@@ -28,7 +24,7 @@ it('refuses original Skill writes when an external install is disabled at the ac
       async () => ({ owner: w.owner, scope: w.actor.scope })
     );
     const skills = new SkillService(
-      await SqliteSkillStore.open(w.db!),
+      await openSqliteSkillStore(w.db!),
       undefined,
       undefined,
       access
@@ -44,11 +40,11 @@ it('refuses original Skill writes when an external install is disabled at the ac
         verifiedAt: new Date().toISOString()
       }
     };
-    const installations = await SqliteAppStoreInstallations.open(w.db!);
+    const installations = await openSqliteAppStoreInstallations(w.db!);
     const native = new composition.SkillPublicationSource(
       w.catalog,
       skills,
-      new SkillPublicationService(skills, await SqliteSkillPublicationStore.open(w.db!)),
+      new SkillPublicationService(skills, await openSqliteSkillPublicationStore(w.db!)),
       { authorize: async () => false, owner: async () => null }
     );
     const external = new composition.ExternalSkillPublicationSource(
@@ -126,7 +122,7 @@ it.each(['catalog', 'intake'] as const)(
       expect(done.status).toBe('published');
       const source = done.components[0]!;
       const skills = new SkillService(
-        await SqliteSkillStore.open(w.db!),
+        await openSqliteSkillStore(w.db!),
         undefined,
         undefined,
         composition.externalSkillPackageAccess(w.catalog, w.service.source, async () => ({
@@ -145,11 +141,11 @@ it.each(['catalog', 'intake'] as const)(
           verifiedAt: new Date().toISOString()
         }
       };
-      const installations = await SqliteAppStoreInstallations.open(w.db!);
+      const installations = await openSqliteAppStoreInstallations(w.db!);
       const native = new composition.SkillPublicationSource(
         w.catalog,
         skills,
-        new SkillPublicationService(skills, await SqliteSkillPublicationStore.open(w.db!)),
+        new SkillPublicationService(skills, await openSqliteSkillPublicationStore(w.db!)),
         { authorize: async () => false, owner: async () => null }
       );
       const target = {

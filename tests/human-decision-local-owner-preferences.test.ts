@@ -3,10 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { SqliteDatabase } from '@keeco/storage';
+import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import { SqliteRunStore } from '@keeco/agent-runtime';
-import { SqliteSessionStore } from '@keeco/session';
-import { HumanDecisions } from '../packages/plugin-platform/src/human-decisions-sqlite.js';
+import { openSqliteSessionStore } from '@keeco/session';
+import { HumanDecisions } from '../packages/plugin-platform/src/human-decisions.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
 it('resolves Session human ownership to local-owner decision preferences across reopen', async () => {
@@ -15,12 +15,7 @@ it('resolves Session human ownership to local-owner decision preferences across 
   try {
     const owner = await ensureTestLocalOwner(db);
     const runs = await SqliteRunStore.open(db);
-    const sessions = new SqliteSessionStore(db, {
-      bindSessionRun: async () => {
-        throw new Error('This persistence test does not execute a model');
-      }
-    });
-    await sessions.initialize();
+    const sessions = await openSqliteSessionStore(db);
     const session = await sessions.createSession({
       sessionId: newEntityId(),
       tenantId: owner.tenantId,
@@ -30,7 +25,7 @@ it('resolves Session human ownership to local-owner decision preferences across 
       title: 'Office delivery review',
       now: new Date()
     });
-    const decisions = new HumanDecisions(db, runs);
+    const decisions = new HumanDecisions(sqliteEngine(db), runs, undefined, 'local-owner', db);
     await decisions.initialize();
     expect(await decisions.preferences(session.id)).toEqual({
       completion: 'automatic',
@@ -42,7 +37,7 @@ it('resolves Session human ownership to local-owner decision preferences across 
       recovery: 'human',
       revision: 0
     });
-    const reopened = new HumanDecisions(db, runs);
+    const reopened = new HumanDecisions(sqliteEngine(db), runs, undefined, 'local-owner', db);
     await reopened.initialize();
     expect(await reopened.preferences(session.id)).toEqual(saved);
     expect(

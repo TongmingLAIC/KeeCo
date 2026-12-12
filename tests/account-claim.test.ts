@@ -6,8 +6,8 @@ import { SqliteDatabase } from '@keeco/storage';
 import {
   AccountClaimError,
   AccountClaimExecutor,
-  SqliteAccountClaimStore,
-  SqliteSyncStateStore,
+  openSqliteAccountClaimStore,
+  openSqliteSyncStateStore,
   SyncAccountClaimPort,
   planAccountClaim,
   type ClaimPreferencePort,
@@ -51,10 +51,8 @@ afterAll(async () => {
 });
 
 const store = async () => {
-  const plans = new SqliteAccountClaimStore(db);
-  await plans.initialize();
-  const state = new SqliteSyncStateStore(db);
-  await state.initialize();
+  const plans = await openSqliteAccountClaimStore(db);
+  const state = await openSqliteSyncStateStore(db);
   return { plans, state };
 };
 
@@ -327,5 +325,90 @@ describe('AccountClaimExecutor', () => {
     expect(second.status).toBe('completed');
     expect(second.receipts).toHaveLength(1);
     expect(second.receipts[0]?.status).toBe('applied');
+  });
+});
+
+describe('account claim SQLite schema', () => {
+  it('keeps plans and receipts written before instants became ISO text', async () => {
+    const legacy = await SqliteDatabase.open(join(dir, 'legacy-claim.db'));
+    try {
+      await legacy.migrate('account-claim', 1, [
+        {
+          sql: `CREATE TABLE IF NOT EXISTS account_claim_plans (
+          plan_id TEXT PRIMARY KEY,
+          tenant_id TEXT NOT NULL,
+          digest TEXT NOT NULL,
+          record TEXT NOT NULL CHECK (json_valid(record)),
+          created_at INTEGER NOT NULL
+        )`
+        },
+        {
+          sql: `CREATE TABLE IF NOT EXISTS account_claim_receipts (
+          plan_id TEXT NOT NULL,
+          step_id TEXT NOT NULL,
+          status TEXT NOT NULL CHECK (status IN ('applied','skipped','failed')),
+          record TEXT NOT NULL CHECK (json_valid(record)),
+          recorded_at INTEGER NOT NULL,
+          PRIMARY KEY (plan_id, step_id)
+        )`
+        }
+      ]);
+      const planned = planAccountClaim({
+        tenantId: 't-legacy',
+        from,
+        to,
+        provenSameHuman: true,
+        checkpoints: [{ checkpointId: 'cp', resourceKind: 'session', resourceId: '' }],
+        openIntents: [],
+        fromPreference: null,
+        toPreference: null,
+        createdAt: '2026-10-17T00:00:00.123Z'
+      });
+      if (planned.status !== 'planned') throw new Error('expected a plan');
+      const step = planned.plan.steps[0]!;
+      const failed = {
+        planId: planned.plan.planId,
+        stepId: step.stepId,
+        action: step.action,
+        ref: step.ref,
+        status: 'failed' as const,
+        recordedAt: '2026-10-17T00:00:01.000Z'
+      };
+      await legacy.transaction([
+        {
+          sql: 'INSERT INTO account_claim_plans VALUES (?,?,?,?,?)',
+          params: [
+            planned.plan.planId,
+            't-legacy',
+            planned.plan.digest,
+            JSON.stringify(planned.plan),
+            Date.parse(planned.plan.createdAt)
+          ]
+        },
+        {
+          sql: 'INSERT INTO account_claim_receipts VALUES (?,?,?,?,?)',
+          params: [
+            failed.planId,
+            failed.stepId,
+            'failed',
+            JSON.stringify(failed),
+            Date.parse(failed.recordedAt)
+          ]
+        }
+      ]);
+
+      const first = await openSqliteAccountClaimStore(legacy);
+      expect((await first.read(planned.plan.planId))?.digest).toBe(planned.plan.digest);
+      expect(await first.claimInFlight('t-legacy', to.accountId)).toBe(true);
+      expect(
+        (await legacy.query('SELECT created_at, from_account_id FROM account_claim_plans')).rows
+      ).toEqual([{ created_at: '2026-10-17T00:00:00.123Z', from_account_id: from.accountId }]);
+
+      const reopened = await openSqliteAccountClaimStore(legacy);
+      expect(await reopened.recordReceipt({ ...failed, status: 'applied' })).toBe('recorded');
+      expect(await reopened.claimInFlight('t-legacy', from.accountId)).toBe(false);
+    } finally {
+      await legacy.close();
+    }
   });
 });

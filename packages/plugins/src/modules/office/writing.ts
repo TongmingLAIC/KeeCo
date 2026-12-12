@@ -8,6 +8,7 @@ import {
   type Operation
 } from '@keeco/office';
 import type { SqliteDatabase } from '@keeco/storage';
+import { defineTable, sqliteEngine, type StorageEngine } from '@keeco/storage/driver';
 
 const documentWrites = new Set<Operation>([
   'create',
@@ -27,16 +28,41 @@ const active = (status: RunStatus | null) =>
 
 export { OFFICE_USE_WRITING_GUIDANCE } from './writing-guidance.js';
 
-/** The local plugin's write ownership lasts across tool calls and process restarts.
- * Claims are acquired inside the document's serialized transaction. A staged
- * revision is visible only when its digest matches a committed document revision. */
+export const officeUseWritesTable = defineTable({
+  name: 'office_use_writes',
+  columns: {
+    tenant_id: { type: 'text' },
+    owner_id: { type: 'text' },
+    document_id: { type: 'text' },
+    session_id: { type: 'text' },
+    run_id: { type: 'text' },
+    started_at: { type: 'integer' },
+    version: { type: 'integer' },
+    digest: { type: 'text' },
+    name: { type: 'text' },
+    previous_version: { type: 'integer' },
+    previous_digest: { type: 'text' },
+    previous_name: { type: 'text' }
+  },
+  unique: [['tenant_id', 'owner_id', 'document_id', 'run_id']],
+  indexes: [
+    {
+      name: 'office_use_writes_session',
+      columns: ['tenant_id', 'owner_id', 'session_id', 'started_at']
+    }
+  ]
+});
+
+type ReadRun = (
+  actor: DocumentActor,
+  runId: string
+) => Promise<{ sessionId: string; status: RunStatus } | null>;
+
+/** A SQLite host creates its write ledger when it opens; the Web host's comes from `migrations/`. */
 export async function openOfficeUseWrites(
   db: SqliteDatabase,
   documents: Pick<DocumentStore, 'readRevisionMetadata'>,
-  readRun: (
-    actor: DocumentActor,
-    runId: string
-  ) => Promise<{ sessionId: string; status: RunStatus } | null>
+  readRun: ReadRun
 ) {
   const domain = 'office-use-writes';
   const version = Number(
@@ -91,7 +117,17 @@ export async function openOfficeUseWrites(
           { sql: "ALTER TABLE office_use_writes ADD COLUMN previous_name TEXT NOT NULL DEFAULT ''" }
         ]
   );
+  return createOfficeUseWrites(sqliteEngine(db), documents, readRun);
+}
 
+/** Office Use write ownership lasts across tool calls and process restarts.
+ * Claims are taken inside the document's serialized transaction. A staged
+ * revision is visible only when its digest matches a committed document revision. */
+export function createOfficeUseWrites(
+  engine: StorageEngine,
+  documents: Pick<DocumentStore, 'readRevisionMetadata'>,
+  readRun: ReadRun
+) {
   const activity: NonNullable<OfficeServiceOptions['writeActivity']> = {
     async before(context, operation, current) {
       if (!documentWrites.has(operation) || (current.format && !formats.has(current.format)))
@@ -106,9 +142,9 @@ export async function openOfficeUseWrites(
       const writer = run && runId ? { ...run, runId } : undefined;
       const {
         rows: [latest]
-      } = await db.query(
+      } = await engine.query(
         `SELECT run_id FROM office_use_writes
-         WHERE tenant_id=? AND owner_id=? AND document_id=? ORDER BY rowid DESC LIMIT 1`,
+         WHERE tenant_id=? AND owner_id=? AND document_id=? ORDER BY started_at DESC,run_id DESC LIMIT 1`,
         scope
       );
       if (
@@ -124,15 +160,16 @@ export async function openOfficeUseWrites(
       if (!writer) return;
       if (writer.status !== 'running') throw conflict('本次 OfficeUse 写入已经停止。');
       if (latest?.run_id !== writer.runId) {
-        await db.query(
-          `INSERT INTO office_use_writes (tenant_id,owner_id,document_id,session_id,run_id,started_at)
-           VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
+        await engine.query(
+          `INSERT INTO office_use_writes (tenant_id,owner_id,document_id,session_id,run_id,started_at,
+             version,digest,name,previous_version,previous_digest,previous_name)
+           VALUES (?,?,?,?,?,?,0,'','',0,'','') ON CONFLICT DO NOTHING`,
           [...scope, writer.sessionId, writer.runId, Date.now()]
         );
       }
       return async (next) => {
         if (!formats.has(next.format)) return;
-        await db.query(
+        await engine.query(
           `UPDATE office_use_writes SET
              previous_version=CASE WHEN version=? AND digest=? THEN version ELSE previous_version END,
              previous_digest=CASE WHEN version=? AND digest=? THEN digest ELSE previous_digest END,
@@ -160,12 +197,14 @@ export async function openOfficeUseWrites(
   return {
     activity,
     async list(actor: DocumentActor, sessionId: string) {
-      const { rows } = await db.query(
+      const { rows } = await engine.query(
         `SELECT w.*,h.version AS head_version,h.content_digest AS head_digest
-         FROM office_use_writes w JOIN document_sync_heads h
+         FROM office_use_writes w JOIN document_revisions h
            ON h.tenant_id=w.tenant_id AND h.owner_user_id=w.owner_id AND h.document_id=w.document_id
+           AND h.version=(SELECT MAX(m.version) FROM document_revisions m
+             WHERE m.tenant_id=w.tenant_id AND m.owner_user_id=w.owner_id AND m.document_id=w.document_id)
          WHERE w.tenant_id=? AND w.owner_id=? AND w.session_id=? AND w.version>0
-         ORDER BY w.started_at DESC,w.rowid DESC LIMIT 24`,
+         ORDER BY w.started_at DESC,w.run_id DESC LIMIT 24`,
         [actor.tenantId, actor.userId, sessionId]
       );
       const statuses = new Map<string, Promise<Awaited<ReturnType<typeof readRun>>>>();

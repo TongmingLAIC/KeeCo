@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { ArtifactService, FsBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
+import { ArtifactService, FsBlobStore, openSqliteArtifactMetaStore } from '@keeco/artifacts';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 
@@ -15,8 +15,7 @@ it('keeps published bytes through an offline startup and collects them after exp
   const bytes = Buffer.from('only copy of the published attachment');
   let db = await SqliteDatabase.open(databaseFile);
   async function openService() {
-    const meta = new SqliteArtifactMetaStore(db);
-    await meta.initialize();
+    const meta = await openSqliteArtifactMetaStore(db);
     return new ArtifactService(meta, new FsBlobStore(objects));
   }
   async function bootMaintenance(service: ArtifactService) {

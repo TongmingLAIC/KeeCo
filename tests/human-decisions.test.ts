@@ -6,7 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { newEntityId } from '@keeco/ids';
-import { SqliteDatabase } from '@keeco/storage';
+import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import { SqliteRunStore, ExecutionCapacity } from '@keeco/agent-runtime';
 import {
   HarnessHost,
@@ -24,9 +24,9 @@ import {
   type GenerateOptions
 } from '@keeco/harness/runtime/types';
 import {
-  SqliteHumanDecisions,
-  SqliteRunLedgerPort,
-  createSqliteSessionPersistencePlugin
+  HumanDecisions,
+  createSessionPersistencePlugin,
+  exclusiveFileSessionPersistence
 } from '@keeco/plugin-platform';
 import {
   AgentRunOrchestrator,
@@ -43,6 +43,7 @@ import {
   invocationFor
 } from './fixtures/dsh-run-path/helpers.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -168,7 +169,7 @@ async function fixture(failure: boolean | 'model' = false, allowRetry = false) {
       'fixture-fence'
     ]
   );
-  let decisions = new SqliteHumanDecisions(db, authority);
+  let decisions = new HumanDecisions(sqliteEngine(db), authority, undefined, 'local-owner', db);
   await decisions.initialize();
   await decisions.setPreferences(sessionId, actor, {
     completion: failure ? 'automatic' : 'human',
@@ -184,7 +185,7 @@ async function fixture(failure: boolean | 'model' = false, allowRetry = false) {
       publicationId,
       entries: [],
       moduleResolver: new ModuleResolver({ mode: 'release' }),
-      sessionPersistence: createSqliteSessionPersistencePlugin(db)
+      sessionPersistence: createSessionPersistencePlugin(exclusiveFileSessionPersistence(db))
     });
     const ctx = generation.internalContext();
     historicalLoopDecisions(ctx);
@@ -256,7 +257,7 @@ async function fixture(failure: boolean | 'model' = false, allowRetry = false) {
     await db.close();
     db = await SqliteDatabase.open(dbPath);
     runs = await SqliteRunStore.open(db);
-    decisions = new SqliteHumanDecisions(db, authority);
+    decisions = new HumanDecisions(sqliteEngine(db), authority, undefined, 'local-owner', db);
     await decisions.initialize();
     host = new HarnessHost();
     ctx = await mount();
@@ -727,7 +728,7 @@ it('a human stop wins over an earlier successful receipt in the SQLite run settl
   const db = await SqliteDatabase.open(join(dir, 'isolated.db'));
   cleanups.push(() => db.close());
   const store = await SqliteRunStore.open(db);
-  const ledger = new SqliteRunLedgerPort(db);
+  const ledger = localRunLedger(db);
   await db.query('CREATE TABLE session_aliases(session_id TEXT,source_kind TEXT)');
   const runId = newEntityId();
   const tenantId = newEntityId();

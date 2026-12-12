@@ -102,6 +102,19 @@ spec:
         klein:
           resourceType: klein
           action: klein.compile
+    klein.rehearse:
+      kind: session
+      entry: keeco-klein
+      version: 2.0.0
+      title: klein.rehearse
+      description: Rehearse the compiled plugin on the selected session tab before installing it. Runs its reads for real, opens and fills the first write step, and stops before any write request is sent. Returns per-step status, read outputs and the failing step with its error.
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/klein.rehearse
+      permissions:
+        klein:
+          resourceType: klein
+          action: klein.rehearse
     klein.install:
       kind: session
       entry: keeco-klein
@@ -131,6 +144,7 @@ spec:
         - klein.observe
         - klein.validate
         - klein.compile
+        - klein.rehearse
         - klein.install
   publicActions:
     klein.inspect:
@@ -183,8 +197,18 @@ spec:
           en:
             title: Compile the plugin
             description: Build an installable KeeCo plugin after verifying the workflow steps.
-    klein.install:
+    klein.rehearse:
       order: 6
+      metadata:
+        i18n:
+          zh-CN:
+            title: 演练插件
+            description: 安装前在选定的网站标签页上演练编译好的插件，不发出任何写入请求。
+          en:
+            title: Rehearse the plugin
+            description: Rehearse the compiled plugin on the selected website tab before installing it, without sending any write request.
+    klein.install:
+      order: 7
       metadata:
         i18n:
           zh-CN:

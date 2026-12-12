@@ -1,11 +1,15 @@
-import { permissionControl, type PermissionFacts } from '@keeco/plugins/permission-control';
 import { nativeToolParameters } from './tool-parameters.js';
 import { parseInvocation } from '@keeco/office/portable';
 import { isOfficeMetadataDiscovery } from '../session-internal-tools.js';
-import { operationRisk } from '../operation-risk.js';
+import { operationRisk } from '@keeco/plugins/permission-control';
 import { effectiveApprovalMode, executionValueDigest } from '@keeco/agent-runtime/portable';
 import type { RunStore, ToolApprovalPolicy } from '@keeco/agent-runtime';
-import type { PreToolDecision } from '@keeco/harness/runtime/tools';
+import type {
+  PreToolDecision,
+  ToolDecisionFacts,
+  ToolDecisionPolicy,
+  ToolDecisionRule
+} from '@keeco/harness/runtime/tools';
 import type { CapabilityPermissions, capabilityDefinition } from '../capability-permissions.js';
 import { permissionSource, permissionDigest } from '@keeco/plugin-permissions';
 
@@ -31,7 +35,8 @@ export type RunToolApprovalPolicy = (input: {
 }) => Promise<PreToolDecision>;
 
 /** Read the persisted Run policy, never an unacknowledged UI choice or model arguments.
- * Every process (including recovery) resolves policy through this same port. */
+ * Every process (including recovery) resolves policy through this same port.
+ * The host gathers facts; the composed permission policy alone turns them into a verdict. */
 export function createRunToolApprovalPolicyCore(
   store: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>,
   waivers: ToolApprovalPolicy,
@@ -49,17 +54,19 @@ export function createRunToolApprovalPolicyCore(
       >
     >,
   definitionFor?: typeof capabilityDefinition,
-  policy: typeof permissionControl = permissionControl
+  policy?: ToolDecisionPolicy
 ): RunToolApprovalPolicy {
   const evaluate: RunToolApprovalPolicy = async (input) => {
     input.signal.throwIfAborted();
+    // Without a composed policy no call can be allowed or asked.
+    if (!policy) return { kind: 'deny', reason: 'approval_policy_unavailable' };
     const run = await store.getRun(input.runId);
     if (!run || run.tenantId !== input.tenantId || run.status !== 'running' || run.barrier.active)
       return { kind: 'deny', reason: 'approval_run_unavailable' };
     const toolName = input.toolName ?? input.capabilityId ?? '';
     const recordDecision = async (
       decision: PreToolDecision,
-      rule: import('@keeco/plugins/permission-control').PermissionRule,
+      rule: ToolDecisionRule,
       authority: unknown
     ) => {
       if (input.callId && toolName && decision.kind !== 'cancel') {
@@ -101,8 +108,6 @@ export function createRunToolApprovalPolicyCore(
     await permissions?.refreshAvailability?.([input.toolName ?? input.capabilityId ?? '']);
     input.signal.throwIfAborted();
     const mode = effectiveApprovalMode(run) ?? 'on_demand';
-    if (!['always_ask', 'on_demand', 'on_risk', 'full_access'].includes(mode))
-      return { kind: 'deny', reason: 'approval_mode_invalid' };
     const definition = permissions?.definition
       ? permissions.definition(input.toolName ?? input.capabilityId ?? '', run)
       : input.capabilityId
@@ -189,7 +194,7 @@ export function createRunToolApprovalPolicyCore(
         info: { name: 'CapabilityPolicyError', code: 'CAPABILITY_POLICY_DENIED' }
       });
     let mandatory = !!chosenOperation || waiver === 'confirmation-required';
-    let authorization: PermissionFacts['authorization'] = { kind: 'granted' };
+    let authorization: ToolDecisionFacts['authorization'] = { kind: 'granted' };
     let taskCovered = false;
     let reviewOffer: Awaited<ReturnType<CapabilityPermissions['offer']>> = null;
     if (permissions && definition && run.input.principal) {
@@ -233,7 +238,16 @@ export function createRunToolApprovalPolicyCore(
           offer
         );
       } catch {
-        return { kind: 'deny', reason: 'application_call_declaration_required' };
+        input.signal.throwIfAborted();
+        return {
+          kind: 'deny',
+          reason: 'application_call_declaration_required',
+          info: {
+            name: 'CapabilityPolicyError',
+            code: 'APPLICATION_CALL_DECLARATION_REQUIRED',
+            denialBoundary: permissionDigest([offer.executorKey, offer.capability, offer.scope])
+          }
+        };
       }
       mandatory ||= offer.requiresConfirmation === true;
       reviewOffer = offer;

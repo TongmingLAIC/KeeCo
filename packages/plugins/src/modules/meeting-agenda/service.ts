@@ -28,7 +28,7 @@ import type { AgendaMeetingPort } from './meeting-port.js';
 import type { FeishuCalendarPort } from '../feishu/connection/index.js';
 import type { TencentCaldavPort, TencentCliCalendarPort } from '../tencent-meeting/index.js';
 import { TENCENT_CLI_CALENDAR } from '../tencent-meeting/tencent-cli-driver.js';
-import { groupAgendaOccurrences } from './occurrences.js';
+import { dueAgendaOccurrences, groupAgendaOccurrences } from './occurrences.js';
 import { discoverCalendars, calendarReferenceKey } from './discovery.js';
 import type { AgendaCalendarReference, AgendaBatchConnection } from '@keeco/contracts';
 import { agendaTextDraftSchema, agendaTextPrompt, parseAgendaTextOutput } from './text-parser.js';
@@ -703,46 +703,8 @@ export function createAgendaService(options: AgendaServiceOptions) {
       return consume(assertJoinable(event, source));
     });
   }
-  function dueFromSnapshot({ sources, events }: AgendaSnapshot) {
-    const enabled = new Set(
-      sources
-        .filter((item) => item.enabled && ['manual', 'connected'].includes(item.connection))
-        .map((item) => item.id)
-    );
-    const time = Date.parse(now());
-    return groupAgendaOccurrences(events, sources)
-      .map((group) => {
-        const dismissedUntil =
-          group.members
-            .map((event) => event.dismissedUntil)
-            .filter((value): value is string => !!value)
-            .sort()
-            .at(-1) ?? null;
-        return { ...group, event: { ...group.event, dismissedUntil } };
-      })
-      .filter(({ event }) => {
-        if (
-          !enabled.has(event.sourceId) ||
-          event.calendarMissing ||
-          event.allDay ||
-          event.reminderMinutesBefore === null ||
-          event.status !== 'scheduled' ||
-          (event.dismissedUntil && Date.parse(event.dismissedUntil) > time)
-        )
-          return false;
-        if (event.endsAt && Date.parse(event.endsAt) <= time) return false;
-        if (event.dismissedUntil && time - Date.parse(event.dismissedUntil) < 5 * 60_000)
-          return true;
-        if (!event.startsAt)
-          return (
-            event.evidence === 'notification' && time - Date.parse(event.observedAt) < 5 * 60_000
-          );
-        const start = Date.parse(event.startsAt);
-        return (
-          start <= time + (event.reminderMinutesBefore ?? 5) * 60_000 && start >= time - 15 * 60_000
-        );
-      });
-  }
+  const dueFromSnapshot = (snapshot: AgendaSnapshot) =>
+    dueAgendaOccurrences(snapshot, Date.parse(now()));
   const implementation = {
     async probe() {
       active();

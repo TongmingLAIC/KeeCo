@@ -1,3 +1,4 @@
+import { migrateTestSchema, dropTestSchema } from './helpers/bounded-test-database.js';
 /**
  * US02/M01 (docs/runtime/UNIFIED-SESSION-CONTRACTS.md §3, migration 0164):
  * legacy-root alias backfill. Assistant sessions and collaborations map to
@@ -18,7 +19,7 @@ import { loadConfig } from '@keeco/config';
 import type { Pool } from 'pg';
 import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { PgSessionStore } from '@keeco/session';
+import { pgSessionStore } from '@keeco/session';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -35,7 +36,7 @@ async function freshSchema(throughVersion?: string): Promise<Pool> {
   const pool = createPool(database, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
@@ -165,7 +166,7 @@ describePg('migration 0164 unified session backfill', () => {
     ]);
     const schema = (await pool.query<{ schema: string }>('SELECT current_schema() AS schema'))
       .rows[0]!.schema;
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     await expect(
       pool.query('UPDATE assistant_sessions SET title=$2 WHERE id=$1', [
         legacy.assistantSessionId,
@@ -194,7 +195,7 @@ describePg('migration 0164 unified session backfill', () => {
       })
     );
     expect(
-      (await new PgSessionStore(pool).resolveAlias(tenant, 'assistant', legacy.assistantSessionId))
+      (await pgSessionStore(pool).resolveAlias(tenant, 'assistant', legacy.assistantSessionId))
         ?.sessionId
     ).toBe(legacy.assistantSessionId);
     const guarded = await pool.query<{ count: string }>(
@@ -209,7 +210,7 @@ describePg('migration 0164 unified session backfill', () => {
     const sql = await readFile(resolve('migrations/0164_unified_sessions.sql'), 'utf8');
     await pool.query(sql);
 
-    const store = new PgSessionStore(pool);
+    const store = pgSessionStore(pool);
     const scope = { tenantId: tenant, workspaceId: workspace };
 
     // Assistant session preserved, open, owner membership seeded.
@@ -275,7 +276,7 @@ describePg('migration 0164 unified session backfill', () => {
 
     // The constructive index exists and legacy rows do not trip it: bind a
     // fresh root run on the same session directly.
-    const store = new PgSessionStore(pool);
+    const store = pgSessionStore(pool);
     const scope = { tenantId: tenant, workspaceId: workspace };
     const newRoot = newEntityId();
     await pool.query(
@@ -317,7 +318,7 @@ describePg('migration 0164 unified session backfill', () => {
     expect(counts.rows[0]?.aliases).toBe('5');
     expect(counts.rows[0]?.members).toBe('4');
 
-    const store = new PgSessionStore(pool);
+    const store = pgSessionStore(pool);
     const viaCollaboration = await store.resolveAlias(
       tenant,
       'collaboration',

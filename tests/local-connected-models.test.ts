@@ -1,6 +1,6 @@
 import { filesNativeModelFixture } from './helpers/files-native-model.js';
 import { createPersonalLocalModelClient } from '@keeco/execution-plane';
-import { deviceModelConversationSchema } from '@keeco/contracts';
+import { DeviceModelRequestTooLargeError, deviceModelConversationSchema } from '@keeco/contracts';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
 import { expect, it, vi } from 'vitest';
 import { MemoryBudgetReservations, QuotaGuard, InMemoryRateWindow } from '@keeco/quota';
@@ -161,6 +161,47 @@ async function requestOf(w: ReturnType<typeof world>) {
     }
   };
 }
+
+it('reports the device transport ceiling as planning capacity', async () => {
+  const w = world();
+  const identifier = (await w.service.list(w.principal))[0]!.identifier;
+  expect(await w.service.capacity(w.principal, identifier)).toMatchObject({
+    protocol: 'keeco.device-model',
+    contextWindowTokens: 40,
+    maxOutputTokens: 20,
+    assistantReasoning: 'omit',
+    maxRequestBytes: 1_048_576
+  });
+  w.revoke();
+  await expect(w.service.capacity(w.principal, identifier)).rejects.toThrow();
+});
+
+it('runs session maintenance inference under the sealed identity and types a size refusal', async () => {
+  const w = world();
+  const request = await requestOf(w);
+  const { modelIdentifier, modelSemanticDigest: fingerprint } = request.invocation;
+  const generate = { transcript: request.transcript, tools: [] };
+  const budget = {
+    maxInputTokens: 40,
+    maxOutputTokens: 20,
+    inputAccounting: 'capacity-reservation' as const
+  };
+  // This peer cannot enforce the host's cost cap; the request goes without it.
+  expect(
+    await w.service.generateMaintenance(w.principal, modelIdentifier, fingerprint, {
+      ...generate,
+      callBudget: budget
+    })
+  ).toMatchObject({ content: 'blue', modelFingerprint: fingerprint });
+  expect(w.calls.at(-1)!.body).not.toHaveProperty('inferenceBudget');
+  await expect(
+    w.service.generateMaintenance(w.principal, modelIdentifier, 'stale-fingerprint', generate)
+  ).rejects.toThrow('企业模型授权已变化');
+  w.respond(() => new Response('{}', { status: 413 }));
+  await expect(
+    w.service.generateMaintenance(w.principal, modelIdentifier, fingerprint, generate)
+  ).rejects.toBeInstanceOf(DeviceModelRequestTooLargeError);
+});
 
 // These deterministic wire tests verify authorization/retry accounting only;
 // they are not model-behavior acceptance or evidence of provider recovery.

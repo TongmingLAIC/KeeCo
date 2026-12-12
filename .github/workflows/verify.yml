@@ -7,7 +7,8 @@ on:
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/dev' && github.ref) || github.run_id }}
-  cancel-in-progress: true
+  # A newer push replaces the waiting run but lets the running one report on its commit.
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 permissions:
   contents: read
 jobs:
@@ -25,7 +26,6 @@ jobs:
       deployment-image: ${{ steps.classify.outputs.deployment-image }}
       external-content-scanner: ${{ steps.classify.outputs.external-content-scanner }}
       backend-matrix: ${{ steps.classify.outputs.backend-matrix }}
-      build-targets: ${{ steps.classify.outputs.build-targets }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,6 +39,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.prepare == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     outputs:
       node-version: ${{ steps.node.outputs.node-version }}
       build-id: ${{ steps.build-upload.outputs.artifact-id }}
@@ -70,7 +71,6 @@ jobs:
       - run: npm run setup -- --config-only
       - run: npm run bundles:check
       - run: npm run build:test
-      - run: node --test scripts/maintenance/documentation-host.test.mjs
       - id: build-pack
         run: node scripts/ci/build-artifact.mjs pack
       - id: build-upload
@@ -85,6 +85,7 @@ jobs:
       - name: Discover every test suite and check shard coverage
         env:
           ENABLE_MACOS_SCANNER: ${{ vars.ENABLE_MACOS_SCANNER }}
+          ENABLE_WINDOWS_DESKTOP: ${{ vars.ENABLE_WINDOWS_DESKTOP }}
           CI_SCOPE: ${{ needs.scope.outputs.scope }}
         run: node scripts/ci/test-plan.mjs
       - id: plan-attempt
@@ -101,6 +102,7 @@ jobs:
     needs: [scope, prepare]
     if: needs.scope.outputs.local-sqlite == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -140,6 +142,7 @@ jobs:
     needs: [scope, prepare]
     if: needs.scope.outputs.source-checks == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -165,6 +168,7 @@ jobs:
     if: needs.scope.outputs.client-tests == 'true'
     name: Client tests (${{ matrix.shard }})
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -187,12 +191,9 @@ jobs:
   client-builds:
     needs: [scope, prepare]
     if: needs.scope.outputs.client-builds == 'true'
-    name: Build ${{ matrix.target }}
+    name: Build client
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        target: ${{ fromJSON(needs.scope.outputs.build-targets) }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -202,23 +203,17 @@ jobs:
       - *download-build
       - *restore-build
       - run: npm run setup -- --config-only
-      - name: Build client or documentation
-        env:
-          BUILD_TARGET: ${{ matrix.target }}
-        run: |
-          if [ "$BUILD_TARGET" = client ]; then
-            npm run bundle -w @keeco/client
-          else
-            npm run build:docs
-          fi
+      - run: npm run bundle -w @keeco/client
   backend-tests:
-    needs: [scope, prepare]
+    # Hours of test shards wait for the few minutes of source checks to pass.
+    needs: [scope, prepare, source-checks]
     if: needs.scope.outputs.backend-tests == 'true'
     name: Backend worker ${{ matrix.worker }}
     permissions:
       contents: read
       actions: read
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       max-parallel: 8
@@ -253,12 +248,12 @@ jobs:
             [.groups["backend-unit"][], .groups["backend-serial"][]] |
             "attach=" + (any(.[]; . == "tests/interaction/attach.test.ts" or . == "tests/interaction/attach-invalidation.test.ts") | tostring)
           ' .local/ci/plan/plan.json >> "$GITHUB_OUTPUT"
-      # The gated Klein tests need the private MCPWorkflow commit pinned by the Klein lock.
+      # The gated Klein tests need the upstream commit pinned by the Klein lock.
       # Without the KLEIN_UPSTREAM_TOKEN secret the toolchain step only prints a notice.
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: '3.12'
-      - name: Prepare the MCPWorkflow toolchain pinned by the Klein lock
+      - name: Prepare the upstream toolchain pinned by the Klein lock
         env:
           KLEIN_UPSTREAM_TOKEN: ${{ secrets.KLEIN_UPSTREAM_TOKEN }}
         run: node scripts/ci/klein-toolchain.mjs
@@ -325,6 +320,7 @@ jobs:
     needs: [scope, prepare]
     if: needs.scope.outputs.deployment-image == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     env:
       DEPLOYMENT_IMAGE: keeco:ci-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
@@ -359,6 +355,7 @@ jobs:
       - deployment-image
       - external-content-scanner
       - external-content-scanner-macos
+      - desktop-windows
     # Required checks can accept "skipped". A cancelled prerequisite must fail this gate.
     if: ${{ always() }}
     steps:
@@ -386,6 +383,7 @@ jobs:
         env:
           CI_JOB_RESULTS: ${{ toJSON(needs) }}
           ENABLE_MACOS_SCANNER: ${{ vars.ENABLE_MACOS_SCANNER }}
+          ENABLE_WINDOWS_DESKTOP: ${{ vars.ENABLE_WINDOWS_DESKTOP }}
         run: node scripts/ci/verify.mjs
       - name: Release this run's build storage after the green gate
         if: needs.scope.outputs.prepare == 'true'
@@ -398,6 +396,7 @@ jobs:
     needs: [scope, prepare]
     if: needs.scope.outputs.external-content-scanner == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:17-alpine@sha256:526f86d93c6ea08fd3f1fe5605650cacc781b2c6013169a0ad8f42c7d3d84f32
@@ -453,6 +452,7 @@ jobs:
     needs: [scope, prepare]
     if: needs.scope.outputs.scope == 'system' && vars.ENABLE_MACOS_SCANNER == 'true'
     runs-on: macos-15
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -490,3 +490,26 @@ jobs:
           if test -f "$RUNNER_TEMP/scanner-postgres/postmaster.pid"; then
             "$(brew --prefix postgresql@17)/bin/pg_ctl" -D "$RUNNER_TEMP/scanner-postgres" -w -m fast stop
           fi
+  desktop-windows:
+    needs: [scope, prepare]
+    if: needs.scope.outputs.scope == 'system' && vars.ENABLE_WINDOWS_DESKTOP == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ needs.prepare.outputs.node-version }}
+          cache: npm
+      - run: npm ci
+      - *download-plan
+      - run: npm run setup -- --config-only
+      - run: npm run build:test
+      - name: Verify local storage and desktop host contracts on Windows
+        run: node scripts/ci/run-tests.mjs desktop-windows
+      - *upload-reports
+      - run: npm run build:client
+      - name: Package an unsigned installer
+        # The packaging script calls unzip, which Git Bash provides on this runner.
+        shell: bash
+        run: npm run desktop:package -- --platform win32 --arch x64 --skip-build

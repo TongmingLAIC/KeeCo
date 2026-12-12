@@ -2,6 +2,7 @@
   "name": "@keeco/plugin-permissions",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "exports": {
     ".": {
@@ -20,6 +21,7 @@
     "@keeco/agent-runtime": "0.1.0",
     "@keeco/identity": "0.1.0",
     "@keeco/contracts": "0.1.0",
+    "@keeco/storage": "0.1.0",
     "pg": "8.23.0"
   }
 }

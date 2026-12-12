@@ -3,11 +3,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { SqliteDatabase } from '@keeco/storage';
-import { ArtifactService, SqliteArtifactMetaStore, FsBlobStore } from '@keeco/artifacts';
+import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
+import {
+  ArtifactService,
+  FsBlobStore,
+  SqlArtifactMetaStore,
+  openSqliteArtifactMetaStore
+} from '@keeco/artifacts';
 import { newEntityId } from '@keeco/ids';
 import { openLocalPluginHost } from '../apps/api/src/local-plugin-platform.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
+import { registerPluginMarketRoutes } from '../apps/api/src/plugin-market.js';
+import { registerStandardPluginRoutes } from '../apps/api/src/standard-plugin-import.js';
 
 // What the creator center saves for a hand-written plugin: a manifest that names its own package.
 const text = (content: string) => Buffer.from(content).toString('base64');
@@ -53,9 +60,12 @@ beforeEach(async () => {
   const owner = await ensureTestLocalOwner(db);
   Object.assign(actor, { tenantId: owner.tenantId, subjectId: owner.userId });
   app = Fastify();
-  const meta = new SqliteArtifactMetaStore(db);
-  await meta.initialize();
+  const meta = await openSqliteArtifactMetaStore(db);
   await openLocalPluginHost({
+    product: {
+      standardPlugins: (options) => registerStandardPluginRoutes(app, options),
+      pluginMarket: (options) => registerPluginMarketRoutes(app, options)
+    },
     app,
     database: db,
     artifacts: (references) =>
@@ -177,7 +187,7 @@ it.each([false, true])(
       !removeLocalFiles
     );
 
-    const artifacts = new SqliteArtifactMetaStore(db);
+    const artifacts = new SqlArtifactMetaStore(sqliteEngine(db));
     const assets = (original as Revision & { assets: { artifactId: string }[] }).assets;
     expect(assets.length).toBeGreaterThan(0);
     for (const asset of assets) {

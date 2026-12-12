@@ -33,6 +33,8 @@ const resolve = {
 // Append by name when a new full-stack suite lands; do NOT widen to globs.
 const SERIAL_FILES = [
   'tests/session-plan-execution.test.ts',
+  'tests/resident-agent-host.test.ts',
+  'tests/resident-attention.test.ts',
   'tests/automation-execution.pg.test.ts',
   // Full application fixtures share a bounded host-boot lane.
   'tests/core-memory.pg.test.ts',
@@ -137,7 +139,6 @@ const SERIAL_FILES = [
   'tests/project-git-index-api.test.ts',
   'tests/project-session-pages.test.ts',
   'tests/project-tree-api.test.ts',
-  'tests/remote-account-claim.test.ts',
   'tests/repository-clones.test.ts',
   'tests/repository-push-host.test.ts',
   'tests/speech-model-enterprise.pg.test.ts',
@@ -160,10 +161,12 @@ const SERIAL_FILES = [
   'tests/session-task-graph-browser.test.ts',
   'tests/session-history-browser.test.ts',
   'tests/klein-workflow-graph-browser.test.ts',
+  'tests/klein-driver.test.ts',
   'tests/**/*real*.test.ts',
   'tests/peer-sessions-cloud-ui.pg.test.ts',
   'tests/session-meetings.pg.test.ts',
-  'tests/local-agent-plugin-mixed.test.ts'
+  'tests/local-agent-plugin-mixed.test.ts',
+  'tests/management-session-monitor.test.ts'
 ];
 
 export default defineConfig({
@@ -189,9 +192,9 @@ export default defineConfig({
             'tests/**/*.test.ts',
             ...(process.env.KEECO_CI_PLUGIN_TEST_EXCLUDES === undefined
               ? [
-                'packages/plugins/src/modules/*/tests/**/*.test.ts',
-                'packages/plugins/src/modules/*/tests/**/*.test.tsx'
-              ]
+                  'packages/plugins/src/modules/*/tests/**/*.test.ts',
+                  'packages/plugins/src/modules/*/tests/**/*.test.tsx'
+                ]
               : [])
           ],
           exclude: ['tests/e2e/**', ...SERIAL_FILES, ...systemExclusions, ...dedicatedExclusions],
@@ -207,7 +210,7 @@ export default defineConfig({
           name: 'serial',
           include: SERIAL_FILES,
           exclude: ['tests/e2e/**', ...systemExclusions, ...dedicatedExclusions],
-          setupFiles,
+          setupFiles: [...setupFiles, 'tests/helpers/warm-template-setup.ts'],
           // A full host can spend over 15s migrating and mounting plugins before its first request.
           testTimeout: 60_000,
           // Teardown waits for every real host and its storage handles before removing its root.

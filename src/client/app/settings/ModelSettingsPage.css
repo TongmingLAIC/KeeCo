@@ -16,41 +16,6 @@
   margin-bottom: var(--keeco-space-6);
 }
 
-.model-settings-page .personal-model-source-group {
-  border-bottom: 1px solid var(--keeco-color-split);
-}
-
-.model-settings-page .personal-model-source-group > summary {
-  display: flex;
-  align-items: center;
-  gap: var(--keeco-space-3);
-  min-height: 44px;
-  cursor: pointer;
-  list-style: none;
-}
-
-.model-settings-page .personal-model-source-group > summary::-webkit-details-marker {
-  display: none;
-}
-
-.model-settings-page .personal-model-source-group > summary::before {
-  content: '';
-  width: var(--keeco-space-2);
-  height: var(--keeco-space-2);
-  transform: rotate(-45deg);
-}
-
-.model-settings-page .personal-model-source-group[open] > summary::before {
-  transform: rotate(45deg);
-}
-
-.model-settings-page .personal-model-source-group > summary > span:last-child {
-  margin-inline-start: auto;
-  color: var(--keeco-color-text-secondary);
-  font-weight: var(--keeco-weight-regular);
-  font-variant-numeric: tabular-nums;
-}
-
 .model-settings-services {
   display: grid;
   gap: var(--keeco-space-5);
@@ -75,71 +40,6 @@
 }
 .model-settings-directory .provider-directory-choice {
   box-shadow: none;
-}
-.model-settings-dialog-title {
-  display: flex;
-  gap: var(--keeco-space-3);
-  align-items: center;
-  min-height: 44px;
-  padding-inline-end: var(--keeco-space-6);
-}
-.model-settings-dialog-title > span:last-child {
-  display: grid;
-  font-size: var(--keeco-font-section);
-}
-.model-settings-dialog-title small {
-  font-size: var(--keeco-font-caption);
-  color: var(--keeco-color-text-secondary);
-  font-weight: var(--keeco-weight-regular);
-}
-.model-settings-dialog-title > svg {
-  color: var(--keeco-color-text-secondary);
-}
-.model-settings-dialog-title > .provider-connection-mark {
-  width: 40px;
-  height: 40px;
-  flex-basis: 40px;
-}
-.model-settings-dialog-title img {
-  width: 26px;
-  height: 26px;
-}
-.model-settings-provider-form {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: var(--keeco-space-4);
-  align-items: start;
-}
-.model-settings-provider-form > * {
-  grid-column: 1 / -1;
-  min-width: 0;
-}
-.model-settings-provider-form > :is(.model-setup-purpose, .model-setup-name) {
-  grid-column: auto;
-}
-@media (max-width: 600px) {
-  .model-settings-provider-form {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-.model-settings-dialog .model-setup-form {
-  margin-top: var(--keeco-space-4);
-}
-/* Move the body scrollbar into the shell inset while keeping content aligned. */
-.model-settings-dialog {
-  --model-settings-scroll-inset: var(--keeco-space-4);
-}
-.model-settings-dialog-body {
-  margin-inline-end: calc(-1 * var(--model-settings-scroll-inset));
-  padding-inline-end: var(--model-settings-scroll-inset);
-}
-@media (max-width: 767px) {
-  .model-settings-dialog {
-    --model-settings-scroll-inset: var(--keeco-space-2);
-  }
-}
-.model-settings-dialog .model-setup-actions > .model-settings-delete {
-  margin-inline-end: auto;
 }
 .model-settings-page .personal-provider-cards {
   display: grid;

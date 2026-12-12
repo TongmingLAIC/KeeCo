@@ -62,7 +62,7 @@ afterEach(() => {
 });
 
 describe('personal providers in the collaboration model picker', () => {
-  it('renders stored bilingual names in the active language without changing routing identity', async () => {
+  it('keeps model choices stable across renders and updates their names when the language changes', async () => {
     const { directory, wrapper } = setup();
     const model = {
       modelCatalogId: 'tenant-model',
@@ -74,8 +74,14 @@ describe('personal providers in the collaboration model picker', () => {
     directory.mockResolvedValue({ data: [model] });
     const language = setupI18n();
     await language.changeLanguage('zh-CN');
-    const { result } = renderHook(() => useSelfExecutionModels(), { wrapper });
+    const { result, rerender } = renderHook(
+      () => useSelfExecutionModels({ includePersonalProviders: true }),
+      { wrapper }
+    );
     await waitFor(() => expect(result.current.data?.[0]?.displayName).toBe('中文模型'));
+    const choices = result.current.data;
+    rerender();
+    expect(result.current.data).toBe(choices);
     await act(async () => {
       await language.changeLanguage('en-US');
     });
@@ -169,6 +175,28 @@ describe('personal providers in the collaboration model picker', () => {
     expect(result.current.data?.some((model) => model.modelCatalogId === 'personal-a-model')).toBe(
       true
     );
+  });
+
+  it('loads saved Ark models without attempting an upstream directory request', async () => {
+    const { listProviders, discovery, wrapper } = setup();
+    listProviders.mockResolvedValue({
+      data: [
+        { ...providers[0]!, baseUrl: 'https://ark.cn-beijing.volces.com/api/v3' },
+        providers[1]!
+      ]
+    });
+    const { result } = renderHook(
+      () => useSelfExecutionModels({ includePersonalProviders: true }),
+      { wrapper }
+    );
+    await waitFor(() => expect(result.current.providers).toHaveLength(2));
+    act(() => result.current.loadProviderModels('personal-a'));
+    await waitFor(() => expect(result.current.providers[0].modelsLoaded).toBe(true));
+    expect(result.current.providers[0].warning).toBeUndefined();
+    expect(result.current.data?.some((model) => model.modelCatalogId === 'personal-a-model')).toBe(
+      true
+    );
+    expect(discovery).not.toHaveBeenCalled();
   });
 
   it('keeps overlapping provider responses separate when requests finish out of order', async () => {

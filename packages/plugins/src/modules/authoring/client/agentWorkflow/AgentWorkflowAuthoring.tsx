@@ -9,9 +9,10 @@ import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
 import { assetLocalization, localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
+import { useMobileForm } from '@keeco/shared/hooks/useMobileForm';
 import { isDebugExecutionLocationUpdate } from './model/workbenchNavigation';
 
-import { DEFAULT_AGENT_AVATARS, ProPageContainer } from '@keeco/components/advanced';
+import { DEFAULT_AGENT_AVATARS, PageHeader, ProPageContainer } from '@keeco/components/advanced';
 import { AssetLocalizationEditor } from '@keeco/components/advanced/AssetLocalizationEditor';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import {
@@ -26,7 +27,10 @@ import {
   Modal,
   Select,
   Space,
+  SaveButton,
   Spin,
+  StateIcon,
+  TableActionGroup,
   Typography
 } from '@keeco/components/basic';
 import { localizedAsset } from '@keeco/contracts';
@@ -86,13 +90,29 @@ import {
   useWorkflows
 } from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ChevronLeft, Focus, LayoutGrid, Link2, Sparkles } from 'lucide-react';
+import {
+  ArrowLeft,
+  BadgeCheck,
+  Focus,
+  GitFork,
+  LayoutGrid,
+  Link2,
+  PanelRight,
+  Play,
+  Plus,
+  Redo2,
+  Search,
+  Sparkles,
+  Undo2,
+  Workflow as WorkflowIcon
+} from 'lucide-react';
 import {
   lazy,
   Suspense,
   useCallback,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -192,6 +212,7 @@ import {
   planStructuredNodeInsertion
 } from './model/workflowGraphEditing';
 import { presentWorkflowIssue } from './model/workflowIssuePresentation';
+import { resolveAgentWorkbenchKind, resolveAgentWorkbenchMode } from './workbenchKind';
 import {
   isStructuredJoinSourceKind,
   supportsSubcanvas,
@@ -412,7 +433,6 @@ async function uploadAvatarToAttachmentPlane(file: File): Promise<string | null>
   return `attachment:${attachment.id}`;
 }
 
-type WorkbenchMode = 'create' | 'author';
 type AuthoringSurface = 'conversation' | 'canvas';
 export type WorkbenchKind = 'studio' | 'workflow';
 type RuntimeAction = 'debug' | 'release';
@@ -522,13 +542,7 @@ interface WorkbenchCanvasMenuAction {
   onClick: () => void;
 }
 
-export function resolveAgentWorkbenchMode(agentId?: string | null): WorkbenchMode {
-  return agentId ? 'author' : 'create';
-}
-
-export function resolveAgentWorkbenchKind(pathname: string): WorkbenchKind {
-  return /\/workflow\/?$/.test(pathname) ? 'workflow' : 'studio';
-}
+export { resolveAgentWorkbenchKind, resolveAgentWorkbenchMode };
 
 /**
  * Surface controls where the workbench renders. "admin" is the tenant console
@@ -905,6 +919,14 @@ function AuthoringWorkbench({
   const queryClient = useQueryClient();
   const screens = Grid.useBreakpoint();
   const compact = !screens.xl;
+  const mobile = useMobileForm();
+  const inspectorId = useId();
+  const inspectorRef = useRef<HTMLDivElement>(null);
+  const [inspectorOpen, setInspectorOpen] = useState<boolean>();
+  const showInspector = inspectorOpen ?? !mobile;
+  useEffect(() => {
+    if (inspectorOpen) inspectorRef.current?.focus({ preventScroll: true });
+  }, [inspectorOpen]);
   const debugInputState = useState('');
   const forceCanvas = target.kind === 'workflow';
   const [securityMaterial, setSecurityMaterial] = useState<WorkflowSecurityMaterial>({
@@ -3138,6 +3160,7 @@ function AuthoringWorkbench({
   }
 
   function revealCanvasNode(nodeId: string, source: 'finder' | 'issue' | 'runtime') {
+    if (mobile) setInspectorOpen(false);
     if (visibleSubcanvasNodeIds && !visibleSubcanvasNodeIds.has(nodeId)) {
       leaveSubcanvas();
     }
@@ -3364,12 +3387,6 @@ function AuthoringWorkbench({
             }
           ]
         : []),
-    {
-      key: 'draft',
-      label: interfaceCopy('生成草稿建议'),
-      icon: <Sparkles size={15} />,
-      onClick: () => setDraftOpen(true)
-    },
     ...(conversationalCompatible
       ? [
           {
@@ -3662,77 +3679,99 @@ function AuthoringWorkbench({
               </Suspense>
             ) : (
               <>
-                <div className="workflow-console-editor-bar">
-                  <IconButton
-                    label={interfaceCopy('返回列表')}
-                    icon={<ChevronLeft size={20} aria-hidden />}
-                    onClick={() => navigate(navigation.workflowLibraryHref)}
-                  />
-                  <h1>{displayName}</h1>
-                  <div className="workflow-console-editor-actions">
+                <PageHeader
+                  className="workflow-editor-header"
+                  mobileTitle="content"
+                  leading={
+                    <>
+                      <IconButton
+                        label={interfaceCopy('返回列表')}
+                        icon={<ArrowLeft size={17} aria-hidden />}
+                        onClick={() => navigate(navigation.workflowLibraryHref)}
+                      />
+                      <span className="workflow-editor-mark" aria-hidden>
+                        <WorkflowIcon size={22} />
+                      </span>
+                    </>
+                  }
+                  title={<span title={displayName}>{displayName}</span>}
+                  meta={
+                    <span className="workflow-editor-meta" aria-label={interfaceCopy('工作流信息')}>
+                      {presentWorkflowCanvasMeta({
+                        scopeName: managementToolbar?.name,
+                        draftVersion: activeDraft.version,
+                        issueCount: issues.length,
+                        authoredNodeCount: requireWorkflowSpec(activeSpec).graph.nodes.filter(
+                          (node) => node.kind !== 'Start' && node.kind !== 'End'
+                        ).length,
+                        releaseStatus: workflowQuery.data?.releaseStatus
+                      })}
+                      {subcanvasRootId && (
+                        <span>
+                          {interfaceCopy('子画布 · ')}
+                          {subcanvasRootLabel}
+                        </span>
+                      )}
+                    </span>
+                  }
+                  actions={
+                    <>
+                      <TableActionGroup
+                        size="middle"
+                        maxVisible={screens.lg ? 3 : 0}
+                        actions={[
+                          {
+                            key: 'optimize',
+                            label: interfaceCopy('在 KeeCo 中优化'),
+                            icon: <Sparkles size={16} aria-hidden />,
+                            onClick: () => setDraftOpen(true)
+                          },
+                          {
+                            key: 'validate',
+                            label: interfaceCopy('检查'),
+                            icon: <BadgeCheck size={16} aria-hidden />,
+                            onClick: () => setValidationModalOpen(true)
+                          },
+                          {
+                            key: 'release',
+                            label: interfaceCopy('版本与发布'),
+                            icon: <GitFork size={16} aria-hidden />,
+                            onClick: () => requestRuntimeAction('release')
+                          }
+                        ]}
+                      />
+                      <span className="workflow-editor-action-divider" aria-hidden />
+                      <SaveButton
+                        aria-keyshortcuts="Control+S Meta+S"
+                        title={interfaceCopy('保存草稿') + ' (⌘ / Ctrl + S)'}
+                        disabled={!draftDirty && !editorDirty}
+                        loading={updateDraftPending || updateEditorPending}
+                        onClick={() => void saveWorkbench().catch(() => undefined)}
+                      >
+                        {editorSaveError
+                          ? interfaceCopy('重试保存布局')
+                          : editorDirty && !draftDirty
+                            ? interfaceCopy('保存画布布局')
+                            : interfaceCopy('保存草稿')}
+                      </SaveButton>
+                    </>
+                  }
+                  primaryAction={
                     <Button
-                      variant="outlined"
-                      onClick={() => {
-                        setDraftInstruction('');
-                        setDraftProposal(undefined);
-                        setDraftError(undefined);
-                        setDraftOpen(true);
-                      }}
-                    >
-                      {interfaceCopy('在 KeeCo 中优化')}
-                    </Button>
-                    <Button variant="outlined" onClick={() => setValidationModalOpen(true)}>
-                      {interfaceCopy('检查')}
-                    </Button>
-                    <Button
-                      variant="outlined"
+                      type="primary"
+                      icon={<Play size={15} aria-hidden />}
+                      title={interfaceCopy('调试') + ' (⌘ / Ctrl + Enter)'}
                       aria-keyshortcuts="Control+Enter Meta+Enter"
                       onClick={() => requestRuntimeAction('debug')}
                     >
                       {interfaceCopy('调试')}
                     </Button>
-                    <Button variant="outlined" onClick={() => requestRuntimeAction('release')}>
-                      {interfaceCopy('版本与发布')}
-                    </Button>
-                    <Button
-                      type="primary"
-                      aria-keyshortcuts="Control+S Meta+S"
-                      disabled={!draftDirty && !editorDirty}
-                      loading={updateDraftPending || updateEditorPending}
-                      onClick={() => void saveWorkbench().catch(() => undefined)}
-                    >
-                      {editorSaveError
-                        ? interfaceCopy('重试保存布局')
-                        : editorDirty && !draftDirty
-                          ? interfaceCopy('保存画布布局')
-                          : interfaceCopy('保存草稿')}
-                    </Button>
-                  </div>
-                </div>
-                <p
-                  className="workflow-console-editor-meta"
-                  aria-label={interfaceCopy('工作流信息')}
-                >
-                  {presentWorkflowCanvasMeta({
-                    scopeName: managementToolbar?.name,
-                    draftVersion: activeDraft.version,
-                    issueCount: issues.length,
-                    authoredNodeCount: requireWorkflowSpec(activeSpec).graph.nodes.filter(
-                      (node) => node.kind !== 'Start' && node.kind !== 'End'
-                    ).length,
-                    releaseStatus: workflowQuery.data?.releaseStatus
-                  })}
-                  {subcanvasRootId ? (
-                    <span>
-                      {interfaceCopy('子画布 · ')}
-                      {subcanvasRootLabel}
-                    </span>
-                  ) : null}
-                  <span>{saveState.label}</span>
-                </p>
+                  }
+                />
                 <div className="workflow-console-editor-body">
                   <section
                     className="agent-workbench-canvas-column"
+                    inert={mobile && showInspector}
                     aria-label={interfaceCopy('工作流画布')}
                   >
                     <WorkflowCanvas
@@ -3833,28 +3872,54 @@ function AuthoringWorkbench({
                       onOpenCatalog={() => setCatalogOpen(true)}
                       commandBar={
                         <>
-                          <Button type="text" onClick={() => setCatalogOpen(true)}>
-                            {interfaceCopy('添加节点')}
-                          </Button>
-                          <Button type="text" onClick={() => setNodeFinderOpen(true)}>
-                            {interfaceCopy('查找节点')}
-                          </Button>
-                          <Button type="text" disabled={undoStack.length === 0} onClick={undo}>
-                            {interfaceCopy('撤销')}
-                          </Button>
-                          <Button type="text" disabled={redoStack.length === 0} onClick={redo}>
-                            {interfaceCopy('重做')}
-                          </Button>
-                          {canvasSecondaryActions.map((action) => (
+                          <div className="workflow-canvas-command-group">
                             <Button
-                              key={action.key}
-                              type="text"
-                              disabled={action.disabled}
-                              onClick={action.onClick}
+                              color="primary"
+                              variant="filled"
+                              icon={<Plus size={16} aria-hidden />}
+                              onClick={() => setCatalogOpen(true)}
                             >
-                              {action.label}
+                              {interfaceCopy('添加节点')}
                             </Button>
-                          ))}
+                            <IconButton
+                              label={interfaceCopy('查找节点')}
+                              icon={<Search size={16} aria-hidden />}
+                              onClick={() => setNodeFinderOpen(true)}
+                            />
+                          </div>
+                          <div className="workflow-canvas-command-group">
+                            <IconButton
+                              label={interfaceCopy('撤销')}
+                              icon={<Undo2 size={16} aria-hidden />}
+                              aria-keyshortcuts="Control+Z Meta+Z"
+                              disabled={undoStack.length === 0}
+                              onClick={undo}
+                            />
+                            <IconButton
+                              label={interfaceCopy('重做')}
+                              icon={<Redo2 size={16} aria-hidden />}
+                              aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z"
+                              disabled={redoStack.length === 0}
+                              onClick={redo}
+                            />
+                          </div>
+                          <div className="workflow-canvas-command-group">
+                            {canvasSecondaryActions.map((action) => (
+                              <Button
+                                key={action.key}
+                                type="text"
+                                title={action.label}
+                                aria-label={action.label}
+                                icon={action.icon}
+                                disabled={action.disabled}
+                                onClick={action.onClick}
+                              >
+                                <span className="workflow-canvas-command-label">
+                                  {action.label}
+                                </span>
+                              </Button>
+                            ))}
+                          </div>
                         </>
                       }
                       onAddNode={(kind) => addNode(kind)}
@@ -3927,55 +3992,89 @@ function AuthoringWorkbench({
                       }}
                     />
                   </section>
-                  <WorkflowSettingsPanel
-                    spec={requireWorkflowSpec(activeSpec)}
-                    name={
-                      workflowNameDraft?.resourceId === activeResource.id &&
-                      workflowNameDraft.version === activeResource.version
-                        ? workflowNameDraft.name
-                        : displayName
-                    }
-                    nameDisabled={renameWorkflow.isPending}
-                    onNameChange={(value) =>
-                      setWorkflowNameDraft({
-                        resourceId: activeResource.id,
-                        version: activeResource.version,
-                        name: value
-                      })
-                    }
-                    onNameCommit={(value) => void commitWorkflowName(value)}
-                    onNameCancel={() => setWorkflowNameDraft(undefined)}
-                    onDescriptionChange={commitWorkflowDescription}
-                    onEditInterface={() => {
-                      const current = requireWorkflowSpec(activeSpec);
-                      const entry =
-                        current.graph.entryNodeId ??
-                        current.graph.nodes.find((node) => node.kind === 'Start')?.id;
-                      if (entry) revealCanvasNode(entry, 'finder');
-                    }}
-                    localization={
-                      <AssetLocalizationEditor
-                        triggerLabel={interfaceCopy('标签与多语言')}
-                        value={activeSpec.metadata}
-                        onApply={(fields) => {
-                          const current = requireWorkflowSpec(activeSpec);
-                          recordUndoSnapshot(current);
-                          const next = {
-                            ...current,
-                            metadata: { ...current.metadata, ...fields }
-                          };
-                          specRef.current = next;
-                          setSpec(next);
-                          draftChangeSequence.current += 1;
-                          setDraftDirty(true);
-                        }}
-                      />
-                    }
-                  />
+                  <div
+                    id={inspectorId}
+                    ref={inspectorRef}
+                    tabIndex={-1}
+                    className="workflow-editor-inspector-slot"
+                    hidden={!showInspector}
+                  >
+                    <WorkflowSettingsPanel
+                      spec={requireWorkflowSpec(activeSpec)}
+                      name={
+                        workflowNameDraft?.resourceId === activeResource.id &&
+                        workflowNameDraft.version === activeResource.version
+                          ? workflowNameDraft.name
+                          : displayName
+                      }
+                      nameDisabled={renameWorkflow.isPending}
+                      onNameChange={(value) =>
+                        setWorkflowNameDraft({
+                          resourceId: activeResource.id,
+                          version: activeResource.version,
+                          name: value
+                        })
+                      }
+                      onNameCommit={(value) => void commitWorkflowName(value)}
+                      onNameCancel={() => setWorkflowNameDraft(undefined)}
+                      onDescriptionChange={commitWorkflowDescription}
+                      onEditInterface={() => {
+                        const current = requireWorkflowSpec(activeSpec);
+                        const entry =
+                          current.graph.entryNodeId ??
+                          current.graph.nodes.find((node) => node.kind === 'Start')?.id;
+                        if (entry) revealCanvasNode(entry, 'finder');
+                      }}
+                      localization={
+                        <AssetLocalizationEditor
+                          triggerLabel={interfaceCopy('标签与多语言')}
+                          value={activeSpec.metadata}
+                          onApply={(fields) => {
+                            const current = requireWorkflowSpec(activeSpec);
+                            recordUndoSnapshot(current);
+                            const next = {
+                              ...current,
+                              metadata: { ...current.metadata, ...fields }
+                            };
+                            specRef.current = next;
+                            setSpec(next);
+                            draftChangeSequence.current += 1;
+                            setDraftDirty(true);
+                          }}
+                        />
+                      }
+                    />
+                  </div>
                 </div>
-                <p className="workflow-console-note">
-                  {interfaceCopy('选中节点查看配置 · 连线表示执行顺序，节点输入单独绑定数据来源')}
-                </p>
+                <footer className="workflow-editor-statusbar">
+                  <span className="workflow-editor-save-status" role="status">
+                    <StateIcon
+                      tone={saveState.color === 'processing' ? 'loading' : saveState.color}
+                      size={14}
+                    />
+                    {saveState.label}
+                  </span>
+                  <span className="workflow-editor-node-count">
+                    {interfaceCopy('{{v0}} 个节点', {
+                      v0: visibleSubcanvasNodeIds?.size ?? activeSpec.graph.nodes.length
+                    })}
+                  </span>
+                  <span className="workflow-editor-hint">
+                    {interfaceCopy('选中节点查看配置 · 连线表示执行顺序，节点输入单独绑定数据来源')}
+                  </span>
+                  <Button
+                    type="text"
+                    size="small"
+                    icon={<PanelRight size={15} aria-hidden />}
+                    aria-expanded={showInspector}
+                    aria-controls={inspectorId}
+                    onClick={() => setInspectorOpen(!showInspector)}
+                  >
+                    {mobile && showInspector
+                      ? interfaceCopy('返回画布')
+                      : interfaceCopy('工作流设置')}
+                  </Button>
+                </footer>
               </>
             )}
           </main>

@@ -58,7 +58,19 @@ export async function openTrustedBuiltin(
           (await transaction([{ sql, ...(params ? { params } : {}) }]))[guards.length]!,
         transaction: async (statements) =>
           (await transaction([...statements])).slice(guards.length),
+        // The guards hold for the whole transaction: it owns the write lock
+        // from the statement that verifies them until it commits.
+        transact: (work) =>
+          db.transact(async (tx) => {
+            const run: typeof tx.run = async (statements) => {
+              if (!input.active()) throw new Error('todos_host_unavailable');
+              return tx.run(statements);
+            };
+            await run(guards);
+            return work({ run });
+          }),
         coordinate: (key, action) => db.coordinate(key, action),
+        tryCoordinate: (key, action) => db.tryCoordinate(key, action),
         migrate: (...args) => db.migrate(...args),
         beforeClose: (drain) => db.beforeClose(drain),
         close: () => db.close()

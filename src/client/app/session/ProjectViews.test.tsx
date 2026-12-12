@@ -104,6 +104,7 @@ import { useSessionView } from './useSessionView';
 import { saveSessionDraft, loadSessionDraft } from './sessionDraft';
 import { ProjectActionsMenu } from './ProjectActionsMenu';
 import { ConfigProvider } from '@keeco/components/basic';
+import { MobileShellProvider, MobileShellTopBar } from '@keeco/components/mobile/MobileShell';
 const project: ProjectView = {
   id: 'project-a',
   name: '个人产品',
@@ -114,6 +115,23 @@ const project: ProjectView = {
   createdAt: '2026-10-09T00:00:00Z',
   updatedAt: '2026-10-09T00:00:00Z'
 };
+
+it('shows the project name once in the mobile header with its return and action controls', async () => {
+  const { container } = render(
+    <MemoryRouter>
+      <MobileShellProvider>
+        <MobileShellTopBar title="项目" />
+        <ProjectDetails projectId={project.id} backHref="/projects?status=active" />
+      </MobileShellProvider>
+    </MemoryRouter>
+  );
+  const header = within(container.querySelector<HTMLElement>('.keeco-mobile-top-bar')!);
+  expect(await header.findByRole('heading', { name: project.name })).toBeTruthy();
+  expect(screen.getAllByRole('heading', { name: project.name })).toHaveLength(1);
+  expect(header.getByRole('button', { name: '项目操作' })).toBeTruthy();
+  fireEvent.click(header.getByRole('button', { name: '全部项目' }));
+  expect(mocks.navigate).toHaveBeenCalledWith('/projects?status=active');
+});
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
@@ -267,7 +285,8 @@ it('adds and removes pinned materials and surfaces revised sources honestly', as
     </MemoryRouter>
   );
   fireEvent.click(await screen.findByRole('tab', { name: '文件' }));
-  fireEvent.click(await screen.findByRole('button', { name: '管理项目参考' }));
+  fireEvent.click(await screen.findByRole('button', { name: '文件操作' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '管理项目参考' }));
   expect(
     await within(screen.getByRole('dialog', { name: '管理项目参考' })).findByText('需求说明.md')
   ).toBeTruthy();
@@ -462,7 +481,7 @@ it('gives the workspace panel its own changes tab instead of burying it under fi
   await screen.findByRole('region', { name: '执行工作区' });
   expect(mocks.workspace).toHaveBeenCalledWith('project-a');
   fireEvent.click(screen.getByRole('tab', { name: '文件' }));
-  await screen.findByRole('button', { name: '新建文件' });
+  await screen.findByRole('button', { name: '新建' });
   expect(screen.queryByRole('region', { name: '执行工作区' })).toBeNull();
 });
 it('reports an unconfigured workspace honestly instead of fake controls', async () => {
@@ -688,6 +707,12 @@ it('keeps the home-page move dialog mounted when inline creation refreshes the p
   fireEvent.click(screen.getByRole('button', { name: /^移\s*动$/ }));
   await screen.findByText('移动失败，请重试');
   // The leaving loading icon adds "loading" to the accessible name, so match by substring.
+  // In test env, antd Button clears innerLoading in useEffect; wait until ant-btn-loading clears so click is not dropped.
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: /移\s*动/ }).className).not.toContain(
+      'ant-btn-loading'
+    )
+  );
   fireEvent.click(screen.getByRole('button', { name: /移\s*动/ }));
   await waitFor(() => expect(mocks.assign).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -737,11 +762,16 @@ it('shows the authoritative folder and opens its files, ignoring external source
       <ProjectDetails projectId={project.id} onAvailability={() => {}} />
     </MemoryRouter>
   );
-  fireEvent.click(await screen.findByRole('tab', { name: '文件' }));
-  await screen.findByText('/code/actual');
+  const heading = (await screen.findByRole('heading', { name: project.name })).closest('header')!;
+  expect(within(heading).getByText('/code/actual')).toBeTruthy();
+  fireEvent.click(within(heading).getByRole('tab', { name: '文件' }));
+  expect(within(heading).queryByText('/code/actual')).toBeNull();
+  const address = within(screen.getByRole('navigation', { name: '文件夹路径' }));
+  expect(address.getByRole('button', { name: 'actual' }).getAttribute('title')).toBe(
+    '/code/actual'
+  );
   expect(screen.queryByText('/source/elsewhere')).toBeNull();
   expect(screen.getByRole('tab', { name: '文件' }).getAttribute('aria-selected')).toBe('true');
-  fireEvent.click(await screen.findByRole('tab', { name: '文件' }));
   await waitFor(() =>
     expect(mocks.filesList).toHaveBeenCalledWith(project.id, '', undefined, expect.any(AbortSignal))
   );
@@ -760,8 +790,14 @@ it('does not infer folder access from an imported agent path', async () => {
     </MemoryRouter>
   );
   fireEvent.click(await screen.findByRole('tab', { name: '文件' }));
-  await screen.findByText('未关联文件夹');
-  expect(screen.getByRole('button', { name: '项目设置' })).toBeTruthy();
+  const address = within(await screen.findByRole('navigation', { name: '文件夹路径' }));
+  expect(address.getByRole('button', { name: '项目文件' })).toBeTruthy();
+  expect(screen.queryByText('/source/only')).toBeNull();
+  expect(screen.queryByRole('button', { name: '项目设置' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '项目操作' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '项目设置' }));
+  expect(await screen.findByRole('heading', { name: '项目设置' })).toBeTruthy();
+  expect(mocks.navigate).toHaveBeenLastCalledWith('/projects?project=project-a&tab=settings');
 });
 
 it('keeps plugin views accessible alongside sessions and memory', async () => {
@@ -814,7 +850,8 @@ it('keeps legacy material links in Files and disables reference changes for arch
   );
   await screen.findByLabelText('归档参考.md', { selector: 'button' });
   expect(screen.queryByRole('button', { name: '新建文件' })).toBeNull();
-  fireEvent.click(await screen.findByRole('button', { name: '管理项目参考' }));
+  fireEvent.click(await screen.findByRole('button', { name: '文件操作' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '管理项目参考' }));
   expect(screen.queryByRole('tab', { name: '资料' })).toBeNull();
   expect(screen.getByRole('tab', { name: '会话' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: '引用文档' })).toBeNull();

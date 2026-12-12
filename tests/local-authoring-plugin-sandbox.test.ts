@@ -13,12 +13,12 @@ import type {
 } from '@keeco/contracts';
 import {
   ModelPublicationRevisionService,
-  PersonalLocalModelAccessPolicy,
-  SqliteModelPublicationRevisionStore
+  PersonalLocalModelAccessPolicy
 } from '@keeco/model-gateway';
 import { nativeCreationFiles } from '../apps/api/src/keeco-creation-candidate.js';
 import { loopbackPeer } from './fixtures/mcp-installed/helpers.js';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
+import { openSqliteModelPublicationRevisionStore } from './helpers/local-stores.js';
 
 it.runIf(process.platform === 'darwin')(
   'reviews and optimizes a sandbox Agent in KeeCo Creation and calls an approved MCP tool',
@@ -211,7 +211,7 @@ it.runIf(process.platform === 'darwin')(
       const pin = await new ModelPublicationRevisionService(
         catalog,
         new PersonalLocalModelAccessPolicy(catalog, async (subject) => [subject]),
-        new SqliteModelPublicationRevisionStore(context.sqliteDatabase)
+        await openSqliteModelPublicationRevisionStore(context.sqliteDatabase)
       ).capture(boot.owner, model.data.id);
       const filesFor = (version: string, instruction: string) =>
         nativeCreationFiles({

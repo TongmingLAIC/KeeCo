@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { PgSessionStore } from '@keeco/session';
+import { pgSessionStore } from '@keeco/session';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 import { createIsolatedPeerHost } from './helpers/peer-host.js';
 
@@ -60,7 +60,7 @@ it('groups two connected cloud accounts and keeps their device authority isolate
           [accountId]
         )
       ).rows[0];
-      const session = await new PgSessionStore(cloud.pool).createSession({
+      const session = await pgSessionStore(cloud.pool).createSession({
         sessionId: newEntityId(),
         tenantId: member.tenant_id,
         workspaceId: 'default',

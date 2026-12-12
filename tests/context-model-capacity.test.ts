@@ -421,8 +421,10 @@ describe('native history projection capacity bridge (four-module separation D-1/
   }
 
   type CapacityInput = {
-    modelCatalogId: string;
+    identifier: string;
+    modelCatalogId: string | null;
     principal: { tenantId: string; userId: string } | null;
+    signal?: AbortSignal;
   };
 
   /**
@@ -473,6 +475,7 @@ describe('native history projection capacity bridge (four-module separation D-1/
 
     expect(capacityCalls).toEqual([
       {
+        identifier: MODEL_INPUT.identifier,
         modelCatalogId: MODEL_INPUT.modelCatalogId,
         principal: { tenantId: 'tenant-a', userId: 'user-capacity-1' },
         signal: expect.any(AbortSignal)
@@ -562,6 +565,7 @@ describe('native history projection capacity bridge (four-module separation D-1/
 
     expect(capacityCalls).toEqual([
       {
+        identifier: MODEL_INPUT.identifier,
         modelCatalogId: MODEL_INPUT.modelCatalogId,
         principal: { tenantId: 'tenant-a', userId: 'user-capacity-1' },
         signal: expect.any(AbortSignal)

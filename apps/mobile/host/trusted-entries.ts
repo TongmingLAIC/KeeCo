@@ -5,6 +5,7 @@ import 'core-js/modules/es.uint8-array.from-base64.js';
 import 'core-js/modules/es.uint8-array.to-base64.js';
 import '@formatjs/intl-getcanonicallocales/polyfill.js';
 import { meetingTools } from '@keeco/plugins/meeting/portable';
+import { starmapPath, starmapProjection } from '@keeco/plugins/starmap';
 import { decodeUtf8Bytes } from '@keeco/contracts/utf8';
 import { createPortableRuntimeAsyncContext } from '@keeco/harness/platform-portable';
 import { registerDeviceBundles, type DeviceBundleAdmission } from './trusted-device-bundles.js';
@@ -26,16 +27,21 @@ import {
 } from './trusted-device-execution-entries.js';
 import { createTrustedResultTransfers } from './trusted-result-transfers.js';
 import { Context } from '@keeco/cordis';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity/portable';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity/portable';
 import {
   openComposition,
   mobileProfile,
   readHostBundle,
   supportsHostPlatform,
   createUIPluginStateReader,
-  type Composition
+  uiPluginStateRoute,
+  type Composition,
+  type UIPluginStateRouteContext
 } from '@keeco/plugins/composition/portable';
 import { openTrustedMemory } from './trusted-memory-entries.js';
+import { RouteError } from '@keeco/contracts/host-route';
+import { z } from 'zod';
+import { refused, trustedRouteEntry } from './trusted-route-entry.js';
 import { dialSpeechRelay } from '@keeco/asr/portable';
 import { mobileSocketDialer } from './socket-platform.js';
 import { openTrustedSpeech } from './trusted-speech-entries.js';
@@ -86,7 +92,7 @@ import { openTrustedMeetings } from './trusted-meeting-entries.js';
  *   `model.settings.get` / `model.settings.save`,
  *   `model.provider.save` / `model.model.save` —
  *   registered during initialize by `trusted-session-entries.ts` over the
- *   REAL SqliteRunStore / SqliteSessionStore / SqliteModelCatalogStore on
+ *   REAL SqliteRunStore / session store / SqlModelCatalogStore on
  *   the SAME driver (one owner file, per-domain schema versions). Every
  *   call revalidates the live owner through `resolveCurrent`; no entry
  *   accepts a caller-supplied tenant/user/account. Provider API keys are
@@ -125,7 +131,7 @@ import {
 } from './trusted-engine-core.js';
 import { MobileSqliteDriver, MobileSqliteOpenError } from './sqlite-driver.js';
 import { openMobileLocalIdentity, mobileLocalOwnerMetadata } from './local-identity.js';
-import type { SqliteLocalOwnerStore } from '@keeco/identity/portable';
+import type { LocalOwnerStore } from '@keeco/identity/portable';
 import {
   buildTrustedSessionEntries,
   openTrustedSessionStores,
@@ -137,6 +143,7 @@ import {
   type TrustedChatServices
 } from './trusted-chat-entries.js';
 import { buildTrustedModelEntries } from './trusted-model-entries.js';
+import { openTrustedStarmapGroups } from './trusted-starmap-groups.js';
 import { buildTrustedNavigationEntries } from './trusted-navigation-entries.js';
 import {
   buildTrustedAccountConnectionEntries,
@@ -208,7 +215,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
     };
     let driver: MobileSqliteDriver | undefined;
     let realmStandard: RealmStandardHandle | undefined;
-    let owners: SqliteLocalOwnerStore | undefined;
+    let owners: LocalOwnerStore | undefined;
     let sessionStores: TrustedSessionStores | undefined;
     let chatServices: TrustedChatServices | undefined;
     let resultTransfers: ReturnType<typeof createTrustedResultTransfers> | undefined;
@@ -267,7 +274,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
       realmStandard = undefined;
     };
 
-    const requireOwners = (): SqliteLocalOwnerStore => {
+    const requireOwners = (): LocalOwnerStore => {
       if (!owners) {
         throw new TrustedEntryFailure(
           'trusted_not_initialized',
@@ -329,6 +336,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
           );
           sessionToken = login.token; // stays in the trusted closure
           if (openPeers) await pluginRegistry?.initialize('device-link');
+          await pluginRegistry?.initialize('starmap').catch(() => {});
           return await sanitized(login);
         } catch {
           throw new TrustedEntryFailure('trusted_entry_failed', 'the local owner bootstrap failed');
@@ -536,8 +544,8 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               entries.set(name, handler);
             }
             // Phase 5d enterprise connection lane: the SAME account-connection
-            // owners the desktop composes (SqliteDeviceTrustStore +
-            // SqliteAccountConnections + the shared device-authorization flow)
+            // owners the desktop composes (DeviceTrustStore +
+            // AccountConnections + the shared device-authorization flow)
             // on the SAME driver, with the AAD secrets face adapting to the
             // OutboundCredentialSealer contract. Opened BEFORE the chat
             // services: the execution lane's enterprise model federation is
@@ -565,7 +573,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               });
             }
             // Phase 5d chat execution slice: the REAL SessionService +
-            // SqliteSessionAdmission AND the personal-local execution lane
+            // LocalSessionAdmission AND the personal-local execution lane
             // (model target over the catalog credentials, binding authority,
             // AgentRunService, session execution port, single-flight session
             // loop, preview hub) on the same driver/stores, after the
@@ -680,35 +688,51 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               facilities.crypto.randomUrlSafeToken(),
               () => businessComposition?.snapshot() ?? []
             );
-            entries.set('runtime.ui.snapshot', async (raw) => {
-              if (raw !== null && raw !== undefined)
-                throw new TrustedEntryFailure(
-                  'trusted_payload_invalid',
-                  'UI state takes no payload'
-                );
-              if (!(await resolveCurrent()))
-                throw new TrustedEntryFailure(
-                  'trusted_entry_failed',
-                  'the local owner session is not active'
-                );
-              const state = uiSnapshot();
-              for (const binding of state.bindings) {
-                const domain =
-                  binding.pluginKey === 'keeco.meeting'
-                    ? 'meeting'
-                    : binding.pluginKey === 'keeco.office'
-                      ? 'documents'
-                      : null;
-                if (!domain || !pluginRegistry) continue;
-                try {
-                  await (await pluginRegistry.retain(domain)).check();
-                } catch {
-                  binding.active = false;
-                  binding.generation = null;
+            entries.set(
+              'runtime.ui.snapshot',
+              trustedRouteEntry<UIPluginStateRouteContext>(uiPluginStateRoute, {
+                payload: z
+                  .null()
+                  .optional()
+                  .transform(() => ({})),
+                invalid: refused(new RouteError(400, 'invalid_request', 'Invalid request.')),
+                failure(error) {
+                  throw error;
+                },
+                async context() {
+                  if (!(await resolveCurrent()))
+                    throw new RouteError(
+                      401,
+                      'authentication_required',
+                      'Authentication required.'
+                    );
+                  return {
+                    snapshot: uiSnapshot,
+                    async host(bindings) {
+                      for (const binding of bindings) {
+                        if (!binding.active) continue;
+                        const domain =
+                          binding.pluginKey === 'keeco.meeting'
+                            ? 'meeting'
+                            : binding.pluginKey === 'keeco.office'
+                              ? 'documents'
+                              : binding.pluginKey === starmapProjection.key
+                                ? 'starmap'
+                                : null;
+                        if (!domain || !pluginRegistry) continue;
+                        try {
+                          await (await pluginRegistry.retain(domain)).check();
+                        } catch {
+                          binding.active = false;
+                          binding.generation = null;
+                        }
+                      }
+                      return undefined;
+                    }
+                  };
                 }
-              }
-              return state;
-            });
+              })
+            );
 
             chatServices = await openTrustedChatServices(
               opened,
@@ -933,7 +957,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
             )) {
               entries.set(name, handler);
             }
-            const ownerAuthority = await SqliteAuthorityCeilingSource.open(opened, {
+            const ownerAuthority = await openSqliteAuthorityCeilingSource(opened, {
               now: () => new Date(facilities.clock.now())
             });
             for (const [name, handler] of buildTrustedChatEntries(
@@ -1028,6 +1052,12 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
             // Existing repositories continue to enforce content membership and policy.
             if (pluginRegistry) {
               const plugins = pluginRegistry;
+              await plugins.register('starmap', {
+                active: () => true,
+                probe: async () => {},
+                destination: starmapPath
+              });
+              entries.set('starmap.groups', await openTrustedStarmapGroups(opened, resolveCurrent));
               if (connectionServices)
                 await plugins.register('enterprise-link', {
                   active: () => !!connectionServices,
@@ -1068,23 +1098,30 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                 const domain =
                   name.startsWith('account.connection.') || name === 'account.resources'
                     ? 'enterprise-link'
-                    : name === 'peer.command'
-                      ? 'device-link'
-                      : name.startsWith('session.')
-                        ? 'sessions'
-                        : name.startsWith('project.')
-                          ? 'projects'
-                          : name.startsWith('meeting.')
-                            ? 'meeting'
-                            : name === 'office.read'
-                              ? 'documents'
-                              : null;
+                    : name === 'starmap.groups'
+                      ? 'starmap'
+                      : name === 'peer.command'
+                        ? 'device-link'
+                        : name.startsWith('session.') || name.startsWith('workspace.files.')
+                          ? 'sessions'
+                          : name.startsWith('project.')
+                            ? 'projects'
+                            : name.startsWith('meeting.')
+                              ? 'meeting'
+                              : name === 'office.read'
+                                ? 'documents'
+                                : null;
                 if (!domain) continue;
                 entries.set(name, async (raw) => {
                   // Preserve each entry's original unauthenticated response contract.
                   if (!(await resolveCurrent())) return handler(raw);
                   const use = await plugins.retain(domain).catch((error: unknown) => {
-                    if (domain !== 'enterprise-link' && domain !== 'device-link') throw error;
+                    if (
+                      domain !== 'enterprise-link' &&
+                      domain !== 'device-link' &&
+                      domain !== 'starmap'
+                    )
+                      throw error;
                     return null;
                   });
                   if (!use)

@@ -1,6 +1,7 @@
-import { PgOpsStore } from '../apps/api/src/storage/ops-store-pg.js';
+import { SqlOpsStore } from '../apps/api/src/storage/ops-store.js';
+import { postgresEngine } from '@keeco/storage';
 import { registerServiceMonitorRoutes } from '../apps/api/src/ops-service-monitor.js';
-import { PgDatabaseMonitor } from '../apps/api/src/storage/database-monitor-pg.js';
+import { PgDatabaseMonitor } from '@keeco/storage';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -15,7 +16,7 @@ function setup(query: ReturnType<typeof vi.fn>, authorized = true, authenticated
   const app = Fastify();
   apps.push(app);
   registerOpsRoutes(app, {
-    store: new PgOpsStore({ query } as unknown as Pool),
+    store: new SqlOpsStore(postgresEngine({ query } as unknown as Pool, { detached: true })),
     authorize: async () => authorized,
     resolveActor: () => (authenticated ? { tenantId: '', userId: 'test-operator' } : null)
   });

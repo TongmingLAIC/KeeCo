@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { runBudgetSchema } from '@keeco/contracts';
 import Fastify from 'fastify';
@@ -14,7 +14,6 @@ import {
   createMemorySessionCore,
   InMemorySessionStore,
   InMemorySessionAdmission,
-  PgSessionStore,
   PgSessionAdmission,
   SessionService,
   SessionParticipants,
@@ -22,8 +21,10 @@ import {
   SessionItemProjection,
   SessionContextService,
   type SessionActorRef,
-  type SessionExecutionPort
+  type SessionExecutionPort,
+  PgSessionDelegationStore
 } from '@keeco/session';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -45,14 +46,14 @@ async function fixture(mode: 'memory' | 'pg') {
     const testPool = pool;
     cleanups.push(async () => {
       try {
-        await testPool.query(`DROP SCHEMA "${schema}" CASCADE`);
+        await dropTestSchema(testPool, schema);
       } finally {
         await testPool.end();
       }
     });
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
   }
-  const store = pool ? new PgSessionStore(pool) : new InMemorySessionStore(core);
+  const store = pool ? new PgSessionDelegationStore(pool) : new InMemorySessionStore(core);
   const admission = pool ? new PgSessionAdmission(pool) : new InMemorySessionAdmission(core);
   const execution: SessionExecutionPort = {
     preflight: async () => ({ ok: true }),

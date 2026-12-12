@@ -1,0 +1,39 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Model
+metadata:
+  namespace: keeco
+  name: siliconflow
+  version: 0.1.0
+  title: '硅基流动 SiliconFlow'
+  i18n: { en-US: { title: SiliconFlow } }
+spec:
+  credentials:
+    api-key: { label: API Key, secret: true }
+    cn-api-key:
+      { label: 硅基流动 API Key, i18n: { en-US: { label: SiliconFlow API Key } }, secret: true }
+  endpoints:
+    siliconflow:
+      title: '硅基流动 SiliconFlow'
+      i18n: { en-US: { title: SiliconFlow } }
+      baseUrl: https://api.siliconflow.com/v1
+      credentialOptions: [api-key]
+    mainland:
+      title: '硅基流动 SiliconFlow（中国大陆）'
+      i18n: { en-US: { title: SiliconFlow (Mainland China) } }
+      baseUrl: https://api.siliconflow.cn/v1
+      credentialOptions: [cn-api-key]
+  services:
+    language:
+      routes:
+        siliconflow:
+          endpoint: siliconflow
+          protocol: openai.chat
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: openai.models }
+          setup: { order: 16, suggestedModel: 'deepseek-ai/DeepSeek-V3.2' }
+        siliconflow-cn:
+          endpoint: mainland
+          protocol: openai.chat
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: openai.models }
+          setup: { order: 28 }

@@ -1,8 +1,9 @@
 import { beforeAll, afterAll, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
+import { postgresEngine } from '@keeco/storage';
 import {
   LeaseManager,
-  PgInteractionStore,
+  SqlInteractionStore,
   ResourceManager,
   actionArgsDigest
 } from '@keeco/interaction-runtime';
@@ -23,14 +24,14 @@ import { activateAction, desktopSurfaceKey, makeSpec, testScope } from './helper
  */
 describeInteractionPg('WP03 pg store: cross-process exclusivity', () => {
   let db: InteractionPgDatabase;
-  let storeA: PgInteractionStore;
-  let storeB: PgInteractionStore;
+  let storeA: SqlInteractionStore;
+  let storeB: SqlInteractionStore;
   const provider = new DeterministicProvider();
 
   beforeAll(async () => {
     db = await openInteractionPgDatabase();
-    storeA = new PgInteractionStore(db.pool);
-    storeB = new PgInteractionStore(await db.secondPool());
+    storeA = new SqlInteractionStore(postgresEngine(db.pool, { detached: true }));
+    storeB = new SqlInteractionStore(postgresEngine(await db.secondPool(), { detached: true }));
   });
 
   afterAll(async () => {
@@ -317,7 +318,9 @@ describeInteractionPg('WP03 pg store: cross-process exclusivity', () => {
       exclusivityKey: null
     });
     if (provisioned.status !== 'ready') throw new Error('provision failed');
-    const fresh = new PgInteractionStore(await db.secondPool());
+    const fresh = new SqlInteractionStore(
+      postgresEngine(await db.secondPool(), { detached: true })
+    );
     const row = await fresh.getResource(provisioned.resource.id);
     expect(row?.status).toBe('ready');
     expect(row?.fence).toBe(0n);
@@ -379,15 +382,15 @@ describeInteractionPg('WP03 pg store: cross-process exclusivity', () => {
 
 describeInteractionPg('WP09 pg store: target annotations and file deliveries (0262)', () => {
   let db: InteractionPgDatabase;
-  let storeA: PgInteractionStore;
-  let storeB: PgInteractionStore;
+  let storeA: SqlInteractionStore;
+  let storeB: SqlInteractionStore;
   const provider = new DeterministicProvider();
   const OWNER = '0192f6a1-2b3c-7d4e-8a2c-4d5e6f7a8293';
 
   beforeAll(async () => {
     db = await openInteractionPgDatabase();
-    storeA = new PgInteractionStore(db.pool);
-    storeB = new PgInteractionStore(await db.secondPool());
+    storeA = new SqlInteractionStore(postgresEngine(db.pool, { detached: true }));
+    storeB = new SqlInteractionStore(postgresEngine(await db.secondPool(), { detached: true }));
   });
 
   afterAll(async () => {
@@ -520,15 +523,15 @@ describeInteractionPg('WP09 pg store: target annotations and file deliveries (02
 
 describeInteractionPg('Browser Use ④-2 pg store: session ↔ resource association (0265)', () => {
   let db: InteractionPgDatabase;
-  let storeA: PgInteractionStore;
-  let storeB: PgInteractionStore;
+  let storeA: SqlInteractionStore;
+  let storeB: SqlInteractionStore;
   const provider = new DeterministicProvider();
   const OWNER = '0192f6a1-2b3c-7d4e-8a2c-4d5e6f7a8293';
 
   beforeAll(async () => {
     db = await openInteractionPgDatabase();
-    storeA = new PgInteractionStore(db.pool);
-    storeB = new PgInteractionStore(await db.secondPool());
+    storeA = new SqlInteractionStore(postgresEngine(db.pool, { detached: true }));
+    storeB = new SqlInteractionStore(postgresEngine(await db.secondPool(), { detached: true }));
   });
 
   afterAll(async () => {

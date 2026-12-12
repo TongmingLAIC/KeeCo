@@ -1,19 +1,24 @@
 import { migrateAssetRecord } from '@keeco/contracts';
 import { randomBytes } from 'node:crypto';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
+import { openThrowawaySqliteAgentPlatform } from './helpers/sqlite-agent-platform.js';
 
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   AgentPlatformError,
   InMemoryAgentPlatformStore,
-  PgAgentPlatformStore,
   WorkflowAuthoringService,
   emptyEditorDocument,
-  type AgentPlatformStore
+  type AgentPlatformStore,
+  SqlAgentPlatformStore
 } from '@keeco/agent-platform';
 
 /**
@@ -313,6 +318,11 @@ contractSuite('memory', async () => {
   return { service: new WorkflowAuthoringService(store), store };
 });
 
+contractSuite('sqlite', async () => {
+  const store = await openThrowawaySqliteAgentPlatform(cleanup);
+  return { service: new WorkflowAuthoringService(store), store };
+});
+
 const databaseConfig = resolve('.local/test-database.yaml');
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
@@ -330,8 +340,10 @@ describePg('workflow authoring (PostgreSQL)', () => {
         await pool.end();
       }
     });
-    await migrate(pool, resolve('migrations'), schema);
-    const store = new PgAgentPlatformStore(pool);
+    await migrateTestSchema(pool, schema);
+    const store = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+      personalDataOwner: 'accountId'
+    });
     return { service: new WorkflowAuthoringService(store), store };
   }
 

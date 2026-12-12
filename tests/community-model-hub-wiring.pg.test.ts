@@ -4,18 +4,19 @@ import { randomBytes, createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { it, expect } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   IdentityService,
-  PgIdentityStore,
+  SqlIdentityStore,
   AccountIdentityService,
   LoginThrottle
 } from '@keeco/identity';
 
 import { buildApp } from '../apps/api/src/app.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
   'assembled cookie-authenticated platform consumes Hub through the protected session surface',
@@ -50,8 +51,8 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
     let app: Awaited<ReturnType<typeof buildApp>> | undefined;
     try {
-      await migrate(setup, resolve('migrations'), schema);
-      const store = new PgIdentityStore(setup);
+      await migrateTestSchema(setup, schema);
+      const store = new SqlIdentityStore(postgresEngine(setup, { detached: true }));
       const accounts = new AccountIdentityService(setup, {
         sessionTtlMs: 3_600_000,
         rememberMeTtlMs: 86_400_000,
@@ -108,7 +109,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       await app?.app.close();
       await new Promise<void>((resolve) => upstream.close(() => resolve()));
       try {
-        await setup.query(`DROP SCHEMA "${schema}" CASCADE`);
+        await dropTestSchema(setup, schema);
       } finally {
         await setup.end();
       }

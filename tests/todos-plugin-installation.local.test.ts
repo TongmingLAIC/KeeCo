@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 it.each(['desktop', 'mobile'] as const)(
   'prepares real todos on %s, shares plugin policy, preserves data and stopped state across restart',

@@ -21,7 +21,7 @@
   flex-shrink: 0;
   margin-top: 2px;
 }
-@media (max-width: 540px) {
+@media (max-width: 767px) {
   .session-recommendations {
     grid-template-columns: 1fr;
   }

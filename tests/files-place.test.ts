@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteDocumentStore } from '@keeco/document';
-import { SqliteArtifactMetaStore } from '@keeco/artifacts';
+import { openSqliteArtifactMetaStore } from '@keeco/artifacts';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { SqliteFileCatalog } from '../packages/files/src/sqlite.js';
 
@@ -22,7 +22,7 @@ async function setupCatalog() {
   const actor = { tenantId: owner.tenantId, userId: owner.userId };
   const documents = new SqliteDocumentStore(db);
   await documents.initialize();
-  await new SqliteArtifactMetaStore(db).initialize();
+  await openSqliteArtifactMetaStore(db);
   const catalog = await SqliteFileCatalog.open(db, documents);
   return { actor, catalog };
 }

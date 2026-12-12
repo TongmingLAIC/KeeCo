@@ -1,12 +1,12 @@
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { it, expect } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { SqliteDatabase, createPool, migrate } from '@keeco/storage';
+import { SqliteDatabase, createPool, postgresEngine } from '@keeco/storage';
 import { AgentRunService, PgRunStore, SqliteRunStore, type RunStore } from '@keeco/agent-runtime';
 import {
   parseGraphValue,
@@ -17,15 +17,19 @@ import type { NodeSpec } from '@keeco/contracts/graph-definition';
 import {
   NativeGraphExecutionPort,
   StoredWorkflowInteractions,
-  PgWorkflowInteractionStore,
-  SqliteWorkflowInteractionStore,
-  PgWorkflowExecutionStore,
-  SqliteWorkflowExecutionStore,
+  SqlWorkflowInteractionStore,
+  sqliteWorkflowInteractionStore,
+  SqlWorkflowExecutionStore,
+  openSqliteWorkflowExecutionStore,
   type WorkflowExecutionStore,
   type WorkflowInteractionStore
 } from '@keeco/execution-plane';
 import { workflowDigest } from '../packages/execution-plane/src/harness/workflow-interactions.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import {
   baseNode,
   compile,
@@ -55,10 +59,9 @@ for (const driver of ['sqlite', 'postgres'] as const) {
         db = await SqliteDatabase.open(join(root, 'interactions.sqlite'));
         cleanup.push(() => db!.close());
         runs = await SqliteRunStore.open(db);
-        const q = new SqliteWorkflowExecutionStore(db);
-        await q.initialize();
+        const q = await openSqliteWorkflowExecutionStore(db);
         queue = q;
-        store = new SqliteWorkflowInteractionStore(db);
+        store = sqliteWorkflowInteractionStore(db);
       } else {
         const config = await loadConfig('.local/test-database.yaml');
         if (!config.database) throw new Error('TEST database required');
@@ -69,17 +72,17 @@ for (const driver of ['sqlite', 'postgres'] as const) {
           await pool.end();
           pool = createPool(database, () => {});
           runs = new PgRunStore(pool);
-          queue = new PgWorkflowExecutionStore(pool);
-          store = new PgWorkflowInteractionStore(pool);
+          queue = new SqlWorkflowExecutionStore(postgresEngine(pool, { detached: true }));
+          store = new SqlWorkflowInteractionStore(postgresEngine(pool, { detached: true }));
         };
         cleanup.push(async () => {
           await dropTestSchema(pool, schema);
           await pool.end();
         });
-        await migrate(pool, resolve('migrations'), schema);
+        await migrateTestSchema(pool, schema);
         runs = new PgRunStore(pool);
-        queue = new PgWorkflowExecutionStore(pool);
-        store = new PgWorkflowInteractionStore(pool);
+        queue = new SqlWorkflowExecutionStore(postgresEngine(pool, { detached: true }));
+        store = new SqlWorkflowInteractionStore(postgresEngine(pool, { detached: true }));
       }
       let interactions = new StoredWorkflowInteractions(store, () => now);
       const startGraph = async (node: NodeSpec) => {
@@ -465,8 +468,8 @@ for (const driver of ['sqlite', 'postgres'] as const) {
         await db.close();
         db = await SqliteDatabase.open(join(root, 'interactions.sqlite'));
         runs = await SqliteRunStore.open(db);
-        queue = new SqliteWorkflowExecutionStore(db);
-        store = new SqliteWorkflowInteractionStore(db);
+        queue = await openSqliteWorkflowExecutionStore(db);
+        store = sqliteWorkflowInteractionStore(db);
         interactions = new StoredWorkflowInteractions(store, () => now);
       } else interactions = new StoredWorkflowInteractions(store, () => now);
       expect((await timer.observe()).waits[0]).toEqual(before);
@@ -559,9 +562,9 @@ for (const driver of ['sqlite', 'postgres'] as const) {
       if (db) {
         await db.close();
         db = await SqliteDatabase.open(join(root, 'interactions.sqlite'));
-        store = new SqliteWorkflowInteractionStore(db);
+        store = sqliteWorkflowInteractionStore(db);
         runs = await SqliteRunStore.open(db);
-        queue = new SqliteWorkflowExecutionStore(db);
+        queue = await openSqliteWorkflowExecutionStore(db);
       } else await reopenPostgres!();
       interactions = new StoredWorkflowInteractions(store, () => now);
       expect(
@@ -752,11 +755,10 @@ it('upgrades existing SQLite v1 waits without changing identity or deadline and 
         now.getTime()
       ]
     );
-    const q = new SqliteWorkflowExecutionStore(db);
-    await q.initialize();
+    await openSqliteWorkflowExecutionStore(db);
     await db.close();
     db = await SqliteDatabase.open(join(root, 'legacy.sqlite'));
-    const stores = [new SqliteWorkflowInteractionStore(db), new SqliteWorkflowInteractionStore(db)];
+    const stores = [sqliteWorkflowInteractionStore(db), sqliteWorkflowInteractionStore(db)];
     await Promise.all(stores.map((store) => store.initialize()));
     expect(await stores[0]!.wait(tenantId, id)).toMatchObject({
       id,
@@ -781,19 +783,20 @@ it('upgrades existing SQLite v1 waits without changing identity or deadline and 
     });
     await db.close();
     db = await SqliteDatabase.open(join(root, 'legacy.sqlite'));
-    const reopened = new SqliteWorkflowInteractionStore(db);
+    const reopened = sqliteWorkflowInteractionStore(db);
     await reopened.initialize();
     expect(await reopened.wait(tenantId, id)).toEqual(settled);
     const versions = await db.query(
-      "SELECT domain,version FROM keeco_schema_versions WHERE domain IN ('graph-waits','workflow-effect-attestations') ORDER BY domain"
+      "SELECT domain,version FROM keeco_schema_versions WHERE domain IN ('graph-waits','workflow-effect-attestations','workflow-runtime-waits') ORDER BY domain"
     );
     expect(versions.rows).toEqual([
       { domain: 'graph-waits', version: 2 },
-      { domain: 'workflow-effect-attestations', version: 1 }
+      { domain: 'workflow-effect-attestations', version: 1 },
+      { domain: 'workflow-runtime-waits', version: 1 }
     ]);
-    expect(
-      (await db.query('SELECT count(*) AS total FROM native_graph_waits')).rows[0]?.total
-    ).toBe(1);
+    expect((await db.query('SELECT not_before,deadline FROM workflow_runtime_waits')).rows).toEqual(
+      [{ not_before: facts.not_before.toISOString(), deadline: facts.deadline.toISOString() }]
+    );
   } finally {
     await db.close();
     await rm(root, { recursive: true, force: true });

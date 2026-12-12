@@ -34,6 +34,19 @@ const selected = {
   displayName: 'One',
   available: true
 };
+it('reads defaults only when a local model control becomes available', async () => {
+  const { wrapper } = setup();
+  vi.mocked(apiQuery).mockResolvedValue(selected);
+  const hook = renderHook(({ enabled }) => useUserDefaultModel({ enabled }), {
+    wrapper,
+    initialProps: { enabled: false }
+  });
+  expect(hook.result.current.fetchStatus).toBe('idle');
+  expect(apiQuery).not.toHaveBeenCalled();
+  hook.rerender({ enabled: true });
+  await waitFor(() => expect(hook.result.current.data?.available).toBe(true));
+  expect(apiQuery).toHaveBeenCalledOnce();
+});
 it.each(['account', 'local-owner'] as const)(
   'shares %s defaults between settings and composers and retains the saved value on failure',
   async (kind) => {

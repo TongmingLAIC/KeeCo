@@ -1,11 +1,15 @@
-import { boundedTestDatabase } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { randomBytes, createHash, createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { buildApp } from '../apps/api/src/app.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
@@ -20,7 +24,7 @@ describePg('legacy application and Coding tokens in the assembled API', () => {
     const pepper = randomBytes(32).toString('base64');
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       api = await buildApp(
         configSchema.parse({
           database,
@@ -87,7 +91,7 @@ describePg('legacy application and Coding tokens in the assembled API', () => {
       }
     } finally {
       await api?.app.close();
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
       rmSync(directory, { recursive: true, force: true });
     }

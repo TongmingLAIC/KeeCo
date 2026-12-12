@@ -42,7 +42,10 @@ const inFlight = new Set<string>();
 const storageKey = (key: string) => `keeco.session.submission.${key}`;
 
 export class AcceptedSessionSubmissionError extends Error {
-  constructor(readonly sessionId: string) {
+  constructor(
+    readonly sessionId: string,
+    readonly acceptedText?: string
+  ) {
     super('上一次内容已发送。打开会话查看结果，当前草稿已保留。');
   }
 }
@@ -157,7 +160,7 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
       if (status.sessionId && status.status === 'accepted') {
         attempt.recoveredSessionId = status.sessionId;
         saveAttempt(key, attempt);
-        throw new AcceptedSessionSubmissionError(status.sessionId);
+        throw new AcceptedSessionSubmissionError(status.sessionId, body.text);
       }
       if (!Array.isArray(body.applications) || body.applications.length) {
         if (['explicitly_not_accepted', 'not_accepted', 'not_found'].includes(status.status))
@@ -307,7 +310,10 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
           } else if (status.sessionId) {
             previous.recoveredSessionId = status.sessionId;
             saveAttempt(key, previous);
-            throw new AcceptedSessionSubmissionError(status.sessionId);
+            throw new AcceptedSessionSubmissionError(
+              status.sessionId,
+              (JSON.parse(previous.body) as Body).text
+            );
           } else {
             throw new Error('上一次内容已发送，正在等待会话凭据恢复，请稍后重试。');
           }
@@ -362,7 +368,7 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
         ) {
           const status = await recoverSessionSubmission(key).catch(() => null);
           if (status?.status === 'accepted' && status.sessionId)
-            throw new AcceptedSessionSubmissionError(status.sessionId);
+            throw new AcceptedSessionSubmissionError(status.sessionId, body.text);
         }
         // An expired *unconsumed* draft can be replaced; accepted-token replay
         // is resolved by the server before expiry. Other ambiguous outcomes keep it.

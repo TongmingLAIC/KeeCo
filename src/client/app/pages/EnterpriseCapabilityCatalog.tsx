@@ -17,7 +17,7 @@ import {
   accountResourceCatalogOptions,
   isResourceConnectionAvailable,
   type ResourceConnection
-} from './accountResourceCatalog';
+} from '@keeco/shared/api/accountResourceCatalog';
 import { ConnectedResourceDialog } from './ConnectedResources';
 
 type EnterpriseRow = { resource: AccountResourceCatalogEntry; connection: ResourceConnection };
@@ -152,7 +152,7 @@ export function EnterpriseCapabilityRows({
   directory,
   heading
 }: {
-  kind: EnterpriseCapabilityKind;
+  kind: Extract<EnterpriseCapabilityKind, 'agents' | 'skills' | 'plugins' | 'mcp'>;
   directory: ReturnType<typeof useEnterpriseCapabilityCatalog>;
   heading: boolean;
 }) {

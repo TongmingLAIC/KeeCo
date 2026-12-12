@@ -4,7 +4,17 @@
   max-width: 100%;
 }
 
-.model-detail-heading,
+.model-detail-protocol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-3);
+  min-width: 0;
+}
+
+.tenant-model-detail-drawer-body .keeco-detail-icon {
+  background: var(--keeco-color-bg-fill);
+}
+
 .model-detail-route-actions {
   display: flex;
   flex-wrap: wrap;
@@ -21,6 +31,14 @@
   gap: var(--keeco-space-2);
   min-width: 0;
   margin-bottom: var(--keeco-space-2);
+}
+
+.model-detail-route-setting {
+  width: calc(var(--keeco-space-12) * 3);
+}
+
+.model-detail-route-setting-wide {
+  width: calc(var(--keeco-space-12) * 4);
 }
 
 .model-detail-route-row .model-detail-route-note {
@@ -52,59 +70,21 @@
   margin-right: auto;
 }
 
-/* 分区标题层级（标题色 + strong 字重）由共享 DataProDetail.css 提供。 */
-
-.model-detail-price-controls {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--keeco-space-2);
-  margin-bottom: var(--keeco-space-4);
-}
-
-.model-detail-price-controls h2 {
-  margin: 0;
-  font-size: var(--keeco-font-section);
-}
-
-.model-detail-price-controls label {
-  margin-inline-start: auto;
-  color: var(--keeco-color-text-secondary);
-}
-
-.model-detail-price-unit-select {
-  min-width: max-content;
-}
-
 .model-detail-price-note {
   display: block;
-  margin-top: var(--keeco-space-2);
+  margin-top: var(--keeco-space-3);
   font-size: var(--keeco-font-caption);
 }
 
-/* 价格分段：每档一组描述列表，多档时以分段标题分隔。 */
 .model-detail-price-tier + .model-detail-price-tier {
   margin-top: var(--keeco-space-4);
+  padding-top: var(--keeco-space-4);
+  border-top: 1px solid var(--keeco-color-split);
 }
 
 .model-detail-price-tier-title {
-  display: block;
-  margin-bottom: var(--keeco-space-2);
-}
-
-/* 窄屏：价格控件行改单列堆叠 */
-@media (max-width: 991px) {
-  .model-detail-price-controls {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--keeco-space-3);
-  }
-
-  .model-detail-price-controls label {
-    margin: 0;
-  }
-
-  .model-detail-price-controls button {
-    justify-self: start;
-  }
+  margin: 0 0 var(--keeco-space-2);
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
 }

@@ -3,9 +3,10 @@ import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgSessionStore } from '@keeco/session';
+import { createPool } from '@keeco/storage';
+import { pgSessionStore } from '@keeco/session';
 import { registerSessionMemoryRoutes } from '../apps/api/src/session-memory.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 const TENANT = 'session-note-tenant',
   WORKSPACE = 'default',
   OWNER = 'note-owner';
@@ -21,11 +22,11 @@ suite('task-owned Session notes', () => {
     const schema = `session_notes_${randomBytes(8).toString('hex')}`;
     const pool = createPool({ ...config.database, schema }, () => {});
     cleanup.push(async () => {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     });
-    await migrate(pool, 'migrations', schema);
-    const h = { pool, store: new PgSessionStore(pool) };
+    await migrateTestSchema(pool, schema);
+    const h = { pool, store: pgSessionStore(pool) };
     const session = await h.store.createSession({
       sessionId: 'session-notes',
       ownerType: 'human',
@@ -54,6 +55,15 @@ suite('task-owned Session notes', () => {
         (await app.inject({ method: 'POST', url, payload: { text: 'stale', expectedRevision: 1 } }))
           .statusCode
       ).toBe(409);
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url,
+            payload: { text: 'revised', expectedRevision: 2 }
+          })
+        ).json()
+      ).toMatchObject({ revision: 3 });
       await h.store.addMembership({
         tenantId: TENANT,
         sessionId: session.id,
@@ -77,11 +87,14 @@ suite('task-owned Session notes', () => {
       expect(
         (
           await h.pool.query(
-            "SELECT type FROM session_events WHERE session_id=$1 AND type='session.memory.updated'",
+            "SELECT source_event_id FROM session_events WHERE session_id=$1 AND type='session.memory.updated' ORDER BY seq",
             [session.id]
           )
         ).rows
-      ).toEqual([{ type: 'session.memory.updated' }]);
+      ).toEqual([
+        { source_event_id: `memory:${session.id}:revision:2` },
+        { source_event_id: `memory:${session.id}:revision:3` }
+      ]);
     } finally {
       await app.close();
     }

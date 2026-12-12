@@ -3,24 +3,25 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { expectedToolApprovals } from './fixtures/expected-tool-approvals.js';
+import { withoutToolReceipt } from './helpers/native-peer-tool.js';
 
 const execute = promisify(execFile);
 const capabilities = [
-  'project.git.review',
-  'project.git.index_update',
-  'project.git.commit_staged',
-  'project.git.branch_change',
-  'project.git.conflict_resolve',
-  'project.git.operation'
+  'git.review',
+  'git.index_update',
+  'git.commit_staged',
+  'git.branch_change',
+  'git.conflict_resolve',
+  'git.operation'
 ];
-const fileCapabilities = ['project.files.read', 'project.files.edit'];
+const fileCapabilities = ['workspace.files.read', 'workspace.files.edit'];
 type WireCall = { name: string; arguments: string };
 type ObservedResult = {
   revision: string;
@@ -48,6 +49,7 @@ it('routes native Git tools through session ownership, task modes and revision c
   const root = await mkdtemp(join(tmpdir(), 'keeco-native-git-'));
   const repository = join(root, 'repository');
   await mkdir(repository);
+  let selectedDirectory = repository;
   const git = async (...args: string[]) =>
     (
       await execute('git', args, {
@@ -59,9 +61,9 @@ it('routes native Git tools through session ownership, task modes and revision c
   let mode: 'ask' | 'plan' | 'execute' = 'ask';
   let step = 0;
   const approvals = expectedToolApprovals([
-    ...capabilities.filter((id) => id !== 'project.git.review'),
-    'project.files.edit',
-    'project.shell.run'
+    ...capabilities.filter((id) => id !== 'git.review'),
+    'workspace.files.edit',
+    'shell.run'
   ]);
   let failure: unknown;
   let committed = '';
@@ -93,7 +95,7 @@ it('routes native Git tools through session ownership, task modes and revision c
       const result = last
         ? (() => {
             try {
-              return JSON.parse(last.content);
+              return JSON.parse(withoutToolReceipt(last.content));
             } catch {
               return String(last.content);
             }
@@ -117,17 +119,17 @@ it('routes native Git tools through session ownership, task modes and revision c
           expect(JSON.stringify(result)).toContain(
             'Only tools currently available for this run can be discovered'
           );
-          invoke('tools_load', { names: ['project.git.review'] });
-        } else if (step === 2) invoke('project_git_review', { view: 'index' });
+          invoke('tools_load', { names: ['git.review'] });
+        } else if (step === 2) invoke('git_review', { view: 'index' });
         else if (step === 3) expect(result.stagePaths).toContain('task.ts');
         else throw new Error('Unexpected read-only continuation');
       } else {
-        if (step === 1) invoke('project_git_review', { view: 'index' });
+        if (step === 1) invoke('git_review', { view: 'index' });
         else if (step === 2) {
           expect(result.stagePaths).toContain('task.ts');
           // A user edit after observation must invalidate the proposed write.
           await writeFile(join(repository, 'task.ts'), 'export const answer = 43;\n');
-          invoke('project_git_index_update', {
+          invoke('git_index_update', {
             action: 'stage',
             paths: ['task.ts'],
             expectedRevision: result.revision
@@ -135,19 +137,19 @@ it('routes native Git tools through session ownership, task modes and revision c
         } else if (step === 3) {
           expect(await git('diff', '--cached', '--name-only')).toBe('');
           expect(JSON.stringify(result)).toMatch(/changed|stale|变化|变更/);
-          invoke('project_git_review', { view: 'index' });
+          invoke('git_review', { view: 'index' });
         } else if (step === 4)
-          invoke('project_git_index_update', {
+          invoke('git_index_update', {
             action: 'stage',
             paths: ['task.ts'],
             expectedRevision: result.revision
           });
         else if (step === 5) {
           expect(await git('diff', '--cached', '--name-only')).toBe('task.ts');
-          invoke('project_git_review', { view: 'commit' });
+          invoke('git_review', { view: 'commit' });
         } else if (step === 6) {
           expect(result.paths).toEqual(['task.ts']);
-          invoke('project_git_commit_staged', {
+          invoke('git_commit_staged', {
             expectedRevision: result.revision,
             message: 'Update answer',
             author: result.author
@@ -157,16 +159,16 @@ it('routes native Git tools through session ownership, task modes and revision c
           expect(committed).toBe(await git('rev-parse', 'HEAD'));
           expect(await git('show', 'HEAD:task.ts')).toBe('export const answer = 43;');
           expect(await git('show', 'HEAD:unrelated.txt')).toBe('original');
-          invoke('project_git_review', { view: 'branches' });
+          invoke('git_review', { view: 'branches' });
         } else if (step === 8)
-          invoke('project_git_branch_change', {
+          invoke('git_branch_change', {
             action: 'create',
             name: 'codex/verified',
             expectedRevision: result.revision
           });
         else if (step === 9) {
           expect(result.branch, JSON.stringify(result)).toBe('codex/verified');
-          invoke('project_git_review', { view: 'operation' });
+          invoke('git_review', { view: 'operation' });
         } else if (step === 10) expect(result.kind).toBeNull();
         else throw new Error('Unexpected write continuation');
       }
@@ -239,7 +241,7 @@ it('routes native Git tools through session ownership, task modes and revision c
         current: async () => ({ keyId: 'isolated-native-git', key }),
         historical: async () => null,
         close: async () => {},
-        chooseProjectDirectory: async () => repository
+        chooseProjectDirectory: async () => selectedDirectory
       }
     });
     const boot = await host.owners.bootstrap({
@@ -298,7 +300,7 @@ it('routes native Git tools through session ownership, task modes and revision c
       commandKey: 'isolated-git-project',
       selectionToken: chosen.selection.token
     });
-    const waitForRun = async (sessionId: string) => {
+    const waitForRun = async (sessionId: string, allowFailure = false) => {
       let lastStep = step;
       let lastProgress = Date.now();
       for (;;) {
@@ -308,8 +310,8 @@ it('routes native Git tools through session ownership, task modes and revision c
         await approvals.answer(call, runId);
         const run = await host!.runs!.store.getRun(runId);
         if (run && ['succeeded', 'failed', 'canceled'].includes(run.status)) {
-          expect(run.status).toBe('succeeded');
-          return;
+          expect(allowFailure ? ['succeeded', 'failed'] : ['succeeded']).toContain(run.status);
+          return runId;
         }
         if (step !== lastStep) {
           lastProgress = Date.now();
@@ -320,12 +322,22 @@ it('routes native Git tools through session ownership, task modes and revision c
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
     };
-    const runFlow = async (text: string, steps: WireStep[]) => {
+    const runFlow = async (
+      text: string,
+      steps: WireStep[],
+      sessionId?: string,
+      allowFailure = false
+    ) => {
       flow = steps;
       step = 0;
       approvals.reset();
       mode = 'execute';
-      const draft = await call('POST', '/api/v1/session-drafts', {}, 201);
+      const draft = await call(
+        'POST',
+        '/api/v1/session-drafts',
+        sessionId ? { sessionId } : {},
+        201
+      );
       const accepted = await call(
         'POST',
         '/api/v1/session-inputs',
@@ -333,14 +345,15 @@ it('routes native Git tools through session ownership, task modes and revision c
           submissionToken: draft.submissionToken,
           kind: 'advance',
           text,
-          projectId: project.id,
+          ...(sessionId ? { sessionId } : { projectId: project.id }),
           executionOptions: { taskMode: mode }
         },
         202
       );
-      await waitForRun(accepted.sessionId);
-      expect(step).toBe(steps.length + 1);
+      const runId = await waitForRun(accepted.sessionId, allowFailure);
+      if (!allowFailure) expect(step).toBe(steps.length + 1);
       flow = undefined;
+      return runId;
     };
     for (const next of ['ask', 'plan', 'execute'] as const) {
       mode = next;
@@ -400,10 +413,10 @@ it('routes native Git tools through session ownership, task modes and revision c
         await runFlow(
           '读取当前 Git 冲突，将 task.ts 编辑为约定解决内容，标记解决并继续当前操作。保留其他文件。',
           [
-            () => toolCall('project_git_review', { view: 'operation' }),
+            () => toolCall('git_review', { view: 'operation' }),
             (result) => {
               expect(result).toMatchObject({ kind, conflicts: ['task.ts'] });
-              return toolCall('project_git_operation', {
+              return toolCall('git_operation', {
                 operation: {
                   action: 'continue',
                   expectedRevision: result.revision,
@@ -413,25 +426,25 @@ it('routes native Git tools through session ownership, task modes and revision c
             },
             (result) => {
               expect(JSON.stringify(result)).toMatch(/冲突/);
-              return toolCall('project_git_review', { view: 'conflict', path: 'task.ts' });
+              return toolCall('git_review', { view: 'conflict', path: 'task.ts' });
             },
             (result) => {
               expect(result.hasMarkers).toBe(true);
               expect(result.current.text).toBeTruthy();
               expect(result.incoming.text).toBeTruthy();
               conflictRevision = result.revision;
-              return toolCall('project_git_conflict_resolve', {
+              return toolCall('git_conflict_resolve', {
                 path: 'task.ts',
                 expectedRevision: result.revision
               });
             },
             (result) => {
               expect(JSON.stringify(result)).toMatch(/冲突标记/);
-              return toolCall('project_files_read', { path: 'task.ts' });
+              return toolCall('workspace_files_read', { path: 'task.ts' });
             },
             (result) => {
               expect(result.text).toContain('<<<<<<<');
-              return toolCall('project_files_edit', {
+              return toolCall('workspace_files_edit', {
                 path: 'task.ts',
                 oldString: result.text,
                 newString: content,
@@ -440,28 +453,28 @@ it('routes native Git tools through session ownership, task modes and revision c
             },
             async () => {
               expect(await readFile(join(repository, 'task.ts'), 'utf8')).toBe(content);
-              return toolCall('project_git_conflict_resolve', {
+              return toolCall('git_conflict_resolve', {
                 path: 'task.ts',
                 expectedRevision: conflictRevision
               });
             },
             (result) => {
               expect(JSON.stringify(result)).toMatch(/变化/);
-              return toolCall('project_git_review', { view: 'conflict', path: 'task.ts' });
+              return toolCall('git_review', { view: 'conflict', path: 'task.ts' });
             },
             (result) => {
               expect(result.hasMarkers).toBe(false);
-              return toolCall('project_git_conflict_resolve', {
+              return toolCall('git_conflict_resolve', {
                 path: 'task.ts',
                 expectedRevision: result.revision
               });
             },
             async () => {
               expect(await git('diff', '--name-only', '--diff-filter=U')).toBe('');
-              return toolCall('project_git_review', { view: 'operation' });
+              return toolCall('git_review', { view: 'operation' });
             },
             (result) =>
-              toolCall('project_git_operation', {
+              toolCall('git_operation', {
                 operation: {
                   action: 'continue',
                   expectedRevision: result.revision,
@@ -486,20 +499,20 @@ it('routes native Git tools through session ownership, task modes and revision c
       await runFlow(
         '中止当前 Git 操作，确认丢弃该操作涉及的 task.ts 冲突及其解决编辑，保留无关文件。',
         [
-          () => toolCall('project_git_review', { view: 'operation' }),
+          () => toolCall('git_review', { view: 'operation' }),
           (result) => {
             expect(result.kind).toBe(kind);
-            return toolCall('project_git_operation', {
+            return toolCall('git_operation', {
               operation: { action: 'abort', expectedRevision: result.revision }
             });
           },
           (result) => {
             expect(JSON.stringify(result)).toMatch(/confirmDiscard/);
-            return toolCall('project_git_review', { view: 'operation' });
+            return toolCall('git_review', { view: 'operation' });
           },
           async (result) => {
             await writeFile(join(repository, 'task.ts'), 'edit after observation\n');
-            return toolCall('project_git_operation', {
+            return toolCall('git_operation', {
               operation: {
                 action: 'abort',
                 expectedRevision: result.revision,
@@ -512,10 +525,10 @@ it('routes native Git tools through session ownership, task modes and revision c
             expect(await readFile(join(repository, 'task.ts'), 'utf8')).toBe(
               'edit after observation\n'
             );
-            return toolCall('project_git_review', { view: 'operation' });
+            return toolCall('git_review', { view: 'operation' });
           },
           (result) =>
-            toolCall('project_git_operation', {
+            toolCall('git_operation', {
               operation: {
                 action: 'abort',
                 expectedRevision: result.revision,
@@ -537,30 +550,117 @@ it('routes native Git tools through session ownership, task modes and revision c
       );
     }
     if (process.platform === 'darwin') {
-      flowTools = ['project.shell.run', 'project.shell.wait', 'project.files.read'];
+      flowTools = ['shell.run', 'shell.wait', 'workspace.files.read'];
       await runFlow('在当前目录执行脚本写入 shell-result.txt，等待完成，再读取文件。', [
         () =>
-          toolCall('project_shell_run', {
-            projectId: project.id,
-            folderRevision: project.folderRevision,
+          toolCall('shell_run', {
             script: 'sleep 0.8; printf shell-verified > shell-result.txt',
             waitMs: 0
           }),
         (result) => {
           expect(result.executionId, JSON.stringify(result)).toBeTruthy();
-          return toolCall('project_shell_wait', { executionId: result.executionId, waitMs: 5000 });
+          return toolCall('shell_wait', { executionId: result.executionId, waitMs: 5000 });
         },
         (result) => {
           expect(result, JSON.stringify(result)).toMatchObject({
             status: 'completed',
             exitCode: 0
           });
-          return toolCall('project_files_read', { path: 'shell-result.txt' });
+          return toolCall('workspace_files_read', { path: 'shell-result.txt' });
         },
         (result) => {
           expect(JSON.stringify(result)).toContain('shell-verified');
         }
       ]);
+    }
+    selectedDirectory = join(root, 'selected');
+    await mkdir(selectedDirectory);
+    await execute('git', ['init', '--quiet', selectedDirectory]);
+    await writeFile(join(selectedDirectory, 'selected.txt'), 'selected repository\n');
+    await setLocalPluginAvailability(host, headers, boot.owner.ownerId, 'projects', [], false);
+    const openSelectedRepository = async (commandKey: string) => {
+      const { sessionId } = await call(
+        'POST',
+        '/api/v1/sessions',
+        { commandKey, title: 'Temporary repository' },
+        201
+      );
+      const { selection } = await call('POST', '/api/v1/session-folders/choose', {});
+      const { folder } = await call('POST', `/api/v1/sessions/${sessionId}/coding-folder`, {
+        selectionToken: selection.token
+      });
+      return { sessionId, folder };
+    };
+    const standalone = await openSelectedRepository('selected-git-folder');
+    flowTools = ['git.review', 'git.index_update'];
+    const standaloneRun = await runFlow(
+      '只暂存当前选定仓库中的 selected.txt。',
+      [
+        () => toolCall('git_review', { view: 'index' }),
+        (result) => {
+          expect(result).toMatchObject({ stagePaths: ['selected.txt'] });
+          return toolCall('git_index_update', {
+            action: 'stage',
+            paths: ['selected.txt'],
+            expectedRevision: result.revision
+          });
+        },
+        async () => {
+          const staged = await execute('git', ['diff', '--cached', '--name-only'], {
+            cwd: selectedDirectory
+          });
+          expect(staged.stdout.trim()).toBe('selected.txt');
+        }
+      ],
+      standalone.sessionId
+    );
+    const installed = await call('GET', '/api/v1/standard-plugins/installations');
+    const sessions = installed.find(
+      (entry: { revision: { packageKey: string } }) =>
+        entry.revision.packageKey === '@keeco/plugins/sessions'
+    );
+    const { rows } = await host.runtime.context.sqliteDatabase.query(
+      'SELECT capability, scope_json FROM capability_call_declarations WHERE run_id=? ORDER BY declaration_seq',
+      [standaloneRun]
+    );
+    expect(rows.map((row) => row.capability)).toEqual(flowTools);
+    for (const row of rows) {
+      const scope = JSON.parse(String(row.scope_json));
+      expect(scope.installationId).toBe(sessions.installation.id);
+      expect(scope.workspace).toEqual({ rootId: standalone.folder.id, revision: 1 });
+    }
+    const previous = join(root, 'previous-repository');
+    const replacement = join(root, 'replacement-repository');
+    await mkdir(replacement);
+    await execute('git', ['init', '--quiet', replacement]);
+    await writeFile(join(replacement, 'selected.txt'), 'replacement repository\n');
+    await execute('git', ['-C', replacement, 'add', 'selected.txt']);
+    await runFlow(
+      '核对当前仓库后，取消暂存 selected.txt。',
+      [
+        () => toolCall('git_review', { view: 'index' }),
+        async (review) => {
+          expect(review).toMatchObject({ unstagePaths: ['selected.txt'] });
+          await rename(selectedDirectory, previous);
+          await rename(replacement, selectedDirectory);
+          return toolCall('git_index_update', {
+            action: 'unstage',
+            paths: ['selected.txt'],
+            expectedRevision: review.revision
+          });
+        },
+        (result) =>
+          expect(JSON.stringify(result)).toMatch(
+            /拒绝|替换|不可用|变更|denied|changed|failed|unavailable/i
+          )
+      ],
+      (await openSelectedRepository('replaced-git-folder')).sessionId,
+      true
+    );
+    expect(step).toBeGreaterThanOrEqual(3);
+    for (const directory of [previous, selectedDirectory]) {
+      const staged = await execute('git', ['-C', directory, 'diff', '--cached', '--name-only']);
+      expect(staged.stdout.trim()).toBe('selected.txt');
     }
   } finally {
     await host?.close();

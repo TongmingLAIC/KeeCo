@@ -16,7 +16,7 @@
 .sess-frame > .load-failure-notice {
   position: absolute;
   z-index: 3;
-  inset-block-start: calc(var(--keeco-space-12) + var(--keeco-space-2) + env(safe-area-inset-top));
+  inset-block-start: calc(var(--keeco-space-12) + var(--keeco-space-2) + var(--keeco-safe-top));
   inset-inline-end: var(--keeco-space-3);
   align-items: center;
   inline-size: min(var(--keeco-width-side), calc(100% - 2 * var(--keeco-space-3)));
@@ -308,6 +308,12 @@
   position: relative;
   scrollbar-gutter: stable;
 }
+.sess-timeline-intro {
+  flex: none;
+}
+.sess-timeline-intro ~ .sess-history-edge {
+  justify-content: flex-end;
+}
 .sess-column {
   /* Every transcript entry shares the reading size, including nested process views. */
   --keeco-font-body: var(--keeco-font-content);
@@ -402,7 +408,7 @@
           var(--sess-timeline-inset, 0px)
       )
     )
-    max(16px, env(safe-area-inset-bottom, 0px));
+    max(16px, var(--keeco-safe-bottom));
   background: var(--sess-surface);
 }
 .sess-composer {
@@ -664,8 +670,7 @@
   flex-shrink: 0;
   color: var(--keeco-color-warning, #b77a35);
 }
-.sess-failure-description,
-.sess-failure-hint {
+.sess-failure-description {
   margin: 7px 0 0 24px;
   font-size: var(--keeco-font-body);
   line-height: 1.75;
@@ -673,8 +678,21 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.sess-failure-hint {
-  margin-top: 2px;
+.sess-failure-details {
+  margin-inline-start: var(--keeco-space-4);
+  color: var(--sess-muted);
+  font-size: var(--keeco-font-process);
+}
+.sess-failure .sess-failure-details > summary {
+  width: fit-content;
+}
+.sess-failure-diagnostic {
+  margin: 0 0 0 var(--keeco-space-2);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.sess-failure-details .sess-failure-copy.keeco-button {
+  margin: var(--keeco-space-1) 0 0;
 }
 .sess-failure-copy.keeco-button {
   margin: 12px 0 0 17px;
@@ -698,15 +716,6 @@
 }
 .sess-reasoning[open] > .sess-message-markdown {
   margin: 4px 0 2px;
-}
-.sess-answer-source dl {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 2px 12px;
-}
-.sess-answer-source dd {
-  margin: 0;
-  color: var(--sess-text);
 }
 .sess-message[data-role='user'] {
   align-items: flex-end;
@@ -736,7 +745,20 @@
 .sess-user-stack .sess-message-bubble {
   line-height: calc(22px + var(--dsh-content-font-delta, 0px));
 }
-.sess-message[data-role='user']:not([data-peer='true']) .sess-user-stack .sess-message-bubble {
+.sess-user-byline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--keeco-space-2);
+  margin-block-end: var(--keeco-space-1);
+  font-size: 0.875em;
+  line-height: 1.4;
+  white-space: normal;
+}
+.sess-user-byline a {
+  color: inherit;
+  text-decoration: underline;
+}
+.sess-message[data-role='user'] .sess-user-stack .sess-message-bubble {
   padding: var(--keeco-space-2) var(--keeco-space-3);
   border-radius: var(--keeco-radius-lg) var(--keeco-radius-lg) var(--keeco-radius-sm)
     var(--keeco-radius-lg);
@@ -747,9 +769,11 @@
 .sess-message[data-peer='true'] .sess-user-stack {
   align-items: flex-start;
 }
-.sess-message[data-peer='true'] .sess-message-bubble {
+.sess-message[data-role='user'][data-peer='true'] .sess-user-stack .sess-message-bubble {
   color: var(--sess-text);
-  background: var(--sess-subtle);
+  background: color-mix(in srgb, var(--sess-text) 7%, var(--sess-surface));
+  border-radius: var(--keeco-radius-lg) var(--keeco-radius-lg) var(--keeco-radius-lg)
+    var(--keeco-radius-sm);
 }
 /* DSH AssistantMarkdown's 14/24 body axis and 16px spacing between blocks. */
 .sess-message[data-role='agent'] {
@@ -947,6 +971,94 @@
 .sess-notice-item > .sess-task-handoff-text,
 .sess-notice-item > .sess-task-handoff-reason {
   display: block;
+}
+.sess-task-card {
+  box-sizing: border-box;
+  width: min(100%, 520px);
+  margin: var(--keeco-space-2, 8px) 0 var(--keeco-space-2, 8px) auto;
+  border: 1px solid var(--sess-border);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--sess-surface);
+  color: var(--sess-text);
+  font-size: var(--keeco-font-process, 13px);
+  line-height: 1.6;
+  overflow: hidden;
+}
+.sess-task-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3, 12px);
+  padding: var(--keeco-space-3, 12px) var(--keeco-space-4, 16px);
+}
+.sess-task-card-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--keeco-radius-md);
+  background: var(--sess-subtle);
+  color: var(--sess-accent);
+}
+.sess-task-card[data-rejected] .sess-task-card-icon {
+  color: var(--sess-muted);
+}
+.sess-task-card-title {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.sess-task-card-title > strong {
+  font-size: var(--keeco-font-body);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.sess-task-card-eyebrow,
+.sess-task-card-facts dt {
+  color: var(--sess-muted);
+}
+.sess-task-card-level {
+  flex: none;
+  padding: 0 var(--keeco-space-2, 8px);
+  border-radius: var(--keeco-radius-pill);
+  background: var(--sess-subtle);
+  color: var(--sess-accent);
+}
+.sess-task-card-facts {
+  display: grid;
+  gap: var(--keeco-space-1, 4px);
+  margin: 0;
+  padding: 0 var(--keeco-space-4, 16px) var(--keeco-space-3, 12px);
+}
+.sess-task-card-facts > div {
+  display: grid;
+  grid-template-columns: 5em minmax(0, 1fr);
+  gap: var(--keeco-space-2, 8px);
+}
+.sess-task-card-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.sess-task-card-note {
+  border-top: 1px solid var(--sess-border);
+}
+.sess-task-card-note > .keeco-disclosure-summary {
+  padding-inline-start: var(--keeco-space-4, 16px);
+  border-radius: 0;
+}
+.sess-task-card-material {
+  max-height: 320px;
+  margin: 0;
+  padding: 0 var(--keeco-space-4, 16px) var(--keeco-space-3, 12px);
+  overflow: auto;
+  color: var(--sess-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sess-task-card-material > :is(p, ul) {
+  margin-block: 0 var(--keeco-space-2);
 }
 .sess-task-handoff-copy,
 .sess-task-handoff-copy > span {
@@ -1370,7 +1482,7 @@
   font-size: var(--keeco-font-caption);
   font-weight: var(--keeco-weight-medium);
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .sess-queue-row > .sess-queue-actions {
     margin-left: auto;
   }
@@ -2260,29 +2372,6 @@
   flex: 1;
   min-height: 0;
 }
-.sess-artifact-detail-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  min-height: 48px;
-  flex-shrink: 0;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--sess-border);
-}
-.sess-artifact-title {
-  flex: 1;
-  min-width: 0;
-}
-.sess-side .sess-artifact-title h3 {
-  margin: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: var(--keeco-font-body);
-  font-weight: var(--keeco-weight-regular);
-  line-height: 1.45;
-}
 .sess-artifact-actions {
   display: flex;
   align-items: center;
@@ -2524,11 +2613,6 @@
     width: min(560px, 100%);
   }
 }
-/* Compact session chrome follows the SAME shared geometry as
-   useCompactViewport: narrow viewports, or short touch viewports (a phone in
-   landscape — with or without the soft keyboard consuming most of that
-   height) where the desktop paddings and the static history column would
-   leave no room for the conversation and composer. */
 @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .sess-history {
     position: absolute;
@@ -2552,8 +2636,12 @@
   .sess-scroll {
     scrollbar-gutter: auto;
   }
+  .sess-conversation > .sess-composer-context {
+    display: block;
+    margin-block-start: auto;
+  }
   .sess-composer-wrap {
-    padding: 10px 20px max(16px, env(safe-area-inset-bottom, 0px));
+    padding: 10px 20px max(16px, var(--keeco-safe-bottom));
   }
   .sess-dock {
     padding: 12px 12px 14px;
@@ -2610,7 +2698,7 @@
   box-shadow: none;
   background: transparent;
   border-right: 0;
-  padding: 0 2px max(10px, env(safe-area-inset-bottom, 0px)) 0;
+  padding: 0 2px max(10px, var(--keeco-safe-bottom)) 0;
 }
 /* 抽屉内的间距与对齐细化：工具行间距、分组标题与滚动留白。触达高度
    （44px）由 MobileWorkspace 的窄屏规则统一提供，这里不重复覆盖。 */
@@ -2809,6 +2897,16 @@
   background: var(--keeco-color-bg-container, #fff);
   box-shadow: 0 6px 24px #22252b12;
 }
+.sess-changes-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-3);
+  min-width: 0;
+  padding: var(--keeco-space-3) var(--keeco-space-4) var(--keeco-space-4);
+}
+.sess-changes-panel[hidden] {
+  display: none;
+}
 .sess-changes-card > header,
 .sess-changes-card > header h2 {
   display: flex;
@@ -2829,19 +2927,17 @@
   padding-top: 12px;
   border-top: 1px solid var(--sess-border);
 }
+.sess-changes-panel > :is(.sess-changes-working-file, .sess-changes-files) {
+  --file-system-inline-padding: var(--keeco-space-2);
+  margin-block-start: 0;
+  padding-block-start: 0;
+  border-block-start: 0;
+}
 .sess-changes-working-file > p,
-.sess-changes-files > p,
-.sess-changes-card > .sess-muted {
+:is(.sess-changes-card, .sess-changes-panel) > .sess-muted {
   margin: 0 0 8px;
   font-size: var(--keeco-font-caption);
   color: var(--sess-muted);
-}
-.sess-changes-card .sess-file-card {
-  width: 100%;
-  margin: 0;
-}
-.sess-changes-card .sess-file-thumb {
-  display: none;
 }
 
 /* One conversational question, rendered by the standard A2UI catalog. */
@@ -2864,7 +2960,7 @@
   [inert] {
   opacity: 0.62;
 }
-@media (max-width: 600px) {
+@media (max-width: 767px) {
   .sess-surface:is([data-renderer='companion.prompt'], [data-renderer='genui:user.prompt@1.0.0']) {
     padding: 14px 12px;
   }
@@ -3091,4 +3187,46 @@
 }
 .sess-member-conversation .sess-markdown-table tbody tr:last-child td {
   border-bottom: 0;
+}
+
+.sess-unplaced-files {
+  margin-block: var(--keeco-space-4);
+}
+.sess-unplaced-files h3 {
+  margin: 0 0 var(--keeco-space-2);
+  font-size: var(--keeco-font-body);
+  color: var(--keeco-color-text-secondary);
+}
+.sess-unplaced-files .sess-turn-files {
+  margin-block-start: var(--keeco-space-2);
+}
+
+.sess-remote-files .content-loading-boundary,
+.sess-remote-files .content-loading-body,
+.sess-remote-file-list,
+.sess-remote-document {
+  height: 100%;
+  min-height: 0;
+}
+.sess-remote-file-list,
+.sess-remote-document {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.sess-remote-document {
+  display: flex;
+  flex-direction: column;
+}
+.sess-remote-document > .file-visual-preview {
+  flex: 1 0 auto;
+}
+.sess-remote-document .file-image-preview > .file-visual-toolbar {
+  display: none;
+}
+.sess-remote-document .file-visual-canvas {
+  max-height: none;
+  background: var(--keeco-color-bg-container);
+}
+.sess-remote-files .sess-artifact-row {
+  min-height: 48px;
 }

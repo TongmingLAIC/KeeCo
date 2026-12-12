@@ -6,7 +6,7 @@ import Fastify from 'fastify';
 import { MCP_SCHEMA, importManifestPackage } from '@keeco/imports';
 import { lookupInstalledSkill } from '@keeco/contracts';
 import { skillAuthorityOf } from '@keeco/execution-plane';
-import { SqliteStandardPluginStore } from '@keeco/plugin-platform';
+import { openSqliteStandardPluginStore } from '@keeco/plugin-platform';
 import { SqliteDatabase } from '@keeco/storage/local';
 import { createLocalSkillServices } from '../apps/api/src/local-skills.js';
 import { installedSkillCatalog } from '../apps/api/src/installed-skill-catalog.js';
@@ -76,7 +76,7 @@ it('compiles a manifest-only Skill and MCP package and uses both through one aut
   await db.query(
     'CREATE TABLE agent_runs(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,status TEXT NOT NULL,binding TEXT)'
   );
-  const platformStore = await SqliteStandardPluginStore.open(db, async (id) => ({
+  const platformStore = await openSqliteStandardPluginStore(db, async (id) => ({
     kind: 'enterprise',
     id
   }));
@@ -343,14 +343,14 @@ it('distinguishes two installation scopes and rejects ambiguous concurrent selec
 });
 
 it('discovers a foreign owner through durable facts, keeps dispatch local, and confirms remote shutdown after disable', async () => {
-  const { SqliteInstalledMcpStore } = await import('@keeco/protocol-mcp');
+  const { openSqliteInstalledMcpStore } = await import('@keeco/protocol-mcp');
   const root = await mkdtemp(join(tmpdir(), 'keeco-mcp-two-owners-'));
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
   cleanup.push(() => db.close());
   const peer = await loopbackPeer();
   cleanup.push(() => peer.close());
-  const installedStore = await SqliteInstalledMcpStore.open(db);
+  const installedStore = await openSqliteInstalledMcpStore(db);
   const h = harness({
     installedStore,
     ownerLeaseTtlMs: 5000,

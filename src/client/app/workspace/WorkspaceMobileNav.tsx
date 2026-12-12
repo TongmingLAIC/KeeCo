@@ -1,5 +1,5 @@
 import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
-import { Button } from '@keeco/components/basic';
+import { Button, IconButton } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { MouseEvent } from 'react';
 import { Link, useLocation, useNavigate, type Location } from 'react-router-dom';
@@ -8,15 +8,16 @@ import { sessionReturnPath } from '../session/sessionReturnPath';
 import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { useSharedSessionLayout } from '../session/SessionLayout';
-import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
-import { workspaceNavEntries } from './workspaceNavEntries';
+import type { WorkspaceNavEntry } from './workspaceNavEntries';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 
-/** Navigation shares the workspace's retained routes; SessionLayout owns the push motion. */
 export function WorkspaceMobileNav({
+  entries,
   surfaces,
   activateApplication
 }: {
+  entries: readonly WorkspaceNavEntry[];
   surfaces: { id: string; location: Location }[];
   activateApplication: (id: string, fallback: string) => void;
 }) {
@@ -29,7 +30,6 @@ export function WorkspaceMobileNav({
   const guardLink = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!(history?.beforeNavigate?.() ?? true)) event.preventDefault();
   };
-  const entries = workspaceNavEntries;
   const returnTo = sessionReturnPath(location.state?.sessionReturnTo);
   const device = /^\/session\//.test(location.pathname)
     ? new URLSearchParams(location.search).get('device')
@@ -46,14 +46,14 @@ export function WorkspaceMobileNav({
         <Link to={home} onClick={guardLink} aria-label={interfaceCopy('返回首页')}>
           <strong>KeeCo</strong>
         </Link>
-        <Button
+        <IconButton
           htmlType="button"
-          aria-label={interfaceCopy('收起导航')}
+          label={interfaceCopy('收起导航')}
+          icon={<X size={20} aria-hidden />}
+          aria-controls={history?.historyPanelId}
           aria-expanded={history?.historyOpen}
           onClick={history?.toggleHistory}
-        >
-          <X size={22} aria-hidden />
-        </Button>
+        />
       </header>
       <div className="mobile-menu-scroll">
         <nav className="mobile-menu-links" aria-label={interfaceCopy('应用')}>
@@ -87,7 +87,7 @@ export function WorkspaceMobileNav({
         )}
       </div>
       <footer className="mobile-menu-footer">
-        {status === 'authenticated' && !hasMobileNativeCarrier() ? (
+        {status === 'authenticated' && hostCapability('accountMenu') ? (
           <WorkspaceAccountMenu beforeNavigate={history?.beforeNavigate} />
         ) : status === 'authenticated' ? (
           <Link

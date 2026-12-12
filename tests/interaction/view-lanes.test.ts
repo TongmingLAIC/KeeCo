@@ -674,7 +674,7 @@ it('refuses control messages whose controllerToken belongs to another account or
 });
 
 it('fails closed in ControlChannel.authorize when lease deadlineAt is unparseable or expired in non-UTC offset', async () => {
-  const { store, resource, leases, executor, transforms } = await setup();
+  const { store, resource, leases, executor } = await setup();
   const taken = await leases.takeover({
     resourceId: resource.id,
     subjectId: ACCOUNT_A,

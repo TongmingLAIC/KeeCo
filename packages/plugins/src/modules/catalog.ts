@@ -137,11 +137,10 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
   {
     module: 'projects',
     entrypoint: '@keeco/plugins/projects',
-    operationCount: 22,
+    operationCount: 10,
     status: 'migrated',
     owner: 'packages/plugins/src/modules/projects',
     capabilities: [
-      'local.paths.search',
       'project.search',
       'project.read',
       'project.create',
@@ -151,18 +150,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'project.materials.list',
       'project.materials.add',
       'project.materials.remove',
-      'project.material.read',
-      'project.sessions.search',
-      'project.git.status',
-      'project.git.diff',
-      'project.git.log',
-      'project.git.commit',
-      'project.git.review',
-      'project.git.index_update',
-      'project.git.commit_staged',
-      'project.git.branch_change',
-      'project.git.conflict_resolve',
-      'project.git.operation'
+      'project.sessions.search'
     ],
     load: lazy(() => import('@keeco/plugins/projects'))
   },
@@ -208,27 +196,35 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     load: lazy(() => import('@keeco/plugins/documents'))
   },
   {
+    module: 'workspace-files',
+    entrypoint: '@keeco/plugins/workspace-files',
+    operationCount: 13,
+    status: 'migrated',
+    owner: 'packages/plugins/src/modules/workspace-files',
+    capabilities: [
+      'local.paths.search',
+      'workspace.files.list',
+      'workspace.files.read',
+      'workspace.files.glob',
+      'workspace.files.search',
+      'workspace.files.write',
+      'workspace.files.edit',
+      'workspace.files.remove',
+      'workspace.files.observe',
+      'workspace.files.mkdir',
+      'workspace.files.move',
+      'workspace.files.copy',
+      'workspace.files.remove_node'
+    ],
+    load: lazy(() => import('./workspace-files/index.js'))
+  },
+  {
     module: 'project-files',
     entrypoint: '@keeco/plugins/project-files',
-    operationCount: 35,
+    operationCount: 20,
     status: 'migrated',
     owner: 'packages/plugins/src/modules/project-files',
     capabilities: [
-      'project.files.list',
-      'project.files.read',
-      'project.files.glob',
-      'project.files.search',
-      'project.files.write',
-      'project.files.edit',
-      'project.files.remove',
-      'project.files.observe',
-      'project.files.mkdir',
-      'project.files.move',
-      'project.files.copy',
-      'project.files.remove_node',
-      'project.shell.run',
-      'project.shell.wait',
-      'project.shell.stop',
       'project.process.run',
       'project.process.review',
       'project.environment.review',
@@ -251,6 +247,35 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'device.handoff.abort'
     ],
     load: lazy(() => import('./project-files/index.js'))
+  },
+  {
+    module: 'git',
+    entrypoint: '@keeco/plugins/git',
+    operationCount: 10,
+    status: 'migrated',
+    owner: 'packages/plugins/src/modules/git',
+    capabilities: [
+      'git.status',
+      'git.diff',
+      'git.log',
+      'git.commit',
+      'git.review',
+      'git.index_update',
+      'git.commit_staged',
+      'git.branch_change',
+      'git.conflict_resolve',
+      'git.operation'
+    ],
+    load: lazy(() => import('./git/index.js'))
+  },
+  {
+    module: 'shell',
+    entrypoint: '@keeco/plugins/shell',
+    operationCount: 3,
+    status: 'migrated',
+    owner: 'packages/plugins/src/modules/shell',
+    capabilities: ['shell.run', 'shell.wait', 'shell.stop'],
+    load: lazy(() => import('./shell/index.js'))
   },
   {
     module: 'workflows',
@@ -431,7 +456,7 @@ export function builtinModule(module: string): BuiltinModuleEntry | undefined {
 }
 
 /** The baseline this catalogue accounts for; it must never drift silently. */
-export const BUILTIN_OPERATION_BASELINE = 229;
+export const BUILTIN_OPERATION_BASELINE = 228;
 
 export function builtinOperationTotal(): number {
   return builtinModules.reduce((total, entry) => total + entry.operationCount, 0);

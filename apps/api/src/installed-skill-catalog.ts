@@ -28,6 +28,7 @@ export interface InstalledCatalogOptions {
   workspaceId?: string;
   service: SkillService | null;
   memoryGuide?: (actor: Actor, service: SkillService) => Promise<InstalledSkillEntry | null>;
+  builtinSkills?: (actor: Actor) => Promise<InstalledSkillEntry[]>;
   standardSkillPublication?: (tenantId: string, acquisitionKey: string) => Promise<string | null>;
   hostBundles?: StandardPluginRoutesOptions['hostBundles'];
   skillOrigins?: (
@@ -350,7 +351,7 @@ export async function installedSkillCatalog(
     canReadPlugins && options.service && options.memoryGuide
       ? options.memoryGuide(actor, options.service)
       : Promise.resolve(null);
-  const sources = ['standard', 'published', 'community', 'imported', 'builtin'] as const;
+  const sources = ['standard', 'published', 'community', 'imported', 'builtin', 'builtin'] as const;
   const results = await Promise.allSettled([
     canReadPlugins
       ? guide.catch(() => null).then((entry) => standardEntries(options, actor, principal, entry))
@@ -358,16 +359,18 @@ export async function installedSkillCatalog(
     publishedEntries(options, principal),
     communityEntries(options, actor),
     importedEntries(options, actor),
-    guide.then((entry) => (entry ? [entry] : []))
+    guide.then((entry) => (entry ? [entry] : [])),
+    options.builtinSkills?.(actor) ?? []
   ]);
   const catalog: InstalledSkillCatalog = { data: [], unavailable: [] };
   for (const [index, result] of results.entries()) {
     if (result.status === 'fulfilled') catalog.data.push(...result.value);
-    else catalog.unavailable.push(sources[index]!);
+    else if (!catalog.unavailable.includes(sources[index]!))
+      catalog.unavailable.push(sources[index]!);
   }
   if (
     !catalog.data.length &&
-    sources.slice(0, -1).every((source) => catalog.unavailable.includes(source))
+    sources.slice(0, 4).every((source) => catalog.unavailable.includes(source))
   )
     throw new SkillError('skill_unavailable', 'Installed skill catalog unavailable.');
   return catalog;

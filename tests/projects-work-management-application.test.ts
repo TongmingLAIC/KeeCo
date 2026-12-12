@@ -1,6 +1,6 @@
 import { createProjectToolsAccess } from '../packages/execution-plane/src/project-tools.js';
 import { createProjectFileToolsAccess } from '../packages/execution-plane/src/project-file-tools.js';
-import { SqliteProjectFiles } from '@keeco/plugins/sessions';
+import { openSqliteProjectFiles } from '@keeco/plugins/sessions';
 import { localProjectContextSource } from '../apps/api/src/local-project-context.js';
 import { projectContextContributor } from '@keeco/execution-plane';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -8,18 +8,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { SqliteDatabase } from '@keeco/storage';
+import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import {
-  SqliteProjects,
-  SqliteSessionStore,
+  openSqliteProjects,
   createMemorySessionCore,
   InMemorySessionStore,
-  InMemorySessionAdmission
+  InMemorySessionAdmission,
+  openSqliteSessionStore
 } from '@keeco/session';
 import type { RunRecord } from '@keeco/agent-runtime';
-import { unavailableSessionRunPorts } from '@keeco/plugins/composition';
 import { WorkManagement } from '../packages/plugins/src/modules/work-management/service.js';
-import { SqliteWorkManagementReader } from '../packages/plugins/src/modules/work-management/sqlite.js';
+import { SqlWorkManagementReader } from '../packages/plugins/src/modules/work-management/reader.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
 async function world() {
@@ -28,9 +27,8 @@ async function world() {
   try {
     const owner = await ensureTestLocalOwner(db);
     const actor = { tenantId: owner.tenantId, userId: owner.userId };
-    const sqlSessions = new SqliteSessionStore(db, unavailableSessionRunPorts().binding);
-    await sqlSessions.initialize();
-    const projects = await SqliteProjects.open(db);
+    await openSqliteSessionStore(db);
+    const projects = await openSqliteProjects(db);
     const core = createMemorySessionCore();
     const sessions = new InMemorySessionStore(core),
       admission = new InMemorySessionAdmission(core);
@@ -91,7 +89,7 @@ async function world() {
         sessions,
         admission,
         questions: sessions,
-        reader: new SqliteWorkManagementReader(db)
+        reader: new SqlWorkManagementReader(sqliteEngine(db))
       },
       reconcileMessages: async () => {}
     });
@@ -202,7 +200,7 @@ it('rechecks the project application when a captured model context is consumed a
 it('guards native managed-file writes before the original SQL mutation', async () => {
   const w = await world();
   try {
-    const files = await SqliteProjectFiles.open(w.db);
+    const files = await openSqliteProjectFiles(w.db);
     const project = await w.projects.create(w.actor, {
       commandKey: newEntityId(),
       name: 'Managed files',
@@ -310,3 +308,27 @@ it.each(['projects.read', 'sessions.read', 'sessions.read-after-source'])(
     }
   }
 );
+
+it('searches only the actor projects by literal, case-insensitive text', async () => {
+  const w = await world();
+  try {
+    const reader = new SqlWorkManagementReader(sqliteEngine(w.db));
+    const create = (name: string) =>
+      w.projects.create(w.actor, { commandKey: newEntityId(), name, description: '' });
+    const quarterly = await create('Quarterly 100% Review');
+    await create('Quarterly 1000 Review');
+    expect(await reader.searchProjects([w.actor], 'all', 'quarterly 100%', 10, 0)).toEqual([
+      { id: quarterly.id }
+    ]);
+    expect(await reader.searchProjects([], 'all', '', 10, 0)).toEqual([]);
+    expect(
+      await reader.searchProjects([{ ...w.actor, userId: newEntityId() }], 'all', '', 10, 0)
+    ).toEqual([]);
+    expect(await reader.projectOwner(quarterly.id)).toEqual({
+      tenant_id: w.actor.tenantId,
+      owner_user_id: w.actor.userId
+    });
+  } finally {
+    await w.close();
+  }
+});

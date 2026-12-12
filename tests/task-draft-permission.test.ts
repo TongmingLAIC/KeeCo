@@ -15,7 +15,7 @@ const proof = (): TaskDraftProof => ({
 });
 
 describe('global task permission policy', () => {
-  it.each(['office.use', 'project.file.write', 'plugin.design.edit', 'connector.draft.update'])(
+  it.each(['office.use', 'project.file.write', 'plugin.design.edit'])(
     'applies the same task evidence and decision to %s',
     async (capability) => {
       let draft = proof();
@@ -95,6 +95,33 @@ describe('global task permission policy', () => {
       ).toBe('deny');
     }
   );
+
+  it('never lets task draft evidence cover a connector operation', async () => {
+    const storage = {
+      identity: async () => ({}),
+      taskGrant: async () => null,
+      taskDraftProof: async () => proof()
+    } as unknown as CapabilityPermissionStorage;
+    const permissions = new CapabilityPermissions(storage);
+    const run = {
+      id: 'task',
+      status: 'running',
+      barrier: { active: false },
+      approvalPolicy: { mode: 'on_risk' },
+      input: {}
+    } as unknown as RunRecord;
+    expect(
+      await permissions.taskCoversOperation(
+        run,
+        {
+          capability: 'connector.draft.update',
+          executorKey: 'builtin:assistant',
+          scope: { kind: 'resources' }
+        } as Parameters<typeof permissions.taskCoversOperation>[1],
+        {}
+      )
+    ).toBe(false);
+  });
 
   it('rejects missing revisions, stale bases and a forged digest, including at completion', () => {
     const opaque = { version: 'etag-from-resource-owner', digest: 'owner-content-fingerprint' };

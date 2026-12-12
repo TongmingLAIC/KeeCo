@@ -5,11 +5,11 @@ import { resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import {
   InMemoryPluginPlatformStore,
   lockDependencies,
-  PgPluginPlatformStore,
+  pgPluginPlatformStore,
   PluginPlatformError,
   PluginPlatformService,
   validateArchiveEntries,
@@ -17,6 +17,7 @@ import {
   type PluginPlatformStore,
   type RegisterPackageInput
 } from '@keeco/plugin-platform';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /**
  * P10 batch 1: plugin lifecycle contract. Same suite over in-memory and
@@ -1135,7 +1136,7 @@ if (existsSync(databaseConfig)) {
   const schema = `plugin_platform_${randomUUID().replaceAll('-', '')}`;
   afterAll(async () => {
     if (!pool) return;
-    await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+    await dropTestSchema(pool, schema);
     await pool.end();
   });
   const reset = async (): Promise<void> => {
@@ -1143,17 +1144,17 @@ if (existsSync(databaseConfig)) {
     if (!config.database) throw new Error('Integration database is not configured');
     if (!pool) {
       pool = createPool({ ...config.database, schema }, () => {});
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
     }
     await pool.query('TRUNCATE plugin_installations, plugin_packages CASCADE');
   };
   platformContract('PostgreSQL', async () => {
     await reset();
-    return new PgPluginPlatformStore(pool!);
+    return pgPluginPlatformStore(pool!);
   });
   it('serializes concurrent installs of one plugin key across service instances', async () => {
     await reset();
-    const store = new PgPluginPlatformStore(pool!);
+    const store = pgPluginPlatformStore(pool!);
     const first = new PluginPlatformService(store);
     const second = new PluginPlatformService(store);
     const record = await first.registerPackage(pkg());
@@ -1199,7 +1200,7 @@ if (existsSync(databaseConfig)) {
 
   it('replays a concurrent install with the same idempotency key', async () => {
     await reset();
-    const store = new PgPluginPlatformStore(pool!);
+    const store = pgPluginPlatformStore(pool!);
     const first = new PluginPlatformService(store);
     const second = new PluginPlatformService(store);
     const record = await first.registerPackage(pkg());
@@ -1229,8 +1230,8 @@ if (existsSync(databaseConfig)) {
   });
   it('serializes enable and release reservations through separate PostgreSQL stores', async () => {
     await reset();
-    const ownerStore = new PgPluginPlatformStore(pool!);
-    const otherStore = new PgPluginPlatformStore(pool!);
+    const ownerStore = pgPluginPlatformStore(pool!);
+    const otherStore = pgPluginPlatformStore(pool!);
     const service = new PluginPlatformService(ownerStore, { activator: testActivator });
     const base = await seedTrustedPluginFixture(
       ownerStore,
@@ -1281,7 +1282,7 @@ if (existsSync(databaseConfig)) {
   });
   it('keeps the persisted dependency lock immutable', async () => {
     await reset();
-    const service = new PluginPlatformService(new PgPluginPlatformStore(pool!));
+    const service = new PluginPlatformService(pgPluginPlatformStore(pool!));
     const record = await service.registerPackage(pkg());
     const { installation } = await service.install({
       tenantId: 't1',

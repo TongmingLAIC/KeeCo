@@ -2,10 +2,10 @@ import type { WebPluginAdmission } from './web-plugin-admission.js';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { agendaEventMutationSchema } from '@keeco/contracts';
-import { pgExecutor, pgTransaction } from '@keeco/storage';
+import { pgExecutor, pgTransaction, postgresEngine } from '@keeco/storage';
 import type { Context, Plugin } from '@keeco/cordis';
-import { PgProjects, type SessionStore } from '@keeco/plugins/sessions';
-import { createAgendaMeetingPort, createPgAgendaStore } from '@keeco/plugins/agenda';
+import { pgProjects, type SessionStore } from '@keeco/plugins/sessions';
+import { createAgendaMeetingPort, createAgendaStore } from '@keeco/plugins/agenda';
 import { createMeetingAgendaPlugin } from '@keeco/plugins/agenda';
 import { CapabilityPermissions } from '@keeco/execution-plane';
 import { mountMeetingAgenda } from './meeting-agenda.js';
@@ -102,14 +102,14 @@ export async function mountPgMeetingAgenda(options: {
           )()
         );
       },
-      store: createPgAgendaStore(pool),
+      store: createAgendaStore(postgresEngine(pool)),
       validateAccount: async (accountId) => {
         if (!(await actor(accountId)))
           throw Object.assign(new Error('账号已失效。'), { statusCode: 403 });
       },
       meeting: createAgendaMeetingPort({
         ownerKind: 'account',
-        projects: new PgProjects(pool),
+        projects: pgProjects(pool),
         sessions,
         actor,
         workspaceId

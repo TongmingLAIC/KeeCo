@@ -66,7 +66,7 @@ try {
         timeout: 60000
       }),
       page
-        .getByText('KeeCo 本地服务未能启动', { exact: true })
+        .locator('[data-startup-recovery]')
         .waitFor({ timeout: 60000 })
         .then(() => {
           throw new Error('Isolated backend failed to start');

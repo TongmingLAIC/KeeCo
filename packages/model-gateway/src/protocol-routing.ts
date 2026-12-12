@@ -10,7 +10,11 @@ import {
 import type { NativeModelRequest } from '@keeco/agent-protocol';
 import type { ModelCatalogStore } from './catalog/port.js';
 import { CatalogError } from './catalog/types.js';
-import { compatibleNativeProtocol, type AuthorizedModelBinding } from './resolver-core.js';
+import {
+  compatibleNativeProtocol,
+  protocolAllowsProvider,
+  type AuthorizedModelBinding
+} from './resolver-core.js';
 import type { AuthorizedNativeBinding } from './native-binding.js';
 
 const protocol = z.string().refine((value) => protocolIds().includes(value));
@@ -140,6 +144,7 @@ export async function nativeRouteCandidates(
       !provider ||
       provider.status !== 'active' ||
       !provider.credentialRef ||
+      !protocolAllowsProvider(route.protocol, provider) ||
       provider.tenantId !== binding.model.tenantId ||
       provider.ownerUserId !== binding.model.ownerUserId
     )

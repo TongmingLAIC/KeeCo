@@ -16,7 +16,6 @@ export type Permission =
   | 'agent.runtime.stop'
   | 'workspace.content.manage'
   | 'quota.manage'
-  | 'websearch.manage'
   | 'agent.manage'
   | 'usage.viewAll'
   | 'usage.viewSelf'
@@ -58,7 +57,6 @@ export const rolePermissions: Record<RoleCode, Permission[]> = {
     'agent.runtime.stop',
     'workspace.content.manage',
     'quota.manage',
-    'websearch.manage',
     'agent.manage',
     'usage.viewAll',
     'usage.viewSelf',
@@ -105,7 +103,6 @@ export const rolePermissions: Record<RoleCode, Permission[]> = {
     'agent.runtime.stop',
     'workspace.content.manage',
     'quota.manage',
-    'websearch.manage',
     'agent.manage',
     'usage.viewAll',
     'usage.viewSelf',
@@ -122,13 +119,7 @@ export const rolePermissions: Record<RoleCode, Permission[]> = {
   ],
   api_admin: ['workspace.access', 'api.manage', 'usage.viewAll'],
   model_admin: ['workspace.access', 'model.manage', 'model.grant', 'usage.viewAll'],
-  usage_admin: [
-    'workspace.access',
-    'quota.manage',
-    'websearch.manage',
-    'usage.viewAll',
-    'usage.viewSelf'
-  ],
+  usage_admin: ['workspace.access', 'quota.manage', 'usage.viewAll', 'usage.viewSelf'],
   team_owner: ['workspace.access', 'team.manage', 'usage.viewAll', 'usage.viewSelf'],
   member: ['usage.viewSelf', 'workflow.author']
 };

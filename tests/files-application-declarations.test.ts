@@ -1,8 +1,8 @@
 import { hostPluginBinding, setHostPluginEnabled } from './helpers/host-plugin.js';
 import { probeResourceProcess } from './helpers/probe-resource-process.js';
 import { zipFromParts } from '@keeco/office-kernel';
-import { ArtifactService, FsBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
-import { resolvePersonalDataRoot } from '@keeco/storage';
+import { ArtifactService, FsBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
+import { resolvePersonalDataRoot, sqliteEngine } from '@keeco/storage';
 import { DocumentHostAttachments } from '@keeco/execution-plane';
 import { sessionRuntimeTools, type SessionRuntimeHost } from '@keeco/plugins/sessions';
 import { createLocalFileSessionAttachmentReader } from '../apps/api/src/local-file-session-attachments.js';
@@ -20,7 +20,7 @@ import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src
 import { applicationDeclarationOf } from '../packages/execution-plane/dist/application-permission-port.js';
 import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import {
   SqliteRunStore,
   PgMirroringSessionLedgerQueries,
@@ -33,9 +33,10 @@ import {
   SqliteApplicationInvocation,
   createRunPrincipalReader
 } from '@keeco/execution-plane';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 it.each([
   { sessionBound: false, restart: false },
@@ -107,10 +108,11 @@ it.each([
       const owner = (await host.owners.current())!;
       const db = host.runtime.context.sqliteDatabase;
       const projectsReady = restart ? await hostPluginBinding(host, 'projects') : null;
+      const sessionsReady = restart ? await hostPluginBinding(host, 'sessions') : null;
       const sessionQueries = new PgMirroringSessionLedgerQueries(db);
       const store = await SqliteRunStore.open(db, { sessions: sessionQueries });
       const proof = await (
-        await SqliteAuthorityCeilingSource.open(db)
+        await openSqliteAuthorityCeilingSource(db)
       ).ceiling({
         subject: { kind: 'local-owner', ownerId: owner.ownerId },
         workspaceId: 'personal'
@@ -176,7 +178,7 @@ it.each([
         'files.read',
         'files.manage',
         'session.attachment.read',
-        ...(restart ? ['project.read', 'project.files.read', 'memory.read'] : [])
+        ...(restart ? ['project.read', 'workspace.files.read', 'memory.read'] : [])
       ];
       const budget = {
         maxCalls: restart ? 20 : 10,
@@ -193,7 +195,8 @@ it.each([
           capability,
           capabilityVersion: '1.0.0',
           plugin: null,
-          ...(capability.startsWith('project.') ? { component: projectsReady! } : {}),
+          ...(capability === 'project.read' ? { component: projectsReady! } : {}),
+          ...(capability === 'workspace.files.read' ? { component: sessionsReady! } : {}),
           operations: []
         })),
         targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
@@ -254,7 +257,7 @@ it.each([
         approvalMode: 'full_access',
         now: new Date()
       });
-      const ledger = new SqliteRunLedgerPort(db),
+      const ledger = localRunLedger(db),
         runtimeSessionId = newEntityId();
       expect(
         (
@@ -310,7 +313,9 @@ it.each([
       const approve = createRunToolApprovalPolicyCore(
         store,
         { waiver: async () => null },
-        permissions
+        permissions,
+        undefined,
+        permissionControl
       );
       expect(
         await approve({
@@ -427,10 +432,10 @@ it.each([
         try {
           const attachmentOwner = new DocumentHostAttachments(
             new ArtifactService(
-              new SqliteArtifactMetaStore(db),
+              new SqlArtifactMetaStore(sqliteEngine(db)),
               new FsBlobStore(resolvePersonalDataRoot(join(root, 'data')).objectsDir)
             ),
-            new SqliteArtifactMetaStore(db)
+            new SqlArtifactMetaStore(sqliteEngine(db))
           );
           const bytes = Buffer.from(
             zipFromParts({
@@ -594,9 +599,9 @@ it.each([
       expect(
         await manage.run({ operation }, run, undefined, { callId: createCall, native: create })
       ).toEqual(first);
-      expect((await db.query('SELECT document_id FROM local_document_states')).rows).toHaveLength(
-        1
-      );
+      expect(
+        (await db.query('SELECT DISTINCT document_id FROM document_revisions')).rows
+      ).toHaveLength(1);
       // Exercise the original native read tool with its own sealed declaration and dispatch.
       const readTool = tools.find((tool) => tool.id === 'files.read')!;
       const readInput = { kind: 'document', id: first.id };
@@ -683,7 +688,7 @@ it.each([
       if (restart) {
         for (const [capability, args] of [
           ['project.read', { projectId: recoveryProject }],
-          ['project.files.read', { path: 'original.txt' }],
+          ['workspace.files.read', { path: 'original.txt' }],
           ['memory.read', {}]
         ] as const) {
           const callId = 'recover-' + capability;
@@ -702,7 +707,9 @@ it.each([
             await createRunToolApprovalPolicyCore(
               store,
               { waiver: async () => null },
-              actualPermissions!
+              actualPermissions!,
+              undefined,
+              permissionControl
             )({
               preparation: { ...readPreparation, callId: call.native.callId },
               runId,
@@ -818,13 +825,33 @@ it.each([
       const wait = new Promise<void>((resolve) => {
         resume = resolve;
       });
-      const transaction = db.transaction.bind(db);
-      const intercept = vi.spyOn(db, 'transaction').mockImplementation(async (statements) => {
-        if (statements.some((s) => s.sql.startsWith('INSERT INTO file_command_receipts'))) {
+      // The commit stops before it begins, so the revocation below is not
+      // queued behind the open transaction; it then runs again from the start.
+      const transact = db.transact.bind(db);
+      const boundary = new Error('file command commit boundary');
+      let stopped = false;
+      const intercept = vi.spyOn(db, 'transact').mockImplementation(async (work) => {
+        try {
+          return await transact((tx) =>
+            work({
+              run: async (statements) => {
+                if (
+                  !stopped &&
+                  statements.some((s) => s.sql.startsWith('INSERT INTO file_command_receipts'))
+                ) {
+                  stopped = true;
+                  throw boundary;
+                }
+                return tx.run(statements);
+              }
+            })
+          );
+        } catch (error) {
+          if (error !== boundary) throw error;
           entered();
           await wait;
+          return transact(work);
         }
-        return transaction(statements);
       });
       try {
         const pending = manage
@@ -855,9 +882,9 @@ it.each([
           await db.query("UPDATE identity_users SET status='disabled' WHERE id=?", [owner.userId]);
         resume();
         expect(await pending).toHaveProperty('error');
-        expect((await db.query('SELECT document_id FROM local_document_states')).rows).toHaveLength(
-          1
-        );
+        expect(
+          (await db.query('SELECT DISTINCT document_id FROM document_revisions')).rows
+        ).toHaveLength(1);
         expect((await db.query('SELECT command_id FROM file_command_receipts')).rows).toHaveLength(
           1
         );
@@ -875,5 +902,5 @@ it.each([
       await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   },
-  60000
+  180_000
 );

@@ -1,4 +1,5 @@
 import { ConfigProvider } from 'antd';
+import { MemoryRouter } from 'react-router-dom';
 import { cleanup, fireEvent, render as renderBase, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeContext';
@@ -7,13 +8,19 @@ import CapabilityPolicyPage from './CapabilityPolicyPage';
 const render = (ui: React.ReactNode) =>
   renderBase(ui, {
     wrapper: ({ children }) => (
-      <ConfigProvider theme={{ token: { motion: false } }}>
-        <ManagementToolbarContext.Provider
-          value={{ name: '星河科技', busy: false, error: '', leave: vi.fn(async () => undefined) }}
-        >
-          {children}
-        </ManagementToolbarContext.Provider>
-      </ConfigProvider>
+      <MemoryRouter>
+        <ConfigProvider theme={{ token: { motion: false } }}>
+          <ManagementToolbarContext.Provider
+            value={{
+              name: '星河科技',
+              busy: false,
+              chooseScope: vi.fn(async () => undefined)
+            }}
+          >
+            {children}
+          </ManagementToolbarContext.Provider>
+        </ConfigProvider>
+      </MemoryRouter>
     )
   });
 const { get, command, scope } = vi.hoisted(() => ({
@@ -162,13 +169,13 @@ it('keeps an unavailable capability from being enabled by the policy', async () 
     capabilities: [
       {
         ...knowledge,
-        id: 'project.files.read',
+        id: 'workspace.files.read',
         title: '读取项目文件',
         domain: '项目',
         registered: false
       }
     ],
-    policies: [{ ...data.policies[0], capability: 'project.files.read', allowUse: false }]
+    policies: [{ ...data.policies[0], capability: 'workspace.files.read', allowUse: false }]
   });
   render(<CapabilityPolicyPage />);
   expect(await screen.findByText('尚未启用')).toBeTruthy();

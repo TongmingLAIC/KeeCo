@@ -1,13 +1,14 @@
+import { postgresEngine } from '@keeco/storage';
 import { seedTrustedPluginFixture } from './plugin-trust-fixture.js';
 import type { Pool } from 'pg';
 import { recordApprovalFixture } from './approved-agent-fixture.js';
 import {
   AgentAuthoringService,
   AgentLifecycleService,
-  PgAgentPlatformStore,
-  newCandidateConfigurationResolution
+  newCandidateConfigurationResolution,
+  SqlAgentPlatformStore
 } from '@keeco/agent-platform';
-import { PluginPlatformService, PgPluginPlatformStore } from '@keeco/plugin-platform';
+import { PluginPlatformService, pgPluginPlatformStore } from '@keeco/plugin-platform';
 const digest = `sha256:${'a'.repeat(64)}`;
 /** Approved release fixture only: not evidence that self-service candidate
  * resolution/validation is complete. All runtime reads use production stores. */
@@ -18,7 +19,9 @@ export async function approvedOfficeAgent(
   key: string,
   operations: string[] = ['create', 'inspect']
 ) {
-  const platform = new PgAgentPlatformStore(pool);
+  const platform = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+    personalDataOwner: 'accountId'
+  });
   const lifecycle = new AgentLifecycleService(platform);
   const { agent } = await new AgentAuthoringService(platform).createAgent({
     tenantId,
@@ -115,7 +118,7 @@ export async function approvedOfficeAgent(
 export async function installOffice(pool: Pool, tenantId: string) {
   // The fixture's Office runtime is mounted by its execution host; this
   // activator represents that pre-existing owned service for the grant row.
-  const store = new PgPluginPlatformStore(pool);
+  const store = pgPluginPlatformStore(pool);
   const plugins = new PluginPlatformService(store, {
     activator: { activate: async () => ({ release: async () => {} }) }
   });

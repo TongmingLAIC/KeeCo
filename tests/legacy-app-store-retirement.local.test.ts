@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 it('removes old store reads and writes for the authenticated local owner while retaining plugin resource operations', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-retired-store-'));

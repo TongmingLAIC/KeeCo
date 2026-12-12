@@ -3,9 +3,18 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteDelegationInboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-sqlite.js';
-import { SqliteDelegationOutboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-sqlite.js';
-import { SqliteDelegationUsageStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-usage.js';
+import {
+  openSqliteDelegationInboxStore,
+  type SqlDelegationInboxStore
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-store.js';
+import {
+  openSqliteDelegationOutboxStore,
+  type SqlDelegationOutboxStore
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-store.js';
+import {
+  openSqliteDelegationUsageStore,
+  type SqlDelegationUsageStore
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-usage-store.js';
 
 /**
  * A05-reported restart defect, pinned: the three delegation stores share the
@@ -29,16 +38,16 @@ let directory: string;
 const boot = async (
   file: string
 ): Promise<{
-  inbox: SqliteDelegationInboxStore;
-  outbox: SqliteDelegationOutboxStore;
-  usage: SqliteDelegationUsageStore;
+  inbox: () => Promise<SqlDelegationInboxStore>;
+  outbox: () => Promise<SqlDelegationOutboxStore>;
+  usage: () => Promise<SqlDelegationUsageStore>;
   database: SqliteDatabase;
   recordedVersion: () => Promise<number>;
 }> => {
   const database = await SqliteDatabase.open(join(directory, file));
-  const inbox = new SqliteDelegationInboxStore(database);
-  const outbox = new SqliteDelegationOutboxStore(database);
-  const usage = new SqliteDelegationUsageStore(database);
+  const inbox = () => openSqliteDelegationInboxStore(database);
+  const outbox = () => openSqliteDelegationOutboxStore(database);
+  const usage = () => openSqliteDelegationUsageStore(database);
   return {
     inbox,
     outbox,
@@ -67,9 +76,9 @@ describe('delegation domain migrations restart safely (A05 defect fix)', () => {
     // Boot 1: fresh database, composition order applies the chain.
     const first = await boot('restart.db');
     try {
-      await first.inbox.initialize();
-      await first.outbox.initialize();
-      await first.usage.initialize();
+      await first.inbox();
+      await (await first.outbox()).initialize();
+      await (await first.usage()).initialize();
       expect(await first.recordedVersion()).toBe(4);
     } finally {
       await first.database.close();
@@ -79,10 +88,10 @@ describe('delegation domain migrations restart safely (A05 defect fix)', () => {
     // the whole local entry at initialize.
     const second = await boot('restart.db');
     try {
-      await second.inbox.initialize();
-      await second.outbox.initialize();
+      await second.inbox();
+      await (await second.outbox()).initialize();
       // v4 === recorded 4 re-runs as the checksum-verifying no-op.
-      await second.usage.initialize();
+      await (await second.usage()).initialize();
       expect(await second.recordedVersion()).toBe(4);
     } finally {
       await second.database.close();
@@ -94,7 +103,7 @@ describe('delegation domain migrations restart safely (A05 defect fix)', () => {
     try {
       // The driver's own guard, not a store-side check: v3 before v1/v2 is a
       // composition bug the domain refuses to paper over.
-      await expect(owner.usage.initialize()).rejects.toMatchObject({
+      await expect(owner.usage()).rejects.toMatchObject({
         name: 'SqliteOwnerError',
         message: expect.stringContaining('sqlite_domain_migration_gap')
       });

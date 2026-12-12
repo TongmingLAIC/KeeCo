@@ -10,7 +10,7 @@ import { lstat, mkdir, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join, relative, sep } from 'node:path';
 import { promisify } from 'node:util';
-import { ProjectError, type ProjectActor, type SqliteProjects } from '../sessions/index.js';
+import { ProjectError, type ProjectActor, type SqlProjects } from '../sessions/index.js';
 import type { Context, Plugin } from '@keeco/cordis';
 import {
   parseProjectGitStatus,
@@ -19,8 +19,8 @@ import {
   type projectCreateSchema
 } from '@keeco/contracts';
 import type { z } from 'zod';
-import { localGitMetadata } from './local-git-metadata.js';
-import { searchLocalPathNames, type LocalPathQuery } from './local-path-search.js';
+import { gitNullDevice, localGitMetadata } from './local-git-metadata.js';
+import { searchLocalPathNames, type LocalPathQuery } from '../workspace-files/local-path-search.js';
 
 const execute = promisify(execFile);
 const within = (root: string, path: string) => {
@@ -66,7 +66,7 @@ export class LocalProjectFolders {
   private choosing = false;
   private readonly selections = new Map<string, Selection>();
   constructor(
-    private readonly projects: SqliteProjects,
+    private readonly projects: SqlProjects,
     private readonly dataRoot: string,
     private readonly pick: () => Promise<string | null>,
     private readonly sessions?: SessionFolders,
@@ -129,11 +129,10 @@ export class LocalProjectFolders {
     const validate = async () => {
       this.owner(actor);
       if (purpose === 'session') await this.projects.ownerId(actor);
-      else await this.projects.list(actor);
-      await this.assertApplicationPermission(
-        actor,
-        purpose === 'session' ? 'projects.files.read' : 'projects.manage'
-      );
+      else {
+        await this.projects.list(actor);
+        await this.assertApplicationPermission(actor, 'projects.manage');
+      }
       this.owner(actor);
     };
     await validate();
@@ -319,6 +318,62 @@ export class LocalProjectFolders {
     await check();
     return result;
   }
+  async grantedFolders(actor: ProjectActor, sessionId: string) {
+    if (!this.sessions) return [];
+    this.owner(actor);
+    const folders = await this.sessions.granted(
+      actor,
+      await this.projects.ownerId(actor),
+      sessionId
+    );
+    return folders.map(({ id, path, access }) => ({ id, path, access }));
+  }
+  async grantFolder(
+    actor: ProjectActor,
+    sessionId: string,
+    token: string,
+    access: 'read' | 'write'
+  ) {
+    const selected = this.selections.get(token);
+    if (
+      !this.sessions ||
+      !selected ||
+      selected.purpose !== 'session' ||
+      selected.actor !== this.owner(actor) ||
+      selected.expiresAt < Date.now()
+    )
+      throw new ProjectError('project_denied', '请重新选择要授权的文件夹。');
+    const folder = await this.validate(selected.folder);
+    this.selections.delete(token);
+    await this.sessions.grant(actor, await this.projects.ownerId(actor), sessionId, folder, access);
+    return this.grantedFolders(actor, sessionId);
+  }
+  async revokeFolder(actor: ProjectActor, sessionId: string, id: string) {
+    if (!this.sessions) return [];
+    this.owner(actor);
+    await this.sessions.revoke(actor, await this.projects.ownerId(actor), sessionId, id);
+    return this.grantedFolders(actor, sessionId);
+  }
+  /** Granted folders that are still the directory the owner chose; a moved or replaced one is
+   * left out. */
+  async sessionDirectories(actor: ProjectActor, sessionId: string) {
+    if (!this.sessions || !this.active) return [];
+    this.owner(actor);
+    const folders = await this.sessions.granted(
+      actor,
+      await this.projects.ownerId(actor),
+      sessionId
+    );
+    const valid = await Promise.all(
+      folders.map((folder) =>
+        this.validate(folder).then(
+          () => ({ path: folder.path, access: folder.access }),
+          () => undefined
+        )
+      )
+    );
+    return valid.filter((folder) => folder !== undefined);
+  }
   async bindSession(actor: ProjectActor, sessionId: string, token: string) {
     const selected = this.selections.get(token);
     if (
@@ -336,6 +391,15 @@ export class LocalProjectFolders {
     if (!this.sessions) return null;
     return this.sessions.folder(await this.projects.ownerId(actor), id);
   }
+  async withFolderPermission<T>(
+    actor: ProjectActor,
+    id: string,
+    permission: ProjectApplicationPermission,
+    task: () => Promise<T>
+  ): Promise<T> {
+    if (await this.standalone(actor, id)) return task();
+    return this.withApplicationPermission(actor, permission, task);
+  }
   async has(actor: ProjectActor, id: string) {
     if (!this.active) throw unavailable();
     return (
@@ -348,6 +412,7 @@ export class LocalProjectFolders {
     id: string,
     permission: ProjectApplicationPermission = 'projects.files.read'
   ) {
+    if (await this.standalone(actor, id)) return this.resourceAccess(actor, id);
     await this.assertApplicationPermission(actor, permission);
     const access = await this.resourceAccess(actor, id);
     await this.assertApplicationPermission(actor, permission);
@@ -527,7 +592,7 @@ export class LocalProjectFolders {
       '-c',
       'core.splitIndex=false',
       '-c',
-      `core.hooksPath=${process.platform === 'win32' ? 'NUL' : '/dev/null'}`
+      `core.hooksPath=${gitNullDevice}`
     ];
     const run = async (
       args: string[],
@@ -553,7 +618,7 @@ export class LocalProjectFolders {
             SystemRoot: process.env.SystemRoot,
             HOME: homedir(),
             GIT_CONFIG_NOSYSTEM: '1',
-            GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
+            GIT_CONFIG_GLOBAL: gitNullDevice,
             GIT_TERMINAL_PROMPT: '0',
             GIT_EDITOR: 'true',
             GIT_SEQUENCE_EDITOR: 'true',
@@ -723,7 +788,7 @@ declare module '@keeco/cordis' {
 export function createLocalProjectFoldersPlugin(options: {
   searchHome?: string;
   db?: SqliteDatabase;
-  projects: SqliteProjects;
+  projects: SqlProjects;
   dataRoot: string;
   pick: () => Promise<string | null>;
 }): Plugin.Object {

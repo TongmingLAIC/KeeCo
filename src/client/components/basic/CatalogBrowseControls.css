@@ -1,4 +1,5 @@
 .catalog-browse-controls {
+  container: catalog-browse / inline-size;
   display: grid;
   flex: none;
   gap: 12px;
@@ -52,7 +53,7 @@
   font-size: 13px;
 }
 
-@media (max-width: 800px) {
+@container catalog-browse (max-width: 640px) {
   .catalog-browse-controls__toolbar {
     flex-wrap: wrap;
   }
@@ -86,7 +87,7 @@
 .catalog-browse-controls[data-presentation='compact'] .catalog-browse-controls__filters > button {
   margin-inline-end: 18px;
 }
-@media (max-width: 480px) {
+@container catalog-browse (max-width: 448px) {
   .catalog-browse-controls[data-presentation='compact'] .catalog-browse-controls__toolbar {
     flex-wrap: wrap;
   }

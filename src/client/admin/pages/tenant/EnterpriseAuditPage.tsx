@@ -1,15 +1,29 @@
-import { ContentState } from '@keeco/components/basic/ContentState';
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Button, Input, ListItemButton } from '@keeco/components/basic';
-import { ProPageContainer } from '@keeco/components/advanced';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { FileSearch, RefreshCw } from 'lucide-react';
+import {
+  Button,
+  ContentState,
+  Drawer,
+  ListItemButton,
+  Skeleton,
+  Tag
+} from '@keeco/components/basic';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import {
+  DetailSection,
+  DetailSummary,
+  FieldGrid,
+  ProPageContainer
+} from '@keeco/components/advanced';
+import { PageActionsSlot, PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { ApiError, auditApi, type AuditEntry } from '@keeco/shared/api';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { formatFullDateTime } from '@keeco/shared/domain';
-import { auditResourceTypeLabel } from '../shared/auditDisplay';
-import '@keeco/components/advanced/ConsolePolicy.css';
+import { useMembersGovernance } from '@keeco/shared/hooks';
+import { auditRecordTitle, auditResourceTypeLabel } from '../shared/auditDisplay';
+import { withRouteQuery } from '../../routing';
 import './EnterpriseAuditPage.css';
 
 const PAGE_SIZE = 50;
@@ -27,9 +41,81 @@ function failureOf(error: unknown): Failure | undefined {
   return 'unavailable';
 }
 
+const COVERAGE =
+  '成员邀请、团队与成员归属、预算配额、企业角色、服务账号和 API Key 等身份与授权事件。';
+const NOT_COVERED = '成员停用与删除、模型授权、登录设置和能力策略的修改不在此记录。';
+
+const actionTitles: Record<string, string> = {
+  'enterprise_code.issue': '生成成员邀请',
+  'enterprise_code.revoke': '撤销成员邀请',
+  'enterprise_code.redeem': '使用邀请加入企业',
+  'team.create': '创建团队',
+  'team.update': '修改团队',
+  'team.delete': '删除团队',
+  'team.member.add': '添加团队成员',
+  'team.member.remove': '移出团队成员',
+  'team.member.primary': '设置主团队',
+  'quota.tenant.update': '修改企业预算',
+  'quota.policy.upsert': '修改配额策略',
+  'quota.action': '处理配额超限',
+  'quota.usage.reset': '重置配额用量',
+  'monthly_quota.reconciliation.retry': '重试月度用量对账',
+  'model.routing.update': '修改模型路由',
+  'gateway.tenant_api_key.create': '创建 API Key',
+  'gateway.tenant_api_key.revoke': '吊销 API Key',
+  'gateway.tenant_api_key.rotate': '轮换 API Key',
+  'identity.roles.replace': '修改企业角色',
+  'identity.service_accounts.create': '创建服务账号',
+  'identity.service_accounts.update': '修改服务账号'
+};
+const resourceTypes: Record<string, string> = {
+  monthly_quota: '月度配额',
+  enterprise_creator_review: '创作审核'
+};
+
+function actionTitle(action: string) {
+  return actionTitles[action] ?? auditRecordTitle(action);
+}
+
+interface Directory {
+  people: Map<string, { name: string; email: string }>;
+  teams: Map<string, string>;
+}
+
+function useDirectory(): Directory {
+  const members = useMembersGovernance({ retry: false, refetchOnWindowFocus: false });
+  return useMemo(() => {
+    const people = new Map<string, { name: string; email: string }>();
+    for (const member of members.data?.members ?? []) {
+      const person = { name: member.displayName || member.email, email: member.email };
+      people.set(member.id, person);
+      if (member.accountId) people.set(member.accountId, person);
+    }
+    return {
+      people,
+      teams: new Map((members.data?.teams ?? []).map((team) => [team.id, team.name]))
+    };
+  }, [members.data]);
+}
+
+function actorOf(entry: AuditEntry, directory: Directory) {
+  const person = entry.actorId ? directory.people.get(entry.actorId) : undefined;
+  const email = entry.actorEmail?.trim() || person?.email || '';
+  return { name: person?.name || email || '未记录', email };
+}
+
+function resourceName(entry: AuditEntry, directory: Directory) {
+  const id = entry.resourceId?.trim();
+  if (!id) return '';
+  if (entry.resourceType === 'team') return directory.teams.get(id) ?? '';
+  if (entry.resourceType === 'user') return directory.people.get(id)?.name ?? '';
+  return '';
+}
+
 function resourceLabel(type: string | undefined) {
   const exact = type?.trim();
   if (!exact) return '未记录';
+  if (resourceTypes[exact]) return resourceTypes[exact];
   const label = auditResourceTypeLabel(exact);
   if (!label || label === '关联对象' || label === exact) return exact;
   return label;
@@ -57,56 +143,36 @@ function eventText(entry: AuditEntry) {
   }
   if (entry.action === 'enterprise_code.revoke') return '撤销成员邀请。';
   if (entry.action === 'enterprise_code.redeem') return '使用成员邀请加入企业。';
-  return '没有记录可展示的事件内容。';
-}
-
-function Notice({
-  tone,
-  title,
-  description
-}: {
-  tone: 'info' | 'error' | 'warning';
-  title: string;
-  description: string;
-}) {
-  return (
-    <StatusNotice
-      as="div"
-      tone={tone === 'info' ? 'info' : 'error'}
-      className={`keeco-policy-notice${tone === 'warning' ? '' : ` keeco-policy-notice--${tone}`}`}
-      role={tone === 'info' ? 'status' : 'alert'}
-    >
-      <strong>{title}</strong>
-      <p>{description}</p>
-    </StatusNotice>
-  );
+  return '审计记录只保存动作和对象，不展示修改前后的内容。';
 }
 
 function ActionFilter({ value, onApply }: { value: string; onApply: (action: string) => void }) {
   const [draft, setDraft] = useState(value);
+  const [synced, setSynced] = useState(value);
+  if (synced !== value) {
+    setSynced(value);
+    if (draft.trim() !== value) setDraft(value);
+  }
+  useEffect(() => {
+    if (draft.trim() === value) return;
+    const timer = window.setTimeout(() => onApply(draft), 400);
+    return () => window.clearTimeout(timer);
+  }, [draft, value, onApply]);
   return (
-    <form
-      className="enterprise-audit-filter"
-      onSubmit={(event) => {
-        event.preventDefault();
-        onApply(draft);
-      }}
-    >
-      <label className="keeco-policy-field">
-        <span>动作名称（完整匹配）</span>
-        <Input maxLength={160} value={draft} onChange={(event) => setDraft(event.target.value)} />
-      </label>
-      <Button variant="outlined" color="primary" htmlType="submit">
-        查询
-      </Button>
-    </form>
+    <UnifiedSearchInput
+      className="enterprise-audit-search"
+      aria-label="动作代码（完整匹配）"
+      placeholder="按动作代码筛选，例如 team.update"
+      maxLength={160}
+      value={draft}
+      onChange={setDraft}
+    />
   );
 }
 
 export default function EnterpriseAuditPage() {
   const [search, setSearch] = useSearchParams();
   const { pathname } = useLocation();
-  const navigate = useNavigate();
   const challenge = useAuthChallenge();
   const askedLogin = useRef(false);
   const pendingFocus = useRef('');
@@ -125,7 +191,7 @@ export default function EnterpriseAuditPage() {
   };
   const list = useQuery({
     queryKey: ['audit', 'tenant', search.get('tid'), 'list', listParams],
-    enabled: !recordId && !offsetInvalid,
+    enabled: !offsetInvalid,
     queryFn: () => auditApi.tenant(listParams)
   });
   const detail = useQuery({
@@ -133,12 +199,13 @@ export default function EnterpriseAuditPage() {
     enabled: Boolean(recordId),
     queryFn: () => auditApi.tenant({ id: recordId, limit: 1 })
   });
-  const active = recordId ? detail : list;
-  const failure = !recordId && offsetInvalid ? 'invalid' : failureOf(active.error);
+  const failure = offsetInvalid ? 'invalid' : failureOf(list.error);
+  const detailFailure = failureOf(detail.error);
   const rows = list.isSuccess ? (list.data?.data ?? []) : [];
   const entry = detail.isSuccess ? detail.data?.data.find((row) => row.id === recordId) : undefined;
-  const busy = active.isFetching;
-  const refetch = active.refetch;
+  const busy = list.isFetching;
+  const refetch = list.refetch;
+  const directory = useDirectory();
 
   useEffect(() => {
     if (challenge.loginOpen) askedLogin.current = true;
@@ -152,18 +219,23 @@ export default function EnterpriseAuditPage() {
     const id = pendingFocus.current;
     if (!id || recordId || !list.isSuccess || list.isFetching) return;
     pendingFocus.current = '';
-    document.querySelector<HTMLElement>(`[data-audit-row="${CSS.escape(id)}"]`)?.focus();
+    [...document.querySelectorAll<HTMLElement>('[data-audit-row]')]
+      .find((element) => element.dataset.auditRow === id)
+      ?.focus();
   }, [list.isFetching, list.isSuccess, recordId, rows]);
 
-  const apply = (action: string) => {
-    const copy = new URLSearchParams(search);
-    const value = action.trim();
-    if (value) copy.set('auditAction', value);
-    else copy.delete('auditAction');
-    copy.delete('auditOffset');
-    copy.delete('auditRecord');
-    setSearch(copy);
-  };
+  const apply = useCallback(
+    (action: string) => {
+      const copy = new URLSearchParams(search);
+      const value = action.trim();
+      if (value) copy.set('auditAction', value);
+      else copy.delete('auditAction');
+      copy.delete('auditOffset');
+      copy.delete('auditRecord');
+      setSearch(copy, { replace: true });
+    },
+    [search, setSearch]
+  );
   const changePage = (next: number) => {
     const copy = new URLSearchParams(search);
     if (next) copy.set('auditOffset', String(next));
@@ -187,124 +259,138 @@ export default function EnterpriseAuditPage() {
   const nextExceeds = nextOffset > MAX_OFFSET;
   const hasMore = Boolean(list.data?.hasMore);
   const showFilter = failure !== 'forbidden' && failure !== 'unauthorized';
+  const filtered = Boolean(appliedAction);
+  const clearFilters = () => {
+    const copy = new URLSearchParams(search);
+    copy.delete('auditAction');
+    copy.delete('auditOffset');
+    copy.delete('auditRecord');
+    setSearch(copy);
+  };
+  const tid = search.get('tid')?.trim();
+  const home = withRouteQuery(pathname.replace(/\/audit\/?$/, '') || '/', tid ? { tid } : {});
 
   return (
     <ProPageContainer surface="admin">
-      <section className="enterprise-audit" aria-busy={busy || undefined}>
-        <header className="keeco-policy-header">
-          <h1>{recordId ? '审计记录' : '操作审计'}</h1>
-          <div className="enterprise-audit-actions">
+      <div className="enterprise-audit" aria-busy={busy || undefined}>
+        <PageHeader
+          title="审计日志"
+          description="本企业身份与授权事件的只读记录，不能修改或删除。"
+          actions={
             <Button
-              type="text"
-              color="primary"
+              icon={<RefreshCw size={16} aria-hidden />}
               loading={busy}
-              onClick={() => {
-                if (!offsetInvalid || recordId) void refetch();
-              }}
+              disabled={offsetInvalid}
+              onClick={() => void refetch()}
             >
               刷新
             </Button>
-            {recordId ? (
-              <Button type="text" color="primary" onClick={closeRecord}>
-                返回审计列表
-              </Button>
-            ) : null}
-          </div>
-        </header>
-        {!recordId && showFilter ? (
-          <ActionFilter key={appliedAction} value={appliedAction} onApply={apply} />
-        ) : null}
-        {failure === 'forbidden' ? (
-          <>
-            <Notice
+          }
+        />
+        <PagePanel
+          title="操作记录"
+          description={`包括${COVERAGE.replace(/。$/, '')}；${NOT_COVERED}`}
+          flush
+          aria-busy={busy}
+        >
+          {showFilter && (
+            <div className="enterprise-audit-filters">
+              <ActionFilter value={appliedAction} onApply={apply} />
+              {filtered && (
+                <Button type="text" onClick={clearFilters}>
+                  清除筛选
+                </Button>
+              )}
+              <PageActionsSlot />
+            </div>
+          )}
+          {failure === 'forbidden' ? (
+            <ContentState
               tone="warning"
               title="无法查看审计记录"
               description="当前账号没有该企业的审计查看权限。"
+              actions={
+                <Link className="enterprise-audit-link" to={home}>
+                  返回首页
+                </Link>
+              }
             />
-            <Button
-              type="text"
-              color="primary"
-              onClick={() => navigate(pathname.replace(/\/audit\/?$/, '') || '/')}
-            >
-              返回首页
-            </Button>
-          </>
-        ) : failure === 'unauthorized' ? (
-          <>
-            <Notice
+          ) : failure === 'unauthorized' ? (
+            <ContentState
               tone="warning"
               title="登录已过期"
-              description="登录状态已过期，请重新登录。重新验证权限后恢复原查询。"
+              description="请重新登录。重新验证权限后恢复原查询。"
+              actions={
+                <Button
+                  type="primary"
+                  onClick={() => {
+                    askedLogin.current = true;
+                    challenge.requestLogin('manual');
+                  }}
+                >
+                  重新登录
+                </Button>
+              }
             />
-            <Button
-              type="text"
-              color="primary"
-              onClick={() => {
-                askedLogin.current = true;
-                challenge.requestLogin('manual');
-              }}
-            >
-              重新登录
-            </Button>
-          </>
-        ) : failure === 'invalid' ? (
-          <Notice tone="error" title="查询条件无效" description="请检查动作名称和页码后再查询。" />
-        ) : failure === 'unavailable' ? (
-          <>
-            <Notice
+          ) : failure === 'invalid' ? (
+            <ContentState
+              tone="error"
+              title="查询条件无效"
+              description="请检查动作代码和页码后再查询。"
+              actions={<Button onClick={clearFilters}>清除筛选</Button>}
+            />
+          ) : failure === 'unavailable' ? (
+            <ContentState
               tone="error"
               title="审计记录加载失败"
               description="未能读取当前页；这不表示没有审计记录。"
-            />
-            <Button type="text" color="primary" loading={busy} onClick={() => void refetch()}>
-              重试
-            </Button>
-          </>
-        ) : recordId ? (
-          detail.isSuccess ? (
-            entry ? (
-              <AuditRecord entry={entry} />
-            ) : (
-              <Notice tone="info" title="没有这条记录" description="当前企业下没有这条审计记录。" />
-            )
-          ) : (
-            <ContentState busy title={'读取中'} />
-          )
-        ) : list.isSuccess ? (
-          rows.length === 0 ? (
-            <>
-              <Notice
-                tone="info"
-                title="暂无匹配记录"
-                description={
-                  appliedAction ? '当前企业、当前动作下没有返回记录。' : '当前企业没有返回记录。'
-                }
-              />
-              {appliedAction ? (
-                <Button type="text" color="primary" onClick={() => apply('')}>
-                  清除动作筛选
+              actions={
+                <Button loading={busy} onClick={() => void refetch()}>
+                  重试
                 </Button>
-              ) : null}
-            </>
+              }
+            />
+          ) : !list.isSuccess ? (
+            <div role="status" aria-label="正在读取审计记录" className="enterprise-audit-loading">
+              <Skeleton active title={false} paragraph={{ rows: 5 }} />
+            </div>
+          ) : rows.length === 0 ? (
+            <ContentState
+              icon={<FileSearch size={32} aria-hidden />}
+              title="暂无匹配记录"
+              description={
+                appliedAction
+                  ? '当前企业、当前动作下没有返回记录。'
+                  : `当前企业没有返回记录。这里记录${COVERAGE}`
+              }
+              actions={
+                appliedAction ? <Button onClick={() => apply('')}>清除动作筛选</Button> : undefined
+              }
+            />
           ) : (
             <>
               <div className="enterprise-audit-table-wrap">
-                <table className="enterprise-audit-table">
+                <table className="enterprise-audit-table" aria-label="操作记录">
                   <thead>
                     <tr>
-                      <th>时间</th>
-                      <th>动作</th>
-                      <th>操作人</th>
-                      <th>对象类型</th>
-                      <th>对象 ID</th>
+                      <th scope="col">时间</th>
+                      <th scope="col">动作</th>
+                      <th scope="col">操作人</th>
+                      <th scope="col">对象</th>
                     </tr>
                   </thead>
                   <tbody>
                     {rows.map((row) => {
                       const stamp = listTime(row.createdAt);
                       const resource = shortId(row.resourceId);
+                      const named = resourceName(row, directory);
+                      const actor = actorOf(row, directory);
                       return (
-                        <tr key={row.id} onClick={() => openRecord(row.id)}>
+                        <tr
+                          key={row.id}
+                          data-selected={row.id === recordId || undefined}
+                          onClick={() => openRecord(row.id)}
+                        >
                           <td>
                             <time dateTime={row.createdAt} title={stamp.full}>
                               {stamp.short}
@@ -319,81 +405,133 @@ export default function EnterpriseAuditPage() {
                                 openRecord(row.id);
                               }}
                             >
-                              {row.action}
+                              {actionTitle(row.action)}
                             </ListItemButton>
+                            <span className="enterprise-audit-code">{row.action}</span>
                           </td>
-                          <td>{row.actorEmail?.trim() || '未记录'}</td>
-                          <td>{resourceLabel(row.resourceType)}</td>
-                          <td title={resource.exact}>{resource.short}</td>
+                          <td title={actor.email || undefined}>{actor.name}</td>
+                          <td title={resource.exact}>
+                            {resourceLabel(row.resourceType)}
+                            <span className="enterprise-audit-code">{named || resource.short}</span>
+                          </td>
                         </tr>
                       );
                     })}
                   </tbody>
                 </table>
               </div>
-              <div className="enterprise-audit-paging">
-                <span>
-                  当前第 {shownPage} 页 · 每页最多 {PAGE_SIZE} 条
-                  {hasMore && nextExceeds ? ' · 已到查询范围上限，请缩小查询条件。' : ''}
-                </span>
-                <div className="enterprise-audit-actions">
-                  <Button
-                    type="text"
-                    color="primary"
-                    disabled={offset === 0 || busy}
-                    onClick={() => changePage(Math.max(0, offset - PAGE_SIZE))}
-                  >
-                    上一页
-                  </Button>
-                  <Button
-                    type="text"
-                    color="primary"
-                    disabled={!hasMore || nextExceeds || busy}
-                    onClick={() => changePage(nextOffset)}
-                  >
-                    下一页
-                  </Button>
+              {(offset > 0 || hasMore) && (
+                <div className="enterprise-audit-paging">
+                  <span>
+                    当前第 {shownPage} 页 · 每页最多 {PAGE_SIZE} 条
+                    {hasMore && nextExceeds ? ' · 已到查询范围上限，请缩小查询条件。' : ''}
+                  </span>
+                  <div className="enterprise-audit-actions">
+                    <Button
+                      size="small"
+                      disabled={offset === 0 || busy}
+                      onClick={() => changePage(Math.max(0, offset - PAGE_SIZE))}
+                    >
+                      上一页
+                    </Button>
+                    <Button
+                      size="small"
+                      disabled={!hasMore || nextExceeds || busy}
+                      onClick={() => changePage(nextOffset)}
+                    >
+                      下一页
+                    </Button>
+                  </div>
                 </div>
-              </div>
+              )}
             </>
+          )}
+        </PagePanel>
+      </div>
+      <Drawer
+        overlaySize="standard"
+        title="审计记录详情"
+        open={Boolean(recordId)}
+        destroyOnHidden
+        onClose={closeRecord}
+      >
+        {detailFailure ? (
+          <ContentState
+            tone="error"
+            title={detailFailure === 'forbidden' ? '无法查看审计记录' : '审计记录加载失败'}
+            actions={
+              detailFailure === 'unavailable' ? (
+                <Button loading={detail.isFetching} onClick={() => void detail.refetch()}>
+                  重试
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : detail.isSuccess ? (
+          entry ? (
+            <AuditRecord entry={entry} directory={directory} />
+          ) : (
+            <ContentState title="没有这条记录" description="当前企业下没有这条审计记录。" />
           )
         ) : (
-          <ContentState busy title={'读取中'} />
+          <div role="status" aria-label="正在读取审计记录">
+            <Skeleton active title={false} paragraph={{ rows: 6 }} />
+          </div>
         )}
-      </section>
+      </Drawer>
     </ProPageContainer>
   );
 }
 
-function AuditRecord({ entry }: { entry: AuditEntry }) {
-  const resource = entry.resourceId?.trim() || '未记录';
-  const actor = entry.actorId?.trim() || '未记录';
-  const facts = [
-    ['时间', formatFullDateTime(entry.createdAt)],
-    ['动作', entry.action],
-    ['管理企业', entry.tenantName?.trim() || '未记录'],
-    ['操作人', entry.actorEmail?.trim() || '未记录'],
-    ['操作人 ID', actor],
-    ['对象类型', resourceLabel(entry.resourceType)],
-    ['对象 ID', resource],
-    ['记录 ID', entry.id]
-  ];
+function AuditRecord({ entry, directory }: { entry: AuditEntry; directory: Directory }) {
+  const actor = actorOf(entry, directory);
+  const named = resourceName(entry, directory);
   return (
     <>
-      <dl className="enterprise-audit-facts">
-        {facts.map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
-      <hr className="enterprise-audit-divider" />
-      <h2>事件内容</h2>
-      <p>{eventText(entry)}</p>
-      {entry.action.startsWith('enterprise_code.') ? (
-        <p className="enterprise-audit-note">邀请密钥原文不在审计详情中展示。</p>
-      ) : null}
+      <DetailSummary
+        icon={<FileSearch size={20} />}
+        title={actionTitle(entry.action)}
+        meta={
+          <Tag bordered={false} color="default">
+            {resourceLabel(entry.resourceType)}
+          </Tag>
+        }
+        subtitle={`${formatFullDateTime(entry.createdAt)} · ${actor.name}`}
+      />
+      <DetailSection title="事件内容">
+        <p className="enterprise-audit-event">{eventText(entry)}</p>
+        {entry.action.startsWith('enterprise_code.') ? (
+          <p className="enterprise-audit-note">邀请密钥原文不在审计详情中展示。</p>
+        ) : null}
+      </DetailSection>
+      <DetailSection title="操作人">
+        <FieldGrid
+          items={[
+            { label: '姓名', value: actor.name },
+            { label: '邮箱', value: actor.email },
+            { label: '账号 ID', value: entry.actorId?.trim(), copy: true, wide: true }
+          ]}
+        />
+      </DetailSection>
+      <DetailSection title="对象">
+        <FieldGrid
+          items={[
+            { label: '类型', value: resourceLabel(entry.resourceType) },
+            { label: '名称', value: named },
+            { label: '对象 ID', value: entry.resourceId?.trim(), copy: true, wide: true }
+          ]}
+        />
+      </DetailSection>
+      <DetailSection title="记录">
+        <FieldGrid
+          items={[
+            { label: '管理企业', value: entry.tenantName?.trim() },
+            { label: '时间', value: formatFullDateTime(entry.createdAt) },
+            { label: '动作代码', value: entry.action, copy: true },
+            { label: '记录 ID', value: entry.id, copy: true }
+          ]}
+        />
+      </DetailSection>
     </>
   );
 }

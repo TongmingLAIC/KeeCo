@@ -5,11 +5,12 @@ import {
   cordisHost,
   executionCompositionScope,
   lockProfile,
-  PgCompositionPublicationStore,
+  SqlCompositionPublicationStore,
   resolveProfile,
   type CompositionEntry,
   type CompositionOwnerClaim
 } from '@keeco/plugins';
+import { postgresEngine } from '@keeco/storage';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
@@ -84,7 +85,9 @@ export function registerPluginCompositionPublicationRoutes(
       if (error instanceof PluginHttpError) return pluginProblem(reply, request, error);
       throw error;
     });
-    const store = new PgCompositionPublicationStore(options.pool);
+    const store = new SqlCompositionPublicationStore(
+      postgresEngine(options.pool, { detached: true })
+    );
     const verifyArtifact = options.artifacts
       ? compositionArtifactVerifier(options.artifacts)
       : null;

@@ -1,13 +1,21 @@
 import { z } from 'zod';
 import {
+  PEER_RESOURCE_CHUNK_BYTES,
+  PEER_RESOURCE_MAX_BYTES,
   peerSessionAttachmentPayloads,
   type PeerSessionAttachmentOperation,
   PeerCredentialSchema,
   PeerGrantViewSchema,
   PeerSessionRequestSchema,
   PeerSessionResponseSchema,
+  fragmentPeerSessionRead,
   PeerSessionScopeSchema,
+  peerSessionLiveRunSchema,
+  peerSessionProjectSchema,
+  peerSessionActivity,
   PeerSessionDirectoryInputSchema,
+  PeerSessionCreateInputSchema,
+  PeerSessionCreateResultSchema,
   type PeerSessionDirectoryGroup
 } from '@keeco/contracts';
 import {
@@ -46,18 +54,30 @@ const ownerDirectorySchema = z
           title: z.string(),
           lifecycle: z.string(),
           updatedAt: z.string(),
+          liveRun: peerSessionLiveRunSchema.optional(),
+          project: peerSessionProjectSchema.optional(),
           actions: PeerSessionScopeSchema.shape.actions
         })
       )
       .max(64),
-    nextCursor: z.string().min(1).max(256).nullable()
+    nextCursor: z.string().min(1).max(256).nullable(),
+    canCreateSession: z.boolean().optional()
   })
   .nullable();
 export interface PeerSessionOwner {
   attachmentsAvailable?: boolean;
   account?: {
+    create?(pair: PeerPair, commandKey: string): Promise<{ sessionId: string }>;
     actions(sessionId: string): Promise<SessionOperation[]>;
-    list(cursor?: string): Promise<{ sessions: PeerSessionSummary[]; nextCursor: string | null }>;
+    list(
+      cursor?: string,
+      includeContext?: boolean,
+      includeCreate?: boolean
+    ): Promise<{
+      sessions: PeerSessionSummary[];
+      nextCursor: string | null;
+      canCreateSession?: boolean;
+    }>;
   };
   validate(
     sessionIds: string[],
@@ -65,7 +85,9 @@ export interface PeerSessionOwner {
   ): Promise<void>;
   request(
     request: PeerSessionRequest,
-    binding: PeerSessionBinding
+    binding: PeerSessionBinding,
+    includeActivity?: boolean,
+    resourceAudience?: 'members' | 'editors'
   ): Promise<{ status: number; body: unknown }>;
 }
 
@@ -75,6 +97,34 @@ export function peerSessionOperation(
 ): NonNullable<PeerGrant['session']>['actions'][number] {
   const base = `/api/v1/sessions/${request.sessionId}`;
   const { method, path, query, body } = request;
+  if (method === 'GET' && path.startsWith(base + '/resource-')) {
+    const reference = {
+      resourceId: z.string().min(1).max(200),
+      versionRef: z.string().min(1).max(200)
+    };
+    const valid =
+      (path === base + '/resource-links' &&
+        z
+          .strictObject({ relation: z.literal('artifact_delivery'), activeOnly: z.literal('true') })
+          .safeParse(query).success) ||
+      (path === base + '/resource-description' &&
+        z.strictObject(reference).safeParse(query).success) ||
+      (path === base + '/resource-content' &&
+        z
+          .strictObject({
+            ...reference,
+            offset: z
+              .string()
+              .regex(/^(0|[1-9][0-9]{0,7})$/)
+              .refine(
+                (v) =>
+                  Number(v) < PEER_RESOURCE_MAX_BYTES && Number(v) % PEER_RESOURCE_CHUNK_BYTES === 0
+              )
+          })
+          .safeParse(query).success);
+    if (!valid || body !== undefined) throw new PeerTrustError('peer_request_invalid', 400);
+    return 'read';
+  }
   if (
     query.conversation !== undefined &&
     (method !== 'GET' || path !== `${base}/items` || query.conversation !== '1')
@@ -213,6 +263,15 @@ export function peerSessionOperation(
   throw new PeerTrustError('peer_resource_denied');
 }
 
+function sessionPeerPath(request: PeerSessionRequest) {
+  const base = '/api/v1/sessions/' + request.sessionId;
+  if (request.method === 'GET' && request.path === base + '/resource-content')
+    return '/v1/sessions/resources';
+  return request.path.startsWith(base + '/attachments/')
+    ? '/v1/sessions/attachments'
+    : '/v1/sessions/request';
+}
+
 /** Connection adapter over the original Session owner; no conversation or execution state. */
 export class PeerSessions implements PeerSessionPort {
   get attachmentsAvailable() {
@@ -221,6 +280,77 @@ export class PeerSessions implements PeerSessionPort {
   get ownerAccessAvailable() {
     return Boolean(this.owner?.account);
   }
+
+  async readOwnerAccess(pair: PeerPair, signal: AbortSignal) {
+    return (await this.readOwnerDirectory(pair, undefined, signal)) !== null;
+  }
+
+  private async readOwnerDirectory(
+    pair: PeerPair,
+    cursor?: string,
+    signal?: AbortSignal,
+    includeContext = false
+  ) {
+    const read = (path: string, includeCreate = false) =>
+      this.peer.call(
+        pair,
+        path,
+        {
+          version: 1,
+          pairingId: pair.id,
+          ...(cursor ? { cursor } : {}),
+          ...(includeCreate ? { includeCreate: true } : {})
+        },
+        undefined,
+        false,
+        signal
+      );
+    try {
+      if (includeContext) {
+        try {
+          try {
+            return ownerDirectorySchema.parse(await read('/v1/sessions/owner/overview', true));
+          } catch (error) {
+            // Previous hosts strictly validate the overview body and reject the capability query.
+            if (
+              !(error instanceof PeerTrustError) ||
+              !['peer_request_invalid', 'peer_service_unavailable'].includes(error.code)
+            )
+              throw error;
+          }
+          return ownerDirectorySchema.parse(await read('/v1/sessions/owner/overview'));
+        } catch (error) {
+          if (
+            !(error instanceof z.ZodError) &&
+            !(
+              error instanceof PeerTrustError &&
+              [
+                'peer_operation_unavailable',
+                'peer_request_invalid',
+                'peer_use_credential_required',
+                'peer_version_unsupported',
+                'peer_response_too_large',
+                'peer_response_invalid',
+                'peer_service_unavailable',
+                'peer_transport_unavailable',
+                'peer_result_unknown'
+              ].includes(error.code)
+            )
+          )
+            throw error;
+        }
+      }
+      return ownerDirectorySchema.parse(await read('/v1/sessions/owner/directory'));
+    } catch (error) {
+      if (
+        error instanceof PeerTrustError &&
+        ['peer_operation_unavailable', 'peer_use_credential_required'].includes(error.code)
+      )
+        return null;
+      throw error;
+    }
+  }
+
   private readonly credentials = new Map<string, Promise<z.infer<typeof PeerCredentialSchema>>>();
   private readonly credentialDeadlines = new Map<string, number>();
   private async credential(pair: PeerPair, grantId: string) {
@@ -299,18 +429,34 @@ export class PeerSessions implements PeerSessionPort {
   ) {
     const owner = this.owner;
     if (!owner) throw new PeerTrustError('peer_operation_unavailable', 404);
-    if (path === '/v1/sessions/owner/directory') {
+    if (path === '/v1/sessions/owner/create') {
+      const parsed = PeerSessionCreateInputSchema.extend({ version: z.literal(1) }).safeParse(body);
+      if (!parsed.success) throw new PeerTrustError('peer_request_invalid', 400);
+      const input = parsed.data;
+      if (input.deviceId !== deviceId) throw new PeerTrustError('peer_resource_denied');
+      const pair = await this.peer.trust.proof(deviceId, certificate, input.pairingId);
+      if (!pair.useOwnerSessions || !pair.acknowledged || pair.revocationPending)
+        throw new PeerTrustError('peer_not_authorized');
+      if (!owner.account?.create) throw new PeerTrustError('peer_operation_unavailable', 404);
+      return owner.account.create(pair, input.commandKey);
+    }
+    if (path === '/v1/sessions/owner/directory' || path === '/v1/sessions/owner/overview') {
       const input = z
         .strictObject({
           version: z.literal(1),
           pairingId: z.uuidv7(),
-          cursor: z.string().min(1).max(256).optional()
+          cursor: z.string().min(1).max(256).optional(),
+          includeCreate: z.literal(true).optional()
         })
         .parse(body);
       const pair = await this.peer.trust.proof(deviceId, certificate, input.pairingId);
       if (!owner.account || !pair.useOwnerSessions || !pair.acknowledged || pair.revocationPending)
         return null;
-      const page = await owner.account.list(input.cursor);
+      const page = await owner.account.list(
+        input.cursor,
+        path === '/v1/sessions/owner/overview',
+        input.includeCreate
+      );
       const current = await this.peer.trust.proof(deviceId, certificate, input.pairingId);
       if (!current.useOwnerSessions || !current.acknowledged || current.revocationPending)
         throw new PeerTrustError('peer_not_authorized');
@@ -358,9 +504,12 @@ export class PeerSessions implements PeerSessionPort {
               revision: grant.revision,
               deviceId: certificate.deviceId,
               sessionId
-            }
+            },
+            true
           );
           const detail = response.body as {
+            liveRun?: unknown;
+            peerActivity?: unknown;
             session?: { id: string; title: string; lifecycle: string; updatedAt: string };
           };
           if (response.status === 200 && detail.session?.id === sessionId)
@@ -369,6 +518,7 @@ export class PeerSessions implements PeerSessionPort {
               title: detail.session.title,
               lifecycle: detail.session.lifecycle,
               updatedAt: detail.session.updatedAt,
+              ...peerSessionActivity(detail.peerActivity ?? detail.liveRun),
               grantId: grant.id,
               actions: grant.session.actions
             });
@@ -385,19 +535,21 @@ export class PeerSessions implements PeerSessionPort {
       );
       return { sessions };
     }
-    if (!['/v1/sessions/request', '/v1/sessions/attachments'].includes(path))
+    if (
+      !['/v1/sessions/request', '/v1/sessions/attachments', '/v1/sessions/resources'].includes(path)
+    )
       throw new PeerTrustError('peer_operation_unavailable', 404);
     const parsed = PeerSessionRequestSchema.safeParse(body);
     if (!parsed.success) throw new PeerTrustError('peer_request_invalid', 400);
     const request = parsed.data;
     if (request.targetDeviceId !== deviceId) throw new PeerTrustError('peer_resource_denied');
     const operation = peerSessionOperation(request);
-    const attachment = request.path.startsWith(
-      `/api/v1/sessions/${request.sessionId}/attachments/`
-    );
-    if (attachment !== (path === '/v1/sessions/attachments'))
+    if (
+      sessionPeerPath(request) !== path ||
+      (path === '/v1/sessions/resources' && request.readFragment)
+    )
       throw new PeerTrustError('peer_request_invalid', 400);
-    if (attachment && !this.attachmentsAvailable)
+    if (path === '/v1/sessions/attachments' && !this.attachmentsAvailable)
       throw new PeerTrustError('peer_operation_unavailable', 501);
     const ownerAccess = request.grantId === request.pairingId;
     const hasAttachments =
@@ -439,7 +591,7 @@ export class PeerSessions implements PeerSessionPort {
         throw new PeerTrustError('peer_resource_denied');
       return { actions: grant.session.actions, revision: grant.revision };
     };
-    const { revision } = await check();
+    const { revision, actions: allowed } = await check();
     if (!ownerAccess) await owner.validate([request.sessionId], [operation]);
     if (
       !ownerAccess &&
@@ -447,13 +599,18 @@ export class PeerSessions implements PeerSessionPort {
       (request.body as { action?: string })?.action === 'stop'
     )
       request.body = { ...(request.body as Record<string, unknown>), scope: 'run' };
-    const result = await owner.request(request, {
-      pairingId: request.pairingId,
-      grantId: request.grantId,
-      revision,
-      deviceId: certificate.deviceId,
-      sessionId: request.sessionId
-    });
+    const result = await owner.request(
+      request,
+      {
+        pairingId: request.pairingId,
+        grantId: request.grantId,
+        revision,
+        deviceId: certificate.deviceId,
+        sessionId: request.sessionId
+      },
+      false,
+      ownerAccess ? undefined : allowed.includes('input.submit') ? 'editors' : 'members'
+    );
     const detailRequested =
       request.method === 'GET' &&
       request.path === `/api/v1/sessions/${request.sessionId}` &&
@@ -473,10 +630,21 @@ export class PeerSessions implements PeerSessionPort {
             : 'viewer';
       detail.session = {
         ...detail.session,
-        remoteAccess: { deviceId, label, actions }
+        remoteAccess: { deviceId, viewerDeviceId: certificate.deviceId, label, actions }
       };
     }
-    return result;
+    return request.readFragment ? fragmentPeerSessionRead(request.readFragment, result) : result;
+  }
+  private async targetPair(token: string, pairingId: string, deviceId: string) {
+    const pair = await this.peer.trust.owned(token, pairingId).catch((error: unknown) => {
+      if (error instanceof PeerTrustError && error.code === 'peer_pair_not_found') return null;
+      throw error;
+    });
+    if (!pair) return null;
+    if (pair.peerDeviceId !== deviceId) throw new PeerTrustError('peer_resource_denied');
+    if (pair.state !== 'paired' || !pair.acknowledged || pair.revocationPending)
+      throw new PeerTrustError('peer_not_authorized');
+    return pair;
   }
   async local(token: string, action: string, input: unknown) {
     const { ownerId } = await this.peer.trust.session(token);
@@ -504,23 +672,11 @@ export class PeerSessions implements PeerSessionPort {
           let failed = false,
             requested = false;
           try {
-            const ownerPage = ownerDirectorySchema.parse(
-              await this.peer
-                .call(pair, '/v1/sessions/owner/directory', {
-                  version: 1,
-                  pairingId: pair.id,
-                  ...(selection.data.cursor ? { cursor: selection.data.cursor } : {})
-                })
-                .catch((error: unknown) => {
-                  if (
-                    error instanceof PeerTrustError &&
-                    ['peer_use_credential_required', 'peer_operation_unavailable'].includes(
-                      error.code
-                    )
-                  )
-                    return null;
-                  throw error;
-                })
+            const ownerPage = await this.readOwnerDirectory(
+              pair,
+              selection.data.cursor,
+              undefined,
+              true
             );
             if (ownerPage) {
               group.sessions = ownerPage.sessions.map((session) => ({
@@ -529,6 +685,7 @@ export class PeerSessions implements PeerSessionPort {
                 grantId: pair.id
               }));
               if (ownerPage.nextCursor) group.nextCursor = ownerPage.nextCursor;
+              if (ownerPage.canCreateSession) group.canCreateSession = true;
               group.sessionsState = group.sessions.length ? 'ready' : 'empty';
               return group;
             }
@@ -564,6 +721,7 @@ export class PeerSessions implements PeerSessionPort {
                           title: z.string(),
                           lifecycle: z.string(),
                           updatedAt: z.string(),
+                          liveRun: peerSessionLiveRunSchema.optional(),
                           grantId: z.uuidv7(),
                           actions: z.array(z.string())
                         })
@@ -615,24 +773,52 @@ export class PeerSessions implements PeerSessionPort {
       ]);
       return { groups: mergeDirectoryGroups([...groups, ...cloudGroups]) };
     }
+    if (action === 'sessions-create') {
+      const parsed = PeerSessionCreateInputSchema.safeParse(input);
+      if (!parsed.success) throw new PeerTrustError('peer_request_invalid', 400);
+      const request = parsed.data;
+      const pair = await this.targetPair(token, request.pairingId, request.deviceId);
+      if (!pair) {
+        const result = await this.clouds?.create(ownerId, request);
+        if (result) return result;
+        throw new PeerTrustError('peer_pair_not_found', 404);
+      }
+      return PeerSessionCreateResultSchema.parse(
+        await this.peer.call(pair, '/v1/sessions/owner/create', { version: 1, ...request })
+      );
+    }
     const parsed = PeerSessionRequestSchema.safeParse(input);
     if (!parsed.success) throw new PeerTrustError('peer_request_invalid', 400);
     const request = parsed.data;
     peerSessionOperation(request);
-    const connected = await this.clouds?.request(ownerId, request);
-    if (connected) return connected;
-    const pair = await this.peer.trust.owned(token, request.pairingId);
-    if (pair.peerDeviceId !== request.targetDeviceId)
-      throw new PeerTrustError('peer_resource_denied');
-    if (pair.state !== 'paired' || !pair.acknowledged || pair.revocationPending)
-      throw new PeerTrustError('peer_not_authorized');
-    const path = request.path.includes('/attachments/')
-      ? '/v1/sessions/attachments'
-      : '/v1/sessions/request';
-    return PeerSessionResponseSchema.parse(
-      request.grantId === pair.id
-        ? await this.peer.call(pair, path, request)
-        : await this.requestWithCredential(pair, request.grantId, path, request)
-    );
+    const pair = await this.targetPair(token, request.pairingId, request.targetDeviceId);
+    const dispatch = async (value: PeerSessionRequest) => {
+      if (!pair) {
+        const cloud = await this.clouds?.request(ownerId, value);
+        if (cloud) return cloud;
+        throw new PeerTrustError('peer_pair_not_found', 404);
+      }
+      const path = sessionPeerPath(value);
+      return PeerSessionResponseSchema.parse(
+        value.grantId === pair.id
+          ? await this.peer.call(pair, path, value)
+          : await this.requestWithCredential(pair, value.grantId, path, value)
+      );
+    };
+    try {
+      return await dispatch(request);
+    } catch (error) {
+      if (
+        request.method !== 'GET' ||
+        request.path !== `/api/v1/sessions/${request.sessionId}/items` ||
+        request.query.conversation !== '1' ||
+        !(error instanceof PeerTrustError) ||
+        error.statusCode !== 400 ||
+        error.code !== 'peer_request_invalid'
+      )
+        throw error;
+      const { conversation: _conversation, ...query } = request.query;
+      return dispatch({ ...request, query });
+    }
   }
 }

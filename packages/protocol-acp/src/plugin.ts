@@ -48,7 +48,7 @@ export interface AcpProtocolPluginConfig {
 export interface AcpProtocolPluginDeps {
   /** REQUIRED: trusted auth port (both roles). */
   readonly authorization: AcpAuthorizationPort;
-  /** REQUIRED: protocol fact store (InMemoryAcpProtocolStore or PgAcpProtocolStore). */
+  /** REQUIRED: protocol fact store (InMemoryAcpProtocolStore or SqlAcpProtocolStore). */
   readonly protocolStore: AcpProtocolStore;
   /** REQUIRED: the real run ledger service. */
   readonly runService: AgentRunService;

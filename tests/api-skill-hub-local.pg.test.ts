@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { newEntityId } from '@keeco/ids';
 
-import { PgSkillHubStore, type HubAcquisitionRecord } from '@keeco/skills';
+import { SqlSkillHubStore, type HubAcquisitionRecord } from '@keeco/skills';
+import { postgresIsolatedEngine } from '@keeco/storage';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -104,7 +105,7 @@ describePg('local Skill Hub records without configured remote sources', () => {
       createdAt: now,
       updatedAt: now
     };
-    const store = new PgSkillHubStore(setup);
+    const store = new SqlSkillHubStore(postgresIsolatedEngine(setup));
     expect(await store.insertAcquisition(receipt)).toBe('created');
     const installed = await read('/api/v1/skills/hub/installed');
     expect(installed.statusCode).toBe(200);

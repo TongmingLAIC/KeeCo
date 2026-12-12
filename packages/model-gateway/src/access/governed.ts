@@ -163,7 +163,7 @@ export interface GovernedKeyStore {
    * successor exist first. No usability assertion — the transaction's own
    * markRotationDue WHERE clause stays the authority on eligibility.
    */
-  findKey(tenantId: string, keyId: string): Promise<GatewayApiKeyRecord | null>;
+  findKey(tenantId: string, keyId: string, tx?: GatewayKeyTx): Promise<GatewayApiKeyRecord | null>;
   /** Legacy revokeDueRotationsSQL sweeper: revoke past-deadline keys. */
   revokeDueRotations(now: string): Promise<number>;
 }
@@ -454,7 +454,7 @@ export class GovernedGatewayKeyService {
         // successor, then mark — a failed mark (null) throws and the
         // transactor rolls the insert back, preserving one-transaction
         // atomicity exactly as before.
-        const held = await this.store.findKey(actor.tenantId, keyId);
+        const held = await this.store.findKey(actor.tenantId, keyId, tx);
         if (!held || held.serviceAccountId !== serviceAccountId) {
           throw new GatewayKeyError('gateway_key_not_found', 'Gateway API key was not found.');
         }

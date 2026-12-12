@@ -4,12 +4,12 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import {
-  SqliteAgentPlatformStore,
   AgentAdmissionService,
   CandidateConfigurationService,
-  AgentLifecycleService
+  AgentLifecycleService,
+  openSqliteAgentPlatformStore
 } from '@keeco/agent-platform';
-import { SqliteAppStoreCatalog } from '@keeco/plugin-platform/resources';
+import { openSqliteAppStoreCatalog } from '@keeco/plugin-platform/resources';
 import { AgentPublicationSource } from '../packages/plugins/dist/modules/agents/publication.js';
 import { seedDerivation } from './helpers/agent-derivation-source.js';
 
@@ -17,9 +17,9 @@ it('does not turn a newly created derivative and successful native admission int
   const root = await mkdtemp(join(tmpdir(), 'keeco-derived-publication-'));
   const db = await SqliteDatabase.open(join(root, 'data.sqlite'));
   try {
-    const store = await SqliteAgentPlatformStore.open(db),
+    const store = await openSqliteAgentPlatformStore(db),
       h = await seedDerivation(store);
-    const catalog = await SqliteAppStoreCatalog.open(db);
+    const catalog = await openSqliteAppStoreCatalog(db);
     const derived = await h.author.createAgent(h.input, h.principal);
     const { candidate } = await h.builder.build(h.actor, {
       agentId: derived.agent.id,

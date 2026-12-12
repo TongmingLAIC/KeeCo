@@ -1,12 +1,13 @@
 import { readStyles } from '../../shared/test/readStyles';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { MOBILE_FORM_QUERY } from '../../shared/hooks/useMobileForm';
 
 const navigationStyles = readStyles(resolve(__dirname, 'AppConsoleNavigation.css'));
 
 describe('AppConsoleNavigation compact deck home', () => {
   it('overlays the nav toggle instead of reserving a header row', () => {
-    const compactStart = navigationStyles.indexOf('@media (max-width: 720px)');
+    const compactStart = navigationStyles.indexOf(`@media ${MOBILE_FORM_QUERY}`);
     expect(compactStart).toBeGreaterThan(-1);
     const compactLayout = navigationStyles.slice(compactStart);
 

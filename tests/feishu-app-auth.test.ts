@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { credentialKey } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -10,7 +10,7 @@ import {
   ConnectionRefreshService,
   createOAuthPkceAuthMethod,
   ConnectorRegistry,
-  SqliteConnectionCoreStore,
+  openSqliteConnectionCoreStore,
   type EgressAuditEntry
 } from '@keeco/connections';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -19,6 +19,7 @@ import type { AuthStepInput, HostFacts, ProviderAppView } from '@keeco/contracts
 import { EgressService, type AttemptHandle, type ProviderDefinition } from '@keeco/connections';
 import { createFeishuAppAuthMethod } from '../packages/plugins/src/modules/feishu/provider/app-auth.js';
 import { feishuProviderDefinition } from '../packages/plugins/src/modules/feishu/provider/provider.js';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 const close: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -447,9 +448,8 @@ async function engineFixture(
   close.push(() => rm(root, { recursive: true, force: true }));
   const database = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
   close.push(() => database.close());
-  const core = new SqliteConnectionCoreStore(database);
-  await core.migrate();
-  const credentials = await SqliteCredentialStore.open(
+  const core = await openSqliteConnectionCoreStore(database);
+  const credentials = await openSqliteCredentialStore(
     database,
     new SecretsBox({ masterKey: generateMasterKey() })
   );

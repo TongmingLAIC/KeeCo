@@ -1,9 +1,12 @@
+import { postgresEngine } from '@keeco/storage';
 import type { Pool } from 'pg';
-import { PgAgentPlatformStore, type AgentPlatformStore } from '@keeco/agent-platform';
+import { type AgentPlatformStore, SqlAgentPlatformStore } from '@keeco/agent-platform';
 
 /** Migration fixtures write the historical table shape. Never relax the current product adapter. */
 export function historicalAgentStore(pool: Pool): AgentPlatformStore {
-  const store = new PgAgentPlatformStore(pool);
+  const store = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+    personalDataOwner: 'accountId'
+  });
   store.createAgent = async (agent, draft, editor) => {
     const client = await pool.connect();
     try {

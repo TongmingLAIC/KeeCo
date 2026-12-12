@@ -576,3 +576,23 @@
   border-radius: 50%;
   background: conic-gradient(red, yellow, lime, aqua, blue, magenta, red);
 }
+
+.office-word-word-count {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+.office-word-word-count-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 24px;
+}
+.office-word-word-count-row dt {
+  color: var(--keeco-color-text-secondary);
+}
+.office-word-word-count-row dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}

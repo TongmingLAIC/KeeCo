@@ -51,6 +51,7 @@ import { AppHeaderSearchProvider, AppHeaderSearchSlot } from './AppHeaderSearch'
 import { isSandboxWorkspacePath } from './sandboxWorkspaceRoutes';
 import { isDesktopHome } from '../desktop/isDesktopHome';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
+import { isLocalOwner } from '@keeco/shared/auth/subject';
 
 const { Content } = Layout;
 type HeaderDropdownKey = 'account';
@@ -479,6 +480,7 @@ export default function AppLayout() {
       <div className="app-site-header-main">
         <div className="app-brand-cluster">
           <ControlButton
+            type="text"
             htmlType="button"
             className="app-brand app-header-brand-menu"
             aria-label={
@@ -550,16 +552,15 @@ export default function AppLayout() {
     </Popover>
   );
 
-  const sidebarAccount =
-    user?.kind === 'local-owner' ? (
-      <WorkspaceAccountMenu />
-    ) : status === 'authenticated' && user ? (
-      signedAccount
-    ) : status === 'loading' ? (
-      <div className="app-deck-side-account app-deck-side-guest is-loading" aria-hidden />
-    ) : (
-      guestAccount
-    );
+  const sidebarAccount = isLocalOwner(user) ? (
+    <WorkspaceAccountMenu />
+  ) : status === 'authenticated' && user ? (
+    signedAccount
+  ) : status === 'loading' ? (
+    <div className="app-deck-side-account app-deck-side-guest is-loading" aria-hidden />
+  ) : (
+    guestAccount
+  );
 
   if (user?.passwordChangeRequired) {
     return <Navigate to={LOGIN_CONTINUE_PATH} replace />;
@@ -613,7 +614,7 @@ export default function AppLayout() {
                       onClick={openSandboxMenu}
                     />
                   </Tooltip>
-                  {user?.kind === 'local-owner' ? (
+                  {isLocalOwner(user) ? (
                     <WorkspaceAccountMenu />
                   ) : status === 'authenticated' && user ? (
                     <Popover

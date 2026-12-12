@@ -12,6 +12,17 @@ import { OfficePdfReadingBar } from './OfficePdfReadingBar';
 import { EditorDraftScope } from './editorDraftStorage';
 import { OfficeViewActive } from './officeViewState';
 
+vi.mock('@keeco/shared/interfaceCopy', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/interfaceCopy')>();
+  return {
+    ...actual,
+    interfaceCopy: (
+      message: string,
+      values: Record<string, string | number | null | undefined> = {}
+    ) => message.replace(/{{(\w+)}}/g, (match, key: string) => String(values[key] ?? match))
+  };
+});
+
 const pdfEngine = vi.hoisted(() => ({
   getDocument: vi.fn(),
   render: vi.fn(),
@@ -423,6 +434,22 @@ it('restores the last PDF page after closing and reopening, isolated by account 
   await screen.findByRole('region', { name: 'PDF 第 1 页文字，可选择复制' });
 });
 
+it('pages through the PDF with PageUp, PageDown, Home and End keys', async () => {
+  await openPDF();
+  const frame = screen.getByLabelText('PDF 第 1 页阅读区');
+  fireEvent.keyDown(frame, { key: 'PageDown' });
+  await screen.findByRole('region', { name: 'PDF 第 2 页文字，可选择复制' });
+  // Already on the last page, so PageDown does nothing.
+  fireEvent.keyDown(screen.getByLabelText('PDF 第 2 页阅读区'), { key: 'PageDown' });
+  await screen.findByRole('region', { name: 'PDF 第 2 页文字，可选择复制' });
+  fireEvent.keyDown(screen.getByLabelText('PDF 第 2 页阅读区'), { key: 'Home' });
+  await screen.findByRole('region', { name: 'PDF 第 1 页文字，可选择复制' });
+  fireEvent.keyDown(screen.getByLabelText('PDF 第 1 页阅读区'), { key: 'End' });
+  await screen.findByRole('region', { name: 'PDF 第 2 页文字，可选择复制' });
+  fireEvent.keyDown(screen.getByLabelText('PDF 第 2 页阅读区'), { key: 'PageUp' });
+  await screen.findByRole('region', { name: 'PDF 第 1 页文字，可选择复制' });
+});
+
 it('keeps note drafts across page navigation and saves the captured PDF coordinates on the same version', async () => {
   await openPDF();
   fireEvent.click(screen.getByRole('button', { name: '添加原件批注' }));
@@ -455,6 +482,33 @@ it('keeps note drafts across page navigation and saves the captured PDF coordina
             text: '请核对合计'
           })
         ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('rotates the current PDF page both clockwise and counter-clockwise', async () => {
+  documentView.result!.inspect!.pageRotationEditable = true;
+  await openPDF();
+  fireEvent.click(screen.getByRole('button', { name: '逆时针旋转页面' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        documentId: 'pdf',
+        commands: [{ type: 'rotatePdfPage', page: 1, degrees: -90 }]
+      }),
+      expect.any(String)
+    )
+  );
+  fireEvent.click(screen.getByRole('button', { name: '旋转页面' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        documentId: 'pdf',
+        commands: [{ type: 'rotatePdfPage', page: 1, degrees: 90 }]
       }),
       expect.any(String)
     )
@@ -532,6 +586,41 @@ it('continues typing into the same native note after a save instead of creating 
   fireEvent.click(screen.getByRole('button', { name: '完成批注' }));
   expect(screen.queryByRole('button', { name: '保存' })).toBeNull();
   expect(screen.queryByRole('button', { name: '删除页面' })).toBeNull();
+});
+
+it('deletes the current PDF page only after the destructive confirmation', async () => {
+  documentView.result!.inspect!.pageStructureEditable = true;
+  await openPDF();
+  fireEvent.click(screen.getByRole('button', { name: '删除页面' }));
+  const dialog = await screen.findByRole('dialog');
+  fireEvent.click(within(dialog).getByRole('button', { name: '确认' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        documentId: 'pdf',
+        commands: [{ type: 'deletePdfPage', page: 1 }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('inserts a blank page after the current PDF page without a destructive confirmation', async () => {
+  documentView.result!.inspect!.pageStructureEditable = true;
+  await openPDF();
+  fireEvent.click(screen.getByRole('button', { name: '插入页面' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        documentId: 'pdf',
+        commands: [{ type: 'insertPdfPage', page: 1 }]
+      }),
+      expect.any(String)
+    )
+  );
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 it('references the selected native annotation rather than widening to its whole PDF page', async () => {
@@ -1381,4 +1470,33 @@ it('jumps to an outline destination from the reading bar and marks the current e
   expect(entries[1]!.getAttribute('aria-current')).toBeNull();
   fireEvent.click(entries.find((entry) => entry.textContent?.startsWith('Chapter 2'))!);
   expect(onPageChange).toHaveBeenCalledWith(3);
+});
+
+it('scrolls the current chapter into view when the outline opens on a long document', async () => {
+  const reveal = vi.fn();
+  const original = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = reveal;
+  try {
+    render(
+      <OfficePdfReadingBar
+        page={12}
+        count={20}
+        outline={Array.from({ length: 20 }, (_, index) => ({
+          title: `Chapter ${index + 1}`,
+          page: index + 1,
+          level: 0
+        }))}
+        onPageChange={() => {}}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '目录' }));
+    const nav = await screen.findByRole('navigation', { name: 'PDF 目录' });
+    await waitFor(() => expect(reveal).toHaveBeenCalled());
+    const current = within(nav)
+      .getAllByRole('button')
+      .find((entry) => entry.getAttribute('aria-current') === 'page');
+    expect(reveal.mock.contexts[0]).toBe(current);
+  } finally {
+    Element.prototype.scrollIntoView = original;
+  }
 });

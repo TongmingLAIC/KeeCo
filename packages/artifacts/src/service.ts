@@ -3,7 +3,7 @@ import { artifactHandoffSnapshot, type ArtifactHandoffActor } from './handoff.js
 import { newEntityId } from '@keeco/ids';
 import { createSha256Hasher, sha256Hex } from '@keeco/contracts/sha256';
 import { encodeBase64Text } from '@keeco/contracts/base64';
-import { ArtifactError } from './types.js';
+import { ArtifactError, ArtifactUploadCapacityError } from './types.js';
 import type { ArtifactRecord } from './types.js';
 import type { ArtifactBlobStore, ArtifactByteReader } from './blob-port.js';
 import type { ArtifactMetaStore } from './store.js';
@@ -288,10 +288,7 @@ export class ArtifactService {
               usage.uploads >= slots ||
               usage.bytes + (usage.uploads + 1) * this.limits.maxObjectBytes > capacity
             )
-              throw new ArtifactError(
-                'artifact_invalid',
-                'Artifact storage or upload capacity exceeded'
-              );
+              throw new ArtifactUploadCapacityError();
           }
         await locked.updateStatus(
           live.tenantId,
@@ -345,10 +342,7 @@ export class ArtifactService {
             usage.uploads >= slots ||
             usage.bytes + (usage.uploads + 1) * this.limits.maxObjectBytes > capacity
           )
-            throw new ArtifactError(
-              'artifact_invalid',
-              'Artifact storage or upload capacity exceeded'
-            );
+            throw new ArtifactUploadCapacityError();
         }
         // Preserve the original digest and byte reference throughout this retry.
         if (
@@ -404,10 +398,7 @@ export class ArtifactService {
               usage.uploads >= slots ||
               usage.bytes + (usage.uploads + 1) * this.limits.maxObjectBytes > capacity
             )
-              throw new ArtifactError(
-                'artifact_invalid',
-                'Artifact storage or upload capacity exceeded'
-              );
+              throw new ArtifactUploadCapacityError();
           }
         await locked.updateStatus(
           record.tenantId,
@@ -1053,10 +1044,7 @@ export class ArtifactService {
           usage.uploads >= slots ||
           usage.bytes + (usage.uploads + 1) * this.limits.maxObjectBytes > capacity
         )
-          throw new ArtifactError(
-            'artifact_invalid',
-            'Artifact storage or upload capacity exceeded'
-          );
+          throw new ArtifactUploadCapacityError();
       }
       return store.insert(record, idempotencyKey);
     });

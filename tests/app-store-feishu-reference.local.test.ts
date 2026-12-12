@@ -1,4 +1,5 @@
 import { AsyncResource } from 'node:async_hooks';
+import { sqliteEngine } from '@keeco/storage';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -9,11 +10,12 @@ import { newEntityId } from '@keeco/ids';
 import { resolvePersonalDataRoot } from '@keeco/storage/dataroot';
 import { SqliteDatabase } from '@keeco/storage/local';
 import { operationScopes } from '@keeco/contracts';
-import { SqliteConnectionCoreStore } from '@keeco/connections';
-import { SqliteCredentialStore, credentialKey } from '@keeco/credentials';
-import { SqliteAppStoreCredentialReferences } from '@keeco/plugin-platform/resources';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { SqlConnectionCoreStore } from '@keeco/connections';
+import { credentialKey } from '@keeco/credentials';
+import { openSqliteAppStoreCredentialReferences } from '@keeco/plugin-platform/resources';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { hostPluginBinding, setHostPluginEnabled } from './helpers/host-plugin.js';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 // Real local composition/HTTP/SQLite/sealing; seeded authorization metadata is
 // a protocol fixture, not evidence of a successful Feishu platform authorization.
@@ -117,7 +119,7 @@ it('installs Feishu through the real local ledger, isolates containers and resto
     const current = (await host.owners.current())!;
     const owner = { kind: 'local-owner' as const, id: current.ownerId };
     const db = host.runtime.context.sqliteDatabase;
-    const core = new SqliteConnectionCoreStore(db);
+    const core = new SqlConnectionCoreStore(sqliteEngine(db));
     const app = await core.saveApp({
       providerId: 'feishu',
       appType: 'personal',
@@ -148,7 +150,7 @@ it('installs Feishu through the real local ledger, isolates containers and resto
       credentialRevision: 1,
       expiresAt: new Date(Date.now() + 300_000).toISOString()
     });
-    const credentials = await SqliteCredentialStore.open(db, () => host!.secrets!.box());
+    const credentials = await openSqliteCredentialStore(db, () => host!.secrets!.box());
     await credentials.modifyRecord(
       current.tenantId,
       credentialKey('connection', row.connectionId),
@@ -165,7 +167,7 @@ it('installs Feishu through the real local ledger, isolates containers and resto
     });
     expect(issued.statusCode, issued.body).toBe(200);
     const ref = issued.json().secretRef;
-    const references = await SqliteAppStoreCredentialReferences.open(db);
+    const references = await openSqliteAppStoreCredentialReferences(db);
     expect(await references.get(owner, ref)).toMatchObject({
       externalIdentity: {
         providerId: 'feishu',
@@ -685,9 +687,17 @@ it('installs Feishu through the real local ledger, isolates containers and resto
       resolvePersonalDataRoot(config.personal!.dataRoot!).databaseFile
     );
     try {
-      await offline.query('DELETE FROM standard_plugin_state WHERE tenant_id=?', [
-        current.tenantId
-      ]);
+      for (const table of [
+        'plugin_component_admissions',
+        'plugin_standard_audits',
+        'plugin_standard_controls',
+        'plugin_standard_imports',
+        'plugin_standard_revisions',
+        'plugin_installations',
+        'plugin_packages',
+        'plugin_standard_tenants'
+      ])
+        await offline.query(`DELETE FROM ${table} WHERE tenant_id=?`, [current.tenantId]);
     } finally {
       await offline.close();
     }
@@ -717,7 +727,7 @@ it('installs Feishu through the real local ledger, isolates containers and resto
         scope: restored.scope
       });
     expect(restoredSources[0]!.sourceId).toBe(sources[0]!.sourceId);
-    const restartedCredentials = await SqliteCredentialStore.open(
+    const restartedCredentials = await openSqliteCredentialStore(
       host.runtime.context.sqliteDatabase,
       () => host!.secrets!.box()
     );
@@ -749,7 +759,9 @@ it('installs Feishu through the real local ledger, isolates containers and resto
     );
     await control(installationId, 'enable');
     await ready();
-    const restartedCore = new SqliteConnectionCoreStore(host.runtime.context.sqliteDatabase);
+    const restartedCore = new SqlConnectionCoreStore(
+      sqliteEngine(host.runtime.context.sqliteDatabase)
+    );
     const plugin = await hostPluginBinding(host, 'feishu');
     const actor = {
       tenantId: current.tenantId,

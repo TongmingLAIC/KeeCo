@@ -1,3 +1,4 @@
+import { sqliteEngine } from '@keeco/storage';
 import { setHostPluginEnabled, hostPluginBinding, hostPluginScope } from './helpers/host-plugin.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -8,7 +9,7 @@ import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
 import { SqliteDocumentStore } from '@keeco/document';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import {
   SqliteRunStore,
   PgMirroringSessionLedgerQueries,
@@ -22,21 +23,19 @@ import {
   createRunPrincipalReader,
   SessionEvidenceReader,
   SessionModelMessages,
-  SqliteSessionMessageEvidenceSource,
+  SqlSessionMessageEvidenceSource,
   nativeSessionHistoryContext,
   officeRunEvidenceAuthorizer,
   officeEvidenceAuthorizer
 } from '@keeco/execution-plane';
-import {
-  createSqliteOfficeUseTool,
-  createSqliteOfficeUseAuthorizer
-} from '@keeco/plugins/documents';
+import { createLocalOfficeUseTool, officeUseAuthorizer } from '@keeco/plugins/documents';
 import { officeBuiltinTools, OFFICE_DEPLOYMENT_INSTALLATION } from '@keeco/plugins/documents';
 import { agentRuntimeTools } from '@keeco/plugins/sessions';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
 import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src/harness/approval-core.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 // Real isolated local host, Office document, ledger and permissions. No model calls.
 it.each([undefined, 'result', 'arguments'] as const)(
@@ -75,7 +74,7 @@ it.each([undefined, 'result', 'arguments'] as const)(
       const sessionQueries = new PgMirroringSessionLedgerQueries(db);
       const store = await SqliteRunStore.open(db, { sessions: sessionQueries });
       const proof = await (
-        await SqliteAuthorityCeilingSource.open(db)
+        await openSqliteAuthorityCeilingSource(db)
       ).ceiling({
         subject: { kind: 'local-owner', ownerId: owner.ownerId },
         workspaceId: 'personal'
@@ -162,7 +161,7 @@ it.each([undefined, 'result', 'arguments'] as const)(
         approvalMode: 'full_access',
         now: new Date()
       });
-      const ledger = new SqliteRunLedgerPort(db),
+      const ledger = localRunLedger(db),
         runtimeSessionId = newEntityId();
       expect(
         (
@@ -229,7 +228,9 @@ it.each([undefined, 'result', 'arguments'] as const)(
       const approve = createRunToolApprovalPolicyCore(
         store,
         { waiver: async () => null },
-        permissions
+        permissions,
+        undefined,
+        permissionControl
       );
       expect(
         await approve({
@@ -283,8 +284,8 @@ it.each([undefined, 'result', 'arguments'] as const)(
         (await invocation.invocation(...args)).invocation;
       const tool =
         capability === 'office.use'
-          ? createSqliteOfficeUseTool(
-              db,
+          ? createLocalOfficeUseTool(
+              sqliteEngine(db),
               (context, operation, body, key) =>
                 host.runtime.context.office.invokeWithContext(
                   { ...context, installationId: OFFICE_DEPLOYMENT_INSTALLATION },
@@ -416,7 +417,7 @@ it.each([undefined, 'result', 'arguments'] as const)(
         officeEvidenceAuthorizer(
           null,
           documentStore,
-          createSqliteOfficeUseAuthorizer(db),
+          officeUseAuthorizer(sqliteEngine(db)),
           async (actor, _operation, validate, action) => {
             expect(actor).toEqual({ tenantId: owner.tenantId, userId: owner.userId });
             return permissions.withApplicationPolicy(owner.userId, 'documents.read', async () => {
@@ -491,7 +492,7 @@ it.each([undefined, 'result', 'arguments'] as const)(
       ).toBe(true);
       const sessions = host.runtime.context.personalLocalSessions;
       const messages = new SessionModelMessages(
-        new SqliteSessionMessageEvidenceSource(db, store),
+        new SqlSessionMessageEvidenceSource(sqliteEngine(db)),
         ledger,
         sessions.store
       );

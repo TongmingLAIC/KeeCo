@@ -12,13 +12,15 @@ import {
   normalizeAssetI18n
 } from '@keeco/contracts';
 import {
+  InMemorySkillStore,
   SkillImportService,
   SkillService,
-  SqliteSkillStore,
+  openSqliteSkillStore,
   canonicalSkillManifest,
   sha256Digest
 } from '@keeco/skills';
-import { SqliteDatabase } from '@keeco/storage';
+import { applyIdentitySqliteMigrations } from '@keeco/identity';
+import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import Fastify from 'fastify';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -367,7 +369,7 @@ describe('asset localization', () => {
     let db = await SqliteDatabase.open(join(directory, 'isolated.sqlite'));
     const app = Fastify();
     try {
-      const service = new SkillService(await SqliteSkillStore.open(db));
+      const service = new SkillService(await openSqliteSkillStore(db));
       registerSkillRoutes(app, {
         service,
         authorize: async () => true,
@@ -436,7 +438,7 @@ describe('asset localization', () => {
       await app.close();
       await db.close();
       db = await SqliteDatabase.open(join(directory, 'isolated.sqlite'));
-      const reopened = new SkillService(await SqliteSkillStore.open(db));
+      const reopened = new SkillService(await openSqliteSkillStore(db));
       expect(await reopened.getSkill('isolated-owner', { id: saved.id })).toMatchObject({
         name: translated.name,
         i18n: { translations: { en: { name: 'Renamed files' } } }
@@ -522,12 +524,13 @@ it('removes old mutable fields, is idempotent and rejects old fields on new prof
   expect(() => migratePresentation({ title: 42 }, ['title'])).toThrow();
 });
 
-it('migrates a legacy SQLite skill record and keeps its historical revision bytes intact', async () => {
+it('converts a legacy SQLite skill state into rows once, keeping its revisions and its source', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-skill-text-upgrade-'));
-  const db = await SqliteDatabase.open(join(directory, 'isolated.sqlite'));
+  const path = join(directory, 'isolated.sqlite');
+  let db = await SqliteDatabase.open(path);
   try {
-    const service = new SkillService(await SqliteSkillStore.open(db));
-    const skill = await service.createFromInstruction({
+    const memory = new InMemorySkillStore();
+    const skill = await new SkillService(memory).createFromInstruction({
       instruction: 'Read authorized files.',
       tenantId: 'migration-owner',
       key: 'legacy',
@@ -535,64 +538,87 @@ it('migrates a legacy SQLite skill record and keeps its historical revision byte
       description: '旧描述',
       actor: 'author'
     });
-    const row = (
-      await db.query('SELECT state FROM skill_owner_state WHERE tenant_id=?', ['migration-owner'])
-    ).rows[0]!;
-    const snapshot = JSON.parse(String(row.state));
+    const snapshot = JSON.parse(JSON.stringify(memory.snapshot()));
     const record = snapshot.skills.find(([id]: [string, unknown]) => id === skill.id)[1];
     record.name = '旧技能';
     record.nameEn = 'Legacy skill';
     record.description = '旧描述';
     const original = JSON.stringify(snapshot);
-    await db.query('UPDATE skill_owner_state SET state=? WHERE tenant_id=?', [
-      original,
-      'migration-owner'
+    await db.migrate('skills', 1, [
+      {
+        sql: 'CREATE TABLE skill_owner_state(tenant_id TEXT PRIMARY KEY,revision INTEGER NOT NULL,state TEXT NOT NULL)'
+      }
     ]);
-    const migrated = await service.getSkill('migration-owner', { id: skill.id });
-    expect(migrated.name).toBe('旧技能');
-    expect(migrated.i18n?.translations.en?.name).toBe('Legacy skill');
-    expect(migrated).not.toHaveProperty('nameEn');
-    const after = (
-      await db.query('SELECT state,revision FROM skill_owner_state WHERE tenant_id=?', [
-        'migration-owner'
-      ])
-    ).rows[0]!;
-    expect(JSON.parse(String(after.state)).revisions).toEqual(snapshot.revisions);
-    expect(
-      (await db.query('SELECT state FROM skill_i18n_backup WHERE tenant_id=?', ['migration-owner']))
-        .rows[0]!.state
-    ).toBe(original);
-    await service.getSkill('migration-owner', { id: skill.id });
-    expect(
-      (
-        await db.query('SELECT revision FROM skill_owner_state WHERE tenant_id=?', [
-          'migration-owner'
-        ])
-      ).rows[0]!.revision
-    ).toBe(after.revision);
+    await db.query('INSERT INTO skill_owner_state VALUES(?,?,?)', ['migration-owner', 4, original]);
+    const revisions = JSON.parse(
+      JSON.stringify(await memory.listRevisions('migration-owner', skill.id))
+    );
+    for (const _open of ['first', 'second']) {
+      const store = await openSqliteSkillStore(db);
+      const migrated = (await store.getSkill('migration-owner', { id: skill.id }))!;
+      expect(migrated.name).toBe('旧技能');
+      expect(migrated.i18n?.translations.en?.name).toBe('Legacy skill');
+      expect(migrated).not.toHaveProperty('nameEn');
+      expect(
+        JSON.parse(JSON.stringify(await store.listRevisions('migration-owner', skill.id)))
+      ).toMatchObject(revisions);
+      expect(
+        (await db.query('SELECT tenant_id,revision,state FROM skill_relational_sources')).rows
+      ).toEqual([{ tenant_id: 'migration-owner', revision: 4, state: original }]);
+      expect((await db.query('SELECT * FROM skill_owner_state')).rows).toEqual([
+        { tenant_id: 'migration-owner', revision: 5 }
+      ]);
+      await db.close();
+      db = await SqliteDatabase.open(path);
+    }
   } finally {
     await db.close();
     await rm(directory, { recursive: true, force: true });
   }
 });
 
-it('reads canonical skill columns for execution snapshots without the removed localization column', async () => {
-  const { createPgSkillMetadataSource } =
+it('reads canonical skill columns for execution snapshots and marks organization skills', async () => {
+  const { createSkillMetadataSource } =
     await import('../packages/execution-plane/src/session-advance.js');
-  const queries: string[] = [];
-  const source = createPgSkillMetadataSource({
-    query: async <Row extends Record<string, unknown>>(sql: string) => {
-      queries.push(sql);
-      return {
-        rows: [{ id: 'skill', ...translated, enterprise_provided: true } as unknown as Row]
-      };
-    }
-  });
-  expect((await source.describe('owner', ['skill'])).get('skill')).toEqual({
-    ...translated,
-    enterpriseProvided: true
-  });
-  expect(queries[0]).not.toContain('s.localization');
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-skill-metadata-'));
+  const db = await SqliteDatabase.open(join(directory, 'isolated.sqlite'));
+  try {
+    await applyIdentitySqliteMigrations(db);
+    const service = new SkillService(await openSqliteSkillStore(db));
+    const created = new Date().toISOString();
+    await db.query(
+      "INSERT INTO identity_tenants (id, name, kind, status, created_at) VALUES ('organization', '', 'organization', 'active', ?), ('personal', '', 'personal', 'active', ?)",
+      [created, created]
+    );
+    const enterprise = await service.createSkill({
+      tenantId: 'organization',
+      key: 'project.files',
+      actor: 'author',
+      ...translated
+    });
+    const personal = await service.createSkill({
+      tenantId: 'personal',
+      key: 'project.files',
+      actor: 'author',
+      ...translated
+    });
+    const source = createSkillMetadataSource(sqliteEngine(db));
+    const described = await source.describe('organization', [
+      enterprise.id,
+      enterprise.id,
+      personal.id
+    ]);
+    expect([...described.keys()]).toEqual([enterprise.id]);
+    expect(described.get(enterprise.id)).toEqual({ ...translated, enterpriseProvided: true });
+    expect((await source.describe('personal', [personal.id])).get(personal.id)).toEqual({
+      ...translated,
+      enterpriseProvided: false
+    });
+    expect((await source.describe('personal', [])).size).toBe(0);
+  } finally {
+    await db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 it('uses category metadata without treating operation permissions as tags', () => {

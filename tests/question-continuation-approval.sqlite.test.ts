@@ -3,12 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import { SqliteDatabase } from '@keeco/storage';
 import { buildExecutionBinding, SqliteRunStore } from '@keeco/agent-runtime';
 import { PgMirroringSessionLedgerQueries } from '@keeco/agent-runtime/portable';
-import { SqliteSessionStore } from '@keeco/session';
-import { SqliteSessionDelegationStore } from '@keeco/session/portable';
+import { openSqliteSessionStore } from '@keeco/session';
 import {
   CapabilityPermissions,
   SqliteCapabilityPermissionStorage,
@@ -17,6 +16,8 @@ import {
 } from '@keeco/execution-plane';
 import { browserNativeToolSpecs } from '../apps/api/src/interaction-compose.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
+import { applySessionDelegationSchema } from '@keeco/local-schema';
+import { permissionControl } from './helpers/permission-policy.js';
 
 it('opens and reads pages after consecutive answers under the original interactive task permission', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-answer-approval-'));
@@ -24,7 +25,7 @@ it('opens and reads pages after consecutive answers under the original interacti
   try {
     const { userId, ownerId, tenantId } = await ensureTestLocalOwner(db);
     const authority = await (
-      await SqliteAuthorityCeilingSource.open(db)
+      await openSqliteAuthorityCeilingSource(db)
     ).ceiling({
       subject: { kind: 'local-owner', ownerId },
       workspaceId: 'default'
@@ -32,11 +33,8 @@ it('opens and reads pages after consecutive answers under the original interacti
     if (!authority.ok || !authority.facts.localOwnerAuthentication)
       throw new Error('missing owner proof');
     const sessionId = newEntityId();
-    const sessions = new SqliteSessionStore(db, {
-      bindSessionRun: async () => ({ outcome: 'bound' })
-    });
-    await sessions.initialize();
-    await new SqliteSessionDelegationStore(db).initialize();
+    const sessions = await openSqliteSessionStore(db);
+    await applySessionDelegationSchema(db);
     await sessions.createSession({
       sessionId,
       tenantId,
@@ -50,8 +48,9 @@ it('opens and reads pages after consecutive answers under the original interacti
       sessions: new PgMirroringSessionLedgerQueries(db)
     });
     const catalog = [
-      ...browserNativeToolSpecs().map((tool) => ({
+      ...browserNativeToolSpecs().map(({ effects, ...tool }) => ({
         ...tool,
+        ...(effects ? { effects } : {}),
         provider: { id: 'browser-use', name: 'Browser', kind: 'builtin' as const },
         domain: 'browser'
       })),
@@ -72,7 +71,12 @@ it('opens and reads pages after consecutive answers under the original interacti
     ].map((tool) => ({ ...tool, capability: tool.id, title: tool.id, registered: true }));
     const storage = await SqliteCapabilityPermissionStorage.open(db, runs);
     const permissions = new CapabilityPermissions(storage, () => catalog);
-    const policy = createRunToolApprovalPolicy(runs, createSessionApprovalPolicy({}), permissions);
+    const policy = createRunToolApprovalPolicy(
+      runs,
+      createSessionApprovalPolicy({}),
+      permissions,
+      permissionControl
+    );
     const ids = [newEntityId(), newEntityId(), newEntityId()];
     const budget = { maxCalls: 10, maxAttemptsPerCall: 1, runDeadlineMs: 60_000 };
     for (const [index, runId] of ids.entries()) {
@@ -144,7 +148,7 @@ it('opens and reads pages after consecutive answers under the original interacti
       );
       await db.query(
         `INSERT INTO session_inputs(id,tenant_id,session_id,input_seq,kind,actor_type,actor_id,
-        authority_ceiling,content,claim,created_at,updated_at) VALUES(?,?,?,?,'advance',?,?,?,?,?,0,0)`,
+        authority_ceiling,content,claim,created_at,updated_at) VALUES(?,?,?,?,'advance',?,?,?,?,?,'1970-01-01T00:00:00.000Z','1970-01-01T00:00:00.000Z')`,
         [
           inputId,
           tenantId,
@@ -161,7 +165,7 @@ it('opens and reads pages after consecutive answers under the original interacti
         await db.query(
           `INSERT INTO session_questions(tenant_id,session_id,question_id,question,blocking,
           asked_by_run,source_input_seq,status,follow_up_requested,follow_up_input_id,created_at)
-          VALUES(?,?,?,'Which topic?','run',?,?,'answered',1,?,0)`,
+          VALUES(?,?,?,'Which topic?','run',?,?,'answered',1,?,'1970-01-01T00:00:00.000Z')`,
           [tenantId, sessionId, questionId, index === 1 ? null : prior, index, inputId]
         );
     }

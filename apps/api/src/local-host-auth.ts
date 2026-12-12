@@ -1,7 +1,7 @@
 import type { LocalHostProofPurpose } from '@keeco/contracts/local-browser-access';
 import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { SqliteLocalOwnerStore } from '@keeco/identity';
+import type { LocalOwnerStore } from '@keeco/identity';
 import { readSessionToken } from './session-auth.js';
 
 const loopback = (address: string) =>
@@ -37,8 +37,13 @@ export function registerLocalHostAuth(
     origin: string;
     additionalOrigins?: readonly string[];
     callbackOrigins?: readonly { origin: string; path: string }[];
+    initializeOwner?: (actor: {
+      tenantId: string;
+      userId: string;
+      ownerId: string;
+    }) => Promise<void>;
     bootstrapProofs?: Pick<LocalBootstrapProofs, 'consume'>;
-    owners: SqliteLocalOwnerStore;
+    owners: LocalOwnerStore;
     cookie: { name: string; secure: boolean };
   }
 ) {
@@ -102,6 +107,13 @@ export function registerLocalHostAuth(
   });
   app.get('/api/public/v1/auth-mode', async () => ({ mode: 'local-host' }));
   // One-release transport alias. Both paths create owner sessions, never accounts.
+  const initialize = async (owner: { tenantId: string; userId: string; ownerId: string }) => {
+    await options
+      .initializeOwner?.({ tenantId: owner.tenantId, userId: owner.userId, ownerId: owner.ownerId })
+      .catch((error: unknown) =>
+        app.log.error({ err: error }, 'Resident Agent initialization failed')
+      );
+  };
   for (const path of ['/api/v1/auth/local-host', '/api/v1/auth/local-default']) {
     app.post(path, async (request, reply) => {
       reply.header('cache-control', 'no-store');
@@ -122,7 +134,10 @@ export function registerLocalHostAuth(
       const legacyBrowser = existing?.startsWith('browser.');
       if (existing && !legacyBrowser) {
         const active = await options.owners.resolve(existing);
-        if (active) return options.owners.view(active.owner);
+        if (active) {
+          await initialize(active.owner);
+          return options.owners.view(active.owner);
+        }
         if (!(await options.owners.canResume(existing)))
           return reply.code(401).send({
             error: { code: 'local_session_unavailable', message: '本机访问会话不可用。' }
@@ -144,6 +159,7 @@ export function registerLocalHostAuth(
           : []),
         `${options.cookie.name}=${result.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${options.cookie.secure ? '; Secure' : ''}`
       ]);
+      await initialize(result.owner);
       return options.owners.view(result.owner);
     });
   }

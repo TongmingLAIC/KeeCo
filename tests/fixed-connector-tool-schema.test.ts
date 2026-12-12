@@ -7,23 +7,22 @@ import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
-import { SqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { credentialKey } from '@keeco/credentials';
 import {
   AuthorizationPortService,
   DELEGATION_RESOURCE_TYPE,
-  SqliteLocalOwnerStore,
-  SqliteAuthorityCeilingSource
+  openSqliteLocalOwnerStore,
+  openSqliteAuthorityCeilingSource
 } from '@keeco/identity';
 import {
   SqliteRunStore,
   buildExecutionBinding,
   type ExecutionPrincipal
 } from '@keeco/agent-runtime';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import {
   ConnectionInvocationService,
   ConnectorRegistry,
-  SqliteConnectionCoreStore,
+  openSqliteConnectionCoreStore,
   EgressService
 } from '@keeco/connections';
 import {
@@ -42,6 +41,8 @@ import {
   createMemoryPersistencePlugin,
   fixtureResolver
 } from './fixtures/dsh-run-path/helpers.js';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
 
 // Actual Feishu strict reader, isolated SQLite owner/Run/connection, native preparation and receipts.
 // Only the HTTP transport is deterministic: these tests prove protocol/authorization, not Internet or model behavior.
@@ -55,7 +56,7 @@ async function fixture() {
   const db = await SqliteDatabase.open(join(directory, 'isolated.sqlite'));
   cleanup.push(() => db.close());
   const box = new SecretsBox({ masterKey: generateMasterKey() });
-  const owners = await SqliteLocalOwnerStore.open(db, {
+  const owners = await openSqliteLocalOwnerStore(db, {
     sessionTtlMs: 60000,
     deviceName: 'isolated-fixed-feishu',
     sealer: {
@@ -66,7 +67,7 @@ async function fixture() {
   });
   const local = await owners.ensure();
   const ceiling = await (
-    await SqliteAuthorityCeilingSource.open(db)
+    await openSqliteAuthorityCeilingSource(db)
   ).ceiling({ subject: { kind: 'local-owner', ownerId: local.ownerId }, workspaceId: 'default' });
   if (!ceiling.ok || !ceiling.facts.localOwnerAuthentication)
     throw new Error('missing owner proof');
@@ -95,9 +96,8 @@ async function fixture() {
     expiresAt: null,
     obligations: []
   });
-  const core = new SqliteConnectionCoreStore(db);
-  await core.migrate();
-  const credentials = await SqliteCredentialStore.open(db, box);
+  const core = await openSqliteConnectionCoreStore(db);
+  const credentials = await openSqliteCredentialStore(db, box);
   const connectionId = newEntityId();
   await core.insertConnection({
     connectionId,
@@ -233,7 +233,7 @@ async function fixture() {
     executionKind: 'harness',
     now: new Date()
   });
-  const ledger = new SqliteRunLedgerPort(db);
+  const ledger = localRunLedger(db);
   const target = new ConnectorToolTarget({
     store,
     connections: () => null,

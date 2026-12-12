@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -16,6 +16,22 @@ const statusApi = vi.hoisted(() => ({ status: vi.fn(), gates: vi.fn() }));
 vi.mock('../../../shared/api/interactions', () => ({
   interactionOpsApi: { status: (...args: unknown[]) => statusApi.status(...args) },
   computerUseApi: { status: (...args: unknown[]) => statusApi.gates(...args) }
+}));
+
+vi.mock('@keeco/shared/hooks', () => ({
+  useMembersGovernance: () => ({
+    data: {
+      members: [
+        {
+          id: 'user-1',
+          accountId: '0192f6a1-bbbb-7d4e-8a2c-4d5e6f7a8392',
+          email: 'lin@example.com',
+          displayName: '林晓'
+        }
+      ],
+      teams: []
+    }
+  })
 }));
 
 const healthyStatus: InteractionOpsStatus = {
@@ -125,12 +141,13 @@ describe('TenantInteractionOpsPage (WP12 step 5 ops page)', () => {
   it('renders the live 权限归属 row with its quarantine reason, capacity and sweep facts', async () => {
     statusApi.status.mockResolvedValue(healthyStatus);
     openPage();
-    await waitFor(() => expect(screen.getByText('浏览器')).toBeDefined());
+    await waitFor(() => expect(screen.getByText('浏览器资源')).toBeDefined());
+    expect(screen.getByText('林晓')).toBeDefined();
     await screen.findByText('已授权');
     // 归属渲染：隔离原因可见（A20 —— 残留不视为释放）。
     expect(screen.getByText(/cleanup-leftovers:process p-2/)).toBeDefined();
     // 容量与收割事实。
-    expect(screen.getByText(/节点容量 · 2 \/ 8/)).toBeDefined();
+    expect(screen.getByText('隔离资源仍计入容量')).toBeDefined();
     expect(screen.getByText('已通过')).toBeDefined();
     expect(screen.getByText('可达')).toBeDefined();
     expect(screen.getByText('已授权')).toBeDefined();
@@ -139,6 +156,16 @@ describe('TenantInteractionOpsPage (WP12 step 5 ops page)', () => {
     expect(screen.getByText('就绪 1 · 隔离 1')).toBeDefined();
     expect(screen.getByText(/候选 3 · 回收 2 ·/)).toBeDefined();
     expect(screen.getByTitle('resource.reaped')).toBeDefined();
+  });
+
+  it('opens a live resource with its owner name and ids as copy fields', async () => {
+    statusApi.status.mockResolvedValue(healthyStatus);
+    openPage();
+    fireEvent.click(await screen.findByRole('button', { name: /^查看浏览器资源/ }));
+    const drawer = within(await screen.findByRole('dialog'));
+    expect(drawer.getByRole('heading', { name: '浏览器资源' })).toBeDefined();
+    expect(drawer.getByText('cleanup-leftovers:process p-2')).toBeDefined();
+    expect(drawer.getByText('0192f6a1-cccc-7d4e-8a2c-4d5e6f7a8393')).toBeDefined();
   });
 
   it('shows the failure state honestly — never a fake all-normal view', async () => {
@@ -151,26 +178,26 @@ describe('TenantInteractionOpsPage (WP12 step 5 ops page)', () => {
     expect(screen.queryByText(/存活 \d+ \/ 上限 \d+/)).toBeNull();
     statusApi.status.mockResolvedValue(healthyStatus);
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
-    await screen.findByText('浏览器');
+    await screen.findByText('浏览器资源');
     expect(screen.queryByText('无法加载浏览器与桌面')).toBeNull();
   });
 
   it('retains the last result on outage but conceals it when permission is withdrawn', async () => {
     statusApi.status.mockResolvedValueOnce(healthyStatus);
     openPage();
-    await screen.findByText('浏览器');
+    await screen.findByText('浏览器资源');
     statusApi.status.mockRejectedValueOnce(new Error('offline'));
     fireEvent.click(screen.getByRole('button', { name: '刷新' }));
     await screen.findByText('刷新失败，已保留上次结果');
-    expect(screen.getByText('浏览器')).toBeDefined();
+    expect(screen.getByText('浏览器资源')).toBeDefined();
     statusApi.status.mockRejectedValueOnce(new ApiError(403, 'forbidden'));
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
     await screen.findByText('无权查看交互运行状态');
-    expect(screen.queryByText('浏览器')).toBeNull();
+    expect(screen.queryByText('浏览器资源')).toBeNull();
     statusApi.status.mockRejectedValueOnce(new Error('offline'));
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
     await screen.findByText('无法加载浏览器与桌面');
-    expect(screen.queryByText('浏览器')).toBeNull();
+    expect(screen.queryByText('浏览器资源')).toBeNull();
   });
 
   it('renders the honest not-yet-swept zero state', async () => {

@@ -43,9 +43,7 @@ function sheetXml(document: Uint8Array): string {
 
 test('sets the on-screen zoom, creating the sheetViews group when absent', () => {
   const engine = new XlsxFormatEngine();
-  const saved = engine.apply(fixture(), [
-    { type: 'setSheetZoom', sheetId: 's1', zoomScale: 150 }
-  ]);
+  const saved = engine.apply(fixture(), [{ type: 'setSheetZoom', sheetId: 's1', zoomScale: 150 }]);
   expect(zoomOf(saved.document)).toBe(150);
   expect(sheetXml(saved.document)).toContain('zoomScale="150"');
 });
@@ -69,7 +67,9 @@ test('declares setSheetZoom in capabilities', () => {
 
 test('rejects an out-of-range or fractional zoom', () => {
   const engine = new XlsxFormatEngine();
-  expect(() => engine.apply(fixture(), [{ type: 'setSheetZoom', sheetId: 's1', zoomScale: 5 }])).toThrow();
+  expect(() =>
+    engine.apply(fixture(), [{ type: 'setSheetZoom', sheetId: 's1', zoomScale: 5 }])
+  ).toThrow();
   expect(() =>
     engine.apply(fixture(), [{ type: 'setSheetZoom', sheetId: 's1', zoomScale: 401 }])
   ).toThrow();

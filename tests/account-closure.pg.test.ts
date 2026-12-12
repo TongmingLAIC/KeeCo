@@ -5,13 +5,17 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate, pgTransaction } from '@keeco/storage';
+import { createPool, migrate, pgTransaction, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { managementCookie } from './helpers/account-world.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
-import { hashPassword, hashSessionToken, newSessionToken, PgIdentityStore } from '@keeco/identity';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
+import { hashPassword, hashSessionToken, newSessionToken, SqlIdentityStore } from '@keeco/identity';
 import { InMemoryBlobStore } from '@keeco/artifacts';
-import { createWorkingCheckpoint, PgWorkingCheckpointStore } from '@keeco/agent-runtime';
+import { createWorkingCheckpoint, SqlWorkingCheckpointStore } from '@keeco/agent-runtime';
 import { workingCheckpointFixture } from './fixtures/working-checkpoint.js';
 import { PersonalSpaceCleanup } from '../apps/api/src/personal-space-cleanup.js';
 import { buildApp } from '../apps/api/src/app.js';
@@ -66,7 +70,7 @@ async function fixture() {
 
 async function world(options: WorldOptions = {}) {
   const { pool, schema, cookieName, start } = await fixture();
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   const app = await start(options);
   const cookieOf = (response: { headers: Record<string, unknown> }) => {
     const header = response.headers['set-cookie'];
@@ -99,7 +103,7 @@ async function world(options: WorldOptions = {}) {
     cookieOf,
     cookieName,
     schema,
-    store: new PgIdentityStore(pool)
+    store: new SqlIdentityStore(postgresEngine(pool, { detached: true }))
   };
 }
 
@@ -247,7 +251,7 @@ describePg('whole account closure', { timeout: 60_000 }, () => {
       VALUES('closure-checkpoint-run',$1,'workspace','fixture','closure-checkpoint-run','closure-checkpoint-run','succeeded','{}','{}','{}',1,'null','null',now(),now(),'legacy')`,
       [personalTenant]
     );
-    await new PgWorkingCheckpointStore(pool).save(
+    await new SqlWorkingCheckpointStore(postgresEngine(pool, { detached: true })).save(
       { tenantId: personalTenant, workspaceId: 'workspace' },
       createWorkingCheckpoint(workingCheckpointFixture('closure-checkpoint-run', personalTenant)),
       0

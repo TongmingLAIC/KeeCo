@@ -1303,7 +1303,7 @@ export class MemorySessionPersistence extends SessionPersistence {
       inheritedEventCount: (options?.inheritedEventCount ?? 0) as SessionLogOffset,
       // The ONE physical stored log: the ledger's accept transaction
       // and this backend read and write the same event array, exactly as
-      // PgSessionPersistence and PgRunLedgerPort share agent_session_logs.
+      // SqlSessionPersistence and the run ledger share agent_session_logs.
       events: this.table.ensure(key),
       owner: null,
       revision: 0

@@ -1,4 +1,5 @@
 import { matchSetupProvider } from '@keeco/contracts/omniroute/match-setup-provider';
+import { readsModelDirectoryOnSelection } from '@keeco/contracts/omniroute/model-service-setup';
 /** Platform queries shared by hosts. Plugin domain hooks are imported from their owning module. */
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useAssetDisplay } from '@keeco/shared/assetLocalization';
@@ -199,6 +200,7 @@ import { unwrap, type QueryOpts } from '@keeco/shared/hooks/querySupport';
 
 export * from './platformServiceMonitor';
 export { queryKeys } from './queryKeys';
+export { useModelServiceCatalog } from './modelServices';
 export { useRuntimeModes } from './runtimeModes';
 
 interface SelfModelsQueryOpts extends QueryOpts<AuthorizedModel[]> {
@@ -2014,17 +2016,19 @@ export function useSelfExecutionModels(
       // Keep a provider-scoped cache and filter before exposing selectable models.
       queryFn: async () => {
         const provider = providers.data?.find((item) => item.id === providerId);
+        const protocol = matchSetupProvider(provider?.baseUrl)?.protocol;
+        const canDiscover =
+          provider?.status === 'active' &&
+          provider.credentialStatus === 'ok' &&
+          readsModelDirectoryOnSelection(provider.baseUrl, protocol);
         const [catalog, discovery] = await Promise.allSettled([
           selfMaasCatalogApi.list(),
-          provider?.status === 'active' && provider.credentialStatus === 'ok'
-            ? selfMaasProvidersApi.discoverModels(
-                providerId,
-                matchSetupProvider(provider.baseUrl)?.protocol
-              )
+          canDiscover
+            ? selfMaasProvidersApi.discoverModels(providerId, protocol)
             : Promise.resolve({ data: [] })
         ]);
-        if (catalog.status === 'rejected' && discovery.status === 'rejected')
-          throw discovery.reason;
+        if (catalog.status === 'rejected' && (!canDiscover || discovery.status === 'rejected'))
+          throw catalog.reason;
         return {
           models:
             catalog.status === 'fulfilled'
@@ -2136,9 +2140,10 @@ export function useSelfExecutionModels(
         }
       }
     }
-    return [...merged.values()];
+    return [...merged.values()].map(displayAsset);
   }, [
     directory.data,
+    displayAsset,
     enabled,
     personalQueries,
     providers.data,
@@ -2180,7 +2185,7 @@ export function useSelfExecutionModels(
       complete &&
       (!selected || selected.unavailableReason)
     ),
-    data: directory.data || enabled ? data.map(displayAsset) : undefined,
+    data: directory.data || enabled ? data : undefined,
     providers: personalProviders,
     providersError: enabled && providers.isError ? '个人供应商加载失败' : undefined,
     reloadProviders: () => enabled && void providers.refetch(),

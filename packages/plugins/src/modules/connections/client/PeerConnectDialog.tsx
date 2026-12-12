@@ -1,8 +1,6 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { ScanLine, MonitorSmartphone } from 'lucide-react';
-import { CapabilityRecordHeader } from '@keeco/components/advanced/market/PluginDetailLayout';
-import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
+import { Copy, ScanLine } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { needsPairSync, syncPeerPair, refreshPeerDirectories } from './peerConnectionFlow';
@@ -15,6 +13,7 @@ import {
   type PeerNetworkService
 } from '@keeco/contracts';
 import { PeerPairingStatus } from './PeerPairingStatus';
+import { ConnectionIdentity, ConnectionInvitation } from './ConnectionInvitation';
 import { PeerNearbyDevices } from './PeerNearbyDevices';
 import { nativeCodeScanner, scannerError } from '@keeco/shared/scan/codeScanner';
 import { resolveScanContent } from '@keeco/shared/scan/scanContent';
@@ -24,15 +23,13 @@ import {
   Button,
   Input,
   Modal,
-  QRCode,
   Select,
   Tabs,
   copyTextToClipboard
 } from '@keeco/components/basic';
 import { apiRequest } from '@keeco/shared/api/client';
-import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { interfaceLocale } from '@keeco/shared/interfaceLocale';
+import { hostCapability } from '@keeco/shared/host/hostCapabilities';
 
 const command = <T,>(action: string, body: unknown = {}) =>
   apiRequest<T>(`/api/v1/connectors/devices/lan/${action}`, { method: 'POST', body });
@@ -45,11 +42,12 @@ interface InvitationPreview {
 
 export function PeerConnectDialog({
   remoteAvailable,
-  clientOnly = hasMobileNativeCarrier(),
+  clientOnly = !hostCapability('peerHosting'),
   name,
   onClose,
   onChanged,
-  initialCode
+  initialCode,
+  initialTab
 }: {
   remoteAvailable: boolean;
   clientOnly?: boolean | undefined;
@@ -57,11 +55,16 @@ export function PeerConnectDialog({
   onClose(): void;
   onChanged(): void;
   initialCode?: string;
+  initialTab?: 'join' | 'invite' | 'nearby';
 }) {
   const client = useQueryClient();
   const [authorizing, setAuthorizing] = useState(false);
   const [tab, setTab] = useState(
-    clientOnly || initialCode || nativeCodeScanner() ? 'join' : 'invite'
+    initialTab && !(clientOnly && initialTab === 'invite')
+      ? initialTab
+      : clientOnly || initialCode || nativeCodeScanner()
+        ? 'join'
+        : 'invite'
   );
   const offeredInvitation = useRef(false);
   const [remote, setRemote] = useState(false);
@@ -93,7 +96,7 @@ export function PeerConnectDialog({
   const [syncError, setSyncError] = useState('');
   const progress = useQuery({
     queryKey: ['peer-connect-progress', pairingId ?? invitation?.invitationId],
-    enabled: Boolean(invitation || pairingId),
+    enabled: Boolean(invitation || pairingId || tab === 'nearby'),
     retry: false,
     refetchInterval: 2500,
     queryFn: async () => {
@@ -311,11 +314,9 @@ export function PeerConnectDialog({
     <>
       <Modal
         title={
-          <CapabilityRecordHeader
-            compact
-            name={interfaceCopy('连接设备')}
-            icon={<SpectrumIcon name="desktop" size={32} />}
-          />
+          <span className="connection-flow-title">
+            {interfaceCopy(pairingId || requests.length ? '设备配对' : '连接设备')}
+          </span>
         }
         open
         overlaySize="compact"
@@ -325,23 +326,26 @@ export function PeerConnectDialog({
         }}
       >
         <div className="local-peer-form local-peer-connect-form">
-          {!clientOnly && !pairingId && requests.length === 0 && (
+          {!pairingId && !requests.length && !preview && (
             <Tabs
               activeKey={tab}
               onChange={(key) => {
-                if (!busy) {
+                if (!busy && (key === 'invite' || key === 'join' || key === 'nearby')) {
                   setTab(key);
                   setError('');
                   setNotice('');
                 }
               }}
               items={[
-                { key: 'invite', label: interfaceCopy('让对方连接'), disabled: busy },
+                ...(!clientOnly
+                  ? [{ key: 'invite', label: interfaceCopy('让对方连接'), disabled: busy }]
+                  : []),
                 {
                   key: 'join',
                   label: interfaceCopy('连接对方'),
                   disabled: busy
-                }
+                },
+                { key: 'nearby', label: interfaceCopy('查找附近设备'), disabled: busy }
               ]}
             />
           )}
@@ -372,6 +376,9 @@ export function PeerConnectDialog({
                 <PeerPairingStatus
                   key={pair.id}
                   pair={pair}
+                  localDeviceLabel={
+                    progress.data?.device?.label || progress.data?.defaultDeviceLabel || name
+                  }
                   busy={busy}
                   clientOnly={clientOnly}
                   ownerSessionAccessAvailable={progress.data?.ownerSessionAccessAvailable}
@@ -429,28 +436,14 @@ export function PeerConnectDialog({
                       onClose();
                     }}
                   >
-                    {interfaceCopy(
-                      activePair.state === 'paired' && activePair.acknowledged
-                        ? '完成'
-                        : '返回设备列表'
-                    )}
+                    {interfaceCopy(complete ? '完成' : '关闭')}
                   </Button>
                 </div>
               )}
             </>
           ) : tab === 'nearby' ? (
             <PeerNearbyDevices
-              status={
-                progress.data ?? {
-                  available: true,
-                  listener: 'off',
-                  error: null,
-                  endpoint: null,
-                  device: null,
-                  settings: null,
-                  pairs: []
-                }
-              }
+              status={progress.data}
               busy={busy}
               onInvite={
                 clientOnly
@@ -466,45 +459,50 @@ export function PeerConnectDialog({
                 setError('');
                 setNotice('');
               }}
-              onPairUpdated={() => void progress.refetch()}
+              onPairUpdated={async () => {
+                const refreshed = await progress.refetch();
+                onChanged();
+                return refreshed.isSuccess ? refreshed.data : undefined;
+              }}
             />
           ) : tab === 'invite' ? (
             invitation ? (
               <>
-                <p>{label}</p>
-                <p>{interfaceCopy('在另一台设备上扫码或输入连接码。')}</p>
                 {!inviteExpired ? (
-                  <QRCode value={invitation.qrCode ?? `keeco-peer:${invitation.code}`} />
+                  <ConnectionInvitation
+                    kind="device"
+                    value={invitation.qrCode ?? `keeco-peer:${invitation.code}`}
+                    name={progress.data?.device?.label || label}
+                    expiresAt={invitation.expiresAt}
+                    instruction={interfaceCopy('在另一台设备的 KeeCo 中扫码，或输入连接码。')}
+                  />
                 ) : (
                   <StatusNotice as="p" tone="warning" role="status">
                     {interfaceCopy('连接码已过期，请重新生成。')}
                   </StatusNotice>
                 )}
-                <p>
-                  {interfaceCopy('有效期至')}{' '}
-                  {new Date(invitation.expiresAt).toLocaleTimeString(interfaceLocale())}
-                </p>
                 {!inviteExpired && (
-                  <StatusNotice as="p" tone="loading" role="status">
+                  <StatusNotice as="p" tone="neutral" role="status">
                     {interfaceCopy('等待另一台设备连接…')}
                   </StatusNotice>
                 )}
-                <div className="local-peer-actions">
+                <div className="peer-connect-actions">
+                  {remoteAvailable && !remote && (
+                    <Button
+                      disabled={busy}
+                      onClick={() =>
+                        void work(async () => {
+                          await command('cancel-invite');
+                          setInvitation(undefined);
+                          setRemote(true);
+                        })
+                      }
+                    >
+                      {interfaceCopy('不同网络连接')}
+                    </Button>
+                  )}
                   <Button
-                    variant="outlined"
-                    disabled={busy || inviteExpired}
-                    onClick={() =>
-                      void work(async () => {
-                        if (!(await copyTextToClipboard(invitation.qrCode ?? invitation.code)))
-                          throw new Error(interfaceCopy('复制失败，请重试'));
-                        setNotice(interfaceCopy('连接码已复制'));
-                      })
-                    }
-                  >
-                    {interfaceCopy('复制连接码')}
-                  </Button>
-                  <Button
-                    variant="outlined"
+                    type={inviteExpired ? 'primary' : 'text'}
                     danger={!inviteExpired}
                     disabled={busy}
                     onClick={() =>
@@ -517,6 +515,22 @@ export function PeerConnectDialog({
                   >
                     {interfaceCopy(inviteExpired ? '重新生成' : '撤销连接码')}
                   </Button>
+                  {!inviteExpired && (
+                    <Button
+                      type="primary"
+                      icon={<Copy size={16} aria-hidden />}
+                      disabled={busy}
+                      onClick={() =>
+                        void work(async () => {
+                          if (!(await copyTextToClipboard(invitation.qrCode ?? invitation.code)))
+                            throw new Error(interfaceCopy('复制失败，请重试'));
+                          setNotice(interfaceCopy('连接码已复制'));
+                        })
+                      }
+                    >
+                      {interfaceCopy('复制连接码')}
+                    </Button>
+                  )}
                 </div>
               </>
             ) : busy && !remote ? (
@@ -565,7 +579,7 @@ export function PeerConnectDialog({
             <>
               {nativeCodeScanner() && !preview && (
                 <Button
-                  type="primary"
+                  type={code.trim() ? 'default' : 'primary'}
                   className="local-peer-scan"
                   loading={busy}
                   onClick={() =>
@@ -618,10 +632,11 @@ export function PeerConnectDialog({
                 ))}
               {preview && (
                 <>
-                  <div className="local-peer-confirm-identity">
-                    <MonitorSmartphone size={24} aria-hidden />
-                    <strong>{preview.label}</strong>
-                  </div>
+                  <ConnectionIdentity
+                    kind="device"
+                    label={interfaceCopy('邀请方设备')}
+                    name={preview.label}
+                  />
                   <p>{interfaceCopy('请在对方设备上确认连接。')}</p>
                   {Date.parse(preview.expiresAt) <= now && (
                     <StatusNotice as="p" tone="warning" role="status">
@@ -637,89 +652,64 @@ export function PeerConnectDialog({
                 </>
               )}
               {(!nativeCodeScanner() || code.trim()) && (
-                <Button
-                  type="primary"
-                  loading={busy}
-                  disabled={
-                    !code.trim() ||
-                    Boolean(preview && Date.parse(preview.expiresAt) <= now) ||
-                    Boolean((preview?.remote || remoteReference) && (!remoteAvailable || !selected))
-                  }
-                  onClick={() =>
-                    void work(async () => {
-                      const cleanCode = code.trim().replace(/^keeco-peer:/, '');
-                      if (!preview) {
+                <div className="peer-connect-actions">
+                  {preview && (
+                    <Button
+                      variant="outlined"
+                      disabled={busy}
+                      onClick={() => {
                         previewVersion.current += 1;
-                        setPreview(
-                          await command('preview', {
+                        setPreview(undefined);
+                        setNotice('');
+                        setError('');
+                      }}
+                    >
+                      {interfaceCopy('输入连接码')}
+                    </Button>
+                  )}
+                  <Button
+                    type="primary"
+                    loading={busy}
+                    disabled={
+                      !code.trim() ||
+                      Boolean(preview && Date.parse(preview.expiresAt) <= now) ||
+                      Boolean(
+                        (preview?.remote || remoteReference) && (!remoteAvailable || !selected)
+                      )
+                    }
+                    onClick={() =>
+                      void work(async () => {
+                        const cleanCode = code.trim().replace(/^keeco-peer:/, '');
+                        if (!preview) {
+                          previewVersion.current += 1;
+                          setPreview(
+                            await command('preview', {
+                              code: cleanCode,
+                              ...(remoteReference && selected ? { connectionId: selected.id } : {})
+                            })
+                          );
+                          return;
+                        }
+                        let result: { pairingId: string };
+                        if (preview.remote)
+                          result = await command('remote-join', {
                             code: cleanCode,
-                            ...(remoteReference && selected ? { connectionId: selected.id } : {})
-                          })
-                        );
-                        return;
-                      }
-                      let result: { pairingId: string };
-                      if (preview.remote)
-                        result = await command('remote-join', {
-                          code: cleanCode,
-                          connectionId: selected!.id,
-                          ttlSeconds: ttl
-                        });
-                      else {
-                        await command('prepare', { code: cleanCode });
-                        result = await command('join', { code: cleanCode });
-                      }
-                      setPairingId(result.pairingId);
-                    })
-                  }
-                >
-                  {interfaceCopy(preview ? '连接这台设备' : '继续')}
-                </Button>
-              )}
-              {preview && (
-                <Button
-                  variant="outlined"
-                  disabled={busy}
-                  onClick={() => {
-                    previewVersion.current += 1;
-                    setPreview(undefined);
-                    setNotice('');
-                    setError('');
-                  }}
-                >
-                  {interfaceCopy('输入连接码')}
-                </Button>
+                            connectionId: selected!.id,
+                            ttlSeconds: ttl
+                          });
+                        else {
+                          await command('prepare', { code: cleanCode });
+                          result = await command('join', { code: cleanCode });
+                        }
+                        setPairingId(result.pairingId);
+                      })
+                    }
+                  >
+                    {interfaceCopy(preview ? '连接这台设备' : '继续')}
+                  </Button>
+                </div>
               )}
             </>
-          )}
-          {!pairingId && !requests.length && !preview && tab !== 'nearby' && (
-            <div className="local-peer-connection-options">
-              {tab === 'invite' && invitation && remoteAvailable && !remote && (
-                <Button
-                  variant="outlined"
-                  disabled={busy}
-                  onClick={() =>
-                    void work(async () => {
-                      await command('cancel-invite');
-                      setInvitation(undefined);
-                      setRemote(true);
-                    })
-                  }
-                >
-                  {interfaceCopy('不同网络连接')}
-                </Button>
-              )}
-              <Button
-                variant="outlined"
-                disabled={busy}
-                onClick={() => {
-                  setTab('nearby');
-                  setError('');
-                }}
-              >
-                {interfaceCopy('查找附近设备')}
-              </Button>
-            </div>
           )}
         </div>
       </Modal>

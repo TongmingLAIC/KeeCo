@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   CatalogError,
-  SqliteModelCatalogStore,
+  SqlModelCatalogStore,
+  openSqliteModelCatalogStore,
   type CatalogOwnerResolver,
   type ModelRecord,
   type ProviderRecord,
@@ -25,7 +26,7 @@ const tenant = 'tenant-a';
 
 let directory: string;
 let database: SqliteDatabase;
-let store: SqliteModelCatalogStore;
+let store: SqlModelCatalogStore;
 
 const provider = (overrides: Partial<Omit<ProviderRecord, 'createdAt' | 'updatedAt'>> = {}) =>
   store.createProvider({
@@ -89,8 +90,7 @@ beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'keeco-model-catalog-'));
   database = await SqliteDatabase.open(join(directory, 'catalog.db'));
   await ensureTestLocalOwner(database);
-  store = new SqliteModelCatalogStore(database);
-  await store.initialize();
+  store = await openSqliteModelCatalogStore(database);
 });
 
 afterEach(async () => {
@@ -107,8 +107,7 @@ describe('providers', () => {
       models: { 'acme-large': ['image-input'] }
     } as const;
     await store.saveProviderCapabilities(created.provider, snapshot);
-    const reopened = new SqliteModelCatalogStore(database);
-    await reopened.initialize();
+    const reopened = await openSqliteModelCatalogStore(database);
     expect(await reopened.listProviderCapabilities(created.provider)).toEqual([snapshot]);
     const current = await reopened.updateProvider(tenant, 'p1', { credentialRef: 'new-sealed' });
     expect(current).toBeTruthy();
@@ -122,8 +121,7 @@ describe('providers', () => {
     await provider();
     expect(await store.getProvider(tenant, 'p1')).not.toHaveProperty('alias');
     await store.updateProvider(tenant, 'p1', { alias: 'Primary' });
-    const reopened = new SqliteModelCatalogStore(database);
-    await reopened.initialize();
+    const reopened = await openSqliteModelCatalogStore(database);
     expect(await reopened.getProvider(tenant, 'p1')).toMatchObject({
       name: 'Acme',
       alias: 'Primary',
@@ -133,19 +131,37 @@ describe('providers', () => {
     expect(await store.getProvider(tenant, 'p1')).not.toHaveProperty('alias');
   });
 
+  it('records the registration of connections saved before registrations were recorded', async () => {
+    await provider({ baseUrl: 'https://api.deepseek.com/v1' });
+    await provider({ id: 'p2', providerKey: 'custom', modelService: null });
+    await database.query(
+      `UPDATE model_providers SET model_service_pinned=0, model_service_id=NULL,
+         model_service_endpoint=NULL, model_service_version=NULL, model_service_digest=NULL
+         WHERE id='p1'`
+    );
+    expect(await store.getProvider(tenant, 'p1')).not.toHaveProperty('modelService');
+    const reopened = await openSqliteModelCatalogStore(database);
+    expect((await reopened.getProvider(tenant, 'p1'))?.modelService).toEqual({
+      id: 'Model/keeco/deepseek',
+      endpoint: 'deepseek',
+      version: expect.any(String),
+      digest: expect.stringMatching(/^sha256:/)
+    });
+    expect((await reopened.getProvider(tenant, 'p2'))?.modelService).toBeNull();
+  });
+
   it('reads only the model resource owner content policy and retains it across catalog recreation', async () => {
     const policy = {
       dlpEnabled: true,
       dlpRules: [{ name: 'isolated', kind: 'contains', pattern: 'SECRET' }]
     };
-    await database.query('INSERT INTO gateway_security_policies VALUES(?,?)', [
+    await database.query('INSERT INTO gateway_security_policies (tenant_id, policy) VALUES(?,?)', [
       tenant,
       JSON.stringify(policy)
     ]);
     expect((await store.getSecurityPolicy(tenant)).dlpEnabled).toBe(true);
     expect((await store.getSecurityPolicy('other')).dlpEnabled).toBe(false);
-    const reopened = new SqliteModelCatalogStore(database);
-    await reopened.initialize();
+    const reopened = await openSqliteModelCatalogStore(database);
     expect(await reopened.getSecurityPolicy(tenant)).toMatchObject(policy);
     await database.query('UPDATE gateway_security_policies SET policy=? WHERE tenant_id=?', [
       'invalid-json',
@@ -174,7 +190,7 @@ describe('providers', () => {
     expect(
       (
         await database.query(
-          "SELECT json_extract(record, '$.credentialRef') AS key FROM model_catalog_entries WHERE id=? AND deleted=1",
+          'SELECT credential_ref AS key FROM model_providers WHERE id=? AND deleted=1',
           ['p1']
         )
       ).rows[0]?.['key']
@@ -346,8 +362,8 @@ describe('grants and protocol checks', () => {
       );
     // Pin the clocks: three appends in one millisecond would tie on created_at.
     for (const [index, row] of stored.entries())
-      await database.query('UPDATE model_catalog_entries SET created_at=? WHERE id=?', [
-        index + 1,
+      await database.query('UPDATE provider_protocol_checks SET created_at=? WHERE id=?', [
+        new Date(index + 1).toISOString(),
         row.id
       ]);
     const listed = await store.listProtocolChecks(tenant, 'p1', 2);
@@ -400,7 +416,7 @@ describe('personal preferences', () => {
       resolveOwnerId: async (_tenantId, userId) =>
         userId === 'user-1' ? 'owner-1' : userId === 'user-1-alt' ? 'owner-1' : null
     };
-    const resolved = new SqliteModelCatalogStore(database, accounts);
+    const resolved = await openSqliteModelCatalogStore(database, accounts);
     const saved = await resolved.savePreference({
       tenantId: tenant,
       userId: 'user-1',
@@ -450,8 +466,7 @@ it('retains bilingual model metadata through partial updates and database reopen
   });
   await database.close();
   database = await SqliteDatabase.open(join(directory, 'catalog.db'));
-  store = new SqliteModelCatalogStore(database);
-  await store.initialize();
+  store = await openSqliteModelCatalogStore(database);
   expect(await store.getModel(tenant, 'm1')).toMatchObject({
     name: 'general-model',
     description: 'Handle common tasks',
@@ -463,43 +478,4 @@ it('retains bilingual model metadata through partial updates and database reopen
     },
     modelId: 'acme/large'
   });
-});
-
-it('upgrades stored legacy model text once, removes old fields and retains an exact recovery copy', async () => {
-  await provider();
-  await model();
-  const row = (await database.query("SELECT record FROM model_catalog_entries WHERE id='m1'"))
-    .rows[0]!;
-  const old = JSON.parse(String(row.record));
-  delete old.name;
-  old.displayName = '旧模型';
-  old.nameEn = 'Legacy model';
-  old.descriptionZh = '旧描述';
-  const bytes = JSON.stringify(old);
-  await database.query("UPDATE model_catalog_entries SET record=? WHERE id='m1'", [bytes]);
-  const reopened = new SqliteModelCatalogStore(database);
-  await reopened.initialize();
-  const upgraded = await reopened.getModel(tenant, 'm1');
-  expect(upgraded).toMatchObject({
-    id: 'm1',
-    name: '旧模型',
-    description: '旧描述',
-    i18n: { translations: { en: { name: 'Legacy model' } } }
-  });
-  for (const field of ['displayName', 'nameEn', 'descriptionZh', 'originalText'])
-    expect(upgraded).not.toHaveProperty(field);
-  const stored = String(
-    (await database.query("SELECT record FROM model_catalog_entries WHERE id='m1'")).rows[0]!.record
-  );
-  expect(JSON.parse(stored)).not.toHaveProperty('displayName');
-  expect(
-    (await database.query("SELECT record FROM model_i18n_backup WHERE id='m1'")).rows[0]!.record
-  ).toBe(bytes);
-  await reopened.initialize();
-  expect(
-    (await database.query("SELECT record FROM model_catalog_entries WHERE id='m1'")).rows[0]!.record
-  ).toBe(stored);
-  expect(
-    (await database.query("SELECT record FROM model_i18n_backup WHERE id='m1'")).rows[0]!.record
-  ).toBe(bytes);
 });

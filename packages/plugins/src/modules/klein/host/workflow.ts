@@ -23,50 +23,31 @@ const profileSchema = z.strictObject({
   version: z.string().regex(/^\d+\.\d+\.\d+$/)
 });
 
-type BundleVersion = {
-  compilerSha256: string;
-  runtimeFiles: Record<string, string>;
-  adapterFiles: Record<string, string>;
-};
-
 export function workflowTrust(producer: HostBundle) {
   const files = new Map(producer.supply.files.map((f) => [f.path, f.content]));
-  const lock = JSON.parse(
-    Buffer.from(files.get('compiler/upstream.lock.json')!).toString()
-  ) as Omit<BundleVersion, 'adapterFiles'> & {
+  const lock = JSON.parse(Buffer.from(files.get('compiler/upstream.lock.json')!).toString()) as {
     commit: string;
-    previousBundles?: Record<string, BundleVersion>;
-    previousSkillHashes?: string[];
+    compilerSha256: string;
+    runtimeFiles: Record<string, string>;
   };
-  const versions: Record<string, BundleVersion> = {
-    ...lock.previousBundles,
-    [lock.commit]: {
-      compilerSha256: lock.compilerSha256,
-      runtimeFiles: lock.runtimeFiles,
-      adapterFiles: Object.fromEntries(
-        Object.entries({
-          'index.mjs': 'plugin.mjs',
-          'runtime/driver.mjs': 'driver.mjs',
-          'skills/use-compiled-plugin/SKILL.md': 'SKILL.md'
-        }).map(([path, source]) => [path, sha(files.get('compiler/engine/' + source)!)])
-      )
-    }
-  };
-  return new Map(
-    Object.entries(versions).map(([commit, version]) => [
-      commit,
+  return new Map([
+    [
+      lock.commit,
       {
-        compilerSha256: version.compilerSha256,
-        previousSkillHashes: commit === lock.commit ? (lock.previousSkillHashes ?? []) : [],
+        compilerSha256: lock.compilerSha256,
         hashes: new Map([
-          ...Object.entries(version.runtimeFiles).map(
+          ...Object.entries(lock.runtimeFiles).map(
             ([name, digest]) => ['runtime/' + name, digest] as const
           ),
-          ...Object.entries(version.adapterFiles)
+          ...Object.entries({
+            'index.mjs': 'plugin.mjs',
+            'runtime/driver.mjs': 'driver.mjs',
+            'skills/use-compiled-plugin/SKILL.md': 'SKILL.md'
+          }).map(([path, source]) => [path, sha(files.get('compiler/engine/' + source)!)] as const)
         ])
       }
-    ])
-  );
+    ]
+  ]);
 }
 export function checkWorkflowBundle(
   files: readonly Asset[],
@@ -94,14 +75,7 @@ export function checkWorkflowBundle(
   if (files.length !== allowed.size || [...allowed].some((path) => !byPath.has(path)))
     throw Error('klein_workflow_assets_changed');
   for (const [path, digest] of version.hashes)
-    if (
-      sha(byPath.get(path)!) !== digest &&
-      !(
-        path === 'skills/use-compiled-plugin/SKILL.md' &&
-        version.previousSkillHashes.includes(sha(byPath.get(path)!))
-      )
-    )
-      throw Error('klein_workflow_code_changed');
+    if (sha(byPath.get(path)!) !== digest) throw Error('klein_workflow_code_changed');
   const graph = json('contracts/bundle.json'),
     report = json('contracts/build.json');
   const profile = profileSchema.parse(provenance.profile);

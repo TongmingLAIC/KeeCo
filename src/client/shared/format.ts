@@ -89,31 +89,24 @@ export function formatYuanByCurrency(
  */
 export function formatTokens(tokens: number, language?: string): string {
   const value = Number.isFinite(tokens) ? Math.max(0, Number(tokens)) : 0;
-  if (usesChineseTokenUnits(language)) {
-    if (value >= 100_000_000) {
-      return `${(value / 100_000_000).toFixed(2)}亿`;
-    }
-    if (value >= 10_000) {
-      return `${(value / 10_000).toFixed(2)}万`;
-    }
-    return value.toLocaleString('zh-CN', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2
-    });
+  const chinese = usesChineseTokenUnits(language);
+  const units: ReadonlyArray<readonly [number, string]> = chinese
+    ? [
+        [100_000_000, '亿'],
+        [10_000, '万']
+      ]
+    : [
+        [1_000_000_000, 'B'],
+        [1_000_000, 'M'],
+        [1_000, 'K']
+      ];
+  const locale = chinese ? 'zh-CN' : 'en-US';
+  const unit = units.find(([size]) => value >= size);
+  if (unit) {
+    const scaled = value / unit[0];
+    return `${scaled.toLocaleString(locale, { maximumFractionDigits: 2, useGrouping: false })}${unit[1]}`;
   }
-  if (value >= 1_000_000_000) {
-    return `${(value / 1_000_000_000).toFixed(2)}B`;
-  }
-  if (value >= 1_000_000) {
-    return `${(value / 1_000_000).toFixed(2)}M`;
-  }
-  if (value >= 1_000) {
-    return `${(value / 1_000).toFixed(2)}K`;
-  }
-  return value.toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
-  });
+  return Math.round(value).toLocaleString(locale);
 }
 
 function usesChineseTokenUnits(language?: string): boolean {

@@ -1,4 +1,5 @@
 import { historyContentDigest, type RunToolEvidence } from '@keeco/agent-runtime';
+import { currentCapabilityId } from '@keeco/contracts';
 import type {
   SessionGoalCompletionReport,
   SessionGoalCompletionEvidence,
@@ -43,8 +44,7 @@ export async function goalCompletionEvidence(
     } catch {
       /* Plain text is retained as evidence. */
     }
-    const shellCommand =
-      receipt.tool === 'project.shell.run' || receipt.tool === 'project.shell.wait';
+    const shellCommand = ['shell.run', 'shell.wait'].includes(currentCapabilityId(receipt.tool));
     if (
       (receipt.tool === 'project.process.run' || shellCommand) &&
       (!value || typeof value !== 'object')
@@ -62,7 +62,7 @@ export async function goalCompletionEvidence(
       // reviewed. Keep that as an observation, not successful completion.
       if (
         !observation &&
-        receipt.tool === 'project.git.review' &&
+        currentCapabilityId(receipt.tool) === 'git.review' &&
         typeof data.unavailableReason === 'string' &&
         data.unavailableReason.trim()
       )

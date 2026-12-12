@@ -1,20 +1,24 @@
+import { pgAppStoreInstallations } from './helpers/app-store-pg.js';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { beforeAll, afterAll, expect } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgModelCatalogStore } from '@keeco/model-gateway';
-import { PgAppStoreCatalog, PgAppStoreInstallations } from '@keeco/plugin-platform/resources';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import { createPool, postgresEngine } from '@keeco/storage';
+import { SqlAppStoreCatalog } from '@keeco/plugin-platform/resources';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { modelSourceContract } from './helpers/app-store-model-source.js';
+import { SqlModelCatalogStore } from '@keeco/model-gateway';
 const schema = `store_model_${randomBytes(6).toString('hex')}`;
 let pool: Pool;
 beforeAll(async () => {
   const config = await loadConfig('.local/test-database.yaml');
   if (!config.database) throw new Error('Real isolated PostgreSQL required');
   pool = createPool(boundedTestDatabase(config.database, schema), () => {});
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
 }, 60000);
 afterAll(async () => {
   if (pool) {
@@ -23,9 +27,11 @@ afterAll(async () => {
   }
 });
 modelSourceContract(async () => ({
-  store: new PgModelCatalogStore(pool),
-  catalog: new PgAppStoreCatalog(pool),
-  installations: new PgAppStoreInstallations(pool),
+  store: new SqlModelCatalogStore(postgresEngine(pool, { detached: true }), {
+    preferences: { owner: 'account' }
+  }),
+  catalog: new SqlAppStoreCatalog(postgresEngine(pool)),
+  installations: pgAppStoreInstallations(pool),
   async failWrite(on) {
     await pool.query('DROP TRIGGER IF EXISTS fail_model_source_write ON model_source_evidence');
     if (on) {

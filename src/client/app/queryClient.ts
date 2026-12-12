@@ -1,6 +1,7 @@
 import { QueryClient } from '@tanstack/react-query';
 import { ApiError, apiProblemCode } from '../shared/api/errors';
 import { hasMobileNativeCarrier } from '../shared/api/mobileNativeTransport';
+import { refetchFailedReadsOnRecovery } from '../shared/hooks/querySupport';
 
 const networkMode = hasMobileNativeCarrier() ? 'always' : 'online';
 
@@ -22,3 +23,5 @@ export const queryClient = new QueryClient({
     mutations: { networkMode }
   }
 });
+
+refetchFailedReadsOnRecovery(queryClient);

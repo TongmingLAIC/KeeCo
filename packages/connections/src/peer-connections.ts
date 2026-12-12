@@ -1,7 +1,7 @@
 import '@keeco/identity';
 import { BlockList } from 'node:net';
 import { Service, type Context, type Plugin } from '@keeco/cordis';
-import type { SqlitePeerTrustStore } from '@keeco/identity';
+import type { PeerTrustStore } from '@keeco/identity';
 import type { DeviceDiscoveryPort, HostNetworkPort } from './network-facilities.js';
 import { resolvePeerIceServer } from './peer-ice-policy.js';
 import { PeerWebRtc } from './peer-webrtc.js';
@@ -38,7 +38,7 @@ export const nodePeerPlatform: PeerPlatform = {
 };
 export class PeerConnectionsService extends PeerConnectionsCore {
   constructor(
-    trust: SqlitePeerTrustStore,
+    trust: PeerTrustStore,
     network: HostNetworkPort,
     publisher?: PeerAdvertisementPort,
     discovery?: DeviceDiscoveryPort
@@ -54,7 +54,7 @@ declare module '@keeco/cordis' {
 }
 export class PeerConnectionsHost extends Service {
   readonly service: PeerConnectionsService;
-  constructor(ctx: Context, trust: SqlitePeerTrustStore, publisher?: PeerAdvertisementPort) {
+  constructor(ctx: Context, trust: PeerTrustStore, publisher?: PeerAdvertisementPort) {
     super(ctx, 'peerConnections');
     this.service = new PeerConnectionsService(
       trust,
@@ -66,7 +66,7 @@ export class PeerConnectionsHost extends Service {
   }
 }
 export function createPeerConnectionsPlugin(
-  trust: SqlitePeerTrustStore,
+  trust: PeerTrustStore,
   publisher?: PeerAdvertisementPort
 ): Plugin.Object {
   return {

@@ -89,7 +89,7 @@
   white-space: nowrap;
 }
 
-@media (max-width: 992px) {
+@container app-shell (max-width: 992px) {
   .app-header-topbar .app-header-search-kbd {
     display: none;
   }

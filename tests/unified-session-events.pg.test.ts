@@ -14,18 +14,20 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import type { Pool } from 'pg';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import {
   PgSessionAdmission,
-  PgSessionStore,
   SessionEventReader,
   SessionPreviewHub,
   SessionService,
   type SessionActorRef,
   type SessionExecutionPort,
-  type SessionEventAccess
+  type SessionEventAccess,
+  pgSessionStore,
+  type SqlSessionStore
 } from '@keeco/session';
 import type { SessionPreviewFrame } from '@keeco/contracts';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -42,12 +44,12 @@ async function freshSchema(prefix: string): Promise<Pool> {
   const pool = createPool(database, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   return pool;
 }
 
@@ -89,14 +91,14 @@ class LedgerPort implements SessionExecutionPort {
 
 interface Ctx {
   pool: Pool;
-  store: PgSessionStore;
+  store: SqlSessionStore;
   admission: PgSessionAdmission;
   service: SessionService;
   reader: SessionEventReader;
 }
 
 function ctx(pool: Pool): Ctx {
-  const store = new PgSessionStore(pool);
+  const store = pgSessionStore(pool);
   const admission = new PgSessionAdmission(pool);
   const service = new SessionService({ store, admission, execution: new LedgerPort(pool) });
   return { pool, store, admission, service, reader: new SessionEventReader({ store }) };

@@ -1,18 +1,20 @@
+import { postgresEngine } from '@keeco/storage';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { openMigratedTestPool } from './helpers/bounded-test-database.js';
+import { openThrowawaySqliteAgentPlatform } from './helpers/sqlite-agent-platform.js';
 import {
   AgentPlatformError,
   InMemoryAgentPlatformStore,
-  PgAgentPlatformStore,
   SPEC_CANONICAL_SUITE,
   WorkflowAuthoringService,
   WorkflowLifecycleService,
   newWorkflowReleaseId,
   workflowReleaseDigest,
-  type AgentPlatformStore
+  type AgentPlatformStore,
+  SqlAgentPlatformStore
 } from '@keeco/agent-platform';
 
 /**
@@ -403,6 +405,24 @@ contractSuite('memory', async () => {
   };
 });
 
+async function makeSqlite(): Promise<Harness> {
+  const store = await openThrowawaySqliteAgentPlatform(cleanup);
+  return {
+    authoring: new WorkflowAuthoringService(store),
+    lifecycle: new WorkflowLifecycleService(store),
+    store
+  };
+}
+
+contractSuite('sqlite', makeSqlite);
+
+it('enforces decision digest uniqueness in SQLite storage', async () => {
+  const h = await makeSqlite();
+  const workflow = await createdWorkflow(h);
+  const { decision } = await approvedCandidate(h, workflow.id);
+  await expect(h.store.insertWorkflowDecision({ ...decision })).rejects.toThrow();
+});
+
 const databaseConfig = resolve(
   process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
 );
@@ -413,7 +433,9 @@ describePg('workflow production chain (PostgreSQL)', () => {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
     const pool = await openMigratedTestPool(fileConfig.database, cleanup);
-    const store = new PgAgentPlatformStore(pool);
+    const store = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+      personalDataOwner: 'accountId'
+    });
     return {
       authoring: new WorkflowAuthoringService(store),
       lifecycle: new WorkflowLifecycleService(store),

@@ -2,21 +2,26 @@ import { bindWebTools, allowWebApplication } from './helpers/web-application-cal
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { buildExecutionBinding, PgRunStore } from '@keeco/agent-runtime';
-import { PgRunToolApprovalPort } from '@keeco/plugin-platform';
+import { SqlRunToolApprovalPort } from '@keeco/plugin-platform';
 import {
   CapabilityPermissions,
   permissionDigest,
   createRunToolApprovalPolicy
 } from '@keeco/execution-plane';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { buildApp } from '../apps/api/src/app.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'))(
   'commits approval and delegation together, preserves retries, isolates executors and enforces enterprise mandatory confirmation',
@@ -40,7 +45,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
     const pool = createPool(database, () => {});
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       api = await buildApp(
         configSchema.parse({
           database,
@@ -89,7 +94,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
         accountAuthentication: auth
       };
       const store = new PgRunStore(pool);
-      const approvals = new PgRunToolApprovalPort(pool);
+      const approvals = new SqlRunToolApprovalPort(postgresEngine(pool));
       const runId = newEntityId();
       const budget = { maxCalls: 10, maxAttemptsPerCall: 1, runDeadlineMs: 120000 };
       const candidate = { kind: 'skill' as const, id: newEntityId(), digest: '1'.repeat(64) };
@@ -205,7 +210,8 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       const policy = createRunToolApprovalPolicy(
         { getRun: async () => run },
         { waiver: async () => null },
-        permissions
+        permissions,
+        permissionControl
       );
       const args = {
         runId,

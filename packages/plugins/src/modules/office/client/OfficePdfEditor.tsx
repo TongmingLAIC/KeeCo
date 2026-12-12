@@ -9,6 +9,7 @@ import {
   ChevronUp,
   MessageSquarePlus,
   Quote,
+  RotateCcw,
   RotateCw,
   Search,
   Undo2,
@@ -16,7 +17,8 @@ import {
   ScanSearch,
   X,
   Trash2,
-  Printer
+  Printer,
+  FilePlus2
 } from 'lucide-react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -717,6 +719,32 @@ export default function OfficePdfEditor({
           setFindOpen(true);
           return;
         }
+        // Page keys navigate pages, but never while typing in the note field or
+        // another editable control, which own those keys.
+        const editing = (event.target as HTMLElement).closest('input, textarea, [contenteditable]');
+        if (!editing && !event.altKey && !event.ctrlKey && !event.metaKey) {
+          const last = count;
+          if (event.key === 'PageDown' && currentPage < last) {
+            event.preventDefault();
+            setPage(currentPage + 1);
+            return;
+          }
+          if (event.key === 'PageUp' && currentPage > 1) {
+            event.preventDefault();
+            setPage(currentPage - 1);
+            return;
+          }
+          if (event.key === 'Home' && currentPage !== 1) {
+            event.preventDefault();
+            setPage(1);
+            return;
+          }
+          if (event.key === 'End' && currentPage !== last) {
+            event.preventDefault();
+            setPage(last);
+            return;
+          }
+        }
         if (event.key !== 'Escape') return;
         if (!selectedText && !selectedRegion && !regionDrag && !selectingRegion && !placing) return;
         event.preventDefault();
@@ -920,22 +948,58 @@ export default function OfficePdfEditor({
           </TextButton>
         ) : null}
         {inspect?.editable !== false && inspect?.pageRotationEditable ? (
+          <span className="office-pdf-rotate-group" role="group" aria-label={interfaceCopy('旋转')}>
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              disabled={locked || session.dirty}
+              aria-label={interfaceCopy('逆时针旋转页面')}
+              size="small"
+              title={interfaceCopy('逆时针旋转页面 90°')}
+              onClick={() =>
+                void session.run('transact', {
+                  commands: [{ type: 'rotatePdfPage', page: currentPage, degrees: -90 }]
+                })
+              }
+              type="text"
+            >
+              <RotateCcw size={14} />
+            </TextButton>
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              disabled={locked || session.dirty}
+              aria-label={interfaceCopy('旋转页面')}
+              size="small"
+              title={interfaceCopy('顺时针旋转页面 90°')}
+              onClick={() =>
+                void session.run('transact', {
+                  commands: [{ type: 'rotatePdfPage', page: currentPage, degrees: 90 }]
+                })
+              }
+              type="text"
+            >
+              <RotateCw size={14} />
+              <span className="office-pdf-command-label">{interfaceCopy('旋转')}</span>
+            </TextButton>
+          </span>
+        ) : null}
+        {inspect?.editable !== false && inspect?.pageStructureEditable ? (
           <TextButton
             autoInsertSpace={false}
             htmlType="button"
+            aria-label={interfaceCopy('插入页面')}
+            title={interfaceCopy('在当前页后插入空白页')}
             disabled={locked || session.dirty}
-            aria-label={interfaceCopy('旋转页面')}
-            size="small"
-            title={interfaceCopy('顺时针旋转页面 90°')}
             onClick={() =>
               void session.run('transact', {
-                commands: [{ type: 'rotatePdfPage', page: currentPage, degrees: 90 }]
+                commands: [{ type: 'insertPdfPage', page: currentPage }]
               })
             }
             type="text"
           >
-            <RotateCw size={14} />
-            <span className="office-pdf-command-label">{interfaceCopy('旋转')}</span>
+            <FilePlus2 size={14} />
+            <span className="office-pdf-command-label">{interfaceCopy('插入页面')}</span>
           </TextButton>
         ) : null}
         {inspect?.editable !== false && count > 1 && inspect?.pageStructureEditable ? (

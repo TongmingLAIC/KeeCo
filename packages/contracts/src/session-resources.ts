@@ -2,6 +2,7 @@ import { localizedAssetField } from './asset-localization.js';
 import { assetI18nSchema } from './asset-localization.js';
 import { z } from 'zod';
 import { productSessionIdSchema } from './session.js';
+import { projectFilePathSchema } from './projects.js';
 
 /**
  * Session resources, dynamic surfaces and delivery — contract §8/§12.
@@ -34,6 +35,7 @@ export const sessionResourceLinkSchema = z.strictObject({
   versionRef: z.string().min(1).max(200),
   /** Source fact that created the link (message/step/call/delivery). */
   sourceRef: z.string().min(1).max(300),
+  projectFilePath: projectFilePathSchema.optional(),
   audience: z.enum(['members', 'editors', 'owner']),
   sourceInputSeq: z.number().int().positive().optional(),
   answeringInputSeq: z.number().int().positive().optional(),

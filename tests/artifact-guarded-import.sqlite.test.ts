@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
-import { FsBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
+import { FsBlobStore, openSqliteArtifactMetaStore } from '@keeco/artifacts';
 import { ArtifactService } from '../packages/artifacts/src/service.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
@@ -14,8 +14,7 @@ it.each([true, false])(
     let db = await SqliteDatabase.open(join(root, 'test.sqlite'));
     try {
       const owner = await ensureTestLocalOwner(db);
-      let meta = new SqliteArtifactMetaStore(db);
-      await meta.initialize();
+      let meta = await openSqliteArtifactMetaStore(db);
       const blobs = new FsBlobStore(join(root, 'attachments'));
       const now = new Date();
       const service = new ArtifactService(meta, blobs, () => now);
@@ -48,8 +47,7 @@ it.each([true, false])(
       expect(interrupted.status).toBe('verifying');
       await db.close();
       db = await SqliteDatabase.open(join(root, 'test.sqlite'));
-      meta = new SqliteArtifactMetaStore(db);
-      await meta.initialize();
+      meta = await openSqliteArtifactMetaStore(db);
       const recovered = new ArtifactService(
         meta,
         new FsBlobStore(join(root, 'attachments')),

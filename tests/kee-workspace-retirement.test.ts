@@ -374,7 +374,7 @@ async function seedDecisionInputs(db: SqliteDatabase) {
       owner.userId,
       JSON.stringify({ inputId, discussionAuthor: { id: owner.userId } }),
       'members',
-      1,
+      '2026-01-01T00:00:00.001Z',
       `input:${inputId}:accepted`,
       'event-1'
     ]

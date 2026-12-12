@@ -1,6 +1,6 @@
 import type { Pool } from 'pg';
 import { newEntityId } from '@keeco/ids';
-import { PgLegacyImportStore } from './legacy-import-pg.js';
+import { PgLegacyImportStore, insertModelLists, insertRouteTags } from './legacy-import-pg.js';
 import { buildLegacyImportPlan } from './legacy-import-plan.js';
 import { asJsonValue, stringifyJsonLossless } from './legacy-import-values.js';
 
@@ -141,7 +141,11 @@ export async function importProductionModelCatalog(
           value.legacy_model_spec_id = original.model_spec_id ?? null;
           value.name = JSON.stringify(value.display_name);
           delete value.display_name;
+          delete value.legacy_model_ids;
+          delete value.model_types;
+          delete value.model_features;
         }
+        if (group.key === 'routes') delete value.compliance_tags;
         if (group.key === 'grants') {
           const grant = row as (typeof plan.selected.grants)[number];
           if (grant.scope === 'tenant') value.subject_id = tenant(grant.subject_id);
@@ -167,6 +171,16 @@ export async function importProductionModelCatalog(
               : value[column]
           )
         );
+        if (group.key === 'models')
+          await insertModelLists(client, 'model_list_values', {
+            ...(row as (typeof plan.selected.models)[number]),
+            id
+          });
+        if (group.key === 'routes')
+          await insertRouteTags(client, 'model_route_compliance_tags', {
+            ...(row as (typeof plan.selected.routes)[number]),
+            id
+          });
         report[group.key]++;
       }
     await client.query(options.apply ? 'COMMIT' : 'ROLLBACK');

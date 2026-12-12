@@ -56,7 +56,9 @@ function makeContextFixture(): string {
   write('migrations/0001_init.sql');
   write('deploy/container.yaml');
   write('public/logo.svg');
+  write('scripts/build-model-services.mjs');
   write('scripts/build-plugin-bundles.mjs');
+  write('scripts/check-plugin-platforms.mjs');
   write('scripts/reconcile-plugin-releases.mjs');
   // Markers that must never enter the context:
   write('.env'); // root env
@@ -99,7 +101,9 @@ describe('build context whitelist (.dockerignore)', () => {
           'packages/contracts/src/index.ts',
           'packages/future-workspace/package.json',
           'public/logo.svg',
+          'scripts/build-model-services.mjs',
           'scripts/build-plugin-bundles.mjs',
+          'scripts/check-plugin-platforms.mjs',
           'scripts/reconcile-plugin-releases.mjs',
           'src/client/package.json',
           'src/client/src/main.ts',
@@ -162,7 +166,9 @@ describe('build context whitelist (.dockerignore)', () => {
     expect(defaultBuild).toBeLessThan(buildIndex);
     expect(buildIndex).toBeGreaterThanOrEqual(0);
     for (const [source, dest] of [
+      ['scripts/build-model-services.mjs', 'scripts/'],
       ['scripts/build-plugin-bundles.mjs', 'scripts/'],
+      ['scripts/check-plugin-platforms.mjs', 'scripts/'],
       ['scripts/reconcile-plugin-releases.mjs', 'scripts/'],
       ['.prettierrc.json', './']
     ] as const) {

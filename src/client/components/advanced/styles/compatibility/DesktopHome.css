@@ -71,10 +71,10 @@
 .os-mobile .os-topbar-actions > button[data-control='workspace-search'] {
   display: none;
 }
-@media (max-width: 540px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .os-topbar-actions > :is(a, button) {
-    width: 30px;
-    height: 30px;
+    width: var(--keeco-touch-target);
+    height: var(--keeco-touch-target);
   }
   .os-capabilities button {
     gap: 4px;

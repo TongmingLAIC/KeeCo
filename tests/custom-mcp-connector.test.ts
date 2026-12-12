@@ -1,7 +1,7 @@
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { SqliteStandardPluginStore, StandardPluginService } from '@keeco/plugin-platform';
+import { openSqliteStandardPluginStore, StandardPluginService } from '@keeco/plugin-platform';
 import { configureLinkeeMemPlugin, linkeeMemOffer } from '@keeco/plugins/memory/host/offer';
 import { SqliteDatabase } from '@keeco/storage';
 import Fastify from 'fastify';
@@ -26,7 +26,7 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
   const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
   const setup = async () =>
     new StandardPluginService(
-      await SqliteStandardPluginStore.open(db, async (tenantId) => ({
+      await openSqliteStandardPluginStore(db, async (tenantId) => ({
         kind: 'enterprise',
         id: tenantId
       })),

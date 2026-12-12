@@ -1,4 +1,8 @@
-import { boundedTestDatabase } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 /**
  * Isolated acceptance for Highlights (重点) — docs/plans/2026-10-11-highlights-design.md.
  *
@@ -14,12 +18,12 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { pgOwnsPersonalPluginPartition, pgPluginOwner } from '@keeco/identity';
 import {
   HighlightsDiscovery,
-  PgHighlights,
+  SqlHighlights,
   type HighlightsSemanticAnalyzer
 } from '@keeco/highlights';
 import { buildApp } from '../apps/api/src/app.js';
@@ -44,7 +48,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
     const pool = createPool(database, () => {}, config.runtime?.authority ?? 'keeco-local');
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       api = await buildApp(
         configSchema.parse({
           database,
@@ -66,7 +70,9 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       ).highlights;
       await wired?.discovery?.stop();
 
-      const highlights = new PgHighlights(pool);
+      const highlights = new SqlHighlights(postgresEngine(pool, { detached: true }), {
+        owner: 'account'
+      });
       let analyzerMode: 'ok' | 'throw' = 'ok';
       const analyzer: HighlightsSemanticAnalyzer = {
         analyze: async (input) => {
@@ -1090,7 +1096,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       ).toBe(true);
     } finally {
       await api?.app.close();
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
       rmSync(directory, { recursive: true, force: true });
     }

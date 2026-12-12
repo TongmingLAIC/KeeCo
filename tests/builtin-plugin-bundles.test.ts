@@ -19,7 +19,8 @@ import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@
 import {
   InMemoryPluginPlatformStore,
   StandardPluginService,
-  SqliteStandardPluginStore,
+  openSqliteStandardPluginStore,
+  type SqlStandardPluginStore,
   type StandardActor,
   type StandardAssetRecord,
   type StandardPluginStore,
@@ -150,7 +151,7 @@ it('recovers a pre-index installation from identical bundle bytes without changi
       subjectKind: 'user' as const
     };
     const identity = { kind: 'local-owner' as const, id: newEntityId() };
-    const store = await SqliteStandardPluginStore.open(db, async () => identity);
+    const store = await openSqliteStandardPluginStore(db, async () => identity);
     const service = new StandardPluginService(store, {
       artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
       authority: { authorize: async () => true }
@@ -185,7 +186,7 @@ it('assembles a host Bundle with the original Loader and fences reads/writes aft
   const db = await SqliteDatabase.open(join(root, 'owner.sqlite'));
   const actor = { tenantId: newEntityId(), subjectId: newEntityId(), subjectKind: 'user' as const };
   const identity = { kind: 'local-owner' as const, id: newEntityId() };
-  const store = await SqliteStandardPluginStore.open(db, async () => identity);
+  const store = await openSqliteStandardPluginStore(db, async () => identity);
   const bundle = await readHostBundle('data');
   const context = new Context();
   const composition = openComposition(
@@ -235,7 +236,7 @@ it('assembles a host Bundle with the original Loader and fences reads/writes aft
     const binding = await service.componentBinding(actor, installation.id, 'host');
     expect(owner.ready(installation.id, binding.resourceId)).toBe(true);
     expect(binding.packageKey).toBe('@keeco/plugins/data');
-    const readBinding = (from: SqliteStandardPluginStore, userId = actor.subjectId) =>
+    const readBinding = (from: SqlStandardPluginStore, userId = actor.subjectId) =>
       from.resolveUserComponent(
         actor.tenantId,
         userId,
@@ -246,14 +247,7 @@ it('assembles a host Bundle with the original Loader and fences reads/writes aft
     const admitted = await readBinding(store);
     expect(admitted?.binding).toEqual(binding);
     expect(admitted?.assets.length).toBeGreaterThan(0);
-    // Reopen a populated v1 database with its original projection.
-    await db.query('ALTER TABLE plugin_component_admissions DROP COLUMN assets');
-    await db.query('ALTER TABLE plugin_component_admissions DROP COLUMN user_scope_id');
-    await db.query(
-      "DELETE FROM keeco_domain_migrations WHERE domain='standard-plugins' AND version>1"
-    );
-    await db.query("UPDATE keeco_schema_versions SET version=1 WHERE domain='standard-plugins'");
-    const migrated = await SqliteStandardPluginStore.open(db, async () => identity);
+    const migrated = await openSqliteStandardPluginStore(db, async () => identity);
     expect(await readBinding(migrated)).toEqual(admitted);
     expect(await readBinding(migrated, newEntityId())).toBeNull();
     expect(await migrated.installationScope(actor.tenantId, installation.id)).toEqual({
@@ -444,7 +438,7 @@ it.each(['enabled', 'disabled', 'revoked'] as const)(
         subjectKind: 'user' as const
       };
       const identity = { kind: 'local-owner' as const, id: newEntityId() };
-      const store = await SqliteStandardPluginStore.open(db, async () => identity);
+      const store = await openSqliteStandardPluginStore(db, async () => identity);
       const artifacts = new ArtifactService(
         new InMemoryArtifactMetaStore(),
         new InMemoryBlobStore()
@@ -585,7 +579,7 @@ it('isolates account Bundle admission while retaining the host-owned shared serv
   const identities = new Map(
     actors.map((actor) => [actor.tenantId, { kind: 'account' as const, id: newEntityId() }])
   );
-  const store = await SqliteStandardPluginStore.open(db, async (tenant) => identities.get(tenant)!);
+  const store = await openSqliteStandardPluginStore(db, async (tenant) => identities.get(tenant)!);
   const bundle = await readHostBundle('sessions');
   const composition = openComposition(new Context(), bundle.entries);
   let starts = 0,

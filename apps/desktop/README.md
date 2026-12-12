@@ -11,7 +11,7 @@ Electron main (window, tray, permissions, process lifecycle, keychain)
   │  private line protocol over UDS/named pipe (0700 dir, 0600 nonce)
 Managed Node 24 backend (same Cordis/Session/Run/domain code)
   │  SQLite owner + FsBlobStore + OS keychain key port
-Data root (0700): data/ objects/ work/ cache/ backups/ logs/ run/ vault/
+Data root (0700): keeco.sqlite3, artifacts/, templates/, plugins/, skills/, agents/, backups/, logs/, run/, vault/
 ```
 
 ## App downloads and updates (2026-10-20)
@@ -342,25 +342,39 @@ isolated Chromium profile to prevent restart loops across processes. Unreadable
 recovery state disables automatic relaunch. Development restarts remain owned by
 `scripts/dev.ts`; packaged hosts use the application relaunch path.
 
-Startup failures use fixed diagnostic codes and repair guidance without exposing
-raw exception payloads. Recovery never deletes business data or keychain entries.
+After a startup failure, the window shows the next action and the startup steps
+that ran. Use **Try again** to reopen the same workspace or **View startup log**
+to search and copy this attempt's output. The viewer keeps
+the most recent 1 MiB. **Copy diagnostic details** includes the failure code, step,
+time, attempt, app version and operating system. The failure page also lets you
+search existing issues or open a bug report with these details on the clipboard.
 Run `node scripts/acceptance/desktop-recovery.mjs` after building to smoke-test the
 current workspace on macOS with disposable storage and a separate keychain identity.
 This is development-host verification, not installer or other-platform acceptance.
 
-| Path                                                            | Purpose                                       | Mode                  |
-| --------------------------------------------------------------- | --------------------------------------------- | --------------------- |
-| `<dataRoot>/run/host-control.sock`                              | private control channel (Windows: named pipe) | 0700 dir, 0600 socket |
-| `<dataRoot>/run/host-control.nonce`                             | one-time handshake nonce (path only on argv)  | 0600                  |
-| `<dataRoot>/run/desktop-status.json`                            | sanitized status for diagnostics              | 0600                  |
-| `<dataRoot>/vault/<keyId>.key`                                  | `safeStorage` ciphertext entries              | 0600                  |
-| `<dataRoot>/logs/backend.log`                                   | managed backend stdout/stderr, 5 MiB rotation | 0600                  |
-| `<dataRoot>/data`, `objects`, `work`, `cache`, `backups`, `tmp` | local profile storage                         | 0700                  |
+| Path                                                 | Purpose                                          | Mode                  |
+| ---------------------------------------------------- | ------------------------------------------------ | --------------------- |
+| `<dataRoot>/run/host-control.sock`                   | private control channel (Windows: named pipe)    | 0700 dir, 0600 socket |
+| `<dataRoot>/run/host-control.nonce`                  | one-time handshake nonce (path only on argv)     | 0600                  |
+| `<dataRoot>/run/desktop-status.json`                 | sanitized status for diagnostics                 | 0600                  |
+| `<dataRoot>/vault/<keyId>.key`                       | `safeStorage` ciphertext entries                 | 0600                  |
+| `<dataRoot>/logs/backend.log`                        | managed backend stdout/stderr, 5 MiB rotation    | 0600                  |
+| `<dataRoot>/artifacts/`                              | local documents, attachments, and folders        | 0700                  |
+| `<dataRoot>/templates/`                              | personal `.docx`, `.xlsx`, and `.pptx` templates | 0700                  |
+| `<dataRoot>/plugins/`                                | local package directories and installed files    | 0700                  |
+| `<dataRoot>/skills/`                                 | local skill directories with `SKILL.md`          | 0700                  |
+| `<dataRoot>/agents/`                                 | local `agent.json` or `agent.yaml` drafts        | 0700                  |
+| `<dataRoot>/data`, `work`, `cache`, `backups`, `tmp` | local runtime and recovery directories           | 0700                  |
 
 Default data root is `~/.keeco`. On restricted hosts where HOME is read-only the
 host maps the same layout to the app-private directory and says so in status;
 an explicitly chosen (`--data-root` or settings) unwritable root is a startup
 failure, never a silent fallback.
+
+KeeCo indexes personal resources at startup and when their files change. A local
+plugin package enters the catalog for installation, and an agent definition enters
+the authoring catalog as a draft. Existing approvals and releases remain tied to
+their versions.
 
 ## Security invariants
 
@@ -522,8 +536,9 @@ The retained `mas-dev`/`mas` options are experimental.
 
 `electron-builder.yml` consumes staged inputs produced by the release step:
 `staging/node` (official Node 24, SHA-256 pinned in the release manifest) and
-`staging/backend` (production-only install of the backend workspace, native
-modules rebuilt for the bundled Node ABI).
+`staging/backend` (production-only install of the backend workspace with
+`--ignore-scripts`; native modules are the target platform's published
+prebuilds, and nothing is compiled or rebuilt).
 
 ```sh
 node apps/desktop/scripts/verify-package.mjs --resources <staged-resources> [--app <bundle>] [--strict]

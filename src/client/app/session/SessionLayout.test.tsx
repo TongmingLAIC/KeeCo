@@ -11,6 +11,7 @@ import {
 } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import SessionLayout, { type SessionLayoutContext } from './SessionLayout';
+import type { RemoteSessionGroup } from './useRemoteSessionGroups';
 import { ApiError } from '@keeco/shared/api';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import {
@@ -26,11 +27,12 @@ const historyData = vi.hoisted(() => ({
   error: null as Error | null,
   directoryAvailable: false,
   directoryReads: 0,
+  remoteGroups: [] as RemoteSessionGroup[],
   nextCursor: undefined as string | undefined,
   pageCursors: [] as string[]
 }));
 vi.mock('./useRemoteSessionGroups', () => ({
-  useRemoteSessionGroups: () => ({ enabled: true, data: { groups: [] } })
+  useRemoteSessionGroups: () => ({ enabled: true, data: { groups: historyData.remoteGroups } })
 }));
 vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
   listProjects: async () => {
@@ -38,8 +40,8 @@ vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
     return { available: historyData.directoryAvailable, projects: [] };
   }
 }));
-vi.mock('../../shared/hooks/useCompactViewport', () => ({
-  useCompactViewport: () => appearance.compact
+vi.mock('../../shared/hooks/useMobileForm', () => ({
+  useMobileForm: () => appearance.compact
 }));
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ status: 'authenticated', user: { id: 'test', tenantId: 'test' } })
@@ -62,6 +64,8 @@ vi.mock('./sessionApi', () => ({
             ...run,
             title: historyData.title,
             scheduledTask: true,
+            scheduledTaskId: 'task-1',
+            scheduledTaskName: historyData.title,
             updatedAt: '2026-11-18',
             lifecycle: 'open'
           }))
@@ -146,6 +150,7 @@ afterEach(() => {
   historyData.error = null;
   historyData.directoryAvailable = false;
   historyData.directoryReads = 0;
+  historyData.remoteGroups = [];
   historyData.nextCursor = undefined;
   historyData.pageCursors = [];
   vi.useRealTimers();
@@ -465,6 +470,27 @@ it('keeps plain K working in the unified shell while its navigation owns Ctrl+K'
   await waitFor(() => expect(locationProbe.where).toBe('/'));
   expect(locationProbe.state).toMatchObject({ newConversation: true });
 });
+it('omits the empty remote history toolbar and restores New Session when switching to this device', async () => {
+  appearance.compact = false;
+  historyData.remoteGroups = [
+    { deviceId: 'peer', pairingId: 'pair', state: 'available', label: '工作电脑', sessions: [] }
+  ];
+  render(
+    <MemoryRouter initialEntries={['/session/one?device=peer']}>
+      <SessionLayout navigation={<nav aria-label="工作区导航" />} />
+    </MemoryRouter>
+  );
+  const history = screen.getByRole('navigation', { name: '会话历史' });
+  expect(within(history).getByRole('region', { name: '工作电脑的会话' })).toBeTruthy();
+  expect(history.querySelector('.sess-history-tools')).toBeNull();
+
+  fireEvent.click(within(history).getByRole('button', { name: '工作电脑' }));
+  const devices = await screen.findByRole('dialog', { name: '设备' });
+  fireEvent.click(within(devices).getByRole('button', { name: '本机' }));
+  expect((await within(history).findByRole('link', { name: '新会话' })).getAttribute('href')).toBe(
+    '/'
+  );
+});
 it('groups an unassigned scheduled run with its task icon and independent toggle', async () => {
   appearance.style = 'web';
   appearance.compact = false;
@@ -472,7 +498,11 @@ it('groups an unassigned scheduled run with its task icon and independent toggle
   render(<Fixture />);
   const link = await screen.findByRole('link', { name: '测试会话' });
   expect(link.closest('#scheduled-session-list')).not.toBeNull();
-  expect(link.querySelector('[title="定时任务"]')).not.toBeNull();
+  expect(
+    within(link.closest('#scheduled-session-list') as HTMLElement).getByRole('button', {
+      name: '测试会话'
+    })
+  ).not.toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '未归入项目' }));
   expect(screen.getByRole('link', { name: '测试会话' })).toBe(link);
   fireEvent.click(screen.getByRole('button', { name: '定时任务运行记录' }));
@@ -488,7 +518,8 @@ it('links each occurrence of a recurring task to its own dated conversation', as
   ];
   render(<Fixture />);
   const group = await screen.findByRole('region', { name: '定时任务运行记录' });
-  const links = within(group).getAllByRole('link', { name: /AI 工程周报/ });
+  const task = within(group).getByRole('button', { name: 'AI 工程周报' });
+  const links = within(group).getAllByRole('link');
   expect(links.map((link) => link.getAttribute('href'))).toEqual([
     '/session/newer',
     '/session/older'
@@ -497,6 +528,22 @@ it('links each occurrence of a recurring task to its own dated conversation', as
     historyData.occurrences.map((run) => run.scheduledAt)
   );
   expect(links[0]!.textContent).not.toBe(links[1]!.textContent);
+  fireEvent.click(task);
+  expect(within(group).queryAllByRole('link')).toHaveLength(0);
+});
+it('shows the five most recent scheduled runs until more are requested', async () => {
+  appearance.style = 'web';
+  appearance.compact = false;
+  historyData.occurrences = Array.from({ length: 7 }, (_, index) => ({
+    id: `run-${index}`,
+    scheduledAt: `2026-11-${String(17 - index).padStart(2, '0')}T11:30:00.000Z`
+  }));
+  render(<Fixture />);
+  const group = await screen.findByRole('region', { name: '定时任务运行记录' });
+  expect(within(group).getAllByRole('link')).toHaveLength(5);
+  fireEvent.click(within(group).getByRole('button', { name: '显示更多' }));
+  expect(within(group).getAllByRole('link')).toHaveLength(7);
+  expect(within(group).queryByRole('button', { name: '显示更多' })).toBeNull();
 });
 it('collapses unassigned history independently without a separate search entry', async () => {
   appearance.style = 'web';

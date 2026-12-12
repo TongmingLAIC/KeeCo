@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { SqliteDatabase } from '@keeco/storage';
+import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
 import {
   SqliteRunStore,
   buildExecutionBinding,
@@ -14,7 +14,7 @@ import {
   SqliteCapabilityPermissionStorage,
   permissionDigest
 } from '@keeco/execution-plane';
-import { SqliteRunToolApprovalPort } from '@keeco/plugin-platform';
+import { SqlRunToolApprovalPort } from '@keeco/plugin-platform';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
 it('persists a risk review without granting access to the resource', async () => {
@@ -55,12 +55,15 @@ it('persists a risk review without granting access to the resource', async () =>
       principal,
       agent: null,
       model: null,
-      tools: ids.map((capability) => ({
-        capability,
-        capabilityVersion: '1.0.0',
-        plugin: null,
-        operations: []
-      })),
+      // The reviewed write is registered but outside this run's sealed tools.
+      tools: ids
+        .filter((id) => id !== 'review.files.write')
+        .map((capability) => ({
+          capability,
+          capabilityVersion: '1.0.0',
+          plugin: null,
+          operations: []
+        })),
       skills: [],
       catalogCandidates: [
         { kind: 'skill', id: 'one', digest: '1'.repeat(64) },
@@ -103,8 +106,8 @@ it('persists a risk review without granting access to the resource', async () =>
       runId
     ]);
     const run = (await store.getRun(runId))!;
-    const approvals = new SqliteRunToolApprovalPort(db);
-    const capability = ids[1]!;
+    const approvals = new SqlRunToolApprovalPort(sqliteEngine(db));
+    const capability = ids[2]!;
     const args = { path: 'src/Controller.java' };
     const offer = (await permissions.offer(run, capability, args))!;
     expect(await permissions.allows(owner.userId, offer, run, args, undefined, 'reviewed')).toBe(

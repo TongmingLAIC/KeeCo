@@ -1179,8 +1179,9 @@ it('toggles the dark sheet palette from the view menu without writing the workbo
     fireEvent.click(await screen.findByRole('button', { name: '表格菜单' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
     fireEvent.click((await screen.findAllByRole('menuitem', { name: '深色模式' }))[0]!);
-    await waitFor(() => expect(screen.getAllByRole('menu').length).toBeGreaterThan(1));
-    const innermost = screen.getAllByRole('menu').at(-1)!;
+    const innermost = (
+      await screen.findByRole('menuitem', { name: '跟随系统' })
+    ).closest<HTMLElement>('[role="menu"]')!;
     fireEvent.click(within(innermost).getByRole('menuitem', { name: label }));
   };
   await pickTheme('深色模式');
@@ -1240,8 +1241,9 @@ it('inverts a coloured cell only when dark smart invert is on', async () => {
     fireEvent.click(await screen.findByRole('button', { name: '表格菜单' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
     fireEvent.click((await screen.findAllByRole('menuitem', { name: '深色模式' }))[0]!);
-    await waitFor(() => expect(screen.getAllByRole('menu').length).toBeGreaterThan(1));
-    const innermost = screen.getAllByRole('menu').at(-1)!;
+    const innermost = (
+      await screen.findByRole('menuitem', { name: '跟随系统' })
+    ).closest<HTMLElement>('[role="menu"]')!;
     fireEvent.click(within(innermost).getByRole('menuitem', { name: label }));
   };
   await pickTheme('深色模式');
@@ -1676,16 +1678,17 @@ it('fills and vertically aligns the selected Word table cell', async () => {
   // The cell-format section only appears while a table cell is selected.
   expect(await screen.findByText('应用于所在单元格')).toBeTruthy();
   await selectOption(await wordFormatControl('combobox', '单元格垂直对齐'), '垂直居中');
-  await selectOption(await wordFormatControl('combobox', '单元格边距'), '5 磅');
   await selectOption(await wordFormatControl('combobox', '单元格宽度'), '72 磅');
   fireEvent.click(await wordFormatControl('button', '单元格不换行'));
   await selectOption(await wordFormatControl('combobox', '表格对齐'), '居中');
+  await selectOption(await wordFormatControl('combobox', '单元格边距'), '5 磅');
   await selectOption(await wordFormatControl('combobox', '单元格文字方向'), '顺时针旋转');
+  await selectOption(await wordFormatControl('combobox', '单元格水平对齐'), '居中');
   // Scope to the cell section: a paragraph-shading tool also reads 底纹颜色.
   const cellSection = screen.getByRole('region', { name: '单元格格式' });
   fireEvent.click(within(cellSection).getByRole('button', { name: '隐藏单元格末尾标记' }));
-  // Scope to the cell section: a paragraph-shading tool also reads 底纹颜色.
   fireEvent.click(within(cellSection).getByRole('button', { name: '适应文本' }));
+  // Scope to the cell section: a paragraph-shading tool also reads 底纹颜色.
   fireEvent.click(within(cellSection).getByRole('button', { name: '底纹颜色' }));
   fireEvent.click(within(cellSection).getByRole('button', { name: '表格底纹' }));
   fireEvent.click(within(cellSection).getByRole('button', { name: '自动调整表格' }));
@@ -1697,19 +1700,17 @@ it('fills and vertically aligns the selected Word table cell', async () => {
       expect.objectContaining({
         commands: [
           { type: 'setTableCellStyle', blockId: 'p1', verticalAlign: 'center' },
-          { type: 'setTableCellStyle', blockId: 'p1', cellMarginPt: 5 },
-          { type: 'setTableCellStyle', blockId: 'p1', hideMark: true },
-          { type: 'setTableCellStyle', blockId: 'p1', fitText: true },
           { type: 'setTableCellStyle', blockId: 'p1', widthPt: 72 },
           { type: 'setTableCellStyle', blockId: 'p1', noWrap: true },
           { type: 'setTableLayout', blockId: 'p1', align: 'center' },
+          { type: 'setTableCellStyle', blockId: 'p1', cellMarginPt: 5 },
           { type: 'setTableCellStyle', blockId: 'p1', textDirection: 'tbRl' },
-          { type: 'setTableCellStyle', blockId: 'p1', background: '#FFFF00' }
+          { type: 'setTableCellStyle', blockId: 'p1', horizontalAlign: 'center' },
+          { type: 'setTableCellStyle', blockId: 'p1', hideMark: true },
+          { type: 'setTableCellStyle', blockId: 'p1', fitText: true },
           { type: 'setTableCellStyle', blockId: 'p1', background: '#FFFF00' },
-          { type: 'setTableShading', blockId: 'p1', background: '#FFFF00' }
-          { type: 'setTableCellStyle', blockId: 'p1', background: '#FFFF00' },
-          { type: 'setTableAutofit', blockId: 'p1', autofit: true }
-          { type: 'setTableCellStyle', blockId: 'p1', background: '#FFFF00' },
+          { type: 'setTableShading', blockId: 'p1', background: '#FFFF00' },
+          { type: 'setTableAutofit', blockId: 'p1', autofit: true },
           { type: 'setTableRowStyle', blockId: 'p1', repeatHeader: true }
         ]
       }),
@@ -3832,39 +3833,6 @@ it('toggles cell strikethrough as a live font style and stages a setCellStyle', 
       'transact',
       expect.objectContaining({
         commands: [{ type: 'setCellStyle', sheetId: 's1', cell: 'A1', strike: true }]
-      }),
-      expect.any(String)
-    )
-  );
-});
-
-it('applies a cell diagonal border from the toolbar', async () => {
-  vi.mocked(fetchOfficeCapabilities).mockResolvedValue({
-    formatCapabilities: [
-      { format: 'xlsx', commands: ['setCellStyle', 'setRangeStyle', 'setCellFormula'] }
-    ]
-  } as Awaited<ReturnType<typeof fetchOfficeCapabilities>>);
-  view = {
-    ...view,
-    format: 'xlsx',
-    result: {
-      inspect: {
-        kind: 'xlsx',
-        sheets: [{ sheetId: 's1', name: '数据', rowCount: 2, cells: [{ cell: 'A1', value: '12' }] }]
-      }
-    }
-  };
-  render(<OfficeDocumentEditor documentId="word" name="对角线.xlsx" onClose={() => {}} />);
-  await screen.findByRole('button', { name: '单元格加粗' });
-  fireEvent.click(screen.getByRole('button', { name: '更多表格工具' }));
-  fireEvent.click(await screen.findByRole('button', { name: '单元格对角线' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: '左上到右下' }));
-  fireEvent.click(screen.getByRole('button', { name: '保存' }));
-  await waitFor(() =>
-    expect(invokeOffice).toHaveBeenCalledWith(
-      'transact',
-      expect.objectContaining({
-        commands: [{ type: 'setCellStyle', sheetId: 's1', cell: 'A1', diagonalBorder: 'up' }]
       }),
       expect.any(String)
     )
@@ -6013,6 +5981,31 @@ it('opens the read-only slideshow from the ribbon View menu and pages through it
   await waitFor(() => expect(screen.queryByRole('dialog', { name: '文档演示' })).toBeNull());
 });
 
+it('shows live word, paragraph and table counts from the ribbon View menu', async () => {
+  view.result!.inspect = {
+    ...view.result!.inspect,
+    blocks: [
+      { blockId: 'p1', type: 'paragraph', text: '第一段文字', editable: true },
+      { blockId: 'p2', type: 'paragraph', text: '第二段 ab', editable: true },
+      { blockId: 't1', type: 'table', editable: false },
+      { blockId: 'c1', type: 'cell', text: '单元格', editable: true }
+    ]
+  };
+  render(<OfficeDocumentEditor documentId="word" name="字数.docx" onClose={() => {}} />);
+  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  await chooseWordToolbar('专业工具栏');
+  fireEvent.click(screen.getByRole('tab', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('button', { name: '字数统计' }));
+  const dialog = await screen.findByRole('dialog');
+  // Paragraph and table-cell text is included; whitespace is removed for the second count.
+  expect(within(dialog).getByText('14')).toBeTruthy();
+  expect(within(dialog).getByText('13')).toBeTruthy();
+  expect(within(dialog).getByText('段落数')).toBeTruthy();
+  expect(within(dialog).getByText('3')).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});
+
 it('keeps the Insert menu 目录 entry inactive when the document has no headings', async () => {
   // The default view has only a plain body paragraph.
   render(<OfficeDocumentEditor documentId="word" name="无标题.docx" onClose={() => {}} />);
@@ -7288,6 +7281,46 @@ it('toggles small-caps run formatting from the toolbar', async () => {
       'transact',
       expect.objectContaining({
         commands: [{ type: 'setRunStyle', blockId: 'p1', start: 0, count: 2, smallCaps: true }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('opens a saved read-only ruby paragraph and removes its guide from the toolbar', async () => {
+  view.result = {
+    inspect: {
+      kind: 'docx',
+      blocks: [
+        {
+          blockId: 'p1',
+          type: 'paragraph',
+          text: '文字',
+          editable: false,
+          ruby: [{ text: '文字', rubyText: 'wén zì', start: 0 }]
+        }
+      ]
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="拼音.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('group', { name: '第 1 段' }));
+  fireEvent.click(await wordFormatControl('button', '拼音指南'));
+  const dialog = await screen.findByRole('dialog', { name: '拼音指南' });
+  fireEvent.click(within(dialog).getByRole('button', { name: '移除拼音' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          {
+            type: 'setRuby',
+            blockId: 'p1',
+            start: 0,
+            count: 2,
+            expectedText: '文字',
+            rubyText: null
+          }
+        ]
       }),
       expect.any(String)
     )

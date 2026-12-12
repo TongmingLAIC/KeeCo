@@ -56,7 +56,7 @@
   line-height: var(--keeco-leading-body);
   overflow-wrap: anywhere;
 }
-@media (max-width: 540px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .tencent-connection-methods {
     padding-inline: var(--keeco-space-4);
   }

@@ -8,9 +8,9 @@ import { newEntityId } from '@keeco/ids';
 import { loadConfig } from '@keeco/config';
 import { Context } from '@keeco/cordis';
 import { openComposition } from '@keeco/plugins/composition';
-import { createPool } from '@keeco/storage';
-import { ArtifactService, PgArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
-import { PgPluginPlatformStore, StandardPluginService } from '@keeco/plugin-platform';
+import { createPool, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
+import { ArtifactService, InMemoryBlobStore, SqlArtifactMetaStore } from '@keeco/artifacts';
+import { pgPluginPlatformStore, StandardPluginService } from '@keeco/plugin-platform';
 import {
   HostBundleOwner,
   initializeHostBundle,
@@ -46,7 +46,12 @@ it
         '0014_artifacts',
         '0371_artifact_guarded_import_recovery',
         '0372_artifact_personal_provenance',
-        '0047_plugin_standard_install'
+        '0047_plugin_standard_install',
+        '0130_plugin_installation_dependency_lock',
+        '0146_dsh_harness_foundation',
+        '0191_plugin_trust_and_effective_versions',
+        '0880_standard_plugin_columns',
+        '1113_plugin_lifecycle_audit_target'
       ])
         await pool.query(await readFile(resolve(`migrations/${path}.sql`), 'utf8'));
       await composition.mountAll([
@@ -61,7 +66,7 @@ it
       const owners = new Map(
         actors.map((actor) => [actor.tenantId, { kind: 'account' as const, id: newEntityId() }])
       );
-      const store = new PgPluginPlatformStore(pool, async (tenant) => owners.get(tenant)!);
+      const store = pgPluginPlatformStore(pool, async (tenant) => owners.get(tenant)!);
       const host = new HostBundleOwner({
         bundles: [bundle, feishu],
         platform: 'web',
@@ -70,7 +75,10 @@ it
         service: () => service
       });
       const service: StandardPluginService = new StandardPluginService(store, {
-        artifacts: new ArtifactService(new PgArtifactMetaStore(pool), new InMemoryBlobStore()),
+        artifacts: new ArtifactService(
+          new SqlArtifactMetaStore(postgresEngine(pool), postgresIsolatedEngine(pool)),
+          new InMemoryBlobStore()
+        ),
         authority: {
           authorize: async (actor) =>
             actors.some(
@@ -176,9 +184,12 @@ it
         subjectKind: 'user' as const
       }));
       const enterpriseService = new StandardPluginService(
-        new PgPluginPlatformStore(pool, async (id) => ({ kind: 'enterprise', id })),
+        pgPluginPlatformStore(pool, async (id) => ({ kind: 'enterprise', id })),
         {
-          artifacts: new ArtifactService(new PgArtifactMetaStore(pool), new InMemoryBlobStore()),
+          artifacts: new ArtifactService(
+            new SqlArtifactMetaStore(postgresEngine(pool), postgresIsolatedEngine(pool)),
+            new InMemoryBlobStore()
+          ),
           authority: {
             authorize: async (actor) =>
               enterprises.some(

@@ -2,7 +2,8 @@ import {
   shippedResourcePermissions,
   shippedSessionToolPermissions
 } from '@keeco/plugins/composition/resource-permissions';
-import { projectFileDeclaration } from '@keeco/plugins/project-files/tools';
+import { projectFileDeclaration, workspaceFileDeclaration } from '@keeco/plugins/workspace-files';
+import { gitResourcePermission } from '@keeco/plugins/git';
 import {
   documentApplicationPermission,
   OFFICE_USE_CAPABILITY,
@@ -50,14 +51,13 @@ const projectApplicationAliases: Readonly<Record<string, string>> = Object.fromE
     manage: ['update', 'archive', 'restore', 'materials.add', 'materials.remove'],
     'files.read': [
       'process.review',
-      'shell.wait',
       'environment.review',
       'git.status',
       'git.diff',
       'git.log',
       'git.review'
     ],
-    execute: ['process.run', 'environment.prepare', 'shell.run', 'shell.stop'],
+    execute: ['process.run', 'environment.prepare'],
     git: [
       'git.commit',
       'git.index_update',
@@ -71,16 +71,29 @@ const projectApplicationAliases: Readonly<Record<string, string>> = Object.fromE
   )
 );
 
+export const workspaceProjectPermission = (id: string) =>
+  workspaceFileDeclaration(id)?.resourcePermission ?? gitResourcePermission(id);
+
+export interface ApplicationWorkspaceTarget {
+  rootId: string;
+  revision: number;
+}
+
 // Project reads and journaled writes can recheck the original peer grant at use.
 export function supportsPeerProjectFileCall(id: string): boolean {
   return (
+    id === 'workspace.files.write' ||
     id === 'project.files.write' ||
+    workspaceFileDeclaration(id)?.resourcePermission === 'projects.files.read' ||
     projectFileDeclaration(id)?.resourcePermission === 'projects.files.read'
   );
 }
 
 /** Native aliases retain dispatch/declaration identity while sharing the original application setting. */
 export const applicationPolicyCapability = (id: string, args?: Record<string, unknown>) => {
+  const workspace = workspaceProjectPermission(id);
+  if (workspace)
+    return workspace === 'projects.files.read' ? 'sessions.files.read' : 'sessions.files.write';
   const declaration = projectFileDeclaration(id);
   if (declaration) return declaration.resourcePermission;
   if (Object.hasOwn(projectApplicationAliases, id)) return projectApplicationAliases[id]!;
@@ -121,7 +134,8 @@ const dispatchBoundResourceReads = new Set([
   'files.read',
   'memory.read',
   'projects.read',
-  'projects.files.read'
+  'projects.files.read',
+  'sessions.files.read'
 ]);
 
 export const isBoundResourceRead = (id: string) =>
@@ -139,7 +153,7 @@ export const isApplicationDispatch = (id: string) =>
 export function applicationCallDependencies(capability: string, args: Record<string, unknown>) {
   if (capability !== 'data.ingest' || args['projectPath'] === undefined) return [];
   const path = projectFilePathSchema.parse(args['projectPath']);
-  return [{ capability: 'project.files.read', arguments: { path } }];
+  return [{ capability: 'workspace.files.read', arguments: { path } }];
 }
 export interface ApplicationDependencyRequirement {
   capability: string;
@@ -325,7 +339,8 @@ export interface ApplicationPermissionPort {
     capability: string,
     args: Record<string, unknown>,
     offer: PermissionOffer,
-    callId?: string
+    callId?: string,
+    workspace?: ApplicationWorkspaceTarget
   ): Promise<boolean>;
   list(
     ownerId: string,

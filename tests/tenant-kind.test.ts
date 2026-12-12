@@ -1,11 +1,12 @@
+import { migrateTestSchema } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgIdentityStore } from '@keeco/identity';
+import { createPool, postgresEngine } from '@keeco/storage';
+import { SqlIdentityStore } from '@keeco/identity';
 
 /**
  * Tenant kind fractal (target design D7, migration 0073) against real
@@ -29,7 +30,7 @@ async function makePool(): Promise<Pool> {
   if (!fileConfig.database) throw new Error('Integration database is not configured');
   const pool = createPool(fileConfig.database, () => {});
   cleanup.push(() => pool.end());
-  await migrate(pool, resolve('migrations'), fileConfig.database.schema);
+  await migrateTestSchema(pool, fileConfig.database.schema);
   return pool;
 }
 
@@ -46,7 +47,7 @@ describePg('tenant kind fractal (0073, PostgreSQL)', () => {
     const pool = await makePool();
     const runId = randomBytes(4).toString('hex');
     const tenantId = `tnt_it_org_${runId}`;
-    const users = new PgIdentityStore(pool);
+    const users = new SqlIdentityStore(postgresEngine(pool, { detached: true }));
 
     await users.createUser({
       id: `usr_it_${runId}`,
@@ -64,7 +65,7 @@ describePg('tenant kind fractal (0073, PostgreSQL)', () => {
     const pool = await makePool();
     const runId = randomBytes(4).toString('hex');
     const tenantId = `tnt_it_personal_${runId}`;
-    const users = new PgIdentityStore(pool);
+    const users = new SqlIdentityStore(postgresEngine(pool, { detached: true }));
 
     // The D8 registration path writes the personal anchor explicitly.
     await pool.query(`INSERT INTO identity_tenants (id, name, kind) VALUES ($1, $1, 'personal')`, [

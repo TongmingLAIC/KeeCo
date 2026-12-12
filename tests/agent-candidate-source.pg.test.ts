@@ -1,14 +1,17 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgAgentPlatformStore, NativeAgentBuildService } from '@keeco/agent-platform';
+import { createPool, postgresEngine } from '@keeco/storage';
+import { NativeAgentBuildService, SqlAgentPlatformStore } from '@keeco/agent-platform';
 import { candidateSourceContract } from './helpers/agent-candidate-source.js';
 import { seedAgentSource } from './helpers/agent-source-evidence.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
 describe.skipIf(!existsSync(configPath))('candidate source in isolated PostgreSQL', () => {
@@ -21,7 +24,7 @@ describe.skipIf(!existsSync(configPath))('candidate source in isolated PostgreSQ
     const database = boundedTestDatabase(config.database, schema);
     pool = createPool(database, () => {});
     readerPool = createPool(database, () => {});
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
   }, 60_000);
   afterAll(async () => {
     await readerPool?.end();
@@ -30,10 +33,19 @@ describe.skipIf(!existsSync(configPath))('candidate source in isolated PostgreSQ
       await pool.end();
     }
   });
-  candidateSourceContract(async () => new PgAgentPlatformStore(pool));
+  candidateSourceContract(
+    async () =>
+      new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+        personalDataOwner: 'accountId'
+      })
+  );
   it('atomically rolls back native bytes and binding if candidate provenance cannot persist', async () => {
-    const store = new PgAgentPlatformStore(pool);
-    const reader = new PgAgentPlatformStore(readerPool);
+    const store = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+      personalDataOwner: 'accountId'
+    });
+    const reader = new SqlAgentPlatformStore(postgresEngine(readerPool, { detached: true }), {
+      personalDataOwner: 'accountId'
+    });
     const { scope, agent } = await seedAgentSource(store);
     await pool.query(
       "CREATE FUNCTION refuse_candidate_source() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'candidate source unavailable'; END $$"

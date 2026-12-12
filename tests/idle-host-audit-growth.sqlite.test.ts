@@ -5,20 +5,17 @@ import { afterEach, expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { SqliteDatabase } from '@keeco/storage';
 import {
-  SqliteAuthorityCeilingSource,
+  openSqliteAuthorityCeilingSource,
   AuthorizationPortService,
-  SqliteAuthorizationAuditStore
+  openSqliteAuthorizationAuditStore
 } from '@keeco/identity';
 import type { AgendaInvocation } from '@keeco/plugins/agenda';
-import {
-  createAgendaService,
-  createSqliteAgendaStore,
-  startAgendaReminderPump
-} from '@keeco/plugins/agenda';
+import { createAgendaService, startAgendaReminderPump } from '@keeco/plugins/agenda';
 import { PersonalTodos, deliverTodoReminders } from '@keeco/plugins/todos';
 import { localTodosAuthority } from '../apps/api/src/local-todos-authority.js';
 import { localAgendaAuthority } from '../apps/api/src/local-agenda-authority.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
+import { openSqliteAgendaStore } from './helpers/local-stores.js';
 
 /**
  * Issue #615: the reminder pumps scan every 15s. Even with empty agenda/todos,
@@ -39,7 +36,7 @@ async function world() {
   const db = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
   cleanup.push(() => db.close());
   const owner = await ensureTestLocalOwner(db);
-  const ceilings = await SqliteAuthorityCeilingSource.open(db);
+  const ceilings = await openSqliteAuthorityCeilingSource(db);
   const proof = await ceilings.ceiling({
     subject: { kind: 'local-owner', ownerId: owner.ownerId },
     workspaceId: 'personal'
@@ -49,7 +46,7 @@ async function world() {
     ...proof.facts.localOwnerAuthentication,
     scope: { tenantId: owner.tenantId, userId: owner.userId }
   };
-  const audit = await SqliteAuthorizationAuditStore.open(db);
+  const audit = await openSqliteAuthorizationAuditStore(db);
   const ctx = new Context();
   cleanup.push(() => ctx.fiber.dispose());
   const port = new AuthorizationPortService(ctx, {
@@ -116,7 +113,7 @@ it('stops growing the audit table across idle todo scans, and resumes on re-enab
 it('stops growing the audit table across idle agenda reminder scans, and resumes on re-enable', async () => {
   const w = await world();
   const pluginActive = { value: true };
-  const store = await createSqliteAgendaStore(w.db);
+  const store = await openSqliteAgendaStore(w.db);
   const service = createAgendaService({
     store,
     now: () => new Date('2026-11-02T02:00:00.000Z'),

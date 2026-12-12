@@ -7,6 +7,7 @@ import {
   videoTaskPath,
   videoHeaders,
   videoCanCancel,
+  parseVideoAcceptance,
   parseVideoObservation,
   computePollRetryDelayMs,
   parseRetryAfterMs,
@@ -71,6 +72,7 @@ export interface VideoGatewayOptions extends Omit<NativeModelCallDeps, 'onStart'
 }
 const LEASE_MS = 600_000;
 const MAX_RESULT_BYTES = 256 * 1024 * 1024;
+const MAX_FRAME_BYTES = 16 * 1024 * 1024;
 function fail(code: string, status = 409): never {
   throw new VideoJobError(code, status);
 }
@@ -175,6 +177,7 @@ export class VideoGateway {
       reservationId: newEntityId(),
       state: 'queued',
       delivery: 'pending',
+      ...(input.returnLastFrame ? { lastFrameDelivery: 'pending' as const } : {}),
       billing: 'pending',
       cancelRequested: false,
       errorCode: null,
@@ -192,11 +195,17 @@ export class VideoGateway {
     this.notifyWake();
     return videoJobView(saved);
   }
-  async content(actor: VideoActor, id: string, signal?: AbortSignal) {
+  async content(
+    actor: VideoActor,
+    id: string,
+    signal?: AbortSignal,
+    kind: 'video' | 'last-frame' = 'video'
+  ) {
     const job = await this.owned(actor, id);
-    if (!job.artifactId || job.delivery !== 'ready') fail('video_result_not_ready');
+    const artifactId = kind === 'last-frame' ? job.lastFrameArtifactId : job.artifactId;
+    if (!artifactId) fail('video_result_not_ready');
     await this.contentAllowed(job.binding.model.tenantId, {});
-    return this.deps.artifacts.openReader(actor.tenantId, job.artifactId, signal ? { signal } : {});
+    return this.deps.artifacts.openReader(actor.tenantId, artifactId, signal ? { signal } : {});
   }
   async get(actor: VideoActor, id: string) {
     return videoJobView(await this.owned(actor, id));
@@ -350,6 +359,64 @@ export class VideoGateway {
       reader.releaseLock();
     }
   }
+
+  private async storeOutput(job: VideoJob, response: Response, kind: 'video' | 'last-frame') {
+    const frame = kind === 'last-frame';
+    const maxBytes = frame ? MAX_FRAME_BYTES : MAX_RESULT_BYTES;
+    try {
+      const body = response.body;
+      if (!response.ok || !body || Number(response.headers.get('content-length')) > maxBytes)
+        fail('video_delivery_retry', 502);
+      const mime = (response.headers.get('content-type') ?? '').split(';')[0]!;
+      const extensions: Readonly<Record<string, string>> = frame
+        ? { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }
+        : {
+            'video/mp4': 'mp4',
+            'video/webm': 'webm',
+            'video/quicktime': 'mp4',
+            'application/octet-stream': 'mp4'
+          };
+      if (!Object.hasOwn(extensions, mime)) fail('video_result_type_invalid', 502);
+      const extension = extensions[mime]!;
+      const stream = async function* () {
+        const reader = body.getReader();
+        let bytes = 0;
+        try {
+          for (;;) {
+            const chunk = await reader.read();
+            if (chunk.done) break;
+            bytes += chunk.value.length;
+            if (bytes > maxBytes) fail('video_result_too_large', 502);
+            yield chunk.value;
+          }
+          if (!bytes) fail('video_result_empty', 502);
+        } finally {
+          await reader.cancel().catch(() => {});
+          reader.releaseLock();
+        }
+      };
+      const mediaType = mime === 'application/octet-stream' ? 'video/mp4' : mime;
+      const name = `video-${job.id}${frame ? '-last-frame' : ''}.${extension}`;
+      const { record } = await this.deps.artifacts.put({
+        tenantId: job.principal.tenantId,
+        createdBy: job.principal.userId,
+        name,
+        mediaType,
+        content: stream(),
+        idempotencyKey: `model-${kind}:${job.id}:${job.reservationId}`
+      });
+      if (
+        record.tenantId !== job.principal.tenantId ||
+        record.createdBy !== job.principal.userId ||
+        record.name !== name ||
+        record.mediaType !== mediaType
+      )
+        fail('video_artifact_owner_mismatch');
+      return record;
+    } finally {
+      if (!response.body?.locked) await response.body?.cancel().catch(() => {});
+    }
+  }
   private finish(
     job: VideoJob,
     state: NonNullable<VideoJob['terminalState']>,
@@ -366,7 +433,10 @@ export class VideoGateway {
     job.terminalState = state;
     job.receipt = receipt;
     job.nextPollAt = this.now();
-    if (state !== 'succeeded') job.delivery = 'unavailable';
+    if (state !== 'succeeded') {
+      job.delivery = 'unavailable';
+      if (job.lastFrameDelivery) job.lastFrameDelivery = 'unavailable';
+    }
   }
   private observe(job: VideoJob, observation: VideoObservation) {
     job.input = {
@@ -376,7 +446,12 @@ export class VideoGateway {
       size: job.input.size
     };
     job.upstreamTaskId = observation.taskId;
-    job.observation = observation;
+    const { lastFrameUrl: _lastFrameUrl, ...snapshot } = observation;
+    job.observation = snapshot;
+    if (observation.downloadTtlMs !== undefined) {
+      job.observation.result = { kind: 'provider-lookup' };
+      job.deliveryDeadline = this.now() + observation.downloadTtlMs;
+    }
     job.errorCode = null;
     job.pollFailures = 0;
     if (observation.state === 'running') {
@@ -389,6 +464,7 @@ export class VideoGateway {
         receivedBytes: 0,
         dispatched: true,
         upstreamRequestId: observation.taskId,
+        ...(observation.usage ? { usage: observation.usage } : {}),
         ...(observation.measurements ? { measurements: observation.measurements } : {})
       });
   }
@@ -418,6 +494,7 @@ export class VideoGateway {
     return processed;
   }
   private async process(job: VideoJob) {
+    let latestObservation: VideoObservation | undefined;
     if (['queued', 'admitting'].includes(job.state) && job.cancelRequested) {
       this.finish(job, 'cancelled', {
         status: 'cancelled',
@@ -495,13 +572,11 @@ export class VideoGateway {
               await response.body?.cancel();
               fail('video_submit_rejected', 502);
             }
-            const raw = await this.json(response);
-            // Runway creation returns only the ID; status appears on subsequent GET.
-            const accepted =
-              job.binding.route.protocol === 'runway.video' && raw && typeof raw === 'object'
-                ? { status: 'PENDING', ...raw }
-                : raw;
-            this.observe(job, parseVideoObservation(job.binding.route.protocol, accepted));
+            latestObservation = parseVideoAcceptance(
+              job.binding.route.protocol,
+              await this.json(response)
+            );
+            this.observe(job, latestObservation);
           }
         }
       } catch (error) {
@@ -556,14 +631,12 @@ export class VideoGateway {
               this.now() + computePollRetryDelayMs(5000, job.pollFailures + 1, delay);
             fail('video_poll_retry', 502);
           }
-          this.observe(
-            job,
-            parseVideoObservation(
-              job.binding.route.protocol,
-              await this.json(response),
-              job.upstreamTaskId
-            )
+          latestObservation = parseVideoObservation(
+            job.binding.route.protocol,
+            await this.json(response),
+            job.upstreamTaskId
           );
+          this.observe(job, latestObservation);
         }
       } catch (error) {
         if (error instanceof VideoJobError && error.code === 'video_lease_lost') throw error;
@@ -586,90 +659,79 @@ export class VideoGateway {
       )?.[job.binding.route.protocol]?.unit;
       job.billing =
         job.receipt?.dispatched === false ||
-        job.receipt?.measurements?.some(
-          (m) => m.unit === (unit === 'request' ? 'request' : 'video-second')
-        )
+        (unit === 'token'
+          ? Boolean(job.receipt?.usage)
+          : job.receipt?.measurements?.some(
+              (m) => m.unit === (unit === 'request' ? 'request' : 'video-second')
+            ))
           ? 'recorded'
           : 'unconfirmed';
       job.state = job.terminalState!;
       job.nextPollAt = job.state === 'succeeded' ? this.now() : null;
       await this.save(job);
     }
+    if (
+      job.state === 'succeeded' &&
+      job.delivery === 'pending' &&
+      job.deliveryDeadline !== undefined &&
+      this.now() >= job.deliveryDeadline
+    ) {
+      job.delivery = job.artifactId ? 'ready' : 'unavailable';
+      if (job.lastFrameDelivery === 'pending') job.lastFrameDelivery = 'unavailable';
+      job.errorCode = job.artifactId ? null : 'video_output_expired';
+      job.nextPollAt = null;
+    }
     if (job.state === 'succeeded' && job.delivery === 'pending') {
       try {
         // A bounded recovery download completes an already accepted effect. Current callers
         // authorize again when reading; an expired original login must not strand paid output.
-        const result = job.observation?.result;
-        if (!result) fail('video_result_unavailable', 502);
-        const response =
-          result.kind === 'provider-content'
-            ? await this.providerRequest(
-                job,
-                `${videoTaskPath(job.binding.route.protocol, job.upstreamTaskId!)}/content`
-              )
-            : await this.fetchPublic(result.url, {
-                redirect: 'manual',
-                signal: AbortSignal.timeout(180_000)
-              });
-        try {
-          if (
-            !response.ok ||
-            !response.body ||
-            Number(response.headers.get('content-length')) > MAX_RESULT_BYTES
-          )
+        const download = (url: string) =>
+          this.fetchPublic(url, { redirect: 'manual', signal: AbortSignal.timeout(180_000) });
+        const storedResult = job.observation?.result;
+        let result = latestObservation?.result;
+        if (storedResult?.kind === 'provider-lookup' && !result) {
+          const path = videoTaskPath(job.binding.route.protocol, job.upstreamTaskId!);
+          const response = await this.providerRequest(job, path);
+          if (!response.ok) {
+            await response.body?.cancel();
             fail('video_delivery_retry', 502);
-          const mime = (response.headers.get('content-type') ?? '').split(';')[0]!;
-          if (
-            !['video/mp4', 'video/webm', 'video/quicktime', 'application/octet-stream'].includes(
-              mime
-            )
-          )
-            fail('video_result_type_invalid', 502);
-          const reader = response.body.getReader();
-          const stream = async function* () {
-            let bytes = 0;
-            try {
-              for (;;) {
-                const chunk = await reader.read();
-                if (chunk.done) break;
-                bytes += chunk.value.length;
-                if (bytes > MAX_RESULT_BYTES) fail('video_result_too_large', 502);
-                yield chunk.value;
-              }
-              if (!bytes) fail('video_result_empty', 502);
-            } finally {
-              await reader.cancel().catch(() => {});
-              reader.releaseLock();
-            }
-          };
-          const name = `video-${job.id}.${mime === 'video/webm' ? 'webm' : 'mp4'}`;
-          const mediaType = mime === 'application/octet-stream' ? 'video/mp4' : mime;
-          const saved = await this.deps.artifacts.put({
-            tenantId: job.principal.tenantId,
-            createdBy: job.principal.userId,
-            name,
-            mediaType,
-            content: stream(),
-            idempotencyKey: `model-video:${job.id}:${job.reservationId}`
-          });
-          if (
-            saved.record.tenantId !== job.principal.tenantId ||
-            saved.record.createdBy !== job.principal.userId ||
-            saved.record.name !== name ||
-            saved.record.mediaType !== mediaType
-          )
-            fail('video_artifact_owner_mismatch');
-          job.artifactId = saved.record.id;
-          job.artifactDigest = saved.record.digest ?? null;
-          job.artifactBlobKey = saved.record.blobKey ?? null;
-          job.delivery = 'ready';
-          job.nextPollAt = null;
-          job.errorCode = null;
-        } finally {
-          if (!response.body?.locked) await response.body?.cancel().catch(() => {});
+          }
+          latestObservation = parseVideoObservation(
+            job.binding.route.protocol,
+            await this.json(response),
+            job.upstreamTaskId
+          );
+          result = latestObservation.result;
+        } else if (!result && storedResult?.kind !== 'provider-lookup') result = storedResult;
+        if (!job.artifactId) {
+          if (!result) fail('video_result_unavailable', 502);
+          const response =
+            result.kind === 'provider-content'
+              ? await this.providerRequest(
+                  job,
+                  `${videoTaskPath(job.binding.route.protocol, job.upstreamTaskId!)}/content`
+                )
+              : await download(result.url);
+          const saved = await this.storeOutput(job, response, 'video');
+          job.artifactId = saved.id;
+          job.artifactDigest = saved.digest ?? null;
+          job.artifactBlobKey = saved.blobKey ?? null;
+          if (job.lastFrameDelivery === 'pending') await this.save(job);
         }
-      } catch {
-        job.errorCode = 'video_delivery_retry';
+        if (job.lastFrameDelivery === 'pending') {
+          const frameUrl = latestObservation?.lastFrameUrl;
+          if (frameUrl) {
+            const saved = await this.storeOutput(job, await download(frameUrl), 'last-frame');
+            job.lastFrameArtifactId = saved.id;
+            job.lastFrameDelivery = 'ready';
+          } else job.lastFrameDelivery = 'unavailable';
+        }
+        job.delivery = 'ready';
+        job.nextPollAt = null;
+        job.errorCode = null;
+      } catch (error) {
+        if (error instanceof VideoJobError && error.code === 'video_lease_lost') throw error;
+        job.errorCode = job.artifactId ? 'video_last_frame_delivery_retry' : 'video_delivery_retry';
         job.nextPollAt = this.now() + 60_000;
       }
     }

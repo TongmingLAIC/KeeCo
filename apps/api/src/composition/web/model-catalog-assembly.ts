@@ -14,16 +14,16 @@ import {
   GatewayKeyService,
   ModelCatalogService,
   ModelPublicationRevisionService,
-  PgGatewayApiKeyStore,
-  PgModelCatalogStore,
-  PgModelPublicationRevisionStore,
   ProviderCredentialResolver,
+  SqlGatewayApiKeyStore,
+  SqlModelCatalogStore,
+  SqlModelPublicationRevisionStore,
   ProviderProbe,
   TenantScopeModelAccessPolicy,
   createAssemblyModelCapacity
 } from '@keeco/model-gateway';
 import { SecretsBox } from '@keeco/secrets';
-import type { createPool } from '@keeco/storage';
+import { postgresEngine, type createPool } from '@keeco/storage';
 import { CommunityModelHub } from '../../community-model-hub.js';
 
 type Pool = ReturnType<typeof createPool>;
@@ -35,21 +35,22 @@ export interface ModelCatalogCoreDeps {
 
 export interface ModelCatalogCore {
   readonly secretsBox: SecretsBox | null;
-  readonly catalogStore: PgModelCatalogStore | null;
+  readonly catalogStore: SqlModelCatalogStore | null;
   readonly catalogCredentials: ProviderCredentialResolver | null;
   readonly enterpriseSource: (tenantId: string) => Promise<boolean>;
   readonly modelPolicy: TenantScopeModelAccessPolicy | null;
   readonly assemblyModelCapacity: ReturnType<typeof createAssemblyModelCapacity> | undefined;
-  readonly modelPins: PgModelPublicationRevisionStore | undefined;
+  readonly modelPins: SqlModelPublicationRevisionStore | undefined;
   readonly modelPublicationRevisions: ModelPublicationRevisionService | null;
   readonly catalogGovernedClient: { current: ModelClient | null };
   readonly communityModelHub: CommunityModelHub | null;
 }
 
 /**
- * Provider-credential sealing (P03): the database model catalog is the model
- * authority. Without a configured master key the catalog surface and
- * database model resolution stay disabled — no silent plaintext fallback.
+ * The database model catalog is the model authority. Without a configured
+ * master key the catalog surface and database model resolution stay disabled;
+ * there is no plaintext fallback. The caller pins model service registrations
+ * on the returned store before serving.
  */
 export function assembleModelCatalogCore(deps: ModelCatalogCoreDeps): ModelCatalogCore {
   const { pool, config } = deps;
@@ -60,7 +61,12 @@ export function assembleModelCatalogCore(deps: ModelCatalogCoreDeps): ModelCatal
         allowDevFallback: config.secrets.allowDevFallback
       })
     : null;
-  const catalogStore = pool && secretsBox ? new PgModelCatalogStore(pool) : null;
+  const catalogStore =
+    pool && secretsBox
+      ? new SqlModelCatalogStore(postgresEngine(pool, { detached: true }), {
+          preferences: { owner: 'account' }
+        })
+      : null;
   const catalogCredentials = secretsBox ? new ProviderCredentialResolver(secretsBox) : null;
   // Display provenance only; resource authorization is still evaluated per operation.
   const enterpriseSources = new Map<string, { expiresAt: number; value: Promise<boolean> }>();
@@ -110,19 +116,21 @@ export function assembleModelCatalogCore(deps: ModelCatalogCoreDeps): ModelCatal
           )
       )
     : null;
-  // Four-module separation D-1/C-1: one advisory capacity resolver shared by
-  // the assembly port and both native history bridges of this process.
+  // One advisory capacity resolver shared by the assembly port and both
+  // native history bridges of this process.
   const assemblyModelCapacity =
     catalogStore && modelPolicy
       ? createAssemblyModelCapacity({ store: catalogStore, policy: modelPolicy })
       : undefined;
-  const modelPins = pool ? new PgModelPublicationRevisionStore(pool) : undefined;
+  const modelPins = pool
+    ? new SqlModelPublicationRevisionStore(postgresEngine(pool, { detached: true }))
+    : undefined;
   const modelPublicationRevisions =
     modelPins && catalogStore && modelPolicy
       ? new ModelPublicationRevisionService(catalogStore, modelPolicy, modelPins)
       : null;
-  // B04: the governed client the hot-update trigger hands to refreshed
-  // routes; assigned once the model client is assembled below.
+  // The governed client the hot-update trigger hands to refreshed routes;
+  // assigned once the model client is assembled.
   const catalogGovernedClient: { current: ModelClient | null } = { current: null };
   const communityModelHub = config.modelHub ? new CommunityModelHub(config.modelHub) : null;
   return {
@@ -141,7 +149,7 @@ export function assembleModelCatalogCore(deps: ModelCatalogCoreDeps): ModelCatal
 
 export interface CatalogHotSwapDeps {
   readonly tenantId: string;
-  readonly catalogStore: PgModelCatalogStore;
+  readonly catalogStore: SqlModelCatalogStore;
   readonly governedClient: { current: ModelClient | null };
   readonly capacity: ModelCatalogCore['assemblyModelCapacity'];
   readonly runStore: Parameters<typeof nativeCurrentRunContext>[0];
@@ -155,9 +163,8 @@ export interface CatalogHotSwapDeps {
 }
 
 /**
- * B04: provider changes hot-swap the governed route set — new requests take
- * the new routes immediately; in-flight requests keep the registration they
- * resolved (C08.12).
+ * Provider changes hot-swap the governed route set: new requests take the new
+ * routes immediately; in-flight requests keep the registration they resolved.
  */
 export function createCatalogHotSwap(deps: CatalogHotSwapDeps): () => void {
   return () => {
@@ -168,8 +175,8 @@ export function createCatalogHotSwap(deps: CatalogHotSwapDeps): () => void {
           boundCatalogRouteRegistration(
             providers,
             deps.governedClient.current!,
-            // Same R03.1 trusted resolver as the initial registration —
-            // a route swap never widens identity to fallback principals.
+            // Same trusted resolver as the initial registration: a route swap
+            // never widens identity to fallback principals.
             deps.runLedger() && deps.runBindingReader()
               ? catalogInvocationResolver({
                   ledger: deps.runLedger()!,
@@ -232,20 +239,20 @@ export function assembleModelCatalogService(
 }
 
 export interface GatewayKeysAssembly {
-  readonly gatewayKeyStore: PgGatewayApiKeyStore | null;
+  readonly gatewayKeyStore: SqlGatewayApiKeyStore | null;
   readonly gatewayKeys: GatewayKeyService | null;
 }
 
 /**
- * Gateway admin (P09): API key lifecycle and the usage ledger read model.
- * Database-backed only — without PostgreSQL these routes stay unregistered,
- * same honesty rule as the catalog surface. The key store is hoisted (round
- * 22): the execution-binding service-account liveness port reads key facts
- * through the SAME store instance.
+ * Gateway API key lifecycle. Database-backed only: without a database these
+ * routes stay unregistered. The execution-binding service-account liveness
+ * port reads key facts through the same store instance.
  */
 export function assembleGatewayKeys(deps: ModelCatalogCoreDeps): GatewayKeysAssembly {
   const { pool, config } = deps;
-  const gatewayKeyStore = pool ? new PgGatewayApiKeyStore(pool) : null;
+  const gatewayKeyStore = pool
+    ? new SqlGatewayApiKeyStore(postgresEngine(pool, { detached: true }))
+    : null;
   const gatewayKeys = gatewayKeyStore
     ? new GatewayKeyService(gatewayKeyStore, {
         legacyPepper:

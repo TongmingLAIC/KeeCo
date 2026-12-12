@@ -1,3 +1,4 @@
+import { currentCapabilityId } from '@keeco/contracts';
 import {
   executionValueDigest,
   nativeToolDispatchQuery,
@@ -5,7 +6,9 @@ import {
   type RunStore
 } from '@keeco/agent-runtime';
 import type { RunLedgerPort, SessionOwnershipRecord } from '@keeco/harness';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
+import { LocalRunLedger } from '@keeco/plugin-platform';
+import { sqliteEngine } from '@keeco/storage';
+import { localRunLedgerOptions } from './local-run-ledger.js';
 import type { SqliteDatabase } from '@keeco/storage';
 import { discardLocalWriteStage } from '@keeco/plugins/project-files';
 
@@ -21,7 +24,7 @@ const journal = `SELECT c.call_id,c.attempt_id,c.provider_or_tool,c.writer_fence
    AND r.status='running' AND r.execution_kind='harness' AND json_extract(r.barrier,'$.active')=0
    AND json_extract(r.binding,'$.closureDigest')=j.binding_digest
    AND c.kind='tool' AND c.receipt IS NULL AND c.receipt_recorded_at IS NULL
-   AND json_extract(c.intent,'$.executionPin.capability')='project.files.write'
+   AND json_extract(c.intent,'$.executionPin.capability') IN ('workspace.files.write','project.files.write')
    AND json_extract(c.intent,'$.sideEffect')='external-unknown'
    AND json_type(c.intent,'$.notDispatched') IS NULL`;
 
@@ -57,12 +60,12 @@ export async function originalFolderWrite(
 
 type Begin = Parameters<RunLedgerPort['beginDispatch']>[0];
 
-export class LocalFolderRunLedger extends SqliteRunLedgerPort {
+export class LocalFolderRunLedger extends LocalRunLedger {
   constructor(
     private readonly db: SqliteDatabase,
     private readonly runs: RunStore
   ) {
-    super(db);
+    super(sqliteEngine(db), localRunLedgerOptions(db));
   }
 
   async listRecoverableResourceCalls(
@@ -173,13 +176,12 @@ export class LocalFolderRunLedger extends SqliteRunLedgerPort {
     ).rows[0];
     if (row) discardLocalWriteStage(String(row.evidence));
   }
-  override async recordReceipt(
-    ...[record, receipt]: Parameters<SqliteRunLedgerPort['recordReceipt']>
-  ) {
+  override async recordReceipt(...[record, receipt]: Parameters<LocalRunLedger['recordReceipt']>) {
     if (
       record.kind === 'tool' &&
-      (record.intent?.executionPin?.capability === 'project.files.write' ||
-        record.providerOrTool === 'project.files.write')
+      (currentCapabilityId(record.intent?.executionPin?.capability ?? '') ===
+        'workspace.files.write' ||
+        currentCapabilityId(record.providerOrTool) === 'workspace.files.write')
     ) {
       const row = (
         await this.db.query(
@@ -196,6 +198,7 @@ export class LocalFolderRunLedger extends SqliteRunLedgerPort {
         };
         return this.db.withCommitGuard([current], async () => {
           await this.db.query('SELECT 1');
+          let settledReceipt = receipt;
           if (receipt.outcome === 'succeeded') {
             const result = receipt.result as
               { isError?: boolean; value?: { file?: unknown } } | undefined;
@@ -210,10 +213,14 @@ export class LocalFolderRunLedger extends SqliteRunLedgerPort {
               throw new Error('project_write_outcome_unconfirmed');
           } else {
             discardLocalWriteStage(String(row.evidence));
-            if (receipt.outcome !== 'external-unknown')
-              throw new Error('project_write_outcome_unconfirmed');
+            // A write that had begun never settles as a plain failure: without a
+            // recorded file result its effect stays unknown.
+            settledReceipt =
+              receipt.outcome === 'external-unknown'
+                ? receipt
+                : { ...receipt, outcome: 'external-unknown' as const };
           }
-          return super.recordReceipt(record, receipt);
+          return super.recordReceipt(record, settledReceipt);
         });
       }
     }

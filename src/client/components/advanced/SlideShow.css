@@ -16,7 +16,7 @@
   display: flex;
   align-items: center;
   gap: 18px;
-  padding: 12px max(12px, env(safe-area-inset-left)) 12px max(12px, env(safe-area-inset-right));
+  padding: 12px max(12px, var(--keeco-safe-left)) 12px max(12px, var(--keeco-safe-right));
   flex-wrap: wrap;
   font-size: 12px;
   flex-shrink: 0;
@@ -52,8 +52,8 @@
 }
 
 .keeco-slide-show footer {
-  padding-bottom: max(12px, env(safe-area-inset-bottom));
+  padding-bottom: max(12px, var(--keeco-safe-bottom));
 }
 .keeco-slide-show header {
-  padding-top: max(12px, env(safe-area-inset-top));
+  padding-top: max(12px, var(--keeco-safe-top));
 }

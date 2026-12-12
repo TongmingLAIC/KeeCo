@@ -29,9 +29,9 @@ beforeEach(() => {
 function Location() {
   return <output data-testid="location">{useLocation().pathname}</output>;
 }
-function setup(beforeNavigate?: () => boolean) {
+function setup(beforeNavigate?: () => boolean, initialEntry = '/') {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[initialEntry]}>
       <Location />
       <RemoteSessionNavigation deviceId="remote" refresh={0} beforeNavigate={beforeNavigate} />
     </MemoryRouter>
@@ -95,14 +95,23 @@ it('renders only the selected device and keeps its original grant in the session
         id: deviceId + '-session',
         title: deviceId + ' conversation',
         grantId: deviceId + '-grant',
-        actions: ['read']
+        actions: ['read', 'input.submit'],
+        liveRun: { status: 'waiting' as const },
+        project: { id: 'project', name: '产品方案' }
       }
     ]
   }));
-  setup();
-  expect(screen.getByRole('link', { name: /remote conversation/ }).getAttribute('href')).toBe(
+  setup(undefined, '/session/remote-session?grant=remote-grant&pairing=remote-pair&device=remote');
+  const folder = screen.getByRole('button', { name: '产品方案' });
+  expect(folder.getAttribute('aria-expanded')).toBe('true');
+  const link = screen.getByRole('link', { name: /^remote conversation\s*等你确认$/ });
+  expect(link.getAttribute('aria-current')).toBe('page');
+  expect(within(link).getByRole('img', { name: '等你确认' })).toBeTruthy();
+  expect(link.getAttribute('href')).toBe(
     '/session/remote-session?device=remote&pairing=remote-pair&grant=remote-grant'
   );
   expect(screen.queryByText('other conversation')).toBeNull();
   expect(screen.queryByText(/远端设备/)).toBeNull();
+  fireEvent.click(folder);
+  expect(screen.queryByRole('link', { name: /remote conversation/ })).toBeNull();
 });

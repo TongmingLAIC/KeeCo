@@ -309,6 +309,56 @@ it('inserts columns left and right of the selection when the engine supports ins
   }
 });
 
+it('deletes the selected rows and columns when the engine supports them', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  try {
+    const run = vi.fn();
+    const session = {
+      capabilities: {
+        formatCapabilities: [{ format: 'xlsx', commands: ['deleteRows', 'deleteColumns'] }]
+      },
+      run
+    } as unknown as OfficeSession;
+    render(
+      <OfficeSheetTools
+        session={session}
+        sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+        activeCell="A2"
+        range="A2:C4"
+        onRange={vi.fn()}
+        onFormula={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '删除' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '删除3行' }));
+    expect(run).toHaveBeenLastCalledWith('transact', {
+      commands: [{ type: 'deleteRows', sheetId: 's1', atRow: 2, count: 3 }]
+    });
+    fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '删除' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '删除3列' }));
+    expect(run).toHaveBeenLastCalledWith('transact', {
+      commands: [{ type: 'deleteColumns', sheetId: 's1', atCol: 1, count: 3 }]
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('sorts the selection by its first column through reorderRangeRows', async () => {
   vi.stubGlobal(
     'ResizeObserver',
@@ -3240,4 +3290,96 @@ it('opens the dropdown-validation dialog only when the host wires the command', 
   fireEvent.click(wired);
   expect(onDataValidation).toHaveBeenCalledOnce();
   vi.unstubAllGlobals();
+});
+
+it('sets the workbook calculation mode from the formula menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setCalcMode'] }] },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="A1:B3"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+      calcMode="auto"
+      onCalcMode={(mode) =>
+        void session.run('transact', { commands: [{ type: 'setCalcMode', mode }] })
+      }
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '公式' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '计算选项' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '手动计算' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setCalcMode', mode: 'manual' }]
+  });
+  vi.unstubAllGlobals();
+});
+
+it('inserts cells right and down from the selection when the engine supports insertCells', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  try {
+    const run = vi.fn();
+    const session = {
+      capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['insertCells'] }] },
+      run
+    } as unknown as OfficeSession;
+    render(
+      <OfficeSheetTools
+        session={session}
+        sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+        activeCell="B2"
+        range="B2:C4"
+        onRange={vi.fn()}
+        onFormula={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '表格插入' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '单元格' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '插入单元格，现有单元格右移' }));
+    expect(run).toHaveBeenLastCalledWith('transact', {
+      commands: [{ type: 'insertCells', sheetId: 's1', range: 'B2:C4', shift: 'right' }]
+    });
+    fireEvent.click(screen.getByRole('button', { name: '表格插入' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '单元格' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '插入单元格，现有单元格下移' }));
+    expect(run).toHaveBeenLastCalledWith('transact', {
+      commands: [{ type: 'insertCells', sheetId: 's1', range: 'B2:C4', shift: 'down' }]
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

@@ -5,8 +5,8 @@
  * RunBackedA2ARequestHandler → real AgentRunService/RunStore.
  * Outbound: A2AOutboundService → official SDK ClientFactory with
  * origin-pinned fetch to APPROVED peers only, intent persisted before send.
- * Persistence: A2AProtocolStore port (InMemoryA2AProtocolStore; PgA2AProtocolStore
- * over the DDL in docs/verification/P25b-schema.sql, applied by the integrator).
+ * Persistence: A2AProtocolStore port (InMemoryA2AProtocolStore; SqlA2AProtocolStore
+ * on the host's storage engine).
  */
 
 export type {
@@ -73,7 +73,11 @@ export {
   RunBackedA2ARequestHandler
 } from './server.js';
 
-export { PgA2AProtocolStore, PgA2APeerApprovalStore, PgA2APeerCredentialVault } from './pg.js';
+export {
+  SqlA2APeerApprovalStore,
+  SqlA2APeerCredentialVault,
+  SqlA2AProtocolStore
+} from './sql-store.js';
 
 export type {
   A2AApprovedPeer,

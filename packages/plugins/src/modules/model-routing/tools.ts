@@ -7,7 +7,7 @@ import {
 import type { RunRecord } from '@keeco/agent-runtime';
 import { sessionToolContext } from '../tool-context.js';
 import type { BuiltinToolContribution } from '../types.js';
-import type { ModelMediaRequest } from './media-operations.js';
+import { modelMediaFileFields, type ModelMediaRequest } from './media-operations.js';
 import { modelOperationIds } from './tool-contract.js';
 
 export interface ModelToolOwners {
@@ -36,7 +36,7 @@ export function modelToolContributions(
       },
       sideEffect: 'external-unknown',
       description:
-        'Call an explicitly selected authorized media model: image generation/editing, speech, transcription/translation, rerank, or durable video jobs. For video.generations use parameters.action=create with prompt, seconds, size and a stable requestKey; action=get or cancel uses jobId. Keep the returned job ID and poll it; do not resubmit pending/unknown jobs. Use provider-native JSON parameters and owned attachment references for multipart file/image/mask fields. Generated binary media returns durable attachment references. Never replaces the conversation model. A failed uncertain generation must not be blindly repeated.',
+        'Call an authorized media model. For video.generations, create with prompt, seconds, size and requestKey. Use jobId to get or cancel. Seedance accepts owned firstFrame and lastFrame attachments and returnLastFrame. For ark.audio.generations, use prompt or Ark content. Owned inputs can use reference_audio, separate_audio or reference_image. Request video and subtitles with include. Use owned files for multipart file, image and mask inputs.',
       schema: z.strictObject({
         model: z.string().min(1),
         protocol: z.enum([
@@ -44,6 +44,7 @@ export function modelToolContributions(
           'openai.images.edits',
           'openai.images.variations',
           'openai.audio.speech',
+          'ark.audio.generations',
           'openai.audio.transcriptions',
           'openai.audio.translations',
           'cohere.rerank',
@@ -53,7 +54,7 @@ export function modelToolContributions(
         files: z
           .array(
             z.strictObject({
-              field: z.enum(['file', 'image', 'image[]', 'mask']),
+              field: z.enum(modelMediaFileFields),
               attachmentId: z.string().min(1),
               digest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
               mediaType: z.string().min(1)

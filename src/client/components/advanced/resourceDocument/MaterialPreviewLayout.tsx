@@ -1,7 +1,7 @@
 import './MaterialPreviewLayout.css';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useNativeOverlayBackClaim } from '../../../shared/hooks/useNativeBackIntent';
-import { useCompactViewport } from '../../../shared/hooks/useCompactViewport';
+import { useMobileForm } from '../../../shared/hooks/useMobileForm';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 
 /** Keep the list mounted with its filter, loaded pages, focus and reading position. */
@@ -18,17 +18,13 @@ export function MaterialPreviewLayout({
   replaceList?: boolean;
   onReturn?: () => void;
 }) {
-  const compact = useCompactViewport();
+  const compact = useMobileForm();
   const pane = useRef<HTMLElement>(null);
   const position = useRef<{ row: HTMLElement; area: HTMLElement | null; top: number } | null>(null);
   const open = Boolean(preview);
   useNativeOverlayBackClaim(open && compact && Boolean(onReturn), onReturn);
   useLayoutEffect(() => {
     if (open) {
-      const trigger = document.activeElement;
-      if (trigger instanceof HTMLElement && trigger.closest('.file-navigator')) {
-        position.current = { row: trigger, area: null, top: 0 };
-      }
       pane.current?.focus({ preventScroll: true });
     } else if (position.current) {
       const { row, area, top } = position.current;
@@ -57,6 +53,7 @@ export function MaterialPreviewLayout({
     <div className="material-preview-layout" data-open={open} data-replace={replaceList}>
       <div
         className="material-list"
+        hidden={replaceList && open}
         onFocusCapture={(event) => rememberOrigin(event.target)}
         onClickCapture={(event) => rememberOrigin(event.target)}
       >

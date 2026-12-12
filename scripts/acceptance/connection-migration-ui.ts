@@ -1,5 +1,6 @@
 /** Real host/UI/SQLite/native ToolRuntime, without model or provider calls. */
 import assert from 'node:assert/strict';
+import { sqliteEngine } from '@keeco/storage';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
@@ -9,7 +10,7 @@ import { chromium } from 'playwright';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { credentialKey } from '@keeco/credentials';
-import { SqliteConnectionCoreStore } from '@keeco/connections';
+import { SqlConnectionCoreStore } from '@keeco/connections';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 
 const arguments_ = process.argv.slice(2);
@@ -83,7 +84,7 @@ try {
   };
   await credentials.modifyRecord(owner.tenantId, keyRef, () => legacy);
   const repositoryId = newEntityId();
-  const core = new SqliteConnectionCoreStore(host.runtime.context.sqliteDatabase);
+  const core = new SqlConnectionCoreStore(sqliteEngine(host.runtime.context.sqliteDatabase));
   if (verifyRepositories) {
     const app = await core.saveApp({
       providerId: 'github',

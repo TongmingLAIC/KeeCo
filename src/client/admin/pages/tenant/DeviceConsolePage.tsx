@@ -1,8 +1,12 @@
 import { useContext, useEffect, useRef, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { RefreshCw } from 'lucide-react';
 import { Button, InlineTabs } from '@keeco/components/basic';
 import { PageHeader } from '@keeco/components/advanced/PageSkeletons';
+import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
 import { AuthContext } from '../../../shared/auth/AuthContext';
+import { ManagementScopeContext } from '../../../shared/auth/ManagementScopeContext';
+import { isLocalOwner } from '../../../shared/auth/subject';
 import { hasPermission } from '../../../shared/auth/rbac';
 import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '../../routing';
 import './DeviceConsolePage.css';
@@ -12,25 +16,33 @@ const pages = [
   { key: 'computer', label: '电脑操作权限', route: 'computer-use-guide', protected: true },
   { key: 'endpoints', label: '企业浏览器端点', route: 'interaction-endpoints' },
   { key: 'devices', label: '企业共享设备', route: 'interaction-devices' },
-  { key: 'pairing', label: '节点配对', route: 'node-pairing' }
+  { key: 'pairing', label: '节点配对', route: 'node-pairing' },
+  { key: 'starmap', label: '织星', route: 'starmap' }
 ] as const;
 
 export function DeviceConsolePage({
   title,
+  description,
   active,
   onRefresh,
   loading,
-  actions,
+  primaryAction,
   children
 }: {
   title: string;
+  description: string;
   active: (typeof pages)[number]['key'];
   onRefresh: () => void;
   loading: boolean;
-  actions?: ReactNode;
+  primaryAction?: ReactNode;
   children: ReactNode;
 }) {
   const auth = useContext(AuthContext);
+  const management = useContext(ManagementScopeContext);
+  const showStarmap =
+    Boolean(management?.tenantId) &&
+    !isLocalOwner(auth?.user) &&
+    hasPermission(auth?.user?.roles ?? [], 'agent.manage');
   const { tid } = useAdminRouteQuery();
   const location = useLocation();
   const navigate = useNavigate();
@@ -43,36 +55,45 @@ export function DeviceConsolePage({
   }, [location.key, location.state]);
 
   return (
-    <div className="device-console-page">
-      <PageHeader
-        title={title}
-        actions={
-          <>
-            <Button type="link" loading={loading} onClick={onRefresh}>
+    <ProPageContainer surface="admin">
+      <div className="device-console-page">
+        <PageHeader
+          title={title}
+          description={description}
+          actions={
+            <Button
+              icon={<RefreshCw size={16} aria-hidden />}
+              loading={loading}
+              onClick={onRefresh}
+            >
               刷新
             </Button>
-            {actions}
-          </>
-        }
-      />
-      <div ref={nav} className="device-console-tabs">
-        <InlineTabs
-          aria-label="设备与交互"
-          activeKey={active}
-          items={pages
-            .filter((page) => !('protected' in page) || canInspect || page.key === active)
-            .map(({ key, label }) => ({ key, label }))}
-          onChange={(key) => {
-            const target = pages.find((page) => page.key === key);
-            if (target)
-              navigate(rebaseAdminHref(tenantRoute(tid, target.route), location.pathname), {
-                state: { focusDeviceTab: true }
-              });
-          }}
+          }
+          primaryAction={primaryAction}
         />
+        <div ref={nav} className="device-console-tabs">
+          <InlineTabs
+            aria-label="设备与交互"
+            activeKey={active}
+            items={pages
+              .filter((page) =>
+                page.key === 'starmap'
+                  ? showStarmap
+                  : !('protected' in page) || canInspect || page.key === active
+              )
+              .map(({ key, label }) => ({ key, label }))}
+            onChange={(key) => {
+              const target = pages.find((page) => page.key === key);
+              if (target)
+                navigate(rebaseAdminHref(tenantRoute(tid, target.route), location.pathname), {
+                  state: { focusDeviceTab: true }
+                });
+            }}
+          />
+        </div>
+        {children}
       </div>
-      <div className="device-console-content">{children}</div>
-    </div>
+    </ProPageContainer>
   );
 }
 export default DeviceConsolePage;

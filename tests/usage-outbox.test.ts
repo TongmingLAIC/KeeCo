@@ -1,15 +1,19 @@
+import { migrateTestSchema, dropTestSchema } from './helpers/bounded-test-database.js';
 import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresEngine, sqliteEngine } from '@keeco/storage';
+import { SqliteDatabase } from '@keeco/storage/local';
 import {
   InMemoryUsageOutboxStore,
   InMemoryUsageStore,
-  PgUsageOutboxStore,
-  PgUsageStore,
+  WebUsageLedger,
+  SqlUsageOutbox,
   ResilientUsageStore,
   UsageOutboxFlusher,
   deserializeOutboxEvent,
@@ -18,6 +22,7 @@ import {
   type UsageOutboxStore,
   type UsageStore
 } from '@keeco/usage';
+import { openSqliteUsageStore } from '../apps/api/src/storage/usage-store-sqlite.js';
 
 /**
  * P09 batch 3: metering outbox contract. The same suite runs over in-memory
@@ -182,13 +187,27 @@ outboxContract('in-memory', async () => ({
   outbox: new InMemoryUsageOutboxStore()
 }));
 
+const sqlite: { db: SqliteDatabase; directory: string }[] = [];
+afterEach(async () => {
+  for (const opened of sqlite.splice(0)) {
+    await opened.db.close();
+    await rm(opened.directory, { recursive: true, force: true });
+  }
+});
+outboxContract('SQLite', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'keeco-usage-outbox-'));
+  const db = await SqliteDatabase.open(join(directory, 'db.sqlite'));
+  sqlite.push({ db, directory });
+  return { ledger: await openSqliteUsageStore(db), outbox: new SqlUsageOutbox(sqliteEngine(db)) };
+});
+
 const databaseConfig = resolve('.local/test-database.yaml');
 if (existsSync(databaseConfig)) {
   const allocated = new Map<Pool, string>();
   afterEach(async () => {
     for (const [pool, schema] of allocated) {
       try {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
         allocated.delete(pool);
@@ -201,8 +220,11 @@ if (existsSync(databaseConfig)) {
     const schema = `usage_outbox_${randomBytes(8).toString('hex')}`;
     const pool = createPool({ ...config.database, schema }, () => {});
     allocated.set(pool, schema);
-    await migrate(pool, resolve('migrations'), schema);
-    return { ledger: new PgUsageStore(pool), outbox: new PgUsageOutboxStore(pool) };
+    await migrateTestSchema(pool, schema);
+    return {
+      ledger: new WebUsageLedger(pool),
+      outbox: new SqlUsageOutbox(postgresEngine(pool, { detached: true }))
+    };
   });
 }
 

@@ -9,15 +9,15 @@ import Fastify from 'fastify';
 import WebSocket from 'ws';
 import { createCanvas } from '@napi-rs/canvas';
 import { loadConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { SecretsBox } from '@keeco/secrets';
 import {
-  PgModelCatalogStore,
   ProviderCredentialResolver,
   TenantScopeModelAccessPolicy,
   createNativeModelCall,
-  resolveAuthorizedModel
+  resolveAuthorizedModel,
+  SqlModelCatalogStore
 } from '@keeco/model-gateway';
 import { registerGatewayRoutes } from '../../apps/api/dist/gateway.js';
 const { AbortController, AbortSignal, FormData, fetch } = globalThis;
@@ -60,7 +60,9 @@ const report = {
 const app = Fastify({ logger: false });
 const principal = { tenantId: option('--tenant', 'local'), userId: newEntityId() };
 const token = randomBytes(32).toString('hex');
-const store = new PgModelCatalogStore(pool);
+const store = new SqlModelCatalogStore(postgresEngine(pool, { detached: true }), {
+  preferences: { owner: 'account' }
+});
 const credentials = new ProviderCredentialResolver(new SecretsBox(config.secrets));
 const policy = new TenantScopeModelAccessPolicy(store);
 const receipts = [];

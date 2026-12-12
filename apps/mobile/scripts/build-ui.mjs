@@ -11,7 +11,11 @@
  *   - origin-root asset base ('/') so packaged routes also reload correctly;
  *   - the three remote CDN webfont <link>s are stripped from the HTML so a
  *     local boot never depends on a remote font (the UI falls back to the
- *     locally-bundled/system families already in the CSS stack).
+ *     locally-bundled/system families already in the CSS stack);
+ *   - the `public/` copies the mobile shell never requests are removed from
+ *     the output (list and checks in mobile-ui-prune.mjs);
+ *   - the code editor engine and the authoring workbench are built from their
+ *     mobile stand-ins (list and checks in mobile-ui-replacements.mjs).
  *
  * The default web/desktop build (`npm run build -w @keeco/client` →
  * dist/client) is untouched: this script never writes outside dist-ui and
@@ -24,6 +28,8 @@ import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
+import { MOBILE_UI_PRUNED, pruneMobileUi } from './mobile-ui-prune.mjs';
+import { MOBILE_UI_REPLACED, mobileUiReplacements } from './mobile-ui-replacements.mjs';
 
 const mobileRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const repoRoot = dirname(dirname(mobileRoot));
@@ -45,7 +51,7 @@ await build({
   root: resolve(repoRoot, 'src/client'),
   base: '/',
   mode: 'production',
-  plugins: [stripRemoteFonts],
+  plugins: [stripRemoteFonts, mobileUiReplacements(repoRoot)],
   build: {
     outDir,
     emptyOutDir: true
@@ -59,6 +65,7 @@ if (/cdn\.jsdelivr\.net|<link[^>]*https?:\/\/[^>]*stylesheet/u.test(html)) {
   );
   process.exit(1);
 }
+pruneMobileUi(outDir);
 console.log(
-  `mobile UI written: ${outDir} (remote font links stripped, existing shared app unchanged)`
+  `mobile UI written: ${outDir} (remote font links stripped, ${MOBILE_UI_PRUNED.length} unrequested public files pruned, ${MOBILE_UI_REPLACED.length} modules built from their mobile stand-ins)`
 );

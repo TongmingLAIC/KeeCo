@@ -26,7 +26,9 @@ import {
   type ModelClient,
   type ModelStreamDelta
 } from '@keeco/agent-runtime';
+import { modelProtocolRoles } from '@keeco/contracts/model-protocol';
 import {
+  PROTOCOL_CATALOG,
   executeNativeModel,
   translateProtocolRequest,
   translateProtocolResult,
@@ -248,6 +250,12 @@ it.each([
     expect(mock.requests.map((request) => request.body?.max_tokens)).toEqual(expected);
   }
 );
+
+it('implements exactly the protocols and roles the shared protocol table publishes', () => {
+  expect(Object.fromEntries(PROTOCOL_CATALOG.map(({ id, role }) => [id, role]))).toEqual(
+    modelProtocolRoles
+  );
+});
 
 it('stops after one output-limit retry even when the provider rejects it again', async () => {
   let attempts = 0;

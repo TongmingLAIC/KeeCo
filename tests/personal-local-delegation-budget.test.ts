@@ -5,12 +5,16 @@ import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 // Pending A01 export requests (same note as the other personal-local
 // suites): deep-src imports until the sessions service index exports land.
-import { SqliteDelegationInboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-sqlite.js';
-import { SqliteDelegationOutboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-sqlite.js';
 import {
-  SqliteDelegationUsageStore,
-  DelegationBudgetReconciler
-} from '../packages/plugins/src/modules/sessions/service/src/delegation-usage.js';
+  openSqliteDelegationInboxStore,
+  type SqlDelegationInboxStore
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-store.js';
+import { openSqliteDelegationOutboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-store.js';
+import { DelegationBudgetReconciler } from '../packages/plugins/src/modules/sessions/service/src/delegation-usage.js';
+import {
+  openSqliteDelegationUsageStore,
+  type SqlDelegationUsageStore
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-usage-store.js';
 import { RemoteDelegationService } from '../packages/plugins/src/modules/sessions/service/src/delegation-remote.js';
 import type { RemoteDelegationExecutionPort } from '../packages/plugins/src/modules/sessions/service/src/delegation-remote.js';
 import type {
@@ -54,8 +58,8 @@ function executionMock() {
 describe('delegation budget ledger seam (R16/R24)', () => {
   let directory: string;
   let database: SqliteDatabase;
-  let inbox: SqliteDelegationInboxStore;
-  let usage: SqliteDelegationUsageStore;
+  let inbox: SqlDelegationInboxStore;
+  let usage: SqlDelegationUsageStore;
   let reconciler: DelegationBudgetReconciler;
   let budget: MemoryBudgetReservations;
   let nowMs: number;
@@ -85,11 +89,9 @@ describe('delegation budget ledger seam (R16/R24)', () => {
     directory = await mkdtemp(join(tmpdir(), 'keeco-delegation-budget-'));
     database = await SqliteDatabase.open(join(directory, 'ledger.db'));
     // 'delegations' domain chain: v1 inbox → v2 outbox → v3 usage.
-    inbox = new SqliteDelegationInboxStore(database);
-    await inbox.initialize();
-    await new SqliteDelegationOutboxStore(database).initialize();
-    usage = new SqliteDelegationUsageStore(database);
-    await usage.initialize();
+    inbox = await openSqliteDelegationInboxStore(database);
+    await openSqliteDelegationOutboxStore(database);
+    usage = await openSqliteDelegationUsageStore(database);
     reconciler = new DelegationBudgetReconciler({ usage, now: () => new Date(nowMs) });
     budget = new MemoryBudgetReservations();
     nowMs = T0.getTime();

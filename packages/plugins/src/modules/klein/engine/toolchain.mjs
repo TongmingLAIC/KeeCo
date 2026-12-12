@@ -20,13 +20,13 @@ async function prepare(configuration, root, signal) {
   async function verify(directory) {
     const head = await exec('git', ['rev-parse', 'HEAD'], directory);
     if (head.stdout.trim() !== lock.commit)
-      throw Error('Klein requires MCPWorkflow at ' + lock.commit);
+      throw Error('Klein requires its upstream checkout at ' + lock.commit);
     const changed = await exec(
       'git',
       ['status', '--porcelain', '--untracked-files=normal'],
       directory
     );
-    if (changed.stdout.trim()) throw Error('Klein requires an unmodified MCPWorkflow checkout');
+    if (changed.stdout.trim()) throw Error('Klein requires an unmodified upstream checkout');
   }
   await mkdir(dirname(root), { recursive: true });
   try {

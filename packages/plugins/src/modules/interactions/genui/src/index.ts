@@ -7,9 +7,8 @@ import { GenuiInteractions } from './interactions.js';
 export * from './interactions.js';
 export * from './surfaces.js';
 export * from './surface-handlers.js';
-export * from './pg.js';
+export * from './sql-store.js';
 export * from './memory.js';
-export * from './sqlite.js';
 export * from './a2ui.js';
 export * from './user-prompt.js';
 

@@ -1,4 +1,4 @@
-import { PgModelGraphStore } from '../apps/api/src/storage/model-graph-store-pg.js';
+import { SqlModelGraphStore } from '../apps/api/src/storage/model-graph-store.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -6,17 +6,21 @@ import Fastify from 'fastify';
 import { it, expect } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import { SecretsBox } from '@keeco/secrets';
 import {
-  PgModelCatalogStore,
   ModelCatalogService,
   ProviderCredentialResolver,
   ProviderProbe,
-  TenantScopeModelAccessPolicy
+  TenantScopeModelAccessPolicy,
+  SqlModelCatalogStore
 } from '@keeco/model-gateway';
 import { registerModelCatalogRoutes } from '../apps/api/src/model-catalog.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 const databaseConfig = process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-database.yaml';
 it.skipIf(!existsSync(databaseConfig))(
@@ -70,8 +74,10 @@ it.skipIf(!existsSync(databaseConfig))(
         'INSERT INTO protocol_route_graphs(tenant_id,graph) VALUES ($1,$2),($3,$4),($5,$6)',
         [tenant, graph(first), otherTenant, graph(first), newEntityId(), { nodes: [], edges: [] }]
       );
-      await migrate(pool, resolve('migrations'), schema);
-      const store = new PgModelCatalogStore(pool);
+      await migrateTestSchema(pool, schema);
+      const store = new SqlModelCatalogStore(postgresEngine(pool, { detached: true }), {
+        preferences: { owner: 'account' }
+      });
       const credentials = new ProviderCredentialResolver(
         new SecretsBox({ masterKey: randomBytes(32).toString('base64') })
       );
@@ -83,7 +89,7 @@ it.skipIf(!existsSync(databaseConfig))(
       );
       let actor = { tenantId: tenant, userId: user, admin: true };
       registerModelCatalogRoutes(app, {
-        graphs: new PgModelGraphStore(pool),
+        graphs: new SqlModelGraphStore(postgresEngine(pool, { detached: true })),
         service,
         resolveActor: () => actor
       });

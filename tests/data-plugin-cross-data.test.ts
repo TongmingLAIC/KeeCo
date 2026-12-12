@@ -15,10 +15,9 @@ import {
   ProviderProbe,
   TenantScopeModelAccessPolicy
 } from '@keeco/model-gateway';
-import { SqliteModelCatalogStore } from '../packages/model-gateway/src/catalog/sqlite.js';
+import { openSqliteModelCatalogStore } from '../packages/model-gateway/src/catalog/sqlite.js';
 import {
   UnifiedDataStore,
-  SqliteDataModelBudget,
   queryData,
   documentResources,
   createDataModels,
@@ -27,7 +26,8 @@ import {
   queryInputSchema,
   versionRefSchema,
   evidenceBundleSchema
-} from '../packages/plugins/src/modules/data/index.js';
+} from '@keeco/plugins/data';
+import { openSqliteDataModelBudget, openUnifiedDataStore } from './helpers/local-stores.js';
 let db: SqliteDatabase,
   root: string,
   server: Server,
@@ -140,8 +140,7 @@ beforeEach(async () => {
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const store = new SqliteModelCatalogStore(db);
-  await store.initialize();
+  const store = await openSqliteModelCatalogStore(db);
   const credentials = new ProviderCredentialResolver(
     new SecretsBox({ masterKey: generateMasterKey() })
   );
@@ -174,7 +173,7 @@ beforeEach(async () => {
     if (!authorized || context.subjectId !== subjectId)
       throw new Error('data_authorization_denied');
   };
-  const budget = await SqliteDataModelBudget.open(db);
+  const budget = await openSqliteDataModelBudget(db);
   const models = createDataModels({
     reserve: (context, kind) => budget.reserve(context, kind),
     gateway: {
@@ -209,7 +208,7 @@ beforeEach(async () => {
     validate,
     models: { generation: 'generation', embedding: 'embedding' }
   });
-  data = await UnifiedDataStore.open(
+  data = await openUnifiedDataStore(
     db,
     documentResources(documents, async (context) => {
       await validate(context);
@@ -260,7 +259,7 @@ it('real gateway and SQLite owners execute the dependent three-surface query and
   db = await SqliteDatabase.open(join(root, 'data.sqlite'));
   documents = new SqliteDocumentStore(db);
   await documents.initialize();
-  const reopened = await UnifiedDataStore.open(db, refs, models, authority);
+  const reopened = await openUnifiedDataStore(db, refs, models, authority);
   expect((await reopened.list(inv)).map((r) => r.id).sort()).toEqual(result.generationIds.sort());
 });
 it.each([
@@ -325,11 +324,11 @@ it('a failed generation never replaces the previously readable head', async () =
 });
 
 it('retains operation call reservations across restart and refuses an over-budget model call', async () => {
-  const budget = await SqliteDataModelBudget.open(db, { generation: 1, embedding: 1 });
+  const budget = await openSqliteDataModelBudget(db, { generation: 1, embedding: 1 });
   await budget.reserve(inv, 'generation');
   await db.close();
   db = await SqliteDatabase.open(join(root, 'data.sqlite'));
-  const resumed = await SqliteDataModelBudget.open(db, { generation: 1, embedding: 1 });
+  const resumed = await openSqliteDataModelBudget(db, { generation: 1, embedding: 1 });
   await expect(resumed.reserve(inv, 'generation')).rejects.toThrow('budget_exhausted');
   expect(calls).toBe(0);
 });
@@ -337,7 +336,7 @@ it('withdraws results when original source verification fails', async () => {
   await ingest();
   const original = data.resources;
   let reads = 0;
-  const changed = await UnifiedDataStore.open(
+  const changed = await openUnifiedDataStore(
     db,
     {
       read: async (context, ref) => {

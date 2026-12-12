@@ -56,6 +56,14 @@ export class InMemoryCredentialStore implements CredentialStore {
     });
   }
 
+  transactRecord(
+    tenantId: string,
+    key: CredentialKey,
+    work: Parameters<CredentialStore['transactRecord']>[2]
+  ): Promise<unknown | undefined> {
+    return this.modifyRecord(tenantId, key, (current) => work(current));
+  }
+
   async deleteRecord(tenantId: string, key: CredentialKey): Promise<void> {
     await this.exclusive(address(tenantId, key), async () => {
       this.records.delete(address(tenantId, key));

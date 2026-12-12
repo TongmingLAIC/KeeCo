@@ -3,7 +3,7 @@ import { meetingCaptureIssueLabel } from '@keeco/contracts';
 import { meetingDetailSections, meetingTopicGroups } from './digest';
 
 export function meetingMarkdown(
-  draft: MeetingLiveDraft & Partial<Pick<SessionMeeting, 'revisions' | 'audioSegments'>>
+  draft: MeetingLiveDraft & Partial<Pick<SessionMeeting, 'revisions' | 'audioSegments' | 'marks'>>
 ): string {
   const core: [string, MeetingPoint[]][] = [
     ['核心内容', draft.digest?.overview ?? []],
@@ -55,10 +55,19 @@ export function meetingMarkdown(
       ])
       .filter(([, points]) => points.length)
       .flatMap(([title, points]) => [`\n## ${title}`, ...points.map((point) => line(point))]),
+    ...(draft.marks?.length
+      ? [
+          '\n## 记下的时刻',
+          ...draft.marks.map(
+            (mark) => `- ${Math.floor(mark.elapsedMs / 1000)}s · 转写第 ${mark.position} 句附近`
+          )
+        ]
+      : []),
     '\n## 原始转写',
     '时间为转写接收时间，不代表精确发言时间；转写内容请结合原始录音核对。',
     ...draft.sources.map(
-      (source) => `[${source.position}] ${Math.floor(source.elapsedMs / 1000)}s ${source.text}`
+      (source) =>
+        `[${source.position}] ${Math.floor(source.elapsedMs / 1000)}s ${source.speaker === 'me' ? '我：' : source.speaker === 'others' ? '对方：' : ''}${source.text}`
     ),
     ...(draft.audioSegments?.length
       ? [

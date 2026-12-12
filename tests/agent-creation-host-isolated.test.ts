@@ -2,9 +2,9 @@ import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
-import { SqliteAgentPlatformStore } from '@keeco/agent-platform';
+import { openSqliteAgentPlatformStore } from '@keeco/agent-platform';
 import { newEntityId } from '@keeco/ids';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { createPersonalLocalRoot } from './helpers/personal-local.js';
 
 // Real host identity, HTTP hooks and SQLite. No model/provider is configured or called.
@@ -25,7 +25,7 @@ it('creates an agent with the resolved local owner in the actual isolated host',
       configSchema.parse({
         server: { port },
         personal: { dataRoot: root.data },
-        artifacts: { directory: root.objects },
+        artifacts: { directory: root.artifacts },
         identity: { mode: 'local-default', localOrigin: origin, cookieName },
         logging: { level: 'silent' }
       }),
@@ -59,7 +59,7 @@ it('creates an agent with the resolved local owner in the actual isolated host',
     expect(created.statusCode, created.body).toBe(201);
     const owner = await host.owners.current();
     expect(owner).not.toBeNull();
-    const store = await SqliteAgentPlatformStore.open(host.runtime.context.sqliteDatabase);
+    const store = await openSqliteAgentPlatformStore(host.runtime.context.sqliteDatabase);
     const evidence = await store.getCreationEvidence(owner!.tenantId, created.json().id);
     expect(evidence).toMatchObject({
       authority: 'device',

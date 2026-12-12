@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { WebSocketServer } from 'ws';
 import { DatabaseSync } from 'node:sqlite';
+import { resolvePersonalDataRoot } from '@keeco/storage/dataroot';
 import { _electron } from 'playwright';
 import { createServer as createViteServer } from 'vite';
 import { electronBinary } from '../lib/electron-binary.mjs';
@@ -84,7 +85,7 @@ async function meeting() {
   return m;
 }
 function operationEvidence(sessionId) {
-  const db = new DatabaseSync(join(data, 'data/keeco.sqlite3'), { readOnly: true });
+  const db = new DatabaseSync(resolvePersonalDataRoot(data).databaseFile, { readOnly: true });
   try {
     return {
       inputs: db
@@ -809,7 +810,7 @@ acceptance: try {
     assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
     await page.keyboard.press('Enter');
     assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
-    const transcript = page.getByRole('region', { name: '会议实时转写', exact: true });
+    const transcript = page.getByRole('region', { name: '实时转写与友声', exact: true });
     assert.equal(
       await transcript.getByRole('button', { name: '展开原文' }).getAttribute('aria-expanded'),
       'false'
@@ -1277,7 +1278,7 @@ acceptance: try {
       withdrawn: true
     };
   }
-  const database = new DatabaseSync(join(data, 'data/keeco.sqlite3'), { readOnly: true });
+  const database = new DatabaseSync(resolvePersonalDataRoot(data).databaseFile, { readOnly: true });
   try {
     const compact = JSON.parse(
       database.prepare('SELECT body FROM session_meetings WHERE session_id=?').get(ended.sessionId)
@@ -1371,9 +1372,9 @@ acceptance: try {
   await recordAction.focus();
   await page.keyboard.press('Enter');
   await pane.getByRole('heading').first().waitFor();
-  await strip.getByRole('button', { name: '会议设置', exact: true }).click();
+  await strip.getByRole('button', { name: '友声设置', exact: true }).click();
   await page
-    .getByRole('dialog', { name: '会议设置', exact: true })
+    .getByRole('dialog', { name: '友声设置', exact: true })
     .getByRole('button', { name: '会议语音设置', exact: true })
     .click();
   const speechSettings = page.getByRole('dialog', { name: '会议语音设置', exact: true });
@@ -1488,7 +1489,7 @@ acceptance: try {
     ).slice(-12000);
     if (meetingPath) report.failedMeeting = await api(meetingPath).catch(() => null);
     try {
-      const db = new DatabaseSync(join(data, 'data/keeco.sqlite3'), { readOnly: true });
+      const db = new DatabaseSync(resolvePersonalDataRoot(data).databaseFile, { readOnly: true });
       try {
         report.failureInputs = db
           .prepare('SELECT id, status, blocked_reason, actor_type FROM session_inputs')

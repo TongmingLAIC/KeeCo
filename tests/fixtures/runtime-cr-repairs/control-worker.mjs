@@ -1,12 +1,12 @@
 // Independent process, real lifecycle coordinator + PG commit boundary.
-import { createPool } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { LifecycleCoordinator } from '@keeco/harness';
-import { PgControlGate } from '@keeco/plugin-platform';
+import { SqlControlGate } from '@keeco/plugin-platform';
 const once = () => new Promise((resolve) => process.once('message', resolve));
 const input = await once();
 const pool = createPool(input.database, () => {});
-const gate = new PgControlGate({
-  pool,
+const gate = new SqlControlGate({
+  engine: postgresEngine(pool, { detached: true }),
   ownerId: input.owner,
   fence: input.owner,
   actor: input.owner

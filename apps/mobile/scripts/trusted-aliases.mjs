@@ -3,6 +3,10 @@ import { resolve } from 'node:path';
 /** Both native hosts bundle the same portable owners. */
 export function trustedAliases(repoRoot) {
   return {
+    '@keeco/plugins/starmap/store': resolve(
+      repoRoot,
+      'packages/plugins/src/modules/starmap/store.ts'
+    ),
     '@keeco/plugins/todos/remote': resolve(
       repoRoot,
       'packages/plugins/src/modules/personal-todos/remote.ts'
@@ -20,14 +24,23 @@ export function trustedAliases(repoRoot) {
       repoRoot,
       'packages/plugins/src/modules/directory/personal-repository.ts'
     ),
+    '@keeco/plugins/directory/personal-routes': resolve(
+      repoRoot,
+      'packages/plugins/src/modules/directory/personal-routes.ts'
+    ),
+    '@keeco/plugins/todos/routes': resolve(
+      repoRoot,
+      'packages/plugins/src/modules/personal-todos/routes.ts'
+    ),
     '@keeco/plugins/agenda/personal': resolve(
       repoRoot,
       'packages/plugins/src/modules/meeting-agenda/personal.ts'
     ),
-    '@keeco/plugins/agenda/sqlite': resolve(
+    '@keeco/plugins/agenda/store': resolve(
       repoRoot,
-      'packages/plugins/src/modules/meeting-agenda/sqlite.ts'
+      'packages/plugins/src/modules/meeting-agenda/sql-store.ts'
     ),
+    '@keeco/local-schema': resolve(repoRoot, 'packages/local-schema/src/index.ts'),
 
     '@keeco/contracts/interaction-provider': resolve(
       repoRoot,
@@ -234,6 +247,10 @@ export function trustedAliases(repoRoot) {
     '@keeco/model-adapters/providers/endpoint-base': resolve(
       repoRoot,
       'packages/model-adapters/src/providers/endpoint-base.ts'
+    ),
+    '@keeco/model-adapters/model-services/compile': resolve(
+      repoRoot,
+      'packages/model-adapters/src/model-services/compile.ts'
     ),
     '@keeco/model-adapters/providers/parameters': resolve(
       repoRoot,

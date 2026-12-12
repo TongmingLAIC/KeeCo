@@ -31,7 +31,7 @@ import {
   type PeerTransferView
 } from '@keeco/contracts';
 import { allowedCodePath, type LocalCodeFiles } from './local-files.js';
-import type { ProjectActor, SqliteProjects } from '../sessions/index.js';
+import type { ProjectActor, SqlProjects } from '../sessions/index.js';
 
 function parse<T>(schema: z.ZodType<T>, input: unknown): T {
   const result = schema.safeParse(input);
@@ -54,7 +54,7 @@ export interface PeerFilesOptions {
   policy: MaterialPolicyPort;
   actor(): Promise<Actor | null>;
   files(): LocalCodeFiles | undefined;
-  projects: Pick<SqliteProjects, 'get' | 'list'>;
+  projects: Pick<SqlProjects, 'get' | 'list'>;
 }
 
 /** File adapter over the original project, identity and material owners. No remote filesystem roots. */

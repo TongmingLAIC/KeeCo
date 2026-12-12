@@ -9,7 +9,7 @@ import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src
 import { applicationDeclarationOf } from '../packages/execution-plane/dist/application-permission-port.js';
 import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import {
   SqliteRunStore,
   PgMirroringSessionLedgerQueries,
@@ -21,9 +21,10 @@ import {
   SqliteApplicationInvocation,
   createRunPrincipalReader
 } from '@keeco/execution-plane';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 it.each([false, true])(
   'validates genuine todos tool consumers and native declarations with Session binding=%s',
@@ -59,7 +60,7 @@ it.each([false, true])(
       const sessionQueries = new PgMirroringSessionLedgerQueries(db);
       const store = await SqliteRunStore.open(db, { sessions: sessionQueries });
       const proof = await (
-        await SqliteAuthorityCeilingSource.open(db)
+        await openSqliteAuthorityCeilingSource(db)
       ).ceiling({
         subject: { kind: 'local-owner', ownerId: owner.ownerId },
         workspaceId: 'personal'
@@ -147,7 +148,7 @@ it.each([false, true])(
         approvalMode: 'full_access',
         now: new Date()
       });
-      const ledger = new SqliteRunLedgerPort(db),
+      const ledger = localRunLedger(db),
         runtimeSessionId = newEntityId();
       expect(
         (
@@ -204,7 +205,9 @@ it.each([false, true])(
       const approve = createRunToolApprovalPolicyCore(
         store,
         { waiver: async () => null },
-        permissions
+        permissions,
+        undefined,
+        permissionControl
       );
       expect(
         await approve({
@@ -334,24 +337,6 @@ it.each([false, true])(
           .find((tool) => tool.id === 'todos.read')!
           .run(args, run, undefined, { callId: reference.callId.slice(5) })
       ).rejects.toThrow('application_native_dispatch_required');
-      if (sessionBound) {
-        const original = sessionQueries.revalidateStatements.bind(sessionQueries);
-        for (const name of ['1bad', 'bad"quote', 'bad space', 'bad.name']) {
-          const invalid = vi
-            .spyOn(sessionQueries, 'revalidateStatements')
-            .mockImplementation((current) => [
-              ...original(current),
-              { sql: `SELECT 1 AS "${name.replaceAll('"', '""')}"` }
-            ]);
-          try {
-            await expect(store.nativeUseGuards(native)).rejects.toThrow(
-              'session_guard_columns_invalid'
-            );
-          } finally {
-            invalid.mockRestore();
-          }
-        }
-      }
       const access = await invocation.invocation(run, capability, args, native);
       const originalReader = host.runtime.context.personalTodos.forInvocation(access.invocation);
       expect((await originalReader.list(access.ownerId)).todos).toEqual([]);

@@ -110,8 +110,7 @@ export function OfficeWordColorTool({
   disabled = false,
   onChange
 }: {
-  kind: 'text' | 'shading' | 'underline' | 'paragraph' | 'border';
-  kind: 'text' | 'shading' | 'underline' | 'paragraph' | 'table';
+  kind: 'text' | 'shading' | 'underline' | 'paragraph' | 'table' | 'border';
   value?: string;
   recent?: string[];
   disabled?: boolean;
@@ -145,19 +144,15 @@ export function OfficeWordColorTool({
   const label =
     kind === 'paragraph'
       ? interfaceCopy('段落底纹')
-      : kind === 'border'
-        ? interfaceCopy('边框颜色')
-        : shading
-          ? interfaceCopy('底纹颜色')
-          : underline
-            ? interfaceCopy('下划线颜色')
-            : interfaceCopy('文字颜色');
       : kind === 'table'
         ? interfaceCopy('表格底纹')
-        : shading
-          ? interfaceCopy('底纹颜色')
-          : underline
-            ? interfaceCopy('下划线颜色')
+        : kind === 'border'
+          ? interfaceCopy('边框颜色')
+          : shading
+            ? interfaceCopy('底纹颜色')
+            : underline
+              ? interfaceCopy('下划线颜色')
+              : interfaceCopy('文字颜色');
   const unavailable = disabled || !onChange;
   // `none` is a reset, not a swatch, so it never becomes the current color.
   const explicit = value && value !== 'none' ? value : undefined;
@@ -256,19 +251,15 @@ export function OfficeWordColorTool({
             title={
               kind === 'paragraph'
                 ? interfaceCopy('无颜色 · 清除段落底纹')
-                : kind === 'border'
-                  ? interfaceCopy('自动 · 恢复默认边框颜色')
-                  : shading
-                    ? interfaceCopy('无底纹颜色 · 清除字符底纹')
-                    : underline
-                      ? interfaceCopy('自动 · 恢复默认下划线颜色')
-                      : interfaceCopy('默认文字颜色 · 恢复继承的文字颜色')
                 : kind === 'table'
                   ? interfaceCopy('无底纹颜色 · 清除表格底纹')
-                  : shading
-                    ? interfaceCopy('无底纹颜色 · 清除字符底纹')
-                    : underline
-                      ? interfaceCopy('自动 · 恢复默认下划线颜色')
+                  : kind === 'border'
+                    ? interfaceCopy('自动 · 恢复默认边框颜色')
+                    : shading
+                      ? interfaceCopy('无底纹颜色 · 清除字符底纹')
+                      : underline
+                        ? interfaceCopy('自动 · 恢复默认下划线颜色')
+                        : interfaceCopy('默认文字颜色 · 恢复继承的文字颜色')
             }
           >
             <span className="office-word-color-reset" tabIndex={unavailable ? 0 : undefined}>

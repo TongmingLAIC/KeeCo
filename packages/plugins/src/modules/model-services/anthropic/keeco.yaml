@@ -1,0 +1,90 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Model
+metadata:
+  namespace: keeco
+  name: anthropic
+  version: 0.1.0
+  title: 'Anthropic'
+spec:
+  credentials:
+    api-key: { label: API Key, secret: true }
+    admin-key: { label: Anthropic Admin API Key, secret: true, purpose: administration }
+  endpoints:
+    anthropic:
+      title: 'Anthropic'
+      baseUrl: https://api.anthropic.com/v1
+      credentialOptions: [api-key]
+    organization:
+      baseUrl: https://api.anthropic.com/v1
+      credentialOptions: [admin-key]
+  usageQueries:
+    organization-language:
+      endpoint: organization
+      credential: admin-key
+      protocol: anthropic.organization.usage
+      version: 1.0.0
+  services:
+    language:
+      routes:
+        anthropic:
+          endpoint: anthropic
+          protocol: anthropic.messages
+          operations: { model.language.generate: 1.0.0 }
+          discovery: { mode: list, protocol: anthropic.models }
+          setup:
+            order: 7
+            suggestedModel: 'claude-haiku-5-5'
+            models:
+              - {
+                  id: claude-fable-5-1,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1000000
+                }
+              - {
+                  id: claude-fable-5,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1048576
+                }
+              - {
+                  id: claude-opus-5-5,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1000000
+                }
+              - {
+                  id: claude-opus-5,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1000000
+                }
+              - { id: claude-opus-4.7, reasoning: true }
+              - { id: claude-opus-4.8, reasoning: true, contextLength: 1048576 }
+              - { id: claude-opus-4.6, reasoning: true }
+              - { id: claude-opus-4.5, reasoning: true }
+              - {
+                  id: claude-sonnet-5,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1048576
+                }
+              - {
+                  id: claude-sonnet-5-5,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1048576
+                }
+              - {
+                  id: claude-haiku-5-5,
+                  vision: true,
+                  tools: true,
+                  reasoning: true,
+                  contextLength: 1000000
+                }

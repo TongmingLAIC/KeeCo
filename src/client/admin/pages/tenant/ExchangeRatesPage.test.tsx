@@ -57,7 +57,19 @@ it('keeps initial failure distinct from no records and allows retry', () => {
   state.error = new Error('读取失败');
   open();
   expect(screen.getByRole('alert').textContent).toContain('读取失败');
-  expect(screen.queryByText('暂无汇率记录')).toBeNull();
+  expect(screen.queryByText('尚无汇率')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
   expect(state.refetch).toHaveBeenCalledTimes(1);
+});
+
+it('offers a way back when the requested page no longer has records', () => {
+  state.data = { data: [], pagination: { current: 4, pageSize: 20, total: 23 } };
+  state.error = null;
+  render(
+    <MemoryRouter initialEntries={['/console/exchange-rates?tid=enterprise&page=4']}>
+      <ExchangeRatesPage />
+    </MemoryRouter>
+  );
+  expect(screen.getByText('这一页没有汇率记录')).toBeTruthy();
+  expect(screen.getByRole('button', { name: '回到第一页' })).toBeTruthy();
 });

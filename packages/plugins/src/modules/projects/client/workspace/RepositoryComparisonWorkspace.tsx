@@ -11,7 +11,6 @@ import type {
 } from '@keeco/contracts';
 import { apiGet } from '@keeco/shared/api';
 import { Button } from '@keeco/components/basic/Controls';
-import { FileNavigationRail } from '@keeco/components/advanced/fileExplorer/FileNavigationRail';
 import {
   ChangeFileNavigator,
   changeLabels
@@ -26,7 +25,7 @@ export function RepositoryComparisonWorkspace({
   useInterfaceLanguage();
   const client = useQueryClient();
   const [integrating, setIntegrating] = useState(false);
-  const [path, setPath] = useState<string>();
+  const [path, setPath] = useState<string | null>();
   const query = useQuery({
     queryKey: ['repository-comparison', reference],
     retry: false,
@@ -39,7 +38,10 @@ export function RepositoryComparisonWorkspace({
       })
   });
   const comparison = query.data?.comparison;
-  const selected = comparison?.files.find((file) => file.path === path) ?? comparison?.files[0];
+  const selected =
+    path === null
+      ? undefined
+      : (comparison?.files.find((file) => file.path === path) ?? comparison?.files[0]);
   const patch = useQuery({
     queryKey: ['repository-comparison-file', reference, comparison?.revision, selected?.path],
     enabled: !!selected && !!comparison && !query.isFetching && !query.isError,
@@ -112,71 +114,77 @@ export function RepositoryComparisonWorkspace({
         )}
       </header>
       <div className="repository-review-files">
-        <FileNavigationRail>
-          <ChangeFileNavigator
-            files={comparison.files}
-            selectedPath={selected?.path}
-            onSelect={setPath}
-            onRefresh={reload}
-          />
-        </FileNavigationRail>
-        <div className="repository-review-diff">
-          {selected ? (
-            <>
-              <div className="repository-review-file-heading">
-                <strong>{selected.path}</strong>
-                <span>
-                  {changeLabels[selected.status]}
-                  {selected.kind === 'symlink'
-                    ? interfaceCopy(' · 符号链接')
-                    : selected.kind === 'submodule'
-                      ? interfaceCopy(' · 子模块')
-                      : ''}
-                </span>
-                {selected.previousPath && (
-                  <span>
-                    {interfaceCopy('原路径：')}
-                    {selected.previousPath}
-                  </span>
-                )}
-              </div>
-              {patch.isError ? (
-                <StatusNotice
-                  as="p"
-                  tone="error"
-                  className="repository-review-message"
-                  role="alert"
-                >
-                  {patch.error.message}
-                  <Button onClick={() => void patch.refetch()}>
-                    {interfaceCopy('重新读取差异')}
-                  </Button>
-                </StatusNotice>
-              ) : patch.isFetching || !patch.data ? (
-                <ContentState
-                  busy
-                  title={interfaceCopy('正在读取文件差异…')}
-                  className="repository-review-message"
-                />
-              ) : patch.data.patch ? (
-                <ProjectDiffViewer patch={patch.data.patch} />
+        <ChangeFileNavigator
+          files={comparison.files}
+          selectedPath={selected?.path}
+          onSelect={setPath}
+          onRefresh={reload}
+          onReturn={() => setPath(null)}
+          emptyText={interfaceCopy('没有远端文件变更。')}
+          preview={
+            <div className="repository-review-diff">
+              {selected ? (
+                <>
+                  <div className="repository-review-file-heading">
+                    <span>
+                      {changeLabels[selected.status]}
+                      {selected.kind === 'symlink'
+                        ? interfaceCopy(' · 符号链接')
+                        : selected.kind === 'submodule'
+                          ? interfaceCopy(' · 子模块')
+                          : ''}
+                    </span>
+                    {selected.previousPath && (
+                      <span>
+                        {interfaceCopy('原路径：')}
+                        {selected.previousPath}
+                      </span>
+                    )}
+                  </div>
+                  {patch.isError ? (
+                    <StatusNotice
+                      as="p"
+                      tone="error"
+                      className="repository-review-message"
+                      role="alert"
+                    >
+                      {patch.error.message}
+                      <Button onClick={() => void patch.refetch()}>
+                        {interfaceCopy('重新读取差异')}
+                      </Button>
+                    </StatusNotice>
+                  ) : patch.isFetching || !patch.data ? (
+                    <ContentState
+                      busy
+                      title={interfaceCopy('正在读取文件差异…')}
+                      className="repository-review-message"
+                    />
+                  ) : patch.data.patch ? (
+                    <ProjectDiffViewer patch={patch.data.patch} />
+                  ) : (
+                    <StatusNotice
+                      as="p"
+                      tone="warning"
+                      className="repository-review-message"
+                      role="status"
+                    >
+                      {patch.data.unavailableReason}
+                    </StatusNotice>
+                  )}
+                </>
               ) : (
                 <StatusNotice
                   as="p"
-                  tone="warning"
+                  tone="info"
                   className="repository-review-message"
                   role="status"
                 >
-                  {patch.data.unavailableReason}
+                  {interfaceCopy('没有远端文件变更。')}
                 </StatusNotice>
               )}
-            </>
-          ) : (
-            <StatusNotice as="p" tone="info" className="repository-review-message" role="status">
-              {interfaceCopy('没有远端文件变更。')}
-            </StatusNotice>
-          )}
-        </div>
+            </div>
+          }
+        />
       </div>
     </section>
   );

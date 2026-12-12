@@ -1,14 +1,14 @@
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresEngine, postgresIsolatedEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
-  PgSkillHubStore,
-  PgSkillStore,
+  SqlSkillHubStore,
+  SqlSkillStore,
   SkillService,
   SkillHubAcquisitionService,
   hubArchiveDigest,
@@ -40,9 +40,9 @@ async function fixture() {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
-  const skills = new SkillService(new PgSkillStore(pool));
-  const store = new PgSkillHubStore(pool);
+  await migrateTestSchema(pool, schema);
+  const skills = new SkillService(new SqlSkillStore(postgresEngine(pool, { detached: true })));
+  const store = new SqlSkillHubStore(postgresIsolatedEngine(pool));
   const versions = new Map(
     ['1', '2'].map((version) => {
       const text = `---\nname: safe-skill\ndescription: Safe fixture\n---\nVersion ${version}\n`;

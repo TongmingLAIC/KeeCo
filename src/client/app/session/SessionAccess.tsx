@@ -2,9 +2,18 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { z } from 'zod';
-import { sessionEventsPageSchema, sessionPreviewFrameSchema } from '@keeco/contracts';
+import {
+  sessionEventsPageSchema,
+  sessionPreviewFrameSchema,
+  readPeerSessionFragments,
+  readPeerSessionResource
+} from '@keeco/contracts';
+import { apiProblemCode } from '@keeco/shared/api/errors';
+import { withRequestDeadline } from '@keeco/shared/api/requestDeadline';
 import { apiCommand, apiErrorFromResponse, ApiError, type RequestOptions } from '../../shared/api';
+import { filePreviewByteLimit, filePreviewKind } from '../../shared/domain/artifactPayload';
 import * as local from './sessionApi';
+import { waitForRetry } from '../../shared/api/readRecovery';
 import * as submissions from './submission';
 
 const targetSchema = z.strictObject({
@@ -56,44 +65,157 @@ export function remoteSessionLink(target: RemoteSessionTarget) {
   return `/session/${target.sessionId}?${new URLSearchParams({ device: target.deviceId, pairing: target.pairingId, grant: target.grantId })}`;
 }
 
+function readRemoteFile(
+  read: (offset: number) => Promise<unknown>,
+  maxBytes: (name: string, mediaType: string) => number,
+  signal?: AbortSignal | null
+) {
+  return readPeerSessionResource(async (offset) => {
+    for (let attempt = 0; ; attempt++) {
+      signal?.throwIfAborted();
+      try {
+        return await read(offset);
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 429 || attempt >= 5) throw error;
+        await waitForRetry(2000 * 2 ** attempt, signal);
+      }
+    }
+  }, maxBytes);
+}
+
 export function createRemoteSessionApi(target: RemoteSessionTarget): SessionClient {
   const transportDenials = new WeakSet<object>();
-  const invoke = async (path: string, options: RequestOptions = {}): Promise<Response> => {
+  const base = '/api/v1/sessions/' + encodeURIComponent(target.sessionId);
+  const pagedReads = new Set([base, base + '/items', base + '/events', base + '/fork-origin']);
+  const pageLimits = new Map<string, number>();
+  const exchange = (
+    path: string,
+    options: RequestOptions,
+    readFragment?: { offset: number; digest?: string | undefined }
+  ) => {
     if (options.rawBody) throw new ApiError(403, '此资源未获远端授权');
     const query: Record<string, string> = {};
     for (const [key, value] of Object.entries(options.query ?? {}))
       if (value != null) query[key] = String(value);
-    const result = await apiCommand<{ status: number; body: unknown }>(
-      '/api/v1/connectors/devices/lan/sessions-request',
-      {
-        version: 1,
-        pairingId: target.pairingId,
-        grantId: target.grantId,
-        targetDeviceId: target.deviceId,
-        sessionId: target.sessionId,
-        path,
-        method: options.method ?? (options.body === undefined ? 'GET' : 'POST'),
-        query,
-        ...(options.body === undefined ? {} : { body: options.body })
-      },
-      { signal: options.signal }
-    ).catch((error: unknown) => {
+    const command = (signal: RequestOptions['signal']) =>
+      apiCommand<{ status: number; body: unknown }>(
+        '/api/v1/connectors/devices/lan/sessions-request',
+        {
+          version: 1,
+          pairingId: target.pairingId,
+          grantId: target.grantId,
+          targetDeviceId: target.deviceId,
+          sessionId: target.sessionId,
+          path,
+          method: options.method ?? (options.body === undefined ? 'GET' : 'POST'),
+          query,
+          ...(readFragment ? { readFragment } : {}),
+          ...(options.body === undefined ? {} : { body: options.body })
+        },
+        { signal }
+      );
+    // The outer command transports both reads and writes. Only a remote GET
+    // has a read deadline and may be started again after a lost native response.
+    const result =
+      options.method === 'GET'
+        ? withRequestDeadline(options.signal, 30_000, command)
+        : command(options.signal);
+    return result.catch((error: unknown) => {
+      if (error instanceof DOMException && error.name === 'TimeoutError') {
+        throw new ApiError(408, '读取超时，请重试', { code: 'request_timeout' });
+      }
       if (error instanceof ApiError && (error.status === 401 || error.status === 403))
         transportDenials.add(error);
       throw error;
     });
-    return new Response(JSON.stringify(result.body), {
+  };
+  const asResponse = (result: { status: number; body: unknown }) =>
+    new Response(JSON.stringify(result.body), {
       status: result.status,
       headers: { 'content-type': 'application/json' }
     });
+  const readResource = (
+    sessionId: string,
+    resourceId: string,
+    versionRef: string,
+    maxBytes: (name: string, mediaType: string) => number,
+    signal?: AbortSignal
+  ) => {
+    if (sessionId !== target.sessionId) throw new ApiError(403, '此资源未获远端授权');
+    return readRemoteFile(
+      async (offset) => {
+        const response = await exchange(base + '/resource-content', {
+          method: 'GET',
+          query: { resourceId, versionRef, offset },
+          signal
+        });
+        if (response.status !== 200) throw await apiErrorFromResponse(asResponse(response));
+        return response.body;
+      },
+      maxBytes,
+      signal
+    );
+  };
+  const readFragments = async (path: string, options: RequestOptions) => {
+    try {
+      const result = await readPeerSessionFragments((fragment) =>
+        exchange(path, options, fragment)
+      );
+      if (result.status >= 400) throw await apiErrorFromResponse(asResponse(result));
+      return result.body;
+    } catch (error) {
+      if (
+        error instanceof ApiError &&
+        (error.status === 400 ||
+          error.status === 501 ||
+          apiProblemCode(error) === 'peer_operation_unavailable')
+      ) {
+        throw new ApiError(
+          413,
+          '这条会话记录超过设备的读取上限，请更新两台设备上的 KeeCo 后重试。',
+          { code: 'peer_response_too_large' }
+        );
+      }
+      throw error;
+    }
   };
   const request = async <T,>(path: string, options: RequestOptions = {}): Promise<T> => {
-    const response = await invoke(path, options);
-    if (!response.ok) throw await apiErrorFromResponse(response);
-    return response.json() as Promise<T>;
+    const paged = options.method === 'GET' && pagedReads.has(path);
+    const requested = Number(options.query?.limit ?? 100);
+    let limit = Math.min(pageLimits.get(path) ?? requested, requested);
+    for (;;) {
+      const page =
+        limit === requested ? options : { ...options, query: { ...options.query, limit } };
+      try {
+        const result = await exchange(path, page);
+        if (result.status >= 400) throw await apiErrorFromResponse(asResponse(result));
+        return result.body as T;
+      } catch (error) {
+        if (
+          error instanceof ApiError &&
+          error.status === 413 &&
+          path === base + '/resource-links' &&
+          !page.signal?.aborted
+        )
+          return (await readFragments(path, page)) as T;
+        if (
+          !(error instanceof ApiError) ||
+          error.status !== 413 ||
+          !paged ||
+          !Number.isSafeInteger(limit) ||
+          limit < 1 ||
+          options.signal?.aborted
+        )
+          throw error;
+        // The cursor stays unchanged until a whole authorized page is received.
+        if (limit === 1) return (await readFragments(path, page)) as T;
+        limit = Math.max(1, Math.floor(limit / 2));
+        pageLimits.set(path, Math.min(pageLimits.get(path) ?? limit, limit));
+      }
+    }
   };
   const api = local.createSessionApi({
-    apiResponse: invoke,
+    apiResponse: async (path, options = {}) => asResponse(await exchange(path, options)),
     apiRequest: request,
     apiGet: (path, options) => request(path, { ...options, method: 'GET' }),
     apiCommand: (path, body, options) => request(path, { ...options, method: 'POST', body })
@@ -103,6 +225,27 @@ export function createRemoteSessionApi(target: RemoteSessionTarget): SessionClie
   };
   return {
     ...api,
+    downloadSessionResource: denied,
+    async readSessionResourceBlob(sessionId, resourceId, versionRef, mediaType, signal) {
+      const { bytes } = await readResource(
+        sessionId,
+        resourceId,
+        versionRef,
+        (name, type) => filePreviewByteLimit(filePreviewKind(name, type)),
+        signal
+      );
+      return new Blob([bytes], { type: mediaType });
+    },
+    async readSessionResourceText(sessionId, resourceId, versionRef, signal) {
+      const { bytes } = await readResource(
+        sessionId,
+        resourceId,
+        versionRef,
+        () => filePreviewByteLimit('text'),
+        signal
+      );
+      return local.decodeSessionResourceText(bytes);
+    },
     answerSessionQuestions: (sessionId, answers) =>
       request(`/api/v1/genui/sessions/${encodeURIComponent(sessionId)}/questions/answers`, {
         method: 'POST',

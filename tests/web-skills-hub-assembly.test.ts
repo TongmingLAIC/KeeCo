@@ -82,7 +82,7 @@ describe('assembleSkillsHub', () => {
     expect(assembly.skillHubFor('tenant-1')).toBeNull();
     expect(assembly.skillHubTarget.clientType).toBe('web');
     expect(assembly.installedCatalogOptions.service).toBeNull();
-    expect(assembly.installedCatalogOptions.acquisitionsFor('tenant-1')).toBeNull();
+    expect(assembly.installedCatalogOptions.acquisitionsFor?.('tenant-1')).toBeNull();
     expect(attachedSkillSources).toHaveLength(0);
     expect(hooks).toEqual(['onClose']);
   });

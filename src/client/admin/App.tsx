@@ -189,6 +189,12 @@ export default function AdminApp() {
     document.documentElement.lang = currentLanguage;
   }, [currentLanguage]);
 
+  const [reducedMotion] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
   const algorithms = useMemo(() => {
     return [resolvedThemeMode === 'dark' ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm];
   }, [resolvedThemeMode]);
@@ -254,23 +260,43 @@ export default function AdminApp() {
       theme={{
         algorithm: algorithms,
         components: {
+          Tag: {
+            colorInfo: themeCssVars['--keeco-color-progress'],
+            colorInfoBg: themeCssVars['--keeco-color-progress-soft'],
+            colorInfoBorder: themeCssVars['--keeco-color-progress-border'],
+            colorInfoText: themeCssVars['--keeco-color-progress-on-soft']
+          },
+          Badge: { colorInfo: themeCssVars['--keeco-color-progress'] },
+          Alert: {
+            colorInfo: themeCssVars['--keeco-color-progress'],
+            colorInfoBg: themeCssVars['--keeco-color-progress-soft'],
+            colorInfoBorder: themeCssVars['--keeco-color-progress-border']
+          },
           ...(tooltipThemeComponents(resolvedThemeMode) ?? {}),
           Menu: {
-            itemSelectedBg: adminTokens.bgFill,
+            itemSelectedBg: themeCssVars['--keeco-color-primary-soft'],
             itemSelectedColor: themePalette.primary,
             itemHoverBg: adminTokens.bgFill,
-            itemColor: adminTokens.textBody,
+            itemColor: adminTokens.textSecondary,
+            itemHoverColor: adminTokens.textHeading,
+            subMenuItemBg: adminTokens.bgContainer,
+            itemBg: adminTokens.bgContainer,
             itemBorderRadius: 8,
             subMenuItemBorderRadius: 8,
+            itemHeight: 38,
             itemMarginInline: 0,
-            itemMarginBlock: 8,
-            iconSize: 18,
-            iconMarginInlineEnd: 12,
-            itemPaddingInline: 8,
+            itemMarginBlock: 2,
+            iconSize: 16,
+            iconMarginInlineEnd: 10,
+            itemPaddingInline: 10,
             activeBarBorderWidth: 0
           }
         },
         token: {
+          motion: !reducedMotion,
+          motionDurationFast: '0.12s',
+          motionDurationMid: '0.2s',
+          motionDurationSlow: '0.28s',
           colorPrimary: themePalette.primary,
           colorPrimaryBg: themeCssVars['--keeco-color-primary-soft'],
           colorPrimaryBgHover: themeCssVars['--keeco-color-primary-soft'],

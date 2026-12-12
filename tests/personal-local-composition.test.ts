@@ -39,6 +39,8 @@ describe('personal-local composition', () => {
       'keeco-optimization-registry',
       'keeco-skill-optimizer',
       'keeco-agent-optimizer',
+      'keeco-skills',
+      'keeco-knowledge',
       'keeco-tags',
       'keeco-system-calendar',
       'keeco-data-chat',
@@ -58,6 +60,7 @@ describe('personal-local composition', () => {
       'keeco-credentials',
       'keeco-connections',
       'keeco-device-link',
+      'keeco-starmap',
       'keeco-host-network',
       'keeco-device-discovery',
       'keeco-enterprise-link',
@@ -89,7 +92,7 @@ describe('personal-local composition', () => {
       'keeco-klein',
       'keeco-feishu'
     ]);
-    for (const id of ['keeco-device-link', 'keeco-enterprise-link']) {
+    for (const id of ['keeco-device-link', 'keeco-starmap', 'keeco-enterprise-link']) {
       expect(personalLocalProfile.find((entry) => entry.id === id)).toMatchObject({
         disabled: true
       });
@@ -186,6 +189,16 @@ describe('personal-local boot composition (real entry)', () => {
     const { runtime, cookie } = await boot();
     expect(runtime.materials).toBeInstanceOf(MaterialTransfer);
     expect(runtime.delegationTarget).toBeUndefined();
+
+    const uiPlugins = await runtime.app.inject({ url: '/api/v1/ui-plugins', headers: cookie() });
+    expect(uiPlugins.statusCode, uiPlugins.body).toBe(200);
+    expect(uiPlugins.json().bindings).toContainEqual(
+      expect.objectContaining({
+        pluginKey: 'keeco.starmap',
+        active: true,
+        generation: expect.any(String)
+      })
+    );
 
     const discovery = await runtime.app.inject({
       method: 'POST',

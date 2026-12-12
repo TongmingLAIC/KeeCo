@@ -9,15 +9,10 @@ import { newEntityId } from '@keeco/ids';
 import { afterEach, expect, it } from 'vitest';
 import Fastify from 'fastify';
 import { createWhiteboardPlugin } from '@keeco/plugins/whiteboard';
-import {
-  createSqliteWhiteboardStore,
-  objectBody,
-  boardSvg,
-  objectSvg,
-  type BoardActor
-} from '@keeco/plugins/whiteboard';
+import { objectBody, boardSvg, objectSvg, type BoardActor } from '@keeco/plugins/whiteboard';
 import { drawingHistory } from '../packages/plugins/src/modules/whiteboard/client/history.js';
 import { mountWhiteboards } from '../apps/api/src/whiteboards.js';
+import { openSqliteWhiteboardStore } from './helpers/local-stores.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -32,7 +27,7 @@ async function world() {
   cleanup.push(() => db.close());
   const { ownerId } = await ensureTestLocalOwner(db);
   const root = new Context();
-  const plugin = root.plugin(createWhiteboardPlugin(await createSqliteWhiteboardStore(db)));
+  const plugin = root.plugin(createWhiteboardPlugin(await openSqliteWhiteboardStore(db)));
   await plugin;
   cleanup.push(() => plugin.dispose());
   const actor: BoardActor = { ownerId, source: 'human' };
@@ -186,7 +181,7 @@ it('enforces owner, explicit scope, source freshness and plugin disposal', async
   ).rejects.toMatchObject({ statusCode: 409 });
   await w.plugin.dispose();
   await expect(w.service.read(w.actor, b.id)).rejects.toMatchObject({ statusCode: 503 });
-  const remount = w.root.plugin(createWhiteboardPlugin(await createSqliteWhiteboardStore(w.db)));
+  const remount = w.root.plugin(createWhiteboardPlugin(await openSqliteWhiteboardStore(w.db)));
   await remount;
   cleanup.push(() => remount.dispose());
   expect((await w.root.whiteboard.read(w.actor, b.id)).objects).toHaveLength(2);
@@ -508,7 +503,7 @@ it('persists native drawing profiles through reload and renders them without rew
 
 it('finds all boards and active session scopes beyond the old 200-row boundary', async () => {
   const w = await world();
-  const store = await createSqliteWhiteboardStore(w.db);
+  const store = await openSqliteWhiteboardStore(w.db);
   // world() has one original board; keep it outside this owner's list.
   await w.db.query('DELETE FROM whiteboards WHERE id=?', [w.board.id]);
   await verifyWhiteboardListing(w.service, store, w.actor, { ...w.actor, ownerId: newEntityId() });

@@ -523,7 +523,10 @@ export async function applyIdentitySqliteMigrations(db: {
     { version: 10, statements: identitySqliteSchemaV10() },
     { version: 11, statements: identitySqliteSchemaV11() },
     { version: 12, statements: identitySqliteSchemaV12() },
-    { version: 13, statements: identitySqliteSchemaV13() }
+    { version: 13, statements: identitySqliteSchemaV13() },
+    { version: 14, statements: identitySqliteSchemaV14(), rebuild: true },
+    { version: 15, statements: identitySqliteSchemaV15() },
+    { version: 16, statements: identitySqliteSchemaV16() }
   ]);
 }
 
@@ -633,4 +636,176 @@ export function identitySqliteSchemaV13(): IdentitySqliteStatement[] {
   return ['account_link_id', 'account_id', 'device_id'].map((column) => ({
     sql: `ALTER TABLE identity_outbound_target_credentials ADD COLUMN ${column} TEXT`
   }));
+}
+
+/** A UUID v7 for an audit row without one: the millisecond of `created` and random bits. */
+function auditEntityId(created: string): string {
+  return `(SELECT substr(t,1,8)||'-'||substr(t,9,4)||'-7'||substr(r,1,3)||'-'||
+    substr('89ab',1+abs(random()%4),1)||substr(r,4,3)||'-'||substr(r,7,12)
+    FROM (SELECT printf('%012x',CAST(ROUND((julianday(${created})-2440587.5)*86400000) AS INTEGER)) AS t,
+      lower(hex(randomblob(9))) AS r))`;
+}
+
+/** The governance evidence column is cleared by any write of the facts it witnessed. */
+function governanceBasisTriggers(table: string, facts: string): string {
+  return `
+CREATE TRIGGER ${table}_governance_insert AFTER INSERT ON ${table}
+WHEN NEW.governance_basis IS NOT NULL BEGIN
+  UPDATE ${table} SET governance_basis = NULL WHERE rowid = NEW.rowid;
+END;
+CREATE TRIGGER ${table}_governance_update AFTER UPDATE OF ${facts} ON ${table}
+WHEN NEW.governance_basis IS NOT NULL BEGIN
+  UPDATE ${table} SET governance_basis = NULL WHERE rowid = NEW.rowid;
+END;`;
+}
+
+/**
+ * The directory, audit and service-account tables take the Web host's columns.
+ * Existing audit rows get UUID v7 ids from their own time and sequence, so
+ * (created_at, id) keeps their order; a writer that names no id still gets
+ * one. Service-account scope lists keep their values under the new names.
+ */
+export function identitySqliteSchemaV14(): IdentitySqliteStatement[] {
+  return [
+    {
+      script: true,
+      sql: `
+CREATE TABLE identity_audit_log_next (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL DEFAULT '',
+  actor_user_id TEXT,
+  actor_kind TEXT NOT NULL DEFAULT 'user',
+  actor_subject_id TEXT,
+  action TEXT NOT NULL,
+  resource_type TEXT NOT NULL,
+  resource_id TEXT NOT NULL,
+  payload TEXT NOT NULL DEFAULT '{}',
+  ip_address TEXT,
+  user_agent TEXT,
+  created_at TEXT NOT NULL
+);
+INSERT INTO identity_audit_log_next (id, tenant_id, actor_user_id, actor_kind, actor_subject_id,
+  action, resource_type, resource_id, payload, ip_address, user_agent, created_at)
+SELECT substr(t,1,8)||'-'||substr(t,9,4)||'-7'||substr(s,1,3)||'-8'||substr(s,4,3)||'-'||
+    substr(s,7,9)||lower(substr(hex(randomblob(2)),1,3)),
+  tenant_id, actor_user_id, COALESCE(actor_kind, 'user'), actor_subject_id,
+  action, resource_type, resource_id, payload, ip_address, user_agent, created_at
+FROM (SELECT *, printf('%012x',CAST(ROUND(COALESCE((julianday(created_at)-2440587.5)*86400000,0)) AS INTEGER)) AS t,
+  printf('%015x', seq) AS s FROM identity_audit_log)
+ORDER BY seq;
+DROP TABLE identity_audit_log;
+ALTER TABLE identity_audit_log_next RENAME TO identity_audit_log;
+CREATE INDEX identity_audit_log_tenant_time_idx ON identity_audit_log (tenant_id, created_at);
+CREATE TRIGGER identity_audit_log_entity_id AFTER INSERT ON identity_audit_log
+WHEN NEW.id IS NULL BEGIN
+  UPDATE identity_audit_log SET id = ${auditEntityId('NEW.created_at')} WHERE rowid = NEW.rowid;
+END;
+
+ALTER TABLE identity_user_roles ADD COLUMN governance_basis TEXT;
+ALTER TABLE identity_tenant_roles ADD COLUMN governance_basis TEXT;
+CREATE TABLE identity_tenant_role_assignments_next (
+  tenant_id TEXT NOT NULL REFERENCES identity_tenants(id),
+  user_id TEXT NOT NULL REFERENCES identity_users(id),
+  role_id TEXT NOT NULL REFERENCES identity_tenant_roles(id),
+  scope TEXT NOT NULL DEFAULT 'tenant',
+  status TEXT NOT NULL DEFAULT 'active',
+  created_at TEXT NOT NULL,
+  governance_basis TEXT,
+  PRIMARY KEY (tenant_id, user_id, role_id)
+);
+INSERT INTO identity_tenant_role_assignments_next (tenant_id, user_id, role_id, scope, status, created_at)
+SELECT tenant_id, user_id, role_id, scope, status, created_at FROM identity_tenant_role_assignments;
+DROP TABLE identity_tenant_role_assignments;
+ALTER TABLE identity_tenant_role_assignments_next RENAME TO identity_tenant_role_assignments;
+${governanceBasisTriggers('identity_user_roles', 'user_id, role_id')}
+${governanceBasisTriggers('identity_tenant_roles', 'tenant_id, name, permission_template, status')}
+${governanceBasisTriggers('identity_tenant_role_assignments', 'tenant_id, user_id, role_id, scope, status')}
+
+CREATE TABLE identity_service_accounts_next (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL REFERENCES identity_tenants(id),
+  owner_user_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'active',
+  scopes TEXT NOT NULL DEFAULT '[]',
+  allowed_endpoints TEXT NOT NULL DEFAULT '[]',
+  allowed_models TEXT NOT NULL DEFAULT '[]',
+  allowed_workspaces TEXT NOT NULL DEFAULT '[]',
+  allowed_ips TEXT NOT NULL DEFAULT '[]',
+  revision INTEGER NOT NULL DEFAULT 1,
+  deleted INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+INSERT INTO identity_service_accounts_next (id, tenant_id, owner_user_id, name, description, status,
+  scopes, allowed_endpoints, allowed_models, allowed_workspaces, allowed_ips, revision, deleted,
+  created_at, updated_at)
+SELECT id, tenant_id, owner_user_id, name, description, status, scopes, endpoint_scope,
+  model_scope, workspace_scope, ip_allowlist, revision, deleted, created_at, updated_at
+FROM identity_service_accounts;
+DROP TABLE identity_service_accounts;
+ALTER TABLE identity_service_accounts_next RENAME TO identity_service_accounts;
+CREATE INDEX identity_service_accounts_tenant ON identity_service_accounts (tenant_id, deleted);`
+    }
+  ];
+}
+
+/** Seconds since the epoch with six fraction digits, the text PostgreSQL's EXTRACT(EPOCH) gives. */
+const epochText = (instant: string) =>
+  `strftime('%s', ${instant}) || '.' || substr(strftime('%f', ${instant}), 4, 3) || '000'`;
+
+/**
+ * Membership link times, as the Web host keeps them. Run admission seals
+ * `linked_at_epoch` and later compares it exactly, so every write of
+ * `linked_at` keeps it in step. The tenant's `sso_required` belongs to the
+ * `tenant-administration` domain.
+ */
+export function identitySqliteSchemaV15(): IdentitySqliteStatement[] {
+  return [
+    {
+      script: true,
+      sql: `
+ALTER TABLE identity_account_memberships ADD COLUMN linked_at TEXT;
+ALTER TABLE identity_account_memberships ADD COLUMN left_at TEXT;
+ALTER TABLE identity_account_memberships ADD COLUMN linked_at_epoch TEXT;
+UPDATE identity_account_memberships SET linked_at = created_at,
+  linked_at_epoch = ${epochText('created_at')},
+  left_at = CASE WHEN status = 'linked' THEN NULL ELSE strftime('%Y-%m-%dT%H:%M:%fZ', 'now') END;
+CREATE TRIGGER identity_account_memberships_linked_insert AFTER INSERT ON identity_account_memberships
+BEGIN
+  UPDATE identity_account_memberships
+     SET linked_at = COALESCE(NEW.linked_at, NEW.created_at),
+         linked_at_epoch = ${epochText('COALESCE(NEW.linked_at, NEW.created_at)')}
+   WHERE id = NEW.id;
+END;
+CREATE TRIGGER identity_account_memberships_linked_update
+AFTER UPDATE OF linked_at, linked_at_epoch ON identity_account_memberships
+WHEN NEW.linked_at_epoch IS NOT (${epochText('NEW.linked_at')})
+BEGIN
+  UPDATE identity_account_memberships SET linked_at_epoch = ${epochText('NEW.linked_at')}
+   WHERE id = NEW.id;
+END;
+CREATE TRIGGER identity_account_memberships_left AFTER UPDATE OF status ON identity_account_memberships
+WHEN (NEW.status = 'linked') = (NEW.left_at IS NOT NULL)
+BEGIN
+  UPDATE identity_account_memberships
+     SET left_at = CASE WHEN NEW.status = 'linked' THEN NULL ELSE strftime('%Y-%m-%dT%H:%M:%fZ', 'now') END
+   WHERE id = NEW.id;
+END;`
+    }
+  ];
+}
+
+/** WebSearch has no tenant policy left to manage. */
+export function identitySqliteSchemaV16(): IdentitySqliteStatement[] {
+  return [
+    {
+      script: true,
+      sql: `
+DELETE FROM identity_role_permissions
+ WHERE permission_id IN (SELECT id FROM identity_permissions WHERE code = 'websearch.manage');
+DELETE FROM identity_permissions WHERE code = 'websearch.manage';`
+    }
+  ];
 }

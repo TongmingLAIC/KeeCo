@@ -2,6 +2,7 @@
   "name": "@keeco/mobile",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "dependencies": {
     "@capacitor/android": "8.5.3",
@@ -23,6 +24,7 @@
     "@keeco/ids": "0.1.0",
     "@keeco/interaction-contracts": "0.1.0",
     "@keeco/interaction-runtime": "0.1.0",
+    "@keeco/local-schema": "0.1.0",
     "@keeco/model-gateway": "0.1.0",
     "@keeco/plugin-platform": "0.1.0",
     "@keeco/plugins": "0.1.0",

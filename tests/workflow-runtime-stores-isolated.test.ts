@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { it, expect } from 'vitest';
 import Fastify from 'fastify';
@@ -9,47 +9,45 @@ import { registerWorkflowExecutionRoutes } from '../apps/api/src/workflow-execut
 import { registerRuntimeExecRoutes } from '../apps/api/src/runtime-executions.js';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { SqliteDatabase, createPool, migrate } from '@keeco/storage';
+import { SqliteDatabase, createPool, postgresEngine } from '@keeco/storage';
 import {
-  PgIdentityStore,
-  SqliteIdentityStore,
+  SqlIdentityStore,
+  openSqliteIdentityStore,
   hashPassword,
   type IdentityStore
 } from '@keeco/identity';
 import {
-  PgModelCatalogStore,
-  SqliteModelCatalogStore,
   TenantScopeModelAccessPolicy,
-  type ModelCatalogStore
+  type ModelCatalogStore,
+  SqlModelCatalogStore,
+  openSqliteModelCatalogStore
 } from '@keeco/model-gateway';
 import { AgentRunService, PgRunStore, SqliteRunStore, type RunStore } from '@keeco/agent-runtime';
 import {
-  PgAgentPlatformStore,
-  SqliteAgentPlatformStore,
   WorkflowAuthoringService,
   WorkflowDebugService,
   WorkflowLifecycleService,
-  type AgentPlatformStore
+  type AgentPlatformStore,
+  SqlAgentPlatformStore,
+  openSqliteAgentPlatformStore
 } from '@keeco/agent-platform';
 import {
   SessionRunProjection,
-  PgSessionStore,
   PgSessionAdmission,
-  SqliteSessionStore,
-  SqliteSessionAdmission,
   type SessionStore,
-  type SessionAdmissionStore
+  type SessionAdmissionStore,
+  openSqliteSessionStore,
+  pgSessionStore
 } from '@keeco/session';
-import { SqliteRunBindingPort, SqliteAdmissionRunPort } from '@keeco/session/portable';
 import {
   WorkflowRuntime,
   StoredWorkflowGraphExecutionPort,
   StoredWorkflowGraphArtifacts,
   StoredWorkflowInteractions,
-  PgWorkflowInteractionStore,
-  SqliteWorkflowInteractionStore,
-  PgWorkflowExecutionStore,
-  SqliteWorkflowExecutionStore,
+  SqlWorkflowInteractionStore,
+  sqliteWorkflowInteractionStore,
+  SqlWorkflowExecutionStore,
+  openSqliteWorkflowExecutionStore,
   WorkflowAgentPinAuthority,
   SessionWorkflowProjection,
   workflowBindingAuthority,
@@ -58,8 +56,13 @@ import {
   type WorkflowInteractionStore
 } from '@keeco/execution-plane';
 import { workflowDigest } from '../packages/execution-plane/src/harness/workflow-interactions.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { baseNode, definition, edge, end, start } from './helpers/graph-driver-fixtures.js';
+import { localAdmissionRunPort, localSessionAdmission } from './helpers/local-stores.js';
 
 // Full shared runtime and actual identity/catalog/session/run stores. This graph contains only
 // a timer and data nodes: no model, substitute model, provider or tool response is configured.
@@ -79,7 +82,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
         if (!config.database) throw new Error('TEST database required');
         schema = 'workflow_runtime_' + randomBytes(6).toString('hex');
         pool = createPool(boundedTestDatabase(config.database, schema), () => {});
-        await migrate(pool, resolve('migrations'), schema);
+        await migrateTestSchema(pool, schema);
       }
       let now = new Date();
       const tenantId = newEntityId(),
@@ -96,29 +99,30 @@ for (const driver of ['sqlite', 'postgres'] as const) {
         runtime: WorkflowRuntime;
       const assemble = async () => {
         if (db) {
-          identity = await SqliteIdentityStore.open(db);
-          platform = await SqliteAgentPlatformStore.open(db);
-          const catalog = new SqliteModelCatalogStore(db);
-          await catalog.initialize();
+          identity = await openSqliteIdentityStore(db);
+          platform = await openSqliteAgentPlatformStore(db);
+          const catalog = await openSqliteModelCatalogStore(db);
           models = catalog;
-          const sessionStore = new SqliteSessionStore(db, new SqliteRunBindingPort(db));
-          await sessionStore.initialize();
+          const sessionStore = await openSqliteSessionStore(db);
           sessions = sessionStore;
-          admission = new SqliteSessionAdmission(db, new SqliteAdmissionRunPort(db));
+          admission = localSessionAdmission(db, localAdmissionRunPort(db));
           runs = await SqliteRunStore.open(db);
-          const executions = new SqliteWorkflowExecutionStore(db);
-          await executions.initialize();
+          const executions = await openSqliteWorkflowExecutionStore(db);
           queue = executions;
-          interactions = new SqliteWorkflowInteractionStore(db);
+          interactions = sqliteWorkflowInteractionStore(db);
         } else {
-          identity = new PgIdentityStore(pool!);
-          platform = new PgAgentPlatformStore(pool!);
-          models = new PgModelCatalogStore(pool!);
-          sessions = new PgSessionStore(pool!);
+          identity = new SqlIdentityStore(postgresEngine(pool!, { detached: true }));
+          platform = new SqlAgentPlatformStore(postgresEngine(pool!, { detached: true }), {
+            personalDataOwner: 'accountId'
+          });
+          models = new SqlModelCatalogStore(postgresEngine(pool!, { detached: true }), {
+            preferences: { owner: 'account' }
+          });
+          sessions = pgSessionStore(pool!);
           admission = new PgSessionAdmission(pool!);
           runs = new PgRunStore(pool!);
-          queue = new PgWorkflowExecutionStore(pool!);
-          interactions = new PgWorkflowInteractionStore(pool!);
+          queue = new SqlWorkflowExecutionStore(postgresEngine(pool!, { detached: true }));
+          interactions = new SqlWorkflowInteractionStore(postgresEngine(pool!, { detached: true }));
         }
         const pins = new WorkflowAgentPinAuthority({ store: platform, models, now: () => now });
         const resolver = workflowBindingAuthority(

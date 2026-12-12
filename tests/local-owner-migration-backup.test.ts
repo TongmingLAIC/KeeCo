@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { SqliteDatabase, resolvePersonalDataRoot } from '@keeco/storage/local';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { pinLegacyOwnerDatabase } from '../apps/api/src/local-maintenance.js';
 
 it('pins the complete pre-adoption database before the first domain mounts and restores it after later boots', async () => {

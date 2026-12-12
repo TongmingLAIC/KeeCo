@@ -1,3 +1,4 @@
+import { requestActor } from './host.js';
 import type { Principal, ApplicationInvocation } from '@keeco/contracts';
 import { documentDigest } from '@keeco/document';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -26,15 +27,7 @@ function fail(reply: FastifyReply, status: number, code: string, message?: strin
   return reply.code(status).send({ code, ...(message ? { message } : {}) });
 }
 
-function actorOf(request: FastifyRequest): { tenantId: string; userId: string } | undefined {
-  const principal =
-    request.sessionPrincipal ??
-    (request.localActor
-      ? { user: { id: request.localActor.userId, tenantId: request.localActor.tenantId } }
-      : undefined);
-  if (!principal || principal.user.tenantId === '' || principal.user.id === '') return undefined;
-  return { tenantId: principal.user.tenantId, userId: principal.user.id };
-}
+const actorOf = (request: FastifyRequest) => requestActor(request) ?? undefined;
 
 function applicationOf(request: FastifyRequest): { application?: ApplicationInvocation } {
   const principal = (request as { keecoPrincipal?: Principal | null }).keecoPrincipal;

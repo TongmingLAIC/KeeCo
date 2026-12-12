@@ -1,37 +1,45 @@
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
-  Alert,
   Button,
-  Empty,
-  Space,
+  Checkbox,
   Tag,
-  Form,
   Grid,
   Input,
   Select,
   DatePicker,
   Table,
-  Descriptions,
   InlineTabs
 } from '@keeco/components/basic';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { ProPageContainer } from '@keeco/components/advanced';
-import { PageHeader } from '@keeco/components/advanced/PageSkeletons';
+import { FieldGrid } from '@keeco/components/advanced/DetailLayout';
+import { PageActionsSlot, PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
 import { apiGet, ApiError } from '@keeco/shared/api';
 import { formatFullDateTime } from '@keeco/shared/domain';
+import { workflowFailurePresentation } from '@keeco/plugins/authoring/client/agentWorkflow/model/workflowExecutionPresentation';
 import { rebaseAdminHref, useAdminRouteQuery } from '../../../routing';
 import dayjs from 'dayjs';
-import type { Dayjs } from 'dayjs';
 import './SessionMonitorPage.css';
 import type { SessionMonitorRun } from './useSessionMonitorRuns';
 import { SessionTraceReading } from './sessionTraceReading';
+import { RefreshControl, useDebouncedParam } from './monitorControls';
 
 import { presentMonitorEvent, states, type MonitorEvent } from './sessionMonitorEvents';
 const base = '/api/v1/observability/sessions';
+const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+function runTagColor(status: string) {
+  if (status === 'failed') return 'error';
+  if (status === 'succeeded') return 'success';
+  if (status === 'running') return 'processing';
+  if (status === 'pending' || status === 'canceling') return 'warning';
+  return 'default';
+}
 interface EventPage {
   title: string;
   session?: EnterpriseSession;
@@ -44,6 +52,7 @@ function SessionEvents({ id, tid }: { id: string; tid: string }) {
   const [events, setEvents] = useState<MonitorEvent[]>([]);
   const [params, setParams] = useSearchParams();
   const { pathname, state } = useLocation();
+  const navigate = useNavigate();
   const [title, setTitle] = useState('');
   const [session, setSession] = useState<EnterpriseSession>();
   const [contentAccess, setContentAccess] = useState(false);
@@ -58,13 +67,13 @@ function SessionEvents({ id, tid }: { id: string; tid: string }) {
       q.set('approvalCall', callId);
     }
     q.delete('authorizationPage');
-    setParams(q, { state });
+    setParams(q, { state, replace: true });
   };
   const [important, setImportant] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [lastRead, setLastRead] = useState<string>();
-  const [retry, setRetry] = useState(0);
+  const [attempt, setRetry] = useState(0);
   const [paused, setPaused] = useState(false);
   const pausedRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -121,7 +130,7 @@ function SessionEvents({ id, tid }: { id: string; tid: string }) {
       controller.abort();
       clearTimeout(timerRef.current);
     };
-  }, [id, tid, retry]);
+  }, [id, tid, attempt]);
   const selectedRun = params.get('run');
   const runQuery = useQuery<SessionMonitorRun | null>({
     queryKey: ['session-monitor-run', tid, id, selectedRun],
@@ -149,105 +158,177 @@ function SessionEvents({ id, tid }: { id: string; tid: string }) {
       event.kind === 'model' ? sum + Math.max(event.requestFacts?.length ?? 0, 1) : sum,
     0
   );
-  const returnToRuns = typeof state?.monitorRunList === 'string';
-  const returnHref = returnToRuns
-    ? '/tenant/agent/observability?' + state.monitorRunList
-    : monitorPath(params);
+  const returnToRun = typeof state?.monitorRunList === 'string';
+  const returnHref = rebaseAdminHref(
+    returnToRun ? '/tenant/agent/observability?' + state.monitorRunList : monitorPath(params),
+    pathname
+  );
+  const returnLabel = returnToRun ? '返回运行详情' : '返回会话列表';
   const canceling =
     session?.status === 'canceling' ||
     run?.status === 'canceling' ||
     [...runStatus.values()].includes('canceling');
+  const retry = () => setRetry((n) => n + 1);
+  const togglePause = () => {
+    if (paused) retry();
+    else clearTimeout(timerRef.current);
+    setPaused(!paused);
+  };
+  const failure = run?.failureCode ? workflowFailurePresentation(run.failureCode) : null;
   return (
-    <section className="session-monitor">
-      <header className="session-trace-header">
-        <Link to={rebaseAdminHref(returnHref, pathname)}>
-          {returnToRuns ? '返回运行列表' : '返回会话列表'}
-        </Link>
-        <h2>{title || '未命名会话'}</h2>
-        <Button
-          type="text"
-          aria-pressed={paused}
-          onClick={() => {
-            setPaused((value) => {
-              if (value) setRetry((n) => n + 1);
-              else clearTimeout(timerRef.current);
-              return !value;
-            });
-          }}
-        >
-          {paused ? '恢复自动刷新' : '暂停自动刷新'}
-        </Button>
-        <Button type="text" onClick={() => setRetry((n) => n + 1)}>
-          刷新
-        </Button>
-      </header>
-      {session && (
-        <>
-          <p className="session-trace-meta">
-            <span>{ownerLabel(session)}</span>
-            <span>会话{states[session.lifecycle] ?? session.lifecycle}</span>
-            <span>
-              {runIds.length} 轮运行 · {modelRequests} 个模型请求
+    <div className="session-monitor">
+      <PageHeader
+        back={{ label: returnLabel, onBack: () => navigate(returnHref) }}
+        title={title || (session ? '未命名会话' : '会话执行过程')}
+        meta={
+          session && (
+            <>
+              <Tag bordered={false} color={runTagColor(session.status)}>
+                最近运行 · {states[session.status] ?? session.status}
+              </Tag>
+              <Tag bordered={false}>会话{states[session.lifecycle] ?? session.lifecycle}</Tag>
+              <Tag bordered={false}>{contentAccess ? '正文已授权' : '正文未授权'}</Tag>
+            </>
+          )
+        }
+        description={
+          session && (
+            <span className="session-trace-identity">
+              <span>{ownerLabel(session)}</span>
+              <span>
+                {runIds.length} 轮运行 · {modelRequests} 个模型请求
+              </span>
             </span>
-            <span>最近运行：{states[session.status] ?? session.status}</span>
-            <span>{contentAccess ? '正文已授权' : '正文未授权'}</span>
-          </p>
-          <p className="session-trace-identity">
-            会话 ID：{id} · 创建于 {formatFullDateTime(session.createdAt)} ·{' '}
-            {Intl.DateTimeFormat().resolvedOptions().timeZone}
-          </p>
-          {run?.failureCode && (
-            <StatusNotice as="p" tone="error" className="session-trace-identity">
-              失败 · {run.failureCode}
-            </StatusNotice>
-          )}
-        </>
-      )}
-      <InlineTabs
-        activeKey={tab}
-        onChange={setTab}
-        items={[
-          { key: 'events', label: '全部过程' },
-          { key: 'authorizations', label: '工具授权' }
-        ]}
+          )
+        }
+        actions={
+          <RefreshControl
+            seconds={3}
+            updatedAt={lastRead}
+            paused={paused}
+            failed={Boolean(error)}
+            onTogglePause={togglePause}
+            onRefresh={retry}
+          />
+        }
       />
-      {tab === 'authorizations' && session && <SessionAuthorizations tid={tid} id={id} />}
-      {tab === 'events' && (
-        <div className="session-trace-toolbar">
-          <Button type="text" aria-pressed={important} onClick={() => setImportant(!important)}>
-            {important ? '显示全部过程' : '只看等待与授权'}
-          </Button>
-          <StatusNotice as="span" tone="error">
-            {error ? '刷新已中断' : paused ? '自动刷新已暂停' : '每 3 秒刷新'}
-            {lastRead ? ` · 更新于 ${formatFullDateTime(lastRead)}` : ''}
+      {session && (
+        <PagePanel title="会话信息">
+          <FieldGrid
+            items={[
+              { label: '所属人', value: ownerLabel(session) },
+              { label: '所属类型', value: ownerTypes[session.ownerType] ?? session.ownerType },
+              { label: '运行轮次', value: `${runIds.length} 轮` },
+              { label: '模型请求', value: `${modelRequests} 个` },
+              {
+                label: `创建时间（${timeZone}）`,
+                value: formatFullDateTime(session.createdAt)
+              },
+              {
+                label: `最近更新（${timeZone}）`,
+                value: formatFullDateTime(session.updatedAt)
+              },
+              { label: '会话 ID', value: id, copy: true },
+              { label: '所属人 ID', value: session.ownerId, copy: true }
+            ]}
+          />
+        </PagePanel>
+      )}
+      <PagePanel className="session-trace-panel" title="执行过程">
+        {failure && (
+          <StatusNotice as="p" tone="error" className="session-trace-failure">
+            本轮运行失败 · {failure.title}
           </StatusNotice>
-        </div>
-      )}
-      {runQuery.error && selectedRun && tab === 'events' && (
-        <Alert
-          type="error"
-          title="运行记录读取失败"
-          action={<Button onClick={() => void runQuery.refetch()}>重试</Button>}
+        )}
+        <InlineTabs
+          activeKey={tab}
+          onChange={setTab}
+          items={[
+            { key: 'events', label: '全部过程' },
+            { key: 'authorizations', label: '工具授权' }
+          ]}
+          tabBarExtraContent={
+            tab === 'events' ? (
+              <Checkbox
+                checked={important}
+                onChange={(event) => setImportant(event.target.checked)}
+              >
+                只看等待与授权
+              </Checkbox>
+            ) : undefined
+          }
         />
-      )}
-      {tab !== 'events' ? null : loading && !visible.length && !error ? (
-        <ContentState busy title={interfaceCopy('读取中')} />
-      ) : !visible.length && !error ? (
-        <Empty description={important ? '没有等待或授权记录' : '暂无执行记录'} />
-      ) : (
-        <SessionTraceReading
-          events={visible}
-          contentAccess={contentAccess}
-          runOrder={runIds}
-          runStatus={runStatus}
-          canceling={canceling}
-          refreshError={error || undefined}
-          lastRead={lastRead}
-          onRetry={() => setRetry((n) => n + 1)}
-          onAuthorization={(runId, callId) => setTab('authorizations', runId, callId)}
-        />
-      )}
-    </section>
+        {tab === 'authorizations' &&
+          (session ? (
+            <SessionAuthorizations tid={tid} id={id} paused={paused} />
+          ) : error ? (
+            <ContentState
+              tone="error"
+              title="会话读取失败"
+              description={error}
+              actions={<Button onClick={retry}>重试</Button>}
+            />
+          ) : (
+            <ContentState busy title={interfaceCopy('读取中')} />
+          ))}
+        {runQuery.error && selectedRun && tab === 'events' && (
+          <StatusNotice
+            as="div"
+            tone="error"
+            className="session-trace-failure"
+            actions={
+              <Button type="text" onClick={() => void runQuery.refetch()}>
+                重试
+              </Button>
+            }
+          >
+            本轮运行状态读取失败
+          </StatusNotice>
+        )}
+        {tab !== 'events' ? null : loading && !events.length && !error ? (
+          <ContentState busy title={interfaceCopy('读取中')} />
+        ) : error && !events.length ? (
+          <ContentState
+            tone="error"
+            title="会话记录读取失败"
+            description={`${error}。重试只重新读取记录，不重新执行模型或工具。`}
+            actions={
+              <>
+                <Button onClick={retry}>重试读取</Button>
+                <Button type="text" onClick={() => navigate(returnHref)}>
+                  {returnLabel}
+                </Button>
+              </>
+            }
+          />
+        ) : !visible.length && !error ? (
+          important ? (
+            <ContentState
+              title="没有等待或授权记录"
+              description="这个会话目前没有等待回答或工具授权的过程。"
+              actions={<Button onClick={() => setImportant(false)}>显示全部过程</Button>}
+            />
+          ) : (
+            <ContentState
+              title="暂无执行记录"
+              description="会话开始运行后，模型请求、工具调用和等待会按轮次显示在这里。"
+            />
+          )
+        ) : (
+          <SessionTraceReading
+            events={visible}
+            contentAccess={contentAccess}
+            runOrder={runIds}
+            runStatus={runStatus}
+            canceling={canceling}
+            refreshError={error || undefined}
+            lastRead={lastRead}
+            onRetry={retry}
+            onAuthorization={(runId, callId) => setTab('authorizations', runId, callId)}
+          />
+        )}
+      </PagePanel>
+    </div>
   );
 }
 
@@ -265,12 +346,9 @@ interface EnterpriseSession {
   createdAt: string;
   updatedAt: string;
 }
+const ownerTypes: Record<string, string> = { human: '成员', agent: '智能体' };
 function ownerLabel(s: EnterpriseSession) {
-  return (
-    s.ownerName ||
-    s.ownerEmail ||
-    `${s.ownerType === 'human' ? '成员' : s.ownerType === 'agent' ? '智能体' : '服务'} · ${s.ownerId}`
-  );
+  return s.ownerName || s.ownerEmail || `${ownerTypes[s.ownerType] ?? '服务'}（未返回姓名）`;
 }
 function monitorPath(params: URLSearchParams, session?: string) {
   const q = new URLSearchParams(params);
@@ -309,7 +387,7 @@ const modes: Record<string, string> = {
   on_demand: '按需询问',
   full_access: '完全访问'
 };
-function SessionAuthorizations({ tid, id }: { tid: string; id: string }) {
+function SessionAuthorizations({ tid, id, paused }: { tid: string; id: string; paused: boolean }) {
   const [params, setParams] = useSearchParams();
   const { state } = useLocation();
   const runId = params.get('approvalRun') || undefined;
@@ -319,7 +397,7 @@ function SessionAuthorizations({ tid, id }: { tid: string; id: string }) {
   const setPage = (page: number) => {
     const q = new URLSearchParams(params);
     q.set('authorizationPage', String(page));
-    setParams(q, { state });
+    setParams(q, { state, replace: true });
   };
   const data = useQuery({
     queryKey: ['management-session-authorizations', tid, id, page, runId, callId],
@@ -330,32 +408,35 @@ function SessionAuthorizations({ tid, id }: { tid: string; id: string }) {
       ),
     retry: false,
     gcTime: 0,
-    refetchInterval: 3000
+    refetchInterval: paused ? false : 3000
   });
   if (data.error)
     return (
-      <Alert
-        type="error"
+      <ContentState
+        tone="error"
         title="工具授权读取失败"
         description={data.error.message}
-        action={<Button onClick={() => void data.refetch()}>重试</Button>}
+        actions={<Button onClick={() => void data.refetch()}>重试</Button>}
       />
     );
   return (
     <>
       {runId && callId && (
-        <Button
-          type="link"
-          onClick={() => {
-            const q = new URLSearchParams(params);
-            q.delete('approvalRun');
-            q.delete('approvalCall');
-            q.delete('authorizationPage');
-            setParams(q, { state });
-          }}
-        >
-          查看全部授权记录
-        </Button>
+        <div className="session-authorization-scope">
+          <span>仅显示所选工具调用的授权记录</span>
+          <Button
+            type="text"
+            onClick={() => {
+              const q = new URLSearchParams(params);
+              q.delete('approvalRun');
+              q.delete('approvalCall');
+              q.delete('authorizationPage');
+              setParams(q, { state, replace: true });
+            }}
+          >
+            查看全部授权记录
+          </Button>
+        </div>
       )}
       <Table<Authorization>
         rowKey={(a) => a.source + ':' + a.runId + ':' + a.callId}
@@ -371,7 +452,14 @@ function SessionAuthorizations({ tid, id }: { tid: string; id: string }) {
           showSizeChanger: false,
           onChange: setPage
         }}
-        locale={{ emptyText: '暂无工具授权记录' }}
+        locale={{
+          emptyText: (
+            <ContentState
+              title="暂无工具授权记录"
+              description="智能体调用需要授权的工具时，申请和决定会记录在这里。"
+            />
+          )
+        }}
         columns={
           compact
             ? [
@@ -406,6 +494,7 @@ function SessionAuthorizations({ tid, id }: { tid: string; id: string }) {
                   dataIndex: 'status',
                   render: (v: string) => (
                     <Tag
+                      bordered={false}
                       color={
                         v === 'pending'
                           ? 'warning'
@@ -453,21 +542,15 @@ function SessionAuthorizations({ tid, id }: { tid: string; id: string }) {
             : {}),
           expandedRowRender: (a) => (
             <div className="session-monitor-authorization-detail">
-              <Descriptions
-                size="small"
-                column={{ xs: 1, sm: 2 }}
+              <FieldGrid
                 items={[
-                  { key: 'run', label: '运行 ID', children: a.runId },
-                  { key: 'call', label: '调用 ID', children: a.callId },
                   {
-                    key: 'mode',
                     label: '授权策略',
-                    children: a.mode ? (modes[a.mode] ?? a.mode) : '未记录'
+                    value: a.mode ? (modes[a.mode] ?? a.mode) : '未记录'
                   },
                   {
-                    key: 'effects',
                     label: '操作影响',
-                    children:
+                    value:
                       (
                         {
                           none: '只读',
@@ -477,10 +560,11 @@ function SessionAuthorizations({ tid, id }: { tid: string; id: string }) {
                       )[a.sideEffect ?? ''] ?? '未记录'
                   },
                   {
-                    key: 'expires',
                     label: '有效期至',
-                    children: a.expiresAt ? formatFullDateTime(a.expiresAt) : '未记录'
-                  }
+                    value: a.expiresAt ? formatFullDateTime(a.expiresAt) : '未记录'
+                  },
+                  { label: '运行 ID', value: a.runId, copy: true },
+                  { label: '调用 ID', value: a.callId, copy: true }
                 ]}
               />
             </div>
@@ -490,30 +574,22 @@ function SessionAuthorizations({ tid, id }: { tid: string; id: string }) {
     </>
   );
 }
-interface SearchForm {
-  q?: string;
-  owner?: string;
-  status?: string;
-  lifecycle?: string;
-  range?: [Dayjs, Dayjs];
-}
+const filterKeys = ['q', 'owner', 'status', 'lifecycle', 'from', 'to'] as const;
+
 export default function SessionMonitorPage() {
   const { tid } = useAdminRouteQuery();
   const compact = Grid.useBreakpoint().md === false;
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const [form] = Form.useForm<SearchForm>();
   const id = params.get('session') || '';
   const page = Math.max(1, Number(params.get('page')) || 1);
   const query = Object.fromEntries(
-    ['q', 'owner', 'status', 'lifecycle', 'from', 'to'].flatMap((k) =>
-      params.get(k) ? [[k, params.get(k)!]] : []
-    )
+    filterKeys.flatMap((k) => (params.get(k)?.trim() ? [[k, params.get(k)!.trim()]] : []))
   );
+  const filtered = Object.keys(query).length > 0;
   const [refreshing, setRefreshing] = useState(true);
-  // 只让被点击的按钮进入加载态：后台自动刷新不再联动任意按钮转圈。
-  const [pendingAction, setPendingAction] = useState<'query' | 'refresh' | undefined>();
+  const [manualRefresh, setManualRefresh] = useState(false);
   const list = useQuery({
     queryKey: ['management-session-monitor', tid, query, page],
     queryFn: ({ signal }) =>
@@ -526,167 +602,176 @@ export default function SessionMonitorPage() {
     gcTime: 0,
     refetchInterval: (query) => (refreshing && !query.state.error ? 15000 : false)
   });
-  useLayoutEffect(() => {
-    if (id) return;
-    form.setFieldsValue({
-      q: params.get('q') || '',
-      owner: params.get('owner') || '',
-      status: params.get('status') || '',
-      lifecycle: params.get('lifecycle') || '',
-      range:
-        params.get('from') && params.get('to')
-          ? [dayjs(params.get('from')), dayjs(params.get('to'))]
-          : undefined
-    });
-  }, [params, form, id]);
   useEffect(() => {
-    if (!list.isFetching) setPendingAction(undefined);
+    if (!list.isFetching) setManualRefresh(false);
   }, [list.isFetching]);
-  const search = (values: SearchForm) => {
-    const q = new URLSearchParams({ tid });
-    for (const key of ['q', 'owner', 'status', 'lifecycle'] as const)
-      if (values[key]?.trim()) q.set(key, values[key]!.trim());
-    if (values.range?.[0] && values.range[1]) {
-      q.set('from', values.range[0].toISOString());
-      q.set('to', values.range[1].toISOString());
-    }
-    // 参数未变化时不会触发请求，不进入加载态。
-    setPendingAction(q.toString() === params.toString() ? undefined : 'query');
-    setParams(q);
-  };
+  const setFilters = (values: Partial<Record<(typeof filterKeys)[number], string>>) =>
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        for (const [key, value] of Object.entries(values)) {
+          if (value?.trim()) next.set(key, value);
+          else next.delete(key);
+        }
+        next.delete('page');
+        return next;
+      },
+      { replace: true }
+    );
+  const [keyword, setKeyword] = useDebouncedParam(params.get('q') ?? '', (q) => setFilters({ q }));
+  const [owner, setOwner] = useDebouncedParam(params.get('owner') ?? '', (owner) =>
+    setFilters({ owner })
+  );
+  const clearFilters = () =>
+    setFilters({ q: '', owner: '', status: '', lifecycle: '', from: '', to: '' });
   const refresh = () => {
-    setPendingAction('refresh');
+    setManualRefresh(true);
     void list.refetch();
   };
+  const from = params.get('from');
+  const to = params.get('to');
+  const detailHref = (session: string) => rebaseAdminHref(monitorPath(params, session), pathname);
+  const sessions = list.data?.sessions ?? [];
+  if (id)
+    return (
+      <ProPageContainer surface="admin">
+        <SessionEvents key={tid + id} tid={tid} id={id} />
+      </ProPageContainer>
+    );
   return (
     <ProPageContainer surface="admin">
-      {id ? (
-        <SessionEvents key={tid + id} tid={tid} id={id} />
-      ) : (
-        <section className="session-monitor">
-          <PageHeader
-            title="会话监控"
-            actions={
-              <>
-                <span className="session-monitor-stamp">
-                  {refreshing ? '15 秒刷新' : '自动刷新已暂停'} · 更新于{' '}
-                  {list.dataUpdatedAt
-                    ? new Date(list.dataUpdatedAt).toLocaleTimeString('zh-CN', { hour12: false })
-                    : '--:--:--'}
-                </span>
-                <Button
-                  type="link"
-                  aria-pressed={!refreshing}
-                  onClick={() => setRefreshing((v) => !v)}
-                >
-                  {refreshing ? '暂停刷新' : '恢复刷新'}
-                </Button>
-                <Button
-                  variant="outlined"
-                  loading={pendingAction === 'refresh' && list.isFetching}
-                  onClick={refresh}
-                >
-                  刷新
-                </Button>
-              </>
-            }
-          />
-          <Form form={form} layout="vertical" onFinish={search} className="session-monitor-query">
-            <div className="session-monitor-query-row">
-              <Form.Item
-                className="session-monitor-query-field session-monitor-query-field-wide"
-                name="q"
-                label="会话 / 请求"
-              >
-                <Input allowClear placeholder="标题、会话 ID 或请求 ID" />
-              </Form.Item>
-              <Form.Item className="session-monitor-query-field" name="owner" label="会话所属人">
-                <Input allowClear placeholder="姓名、邮箱或成员 ID" />
-              </Form.Item>
-              <Form.Item className="session-monitor-query-field" name="status" label="最近运行">
-                <Select
-                  options={[
-                    '',
-                    'idle',
-                    'pending',
-                    'running',
-                    'succeeded',
-                    'failed',
-                    'canceled',
-                    'canceling'
-                  ].map((value) => ({ value, label: value ? states[value] : '全部' }))}
-                />
-              </Form.Item>
-            </div>
-            <div className="session-monitor-query-row">
-              <Form.Item
-                className="session-monitor-query-field session-monitor-query-field-narrow"
-                name="lifecycle"
-                label="会话状态"
-              >
-                <Select
-                  options={['', 'open', 'archived'].map((value) => ({
-                    value,
-                    label: value ? states[value] : '全部'
-                  }))}
-                />
-              </Form.Item>
-              <Form.Item
-                className="session-monitor-query-field session-monitor-query-field-wide"
-                name="range"
-                label={`更新时间 · ${Intl.DateTimeFormat().resolvedOptions().timeZone}`}
-              >
-                <DatePicker.RangePicker showTime />
-              </Form.Item>
-              <Form.Item className="session-monitor-query-actions">
-                <Space>
-                  <Button
-                    type="link"
-                    onClick={() => {
-                      form.resetFields();
-                      search({});
-                    }}
-                  >
-                    重置
-                  </Button>
-                  <Button
-                    type="primary"
-                    htmlType="submit"
-                    loading={pendingAction === 'query' && list.isFetching}
-                  >
-                    查询
-                  </Button>
-                </Space>
-              </Form.Item>
-            </div>
-          </Form>
-          {list.error && (
-            <Alert
-              type="error"
-              showIcon
-              title="刷新暂时失败"
-              description={
-                list.data
-                  ? `${list.error.message}。以下仍为上次成功读取的会话。刷新只重新读取列表。`
-                  : list.error.message
-              }
-              action={<Button onClick={() => void list.refetch()}>重试</Button>}
+      <div className="session-monitor">
+        <PageHeader
+          title="会话监控"
+          description="查看企业内成员与智能体会话的运行状态，打开会话查看逐轮执行过程。"
+          actions={
+            <RefreshControl
+              seconds={15}
+              updatedAt={list.dataUpdatedAt || undefined}
+              paused={!refreshing}
+              failed={Boolean(list.error)}
+              refreshing={manualRefresh && list.isFetching}
+              onTogglePause={() => setRefreshing((v) => !v)}
+              onRefresh={refresh}
             />
+          }
+        />
+        <PagePanel flush aria-busy={list.isLoading} aria-label="会话">
+          <div className="session-monitor-filters">
+            <UnifiedSearchInput
+              className="session-monitor-search"
+              aria-label="搜索会话"
+              placeholder="搜索标题、会话 ID 或请求 ID"
+              value={keyword}
+              onChange={setKeyword}
+            />
+            <Input
+              allowClear
+              className="session-monitor-owner"
+              aria-label="会话所属人"
+              placeholder="所属人姓名或邮箱"
+              value={owner}
+              onChange={(event) => setOwner(event.target.value)}
+            />
+            <Select
+              className="session-monitor-select"
+              aria-label="最近运行"
+              prefix="最近运行"
+              value={params.get('status') ?? ''}
+              onChange={(status: string) => setFilters({ status })}
+              options={[
+                '',
+                'idle',
+                'pending',
+                'running',
+                'succeeded',
+                'failed',
+                'canceled',
+                'canceling'
+              ].map((value) => ({ value, label: value ? states[value] : '全部' }))}
+            />
+            <Select
+              className="session-monitor-select"
+              data-size="narrow"
+              aria-label="会话状态"
+              prefix="会话"
+              value={params.get('lifecycle') ?? ''}
+              onChange={(lifecycle: string) => setFilters({ lifecycle })}
+              options={['', 'open', 'archived'].map((value) => ({
+                value,
+                label: value ? states[value] : '全部'
+              }))}
+            />
+            <DatePicker.RangePicker
+              className="session-monitor-range"
+              showTime
+              aria-label={`更新时间（${timeZone}）`}
+              placeholder={['更新时间起', '更新时间止']}
+              value={from && to ? [dayjs(from), dayjs(to)] : null}
+              onChange={(range) =>
+                setFilters({
+                  from: range?.[0]?.toISOString() ?? '',
+                  to: range?.[1]?.toISOString() ?? ''
+                })
+              }
+            />
+            {filtered && (
+              <Button type="text" onClick={clearFilters}>
+                清除筛选
+              </Button>
+            )}
+            <PageActionsSlot />
+          </div>
+          {list.error && list.data && (
+            <StatusNotice
+              as="div"
+              tone="error"
+              className="session-monitor-notice"
+              actions={
+                <Button type="text" onClick={refresh}>
+                  重试
+                </Button>
+              }
+            >
+              刷新失败：{list.error.message}。以下为上次成功读取的会话。
+            </StatusNotice>
           )}
-          {(list.data || !list.error) && (
+          {list.error && !list.data ? (
+            <ContentState
+              tone="error"
+              title="会话列表读取失败"
+              description={list.error.message}
+              actions={<Button onClick={refresh}>重试</Button>}
+            />
+          ) : list.data && sessions.length === 0 ? (
+            filtered ? (
+              <ContentState
+                title="没有匹配的会话"
+                description="调整或清除筛选条件后再查看。"
+                actions={<Button onClick={clearFilters}>清除筛选</Button>}
+              />
+            ) : (
+              <ContentState
+                title="当前企业暂无会话"
+                description="成员或智能体开始对话后，会话会显示在这里。"
+              />
+            )
+          ) : (
             <Table<EnterpriseSession>
               rowKey="id"
               size="small"
               loading={list.isLoading}
-              dataSource={list.data?.sessions ?? []}
+              dataSource={sessions}
               scroll={compact ? undefined : { x: 'max-content' }}
               showHeader={!compact}
               pagination={{
+                className: 'session-monitor-pagination',
                 current: page,
                 pageSize: 20,
                 total: list.data?.total ?? 0,
                 showSizeChanger: false,
-                showTotal: (total) => `共 ${total} 个会话 · 每页 20 条`,
+                hideOnSinglePage: true,
+                showTotal: (total) => `共 ${total} 个会话`,
                 onChange: (p) => {
                   const q = new URLSearchParams(params);
                   q.set('page', String(p));
@@ -698,12 +783,9 @@ export default function SessionMonitorPage() {
                 onClick: (event) => {
                   const target = event.target as HTMLElement | null;
                   if (target?.closest('a,button')) return;
-                  navigate(rebaseAdminHref(monitorPath(params, s.id), pathname));
+                  navigate(detailHref(s.id));
                 }
               })}
-              locale={{
-                emptyText: Object.keys(query).length ? '没有匹配的会话' : '当前企业暂无会话'
-              }}
               columns={
                 compact
                   ? [
@@ -711,12 +793,12 @@ export default function SessionMonitorPage() {
                         title: '会话',
                         render: (_, s) => (
                           <div className="session-monitor-record">
-                            <Link to={rebaseAdminHref(monitorPath(params, s.id), pathname)}>
-                              {s.title || '未命名会话'}
-                            </Link>
+                            <Link to={detailHref(s.id)}>{s.title || '未命名会话'}</Link>
                             <span>
-                              {ownerLabel(s)} · {states[s.status] ?? s.status} ·{' '}
-                              {states[s.lifecycle] ?? s.lifecycle}
+                              <Tag bordered={false} color={runTagColor(s.status)}>
+                                {states[s.status] ?? s.status}
+                              </Tag>
+                              {ownerLabel(s)} · {states[s.lifecycle] ?? s.lifecycle}
                             </span>
                             <span>
                               模型请求 {s.requestCount ?? '未返回'} · 更新{' '}
@@ -731,27 +813,20 @@ export default function SessionMonitorPage() {
                         title: '会话',
                         dataIndex: 'title',
                         render: (_, s) => (
-                          <Link
-                            className="session-monitor-title"
-                            to={rebaseAdminHref(monitorPath(params, s.id), pathname)}
-                          >
+                          <Link className="session-monitor-title" to={detailHref(s.id)}>
                             {s.title || '未命名会话'}
                           </Link>
                         )
                       },
                       {
                         title: '所属人',
-                        render: (_, s) => <span title={s.ownerId}>{ownerLabel(s)}</span>
+                        render: (_, s) => ownerLabel(s)
                       },
                       {
                         title: '最近运行',
                         dataIndex: 'status',
                         render: (v: string) => (
-                          <Tag
-                            color={
-                              v === 'failed' ? 'error' : v === 'running' ? 'processing' : undefined
-                            }
-                          >
+                          <Tag bordered={false} color={runTagColor(v)}>
                             {states[v] ?? v}
                           </Tag>
                         )
@@ -759,20 +834,27 @@ export default function SessionMonitorPage() {
                       {
                         title: '模型请求',
                         dataIndex: 'requestCount',
+                        align: 'right',
                         render: (count: number | undefined) => count ?? '未返回'
                       },
                       {
                         title: '会话状态',
                         dataIndex: 'lifecycle',
-                        render: (v: string) => states[v] ?? v
+                        render: (v: string) => <Tag bordered={false}>{states[v] ?? v}</Tag>
                       },
-                      { title: '更新时间', dataIndex: 'updatedAt', render: formatFullDateTime }
+                      {
+                        title: '更新时间',
+                        dataIndex: 'updatedAt',
+                        render: (v: string) => (
+                          <time className="session-monitor-time">{formatFullDateTime(v)}</time>
+                        )
+                      }
                     ]
               }
             />
           )}
-        </section>
-      )}
+        </PagePanel>
+      </div>
     </ProPageContainer>
   );
 }

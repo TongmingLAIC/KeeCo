@@ -4,13 +4,14 @@ import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig, type DatabaseConfig } from '@keeco/config';
-import { createPool, InMemoryObjectStore, migrate } from '@keeco/storage';
+import { createPool, InMemoryObjectStore, postgresEngine } from '@keeco/storage';
 import {
   LegacyTraceArchiveError,
-  PgTraceStore,
+  TraceStore,
   archiveLegacyTraces,
   decodeTraceArchive
 } from '@keeco/traces';
+import { migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /**
  * Legacy trace cold-archive rehearsal — WRITTEN by the coding session,
@@ -166,7 +167,7 @@ describePg('legacy trace cold-archive (PostgreSQL)', () => {
     admin = createPool({ ...fileConfig.database, maxConnections: 2 }, () => {});
     await admin.query(`CREATE SCHEMA ${sourceSchema}`);
     cleanup.push(sourceSchema, schemaName);
-    await migrate(setup, resolve('migrations'), schemaName);
+    await migrateTestSchema(setup, schemaName);
     pool = createPool(scoped, () => {});
 
     await pool.query(
@@ -344,7 +345,7 @@ describePg('legacy trace cold-archive (PostgreSQL)', () => {
     }
 
     expect((await apply()).counts.uploaded).toBe(0);
-    const traces = new PgTraceStore(pool);
+    const traces = new TraceStore(postgresEngine(pool, { detached: true }));
     for (const requestId of ['req_a', 'req_b']) {
       expect(await traces.getTrace(store, target.tenantId, requestId)).toMatchObject({
         archived: true,

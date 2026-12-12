@@ -4,13 +4,13 @@ export const capabilitySections = [
   { key: 'plugins', label: '插件' },
   { key: 'skills', label: '技能' },
   { key: 'mcp', label: 'MCP' },
+  { key: 'models', label: '模型服务' },
   { key: 'creator', label: '创作者中心' }
 ] as const;
 
-/** The directories that list a kind of capability. Workflows and the creator center render on their own. */
 export type CatalogCategory = Exclude<
   (typeof capabilitySections)[number]['key'],
-  'workflows' | 'creator'
+  'workflows' | 'creator' | 'models'
 >;
 
 export function capabilitySection(pathname: string) {

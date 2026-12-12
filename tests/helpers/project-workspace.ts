@@ -1,7 +1,7 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { readFile, rm } from 'node:fs/promises';
 import { cleanupProjectSandboxes } from '../../packages/execution-plane/src/project-sandbox.js';
-import { boundedTestDatabase } from './bounded-test-database.js';
+import { boundedTestDatabase, migrateTestSchema } from './bounded-test-database.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { randomBytes, createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import {
   ProjectWorkspaceManager,
   createProjectGitToolsAccess,
@@ -17,12 +17,12 @@ import {
   projectWorkspaceDirectory,
   workspaceGitAvailable
 } from '@keeco/execution-plane';
-import { PgProjectFiles } from '@keeco/plugins/sessions';
+import { pgProjectFiles, pgProjects } from '@keeco/plugins/sessions';
 import { projectWorkspaceFacts } from '@keeco/session';
 import { buildApp } from '../../apps/api/src/app.js';
 import { mkDockerMountableDir } from './docker-mountable.js';
 import type { RunRecord } from '@keeco/agent-runtime';
-import { projectGitWorkbenchTools } from '../../packages/plugins/src/modules/projects/git-workbench-tools.js';
+import { gitWorkbenchTools } from '../../packages/plugins/src/modules/git/git-workbench-tools.js';
 
 const describePg = existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml')
   ? describe
@@ -60,7 +60,7 @@ export function projectWorkspaceTests(group: ProjectWorkspaceGroup) {
         const pool = createPool(database, () => {});
         let api: Awaited<ReturnType<typeof buildApp>> | undefined;
         try {
-          await migrate(pool, resolve('migrations'), schema);
+          await migrateTestSchema(pool, schema);
           api = await buildApp(
             configSchema.parse({
               database,
@@ -156,7 +156,7 @@ export function projectWorkspaceTests(group: ProjectWorkspaceGroup) {
             }
           }
 
-          const fileOwner = new PgProjectFiles(pool);
+          const fileOwner = pgProjectFiles(pool);
           const recoveryUrl = `/api/v1/projects/${project.id}/workspace/recovery`;
           async function recoveryReview() {
             const response = await app.inject({ url: recoveryUrl, headers: owner.headers });
@@ -602,7 +602,7 @@ export function projectWorkspaceTests(group: ProjectWorkspaceGroup) {
 
             // Workspace facts: AGENTS.md index is bounded and ordered; the last
             // command fact records the most recent recorded invocation.
-            const facts = await projectWorkspaceFacts(pool, owner.actor, sessionId);
+            const facts = await projectWorkspaceFacts(pgProjects(pool), owner.actor, sessionId);
             expect(facts).not.toBeNull();
             expect(facts && !('unavailable' in facts)).toBe(true);
             if (facts && !('unavailable' in facts)) {
@@ -926,7 +926,7 @@ export function projectWorkspaceTests(group: ProjectWorkspaceGroup) {
 
               // The native tools must use this same database-authoritative workspace,
               // including sync-back after branch changes and conflict resolution.
-              const gitTools = projectGitWorkbenchTools(() => gitAccess.gitWorkbench);
+              const gitTools = gitWorkbenchTools(() => gitAccess.gitWorkbench);
               const gitRun = {
                 id: 'isolated-git-run',
                 workspaceId: 'default',
@@ -940,7 +940,7 @@ export function projectWorkspaceTests(group: ProjectWorkspaceGroup) {
               } as RunRecord;
               const nativeGit = (name: string, args: Record<string, unknown>) =>
                 gitTools
-                  .find((tool) => tool.id === `project.git.${name}`)!
+                  .find((tool) => tool.id === `git.${name}`)!
                   .run(args, gitRun, undefined, { callId: `isolated-${name}` });
               const nativeCommit = async (message: string) => {
                 const index = await nativeGit('review', { view: 'index' });

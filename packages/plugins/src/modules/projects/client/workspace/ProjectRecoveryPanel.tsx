@@ -11,10 +11,8 @@ import type {
 import { projectFilePathSchema } from '@keeco/contracts';
 import { Input, Modal } from '@keeco/components/basic';
 import { Button } from '@keeco/components/basic/Controls';
-import {
-  FileNavigator,
-  type ExplorerEntry
-} from '@keeco/components/advanced/fileExplorer/FileNavigator';
+import { type ExplorerEntry } from '@keeco/components/advanced/fileExplorer/directoryEntries';
+import { FileDirectoryNavigator } from '@keeco/components/advanced/fileExplorer/FileDirectoryNavigator';
 import { apiResponse, apiErrorFromResponse } from '@keeco/shared/api';
 import {
   getProjectRecovery,
@@ -260,7 +258,8 @@ function Recovery({ projectId, revision }: { projectId: string; revision: number
           </StatusNotice>
         )}
         <div className="project-recovery-layout">
-          <FileNavigator
+          <FileDirectoryNavigator
+            compact
             previewOnSelect
             label={interfaceCopy('未同步结果')}
             load={load}
@@ -275,6 +274,9 @@ function Recovery({ projectId, revision }: { projectId: string; revision: number
               if (busy) return;
               if (review?.entries.some((item) => item.path === entry.key)) setSelected(entry.key);
               setError('');
+            }}
+            onRoot={() => {
+              if (!busy) setSelected('');
             }}
             onRefresh={() => setReload((value) => value + 1)}
           />

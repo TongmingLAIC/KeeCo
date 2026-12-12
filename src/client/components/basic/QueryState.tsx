@@ -3,7 +3,8 @@ import { Button } from './Controls';
 import type { ReactNode } from 'react';
 import './QueryState.css';
 import type { ApiError } from '../../shared/api';
-import { LoadFailure, LoadFailureScope } from './LoadFailure';
+import { LoadFailure, LoadFailureScope, useInLoadFailureScope } from './LoadFailure';
+import { isOutageError, useServiceUnavailable } from '../../shared/api/serviceAvailability';
 import { ProductStatus } from './ProductStatus';
 import { useContentLoading } from './ContentLoadingBoundary';
 
@@ -53,9 +54,17 @@ export function QueryState<T>({
   const pending = isLoading && (data == null || isEmpty(data));
   const showContent = data != null && retainData && !isEmpty(data);
   useContentLoading(pending && !showContent);
+  const scoped = useInLoadFailureScope();
+  // The shell is reporting this outage; the area waits for it instead of repeating it.
+  const waiting = useServiceUnavailable() && isOutageError(error);
   let state: ReactNode;
-  if (pending && !showContent) {
-    state = skeleton ?? <ProductStatus domain="load" value="loading" layout={layout} />;
+  if ((pending || waiting) && !showContent) {
+    state = (
+      <>
+        {skeleton ?? <ProductStatus domain="load" value="loading" layout={layout} />}
+        {waiting && <LoadFailure title={interfaceCopy('无法连接服务')} onRetry={onRetry} />}
+      </>
+    );
   } else if (error) {
     const presentation = queryErrorPresentation(error);
     const detail =
@@ -93,12 +102,16 @@ export function QueryState<T>({
       />
     );
   }
+  // A page, dialog or drawer summarizes its read failures in one notice.
+  const content = (
+    <>
+      {showContent ? children(data!) : null}
+      {state}
+    </>
+  );
   return (
     <div className={`query-state query-state--${layout}`} aria-busy={isLoading || undefined}>
-      <LoadFailureScope placement="overlay">
-        {showContent ? children(data!) : null}
-        {state}
-      </LoadFailureScope>
+      {scoped ? content : <LoadFailureScope placement="overlay">{content}</LoadFailureScope>}
     </div>
   );
 }

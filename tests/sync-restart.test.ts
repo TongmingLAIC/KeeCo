@@ -6,8 +6,10 @@ import { applyIdentitySqliteMigrations } from '@keeco/identity/portable';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   AuthorityHandoffCoordinator,
-  SqliteHandoffStore,
-  SqliteSyncStateStore,
+  openSqliteHandoffStore,
+  type SqlHandoffStore,
+  openSqliteSyncStateStore,
+  type SqlSyncStateStore,
   buildManifest,
   cursorFor,
   type HandoffRecord,
@@ -32,16 +34,14 @@ const NOW = new Date('2026-10-17T00:00:00.000Z');
 
 let dir: string;
 let db: SqliteDatabase;
-let state: SqliteSyncStateStore;
-let handoff: SqliteHandoffStore;
+let state: SqlSyncStateStore;
+let handoff: SqlHandoffStore;
 
 const open = async (): Promise<void> => {
   const next = await SqliteDatabase.open(join(dir, 'restart.db'));
   await applyIdentitySqliteMigrations(next);
-  state = new SqliteSyncStateStore(next);
-  await state.initialize();
-  handoff = new SqliteHandoffStore(next);
-  await handoff.initialize();
+  state = await openSqliteSyncStateStore(next);
+  handoff = await openSqliteHandoffStore(next);
   db = next;
 };
 
@@ -193,17 +193,160 @@ describe('S26 sync state survives a plugin restart', () => {
     expect(repeated.revision).toBe(activated.revision);
   });
 
-  it('re-runs the initializers on a v2 database without replaying applied steps', async () => {
-    // A05 restart report: the driver REFUSES a `migrate()` behind the recorded
-    // version (`sqlite_domain_schema_newer_than_runtime`), and v2's ALTERs are
-    // not re-runnable, so both steps must be gated on the recorded version.
-    // An unguarded initializer threw here on every second boot.
-    const replay = new SqliteSyncStateStore(db);
-    await replay.initialize();
+  it('re-runs the initializers without replaying applied steps', async () => {
+    // The driver refuses a step behind the recorded version, and the ALTERs are not re-runnable.
+    const replay = await openSqliteSyncStateStore(db);
     expect(await replay.readCursor(scope, 'cp')).toBe('cursor-next');
     const recorded = await db.query('SELECT version FROM keeco_schema_versions WHERE domain=?', [
       'sync'
     ]);
-    expect(Number(recorded.rows[0]?.['version'])).toBe(2);
+    expect(Number(recorded.rows[0]?.['version'])).toBe(3);
+  });
+
+  it('keeps sync state written before instants became ISO text', async () => {
+    const legacy = await SqliteDatabase.open(join(dir, 'legacy-sync.db'));
+    try {
+      await legacy.migrate('sync', 1, [
+        {
+          sql: `CREATE TABLE IF NOT EXISTS sync_cursors (
+          tenant_id TEXT NOT NULL,
+          principal_type TEXT NOT NULL,
+          principal_id TEXT NOT NULL,
+          resource_kind TEXT NOT NULL,
+          resource_id TEXT NOT NULL,
+          checkpoint_id TEXT NOT NULL,
+          cursor TEXT NOT NULL,
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (tenant_id, principal_type, principal_id, resource_kind, resource_id, checkpoint_id)
+        )`
+        },
+        {
+          sql: `CREATE TABLE IF NOT EXISTS sync_tombstones (
+          tenant_id TEXT NOT NULL,
+          resource_kind TEXT NOT NULL,
+          resource_id TEXT NOT NULL,
+          version TEXT NOT NULL,
+          deleted_at INTEGER NOT NULL,
+          expires_at INTEGER NOT NULL,
+          PRIMARY KEY (tenant_id, resource_kind, resource_id)
+        )`
+        },
+        {
+          sql: 'CREATE INDEX IF NOT EXISTS sync_tombstones_expiry_idx ON sync_tombstones(tenant_id, resource_kind, expires_at)'
+        },
+        {
+          sql: `CREATE TABLE IF NOT EXISTS sync_pending_ops (
+          tenant_id TEXT NOT NULL,
+          request_key TEXT NOT NULL,
+          digest TEXT NOT NULL,
+          resource_kind TEXT NOT NULL,
+          resource_id TEXT NOT NULL,
+          operation TEXT NOT NULL CHECK (operation IN ('upsert','delete')),
+          payload TEXT NOT NULL CHECK (json_valid(payload)),
+          created_at INTEGER NOT NULL,
+          authorization_generation TEXT,
+          outcome TEXT CHECK (outcome IS NULL OR outcome IN ('applied','rejected','superseded')),
+          result TEXT,
+          settled_at INTEGER,
+          PRIMARY KEY (tenant_id, request_key)
+        )`
+        },
+        {
+          sql: 'CREATE INDEX IF NOT EXISTS sync_pending_open_idx ON sync_pending_ops(tenant_id, settled_at, created_at)'
+        },
+        {
+          sql: `CREATE TABLE IF NOT EXISTS sync_authorizations (
+          tenant_id TEXT PRIMARY KEY,
+          generation INTEGER NOT NULL DEFAULT 0,
+          updated_at INTEGER NOT NULL
+        )`
+        }
+      ]);
+      await legacy.migrate('sync', 2, [
+        { sql: 'ALTER TABLE sync_pending_ops ADD COLUMN principal_type TEXT' },
+        { sql: 'ALTER TABLE sync_pending_ops ADD COLUMN principal_id TEXT' }
+      ]);
+      const at = Date.parse('2026-10-17T00:00:00.123Z');
+      await legacy.transaction([
+        {
+          sql: 'INSERT INTO sync_cursors VALUES (?,?,?,?,?,?,?,?)',
+          params: ['t1', 'user', 'u1', 'session', 's1', 'cp', 'c1', at]
+        },
+        {
+          sql: 'INSERT INTO sync_tombstones VALUES (?,?,?,?,?,?)',
+          params: ['t1', 'session', 's9', 'r3', at, at + 1000]
+        },
+        {
+          sql: `INSERT INTO sync_pending_ops VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          params: [
+            't1',
+            'open',
+            'd1',
+            'session',
+            's1',
+            'upsert',
+            '{"a":1}',
+            at,
+            '4',
+            null,
+            null,
+            null,
+            'user',
+            'u1'
+          ]
+        },
+        {
+          sql: `INSERT INTO sync_pending_ops VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          params: [
+            't1',
+            'done',
+            'd2',
+            'session',
+            's1',
+            'delete',
+            'null',
+            at,
+            null,
+            'applied',
+            '"ok"',
+            at + 5,
+            null,
+            null
+          ]
+        },
+        { sql: 'INSERT INTO sync_authorizations VALUES (?,?,?)', params: ['t1', 4, at] }
+      ]);
+
+      const first = await openSqliteSyncStateStore(legacy);
+      expect(await first.cursorState(scope, 'cp')).toEqual({
+        cursor: 'c1',
+        updatedAt: new Date(at)
+      });
+      expect(await first.listTombstones('t1', 'session', '2026-10-17T00:00:00.000Z', 10)).toEqual([
+        {
+          tenantId: 't1',
+          resourceKind: 'session',
+          resourceId: 's9',
+          version: 'r3',
+          deletedAt: '2026-10-17T00:00:00.123Z',
+          expiresAt: '2026-10-17T00:00:01.123Z'
+        }
+      ]);
+      expect(await first.findIntent('t1', 'done')).toMatchObject({
+        operation: 'delete',
+        createdAt: '2026-10-17T00:00:00.123Z',
+        settled: { status: 'applied', result: 'ok', settledAt: '2026-10-17T00:00:00.128Z' }
+      });
+      expect(await first.listOpenIntents('t1', 10, { type: 'user', id: 'u1' })).toMatchObject([
+        { requestKey: 'open', payload: { a: 1 }, authorizationGeneration: '4' }
+      ]);
+      expect(await first.sweepTombstones(new Date(at + 1001))).toBe(1);
+
+      const reopened = await openSqliteSyncStateStore(legacy);
+      expect(await reopened.commitCursor(scope, 'cp', 'c1', 'c2', NOW)).toBe('committed');
+      expect(await reopened.bumpAuthorization('t1', NOW)).toBe('5');
+    } finally {
+      await legacy.close();
+    }
   });
 });

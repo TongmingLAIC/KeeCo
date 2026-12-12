@@ -12,11 +12,12 @@ import {
   createProcessPublisher,
   createMemorySessionCore,
   InMemorySessionStore,
-  PgSessionStore,
   SessionEventReader,
   SessionItemProjection,
-  SqliteSessionStore,
-  type ProcessCheckpointInput
+  type ProcessCheckpointInput,
+  openSqliteSessionStore,
+  pgSessionStore,
+  type SqlSessionStore
 } from '@keeco/session';
 import { ConversationAssembler } from '@keeco/session/conversation';
 import { withSessionProcess } from '@keeco/session/process-projection';
@@ -29,7 +30,7 @@ for (const engine of ['memory', 'sqlite', 'postgresql'] as const) {
   const suite =
     engine === 'postgresql' && !existsSync('.local/test-database.yaml') ? describe.skip : describe;
   suite(`standard process events (${engine})`, () => {
-    let store: InMemorySessionStore | SqliteSessionStore | PgSessionStore;
+    let store: InMemorySessionStore | SqlSessionStore;
     let sessionId: string;
     let itemId: string;
     let projection: SessionItemProjection;
@@ -41,15 +42,12 @@ for (const engine of ['memory', 'sqlite', 'postgresql'] as const) {
         cleanup.push(() => rm(root, { recursive: true, force: true }));
         const database = await SqliteDatabase.open(join(root, 'test.db'));
         cleanup.push(() => database.close());
-        store = new SqliteSessionStore(database, {
-          bindSessionRun: async () => ({ outcome: 'run_not_found' })
-        });
-        await store.initialize();
+        store = await openSqliteSessionStore(database);
       }
       if (engine === 'postgresql') {
         const config = await loadConfig('.local/test-database.yaml');
         if (!config.database) throw new Error('isolated test database required');
-        store = new PgSessionStore(await openMigratedTestPool(config.database, cleanup));
+        store = pgSessionStore(await openMigratedTestPool(config.database, cleanup));
       }
     }, 60_000);
     afterAll(async () => {
@@ -181,6 +179,93 @@ for (const engine of ['memory', 'sqlite', 'postgresql'] as const) {
       expect(new ConversationAssembler().replace(await items(), [], await window())).toEqual(live);
     });
 
+    it('keeps the answer and its refusal at the same reply seat on reload and rebuild', async () => {
+      const questionId = newEntityId();
+      const id = 'question:' + questionId;
+      const append = async (type: string, payload: Record<string, unknown>) => {
+        const eventId = newEntityId();
+        await store.appendEvents(scope, sessionId, [
+          {
+            eventId,
+            type,
+            itemId: id,
+            source: { kind: 'question', id: questionId, eventId },
+            actor: { type: 'service', id: 'delegation' },
+            payload: { questionId, ...payload },
+            occurredAt: now
+          }
+        ]);
+      };
+      await append('question.asked', {
+        askedByRun: 'original',
+        question: '使用哪个项目？',
+        sourceInputSeq: 2
+      });
+      await append('question.answered', {
+        askedByRun: 'original',
+        answer: '人力资源',
+        sourceInputSeq: 2
+      });
+      await append('question.follow_up_refused', {
+        reason: 'unknown_side_effect',
+        message: 'private failure detail'
+      });
+      await projection.advance(scope, sessionId);
+      const check = async () => {
+        const rows = await items();
+        const window = await new SessionEventReader({ store }).conversationWindow(
+          scope,
+          sessionId,
+          { audience: 'owner', historyFromInputSeq: 0 },
+          rows,
+          await store.eventHead(scope, sessionId)
+        );
+        const { nodes } = new ConversationAssembler().replace(rows, [], window);
+        expect(nodes).toHaveLength(1);
+        expect(nodes[0]).toMatchObject({
+          key: id,
+          item: {
+            kind: 'question',
+            payload: {
+              answer: '人力资源',
+              question: '使用哪个项目？',
+              status: 'resolved',
+              reason: 'unknown_side_effect',
+              lastEventType: 'question.follow_up_refused'
+            }
+          },
+          process: { kind: 'question', runId: 'original', status: 'succeeded' }
+        });
+        expect(JSON.stringify(nodes)).not.toContain('private failure detail');
+        return rows[0]!;
+      };
+      const live = await check();
+      await projection.rebuild(scope, sessionId);
+      expect(await check()).toEqual(live);
+      const legacy = withSessionProcess({
+        ...live,
+        kind: 'notice',
+        payload: {
+          ...(live.payload as Record<string, unknown>),
+          message: 'private failure detail',
+          conversation: {
+            version: 1,
+            kind: 'notice',
+            role: 'progress',
+            status: 'unknown',
+            title: '处理过程'
+          }
+        }
+      });
+      expect(legacy.kind).toBe('question');
+      expect(legacy.process).toMatchObject({
+        kind: 'question',
+        runId: 'original',
+        status: 'succeeded'
+      });
+      expect(JSON.stringify(legacy)).not.toContain('private failure detail');
+    });
+
     it('preserves domain meaning from native producers through storage, items, DSH and replay', async () => {
       const cases = [
         { type: 'surface.published', payload: {}, kind: 'surface', role: 'result' },
@@ -210,6 +295,12 @@ for (const engine of ['memory', 'sqlite', 'postgresql'] as const) {
           role: 'input'
         },
         { type: 'skill.applied', payload: {}, kind: 'skill', role: 'progress' },
+        {
+          type: 'context.compaction',
+          payload: { title: '正在整理上下文', status: 'running' },
+          kind: 'context',
+          role: 'progress'
+        },
         { type: 'plugin.applied', payload: {}, kind: 'plugin', role: 'progress' },
         { type: 'question.answered', payload: {}, kind: 'question', role: 'progress' },
         { type: 'graph.sealed', payload: {}, kind: 'tool', role: 'progress', hidden: true },

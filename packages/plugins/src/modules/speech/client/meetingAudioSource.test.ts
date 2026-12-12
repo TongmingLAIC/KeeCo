@@ -29,6 +29,9 @@ class Context {
   output = stream();
   createMediaStreamSource = vi.fn(() => new Node());
   createGain = vi.fn(() => new Node());
+  createAnalyser = vi.fn(() =>
+    Object.assign(new Node(), { fftSize: 2048, getFloatTimeDomainData: vi.fn() })
+  );
   createMediaStreamDestination = () => Object.assign(new Node(), { stream: this.output });
   resume = vi.fn(async () => {});
   close = vi.fn(async () => {

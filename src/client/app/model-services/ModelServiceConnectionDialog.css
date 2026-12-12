@@ -1,0 +1,65 @@
+.model-settings-dialog-title {
+  display: flex;
+  gap: var(--keeco-space-3);
+  align-items: center;
+  min-height: 44px;
+  padding-inline-end: var(--keeco-space-6);
+}
+.model-settings-dialog-title > span:last-child {
+  display: grid;
+  font-size: var(--keeco-font-section);
+}
+.model-settings-dialog-title small {
+  font-size: var(--keeco-font-caption);
+  color: var(--keeco-color-text-secondary);
+  font-weight: var(--keeco-weight-regular);
+}
+.model-settings-dialog-title > svg {
+  color: var(--keeco-color-text-secondary);
+}
+.model-settings-dialog-title > .provider-connection-mark {
+  width: 40px;
+  height: 40px;
+  flex-basis: 40px;
+}
+.model-settings-dialog-title img {
+  width: 26px;
+  height: 26px;
+}
+.model-settings-provider-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--keeco-space-4);
+  align-items: start;
+}
+.model-settings-provider-form > * {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.model-settings-provider-form > :is(.model-setup-purpose, .model-setup-name) {
+  grid-column: auto;
+}
+@media (max-width: 767px) {
+  .model-settings-provider-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.model-settings-dialog .model-setup-form {
+  margin-top: var(--keeco-space-4);
+}
+/* Move the body scrollbar into the shell inset while keeping content aligned. */
+.model-settings-dialog {
+  --model-settings-scroll-inset: var(--keeco-space-4);
+}
+.model-settings-dialog-body {
+  margin-inline-end: calc(-1 * var(--model-settings-scroll-inset));
+  padding-inline-end: var(--model-settings-scroll-inset);
+}
+@media (max-width: 767px) {
+  .model-settings-dialog {
+    --model-settings-scroll-inset: var(--keeco-space-2);
+  }
+}
+.model-settings-dialog .model-setup-actions > .model-settings-delete {
+  margin-inline-end: auto;
+}

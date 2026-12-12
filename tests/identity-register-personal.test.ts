@@ -1,7 +1,8 @@
 import { newEntityId } from '@keeco/ids';
 import { existsSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
-import { hashPassword, PgRoleDirectoryStore, REGISTRATION_ERRORS } from '@keeco/identity';
+import { hashPassword, REGISTRATION_ERRORS, SqlRoleDirectoryStore } from '@keeco/identity';
+import { postgresEngine } from '@keeco/storage';
 import { accountWorld, accountCookie } from './helpers/account-world.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -108,7 +109,7 @@ describePg('self-service registration (PostgreSQL)', () => {
       [ownerId]
     );
     expect(bindings.rows.map((row) => row.code)).toEqual(['tenant_admin']);
-    const directory = new PgRoleDirectoryStore(pool);
+    const directory = new SqlRoleDirectoryStore(postgresEngine(pool, { detached: true }));
     expect(await directory.getTenantStatus(result.tenantId)).toBe('active');
     expect((await directory.effectivePermissions(result.tenantId, ownerId)).length).toBeGreaterThan(
       0

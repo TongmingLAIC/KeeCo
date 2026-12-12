@@ -1,32 +1,31 @@
+import { pgAppStoreInstallations } from './helpers/app-store-pg.js';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, SqliteDatabase } from '@keeco/storage';
+import { createPool, SqliteDatabase, postgresEngine } from '@keeco/storage';
 import {
   SkillService,
   SkillPublicationService,
-  SqliteSkillStore,
-  PgSkillStore,
-  SqliteSkillPublicationStore,
-  PgSkillPublicationStore
+  openSqliteSkillStore,
+  SqlSkillStore,
+  SqlSkillPublicationStore
 } from '@keeco/skills';
 import {
-  SqliteAgentPlatformStore,
-  PgAgentPlatformStore,
   NativeAgentBuildService,
   CandidateConfigurationService,
   AgentAdmissionService,
-  AgentLifecycleService
+  AgentLifecycleService,
+  SqlAgentPlatformStore,
+  openSqliteAgentPlatformStore
 } from '@keeco/agent-platform';
 import {
-  SqliteAppStoreCatalog,
-  PgAppStoreCatalog,
-  SqliteAppStoreInstallations,
-  PgAppStoreInstallations,
+  openSqliteAppStoreCatalog,
+  SqlAppStoreCatalog,
+  openSqliteAppStoreInstallations,
   publicationBinding
 } from '@keeco/plugin-platform/resources';
 import { skillPublicationResolver } from '@keeco/execution-plane';
@@ -36,8 +35,13 @@ import {
   type AgentPublicationAuthority
 } from '@keeco/plugins/composition';
 import { seedAgentSource } from './helpers/agent-source-evidence.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { testHost } from './helpers/app-store-preparation.js';
+import { openSqliteSkillPublicationStore } from './helpers/local-stores.js';
 
 describe.each(['sqlite', 'pg'] as const)(
   'original Agent Skill dependency publication (%s)',
@@ -49,7 +53,7 @@ describe.each(['sqlite', 'pg'] as const)(
       const config = await loadConfig('.local/test-database.yaml');
       if (!config.database) throw new Error('Real isolated PostgreSQL required');
       pool = createPool(boundedTestDatabase(config.database, schema), () => {});
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
     }, 60000);
     afterAll(async () => {
       if (pool) {
@@ -61,17 +65,27 @@ describe.each(['sqlite', 'pg'] as const)(
       const root = await mkdtemp(join(tmpdir(), 'keeco-agent-skill-'));
       const db =
         driver === 'sqlite' ? await SqliteDatabase.open(join(root, 'isolated.sqlite')) : undefined;
-      const store = db ? await SqliteAgentPlatformStore.open(db) : new PgAgentPlatformStore(pool);
-      const catalog = db ? await SqliteAppStoreCatalog.open(db) : new PgAppStoreCatalog(pool);
+      const store = db
+        ? await openSqliteAgentPlatformStore(db)
+        : new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+            personalDataOwner: 'accountId'
+          });
+      const catalog = db
+        ? await openSqliteAppStoreCatalog(db)
+        : new SqlAppStoreCatalog(postgresEngine(pool));
       const installations = db
-        ? await SqliteAppStoreInstallations.open(db)
-        : new PgAppStoreInstallations(pool);
+        ? await openSqliteAppStoreInstallations(db)
+        : pgAppStoreInstallations(pool);
       const skills = new SkillService(
-        db ? await SqliteSkillStore.open(db) : new PgSkillStore(pool)
+        db
+          ? await openSqliteSkillStore(db)
+          : new SqlSkillStore(postgresEngine(pool, { detached: true }))
       );
       const pins = new SkillPublicationService(
         skills,
-        db ? await SqliteSkillPublicationStore.open(db) : new PgSkillPublicationStore(pool)
+        db
+          ? await openSqliteSkillPublicationStore(db)
+          : new SqlSkillPublicationStore(postgresEngine(pool, { detached: true }))
       );
       const { scope, agent, author } = await seedAgentSource(store);
       if (!db)

@@ -1,4 +1,8 @@
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
@@ -7,9 +11,9 @@ import { createServer } from 'node:http';
 import { describe, expect, it } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
 import { DEFAULT_MAX_TOKENS } from '@keeco/contracts/language-protocol';
-import { createPool, migrate, PgFairScheduler } from '@keeco/storage';
+import { createPool, PgFairScheduler, postgresEngine } from '@keeco/storage';
 import { isEntityId, newEntityId } from '@keeco/ids';
-import { PgBudgetReservations } from '@keeco/quota';
+import { SqlBudgetReservations } from '@keeco/quota';
 import { buildApp } from '../apps/api/src/app.js';
 import { createModelProviderFetch } from '@keeco/model-gateway';
 
@@ -56,7 +60,7 @@ describePg('native gateway in the actual API assembly (isolated DB/files/cookie)
     });
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
       const addr = server.address();
       if (!addr || typeof addr === 'string') throw Error('Socket required');
@@ -331,7 +335,7 @@ describePg('native gateway in the actual API assembly (isolated DB/files/cookie)
         [JSON.stringify({ currency: 'CNY', inputPer1k: '1', outputPer1k: '1' })]
       );
       const providerRow = (await pool.query('SELECT id,tenant_id FROM model_providers')).rows[0];
-      const budgets = new PgBudgetReservations(pool),
+      const budgets = new SqlBudgetReservations(postgresEngine(pool, { detached: true })),
         hold = newEntityId();
       await budgets.reserve({
         id: hold,

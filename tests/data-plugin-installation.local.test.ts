@@ -11,7 +11,7 @@ import {
   validateDataPluginBinding,
   validateDataPluginModule
 } from '@keeco/plugins/data/host/plugin-binding';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 it('runs Data from an owned Bundle with current permissions, restart recovery and commit fences', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-data-store-'));

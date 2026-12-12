@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteAuthorizationAuditStore } from '@keeco/identity';
-import { SqliteAgentPlatformStore } from '@keeco/agent-platform';
+import { openSqliteAuthorizationAuditStore } from '@keeco/identity';
+import { openSqliteAgentPlatformStore } from '@keeco/agent-platform';
 import { serviceLicenseContract, licenseFixture } from './helpers/agent-service-license.js';
 import { serviceLicenseDelegationContract } from './helpers/agent-service-license-delegation.js';
 async function world() {
@@ -14,14 +14,14 @@ async function world() {
   let db = await SqliteDatabase.open(path);
   return {
     db,
-    store: await SqliteAgentPlatformStore.open(db),
-    audit: await SqliteAuthorizationAuditStore.open(db),
+    store: await openSqliteAgentPlatformStore(db),
+    audit: await openSqliteAuthorizationAuditStore(db),
     async reopen() {
       await db.close();
       db = await SqliteDatabase.open(path);
       return {
-        store: await SqliteAgentPlatformStore.open(db),
-        audit: await SqliteAuthorizationAuditStore.open(db)
+        store: await openSqliteAgentPlatformStore(db),
+        audit: await openSqliteAuthorizationAuditStore(db)
       };
     },
     async close() {
@@ -32,7 +32,7 @@ async function world() {
 }
 serviceLicenseContract(world);
 serviceLicenseDelegationContract(world);
-it('keeps both replacement records invisible when the SQLite checkpoint commit fails', async () => {
+it('keeps both replacement records invisible when the SQLite commit fails', async () => {
   const w = await world();
   try {
     const f = await licenseFixture(w);
@@ -43,9 +43,9 @@ it('keeps both replacement records invisible when the SQLite checkpoint commit f
       supersedes: { id: old.id, contentDigest: old.contentDigest }
     };
     await w.db.query(
-      "CREATE TRIGGER reject_replacement BEFORE UPDATE ON agent_platform_state BEGIN SELECT RAISE(ABORT, 'checkpoint unavailable'); END"
+      "CREATE TRIGGER reject_replacement BEFORE INSERT ON agent_service_license_revocations BEGIN SELECT RAISE(ABORT, 'commit unavailable'); END"
     );
-    await expect(f.service.issue(f.principal, command)).rejects.toThrow('checkpoint unavailable');
+    await expect(f.service.issue(f.principal, command)).rejects.toThrow('commit unavailable');
     expect(
       await w.store.findServiceLicenseByKey(f.scope.tenantId, command.idempotencyKey)
     ).toBeNull();

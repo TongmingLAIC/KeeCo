@@ -17,6 +17,7 @@ const field = object(
     state: string,
     codec: enumeration('string', 'number', 'boolean', 'json', 'strings'),
     change: enumeration('event', 'value'),
+    by: enumeration('label'),
     widget: object({ path: strings, read: string, write: string, container: string })
   },
   ['codec']
@@ -37,7 +38,7 @@ export function decisionTools(plan, runId, identityTool) {
               page,
               driver: enumeration('native-form', 'controlled-react', 'ajax-button'),
               form: string,
-              fields: named(Object.keys(node.fields), field),
+              fields: named(Object.keys(node.fields ?? {}), field),
               submitter: string,
               navigation: enumeration('none', 'document', 'same-document'),
               form_state: enumeration('react-hook-form')

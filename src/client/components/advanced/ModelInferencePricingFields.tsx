@@ -43,16 +43,19 @@ function InterfacePriceFields({ protocol, label }: { protocol: ModelProtocol; la
   void interfaceLanguage;
   const unit = Form.useWatch(['inferencePricing', protocol, 'unit']) as
     InferencePrice['unit'] | undefined;
-  const options: Array<{ label: string; value: InferencePrice['unit'] }> = [
-    { label: interfaceCopy('每次成功请求'), value: 'request' }
-  ];
-  const video = ['video.generations', 'omniroute.video-job', 'runway.video'].includes(protocol);
-  if (video) options.push({ label: interfaceCopy('每秒视频'), value: 'video_second' });
+  const arkVideo = protocol === 'ark.video';
+  const options: Array<{ label: string; value: InferencePrice['unit'] }> = arkVideo
+    ? []
+    : [{ label: interfaceCopy('每次成功请求'), value: 'request' }];
+  const perSecondVideo = ['video.generations', 'omniroute.video-job', 'runway.video'].includes(
+    protocol
+  );
+  if (perSecondVideo) options.push({ label: interfaceCopy('每秒视频'), value: 'video_second' });
   if (protocol.startsWith('openai.images.'))
     options.push({ label: interfaceCopy('每张图片'), value: 'image' });
   if (protocol === 'openai.audio.speech') {
     options.push({ label: interfaceCopy('每个输入字符'), value: 'input_character' });
-  } else if (!video) {
+  } else if (!perSecondVideo) {
     options.push({ label: interfaceCopy('按已有 Token 分段价格'), value: 'token' });
   }
   if (protocol === 'openai.audio.transcriptions' || protocol === 'openai.audio.translations') {

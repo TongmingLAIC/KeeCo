@@ -68,7 +68,7 @@ describe('TenantNodePairingGuidePage (slice ③ node pairing guide)', () => {
     );
     await waitFor(() => expect(screen.getByText('生效')).toBeDefined());
     expect(screen.getByText('已撤销')).toBeDefined();
-    expect(screen.getByText('device_blocked')).toBeDefined();
+    expect(screen.getByText(/device_blocked/)).toBeDefined();
     // 两行台账的授权域相同（并集语义下同域多节点并列），断言行数而非唯一性。
     expect(screen.getAllByText('keeco-local')).toHaveLength(2);
   });
@@ -95,7 +95,9 @@ describe('TenantNodePairingGuidePage (slice ③ node pairing guide)', () => {
     expect(screen.getByText(/interaction-node pair --code ABCD1234EFGH/)).toBeDefined();
     expect(screen.getByText(/过期后需重新签发/)).toBeDefined();
     expect(document.querySelector('.keeco-qr')).not.toBeNull();
-    expect(screen.getByText('浏览器 · Playwright')).toBeDefined();
+    expect(screen.getByRole('heading', { name: '配对码' })).toBeDefined();
+    expect(screen.getByText('Playwright')).toBeDefined();
+    expect(screen.getByText('新设备')).toBeDefined();
   });
 
   it('states the account, capability, driver and lifetime before issuing', async () => {
@@ -151,12 +153,27 @@ describe('TenantNodePairingGuidePage (slice ③ node pairing guide)', () => {
     );
     await waitFor(() => expect(screen.getByText('生效')).toBeDefined());
     fireEvent.click(screen.getByText('撤销凭据'));
-    await waitFor(() => expect(screen.getByText(/撤销节点 /)).toBeDefined());
-    fireEvent.click(screen.getByText('确认'));
+    await waitFor(() => expect(screen.getByText(/撤销浏览器节点 /)).toBeDefined());
+    fireEvent.click(screen.getByText('确认撤销'));
     await waitFor(() =>
       expect(api.revoke).toHaveBeenCalledWith(NODE_ID, 'owner-revoked-from-console')
     );
     expect(await screen.findByText(/命令通道立即失效/)).toBeDefined();
+  });
+
+  it('opens a node detail that links to enterprise device registration', async () => {
+    api.listNodes.mockResolvedValue({ nodes: [node()] });
+    render(
+      <MemoryRouter initialEntries={['/tenant/node-pairing?tid=t1']}>
+        <NodePairingGuidePage />
+      </MemoryRouter>
+    );
+    fireEvent.click(await screen.findByRole('button', { name: /^查看浏览器节点/ }));
+    expect(await screen.findByText('节点详情')).toBeDefined();
+    expect(screen.getAllByText(NODE_ID).length).toBeGreaterThan(0);
+    expect(screen.getByRole('link', { name: '注册为企业共享设备' }).getAttribute('href')).toBe(
+      `/tenant/interaction-devices?tid=t1&registerNode=${NODE_ID}`
+    );
   });
 
   it('hides the revoke action for already-revoked nodes', async () => {

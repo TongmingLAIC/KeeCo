@@ -11,9 +11,9 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, migrate, postgresEngine } from '@keeco/storage';
 import type { Pool } from 'pg';
-import { PgControlGate } from '@keeco/plugin-platform';
+import { SqlControlGate } from '@keeco/plugin-platform';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -40,9 +40,9 @@ async function freshSchema(throughVersion?: string): Promise<{ pool: Pool; schem
   return { pool, schema };
 }
 
-function gateOf(pool: Pool, ownerId: string): PgControlGate {
-  return new PgControlGate({
-    pool,
+function gateOf(pool: Pool, ownerId: string): SqlControlGate {
+  return new SqlControlGate({
+    engine: postgresEngine(pool, { detached: true }),
     ownerId,
     fence: `${ownerId}/fence/1`,
     actor: ownerId

@@ -3,24 +3,28 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { deserialize, serialize } from 'node:v8';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import Fastify from 'fastify';
 import { loadConfig } from '@keeco/config';
-import { SqliteDatabase, createPool, migrate } from '@keeco/storage';
+import { SqliteDatabase, createPool, postgresEngine } from '@keeco/storage';
 import { personalDataOwnerId } from '@keeco/identity/portable';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import {
-  SqliteAgentPlatformStore,
-  PgAgentPlatformStore,
   WorkflowAuthoringService,
   WorkflowLifecycleService,
   WorkflowInstallationService,
   InMemoryAgentPlatformStore,
-  type AgentPlatformStore
+  type AgentPlatformStore,
+  SqlAgentPlatformStore,
+  openSqliteAgentPlatformStore
 } from '@keeco/agent-platform';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { definition, start, end, literal, edge } from './helpers/graph-driver-fixtures.js';
 import { registerWorkflowInstallationRoutes } from '../apps/api/src/workflow-installations.js';
 
@@ -37,11 +41,11 @@ for (const driver of ['sqlite', 'postgres'] as const) {
       if (driver === 'sqlite') {
         let db = await SqliteDatabase.open(join(root, 'installations.sqlite'));
         cleanup.push(() => db.close());
-        store = await SqliteAgentPlatformStore.open(db);
+        store = await openSqliteAgentPlatformStore(db);
         reopen = async () => {
           await db.close();
           db = await SqliteDatabase.open(join(root, 'installations.sqlite'));
-          return SqliteAgentPlatformStore.open(db);
+          return openSqliteAgentPlatformStore(db);
         };
       } else {
         const config = await loadConfig('.local/test-database.yaml');
@@ -52,9 +56,14 @@ for (const driver of ['sqlite', 'postgres'] as const) {
           await dropTestSchema(pool, schema);
           await pool.end();
         });
-        await migrate(pool, resolve('migrations'), schema);
-        store = new PgAgentPlatformStore(pool);
-        reopen = async () => new PgAgentPlatformStore(pool);
+        await migrateTestSchema(pool, schema);
+        store = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+          personalDataOwner: 'accountId'
+        });
+        reopen = async () =>
+          new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+            personalDataOwner: 'accountId'
+          });
       }
       const tenantId = newEntityId();
       const createActor = () => ({
@@ -305,10 +314,13 @@ it('reads schema 1 checkpoints without installations and writes the current chec
     delete maps.workflowInstallations;
     const snapshotId = newEntityId();
     const old = deflateRawSync(serialize({ schema: 1, maps })).toString('base64');
-    const store = await SqliteAgentPlatformStore.open(db);
+    await openSqliteAgentPlatformStore(db);
     await db.query('INSERT INTO agent_platform_state_chunks VALUES(?,?,?)', [snapshotId, 0, old]);
     await db.query('INSERT INTO agent_platform_state VALUES(1,1,?)', [`ref:${snapshotId}`]);
-    expect(await store.getWorkflow(actor.tenantId, workflow.id)).toEqual(workflow);
+    // Opening moves the checkpoint's workflows into their table.
+    const store = await openSqliteAgentPlatformStore(db);
+    const stored = { i18n: { defaultLocale: 'zh-CN', translations: {} }, ...workflow };
+    expect(await store.getWorkflow(actor.tenantId, workflow.id)).toEqual(stored);
     expect(await store.listWorkflowInstallations(actor.ownerId)).toEqual([]);
     const record = {
       id: newEntityId(),
@@ -340,9 +352,9 @@ it('reads schema 1 checkpoints without installations and writes the current chec
     const saved = deserialize(
       inflateRawSync(Buffer.from(chunks.map((row) => row.bytes).join(''), 'base64'))
     );
-    expect(saved.schema).toBe(10);
-    const reopened = await SqliteAgentPlatformStore.open(db);
-    expect(await reopened.getWorkflow(actor.tenantId, workflow.id)).toEqual(workflow);
+    expect(saved.schema).toBe(13);
+    const reopened = await openSqliteAgentPlatformStore(db);
+    expect(await reopened.getWorkflow(actor.tenantId, workflow.id)).toEqual(stored);
     expect(await reopened.getWorkflowInstallation(actor.ownerId, record.id)).toEqual(record);
   } finally {
     await db.close();

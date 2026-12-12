@@ -1,23 +1,24 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
   PgRunStore,
   historyContentDigest,
   sessionToolEvidence,
   type RunHistorySource
 } from '@keeco/agent-runtime';
-import { PgSessionStore } from '@keeco/session';
+import { pgSessionStore } from '@keeco/session';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
 import {
-  PgSessionModelMessages,
+  SessionModelMessages,
+  SqlSessionMessageEvidenceSource,
   SessionEvidenceReader,
   withCoreMemoryEvidence
 } from '@keeco/execution-plane';
 import { memoryMaterialDigest, type ResourceMemoryMaterials } from '@keeco/memory';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
   'traces legacy and native memory copies through real PG Session and Run owners',
@@ -27,8 +28,8 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const schema = `memory_lineage_${randomBytes(8).toString('hex')}`;
     const pool = createPool({ ...config.database, schema }, () => {});
     try {
-      await migrate(pool, resolve('migrations'), schema);
-      const sessions = new PgSessionStore(pool);
+      await migrateTestSchema(pool, schema);
+      const sessions = pgSessionStore(pool);
       await sessions.createSession({
         sessionId: 'session',
         tenantId: 'tenant',
@@ -86,8 +87,8 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         }
       };
       const runs = new PgRunStore(pool);
-      const messages = new PgSessionModelMessages(
-        pool,
+      const messages = new SessionModelMessages(
+        new SqlSessionMessageEvidenceSource(postgresEngine(pool)),
         new PgRunLedgerPort(pool, { leaseMs: 30000 }),
         sessions
       );
@@ -201,7 +202,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         ).rejects.toThrow('memory_revoked');
       }
     } finally {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   }

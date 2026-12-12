@@ -1,13 +1,13 @@
 import type { Pool } from 'pg';
 import type { AgentContextContributor } from '@keeco/agent-context';
-import { PgSessionStore, PgProjects, readingPositionOf } from '@keeco/plugins/sessions';
+import { pgSessionStore, pgProjects, readingPositionOf } from '@keeco/plugins/sessions';
 import { ReferenceMaterialChangedError } from '@keeco/agent-runtime';
 
 /** Fresh, minimal location facts for each model request. Names are data, never
  * instructions or a grant to access other project/session contents. */
 export function currentLocationContributor(pool: Pool): AgentContextContributor {
-  const sessions = new PgSessionStore(pool);
-  const projects = new PgProjects(pool);
+  const sessions = pgSessionStore(pool);
+  const projects = pgProjects(pool);
   async function read(
     request: Parameters<AgentContextContributor['contribute']>[0],
     legacy: boolean

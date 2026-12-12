@@ -1,7 +1,7 @@
 import {
   OutboundDispatcher,
   OutboundService,
-  PgOutboundStore,
+  SqlOutboundStore,
   channelRegistryPlugin,
   createCredentialBackedChannelPlugin,
   writeChannelGrant,
@@ -9,14 +9,15 @@ import {
 } from '@keeco/channels';
 import { loadConfig } from '@keeco/config';
 import { Context } from '@keeco/cordis';
-import { PgCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
+import { SqlCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
 import { createFeishuChannelAdapter } from '@keeco/plugins/feishu/channels';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresIsolatedEngine, postgresEngine } from '@keeco/storage';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -43,8 +44,8 @@ describePg('structured channel messages with PostgreSQL credentials and receipts
       );
     });
     try {
-      await migrate(pool, resolve('migrations'), schema);
-      const credentials = new PgCredentialStore(pool, box);
+      await migrateTestSchema(pool, schema);
+      const credentials = new SqlCredentialStore(postgresIsolatedEngine(pool), box);
       await writeChannelGrant(credentials, 'tenant', 'feishu', {
         appId: 'app',
         appSecret: 'test-secret',
@@ -85,11 +86,14 @@ describePg('structured channel messages with PostgreSQL credentials and receipts
           }
         }
       };
-      const service = new OutboundService(new PgOutboundStore(pool), cipher);
+      const service = new OutboundService(
+        new SqlOutboundStore(postgresEngine(pool, { detached: true })),
+        cipher
+      );
       expect(await service.enqueue(request)).toBe(true);
       // A fresh dispatcher/store opens the persisted payload, not the original JS object.
       const dispatcher = new OutboundDispatcher(
-        new PgOutboundStore(pool),
+        new SqlOutboundStore(postgresEngine(pool, { detached: true })),
         cipher,
         ctx.channelRegistry.registry.senders()
       );
@@ -109,7 +113,7 @@ describePg('structured channel messages with PostgreSQL credentials and receipts
     } finally {
       vi.unstubAllGlobals();
       await ctx.fiber.dispose();
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   }, 30_000);

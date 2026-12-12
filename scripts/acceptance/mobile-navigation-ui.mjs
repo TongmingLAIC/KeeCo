@@ -1,4 +1,4 @@
-/* global document, getComputedStyle, innerWidth, localStorage */
+/* global document, getComputedStyle, innerWidth, requestAnimationFrame */
 // Presentation-only browser checks. All /api requests are intercepted; no business database is accessed.
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -67,7 +67,7 @@ try {
         accountId: account,
         id: account,
         tenantId: tenant,
-        displayName: 'Zhou Peng',
+        displayName: '界面验收',
         email: '',
         roles: [],
         productSurface: 'application',
@@ -75,6 +75,16 @@ try {
       };
     else if (path === '/api/v1/projects')
       body = { available: true, localFoldersAvailable: false, projects };
+    else if (path === '/api/v1/projects/session-pages')
+      body = {
+        pages: route
+          .request()
+          .postDataJSON()
+          .queries.map(({ projectIds }) => ({
+            ok: true,
+            sessions: sessions.filter((row) => projectIds.includes(row.projectId))
+          }))
+      };
     else if (path === `/api/v1/projects/${project}/sessions`) body = { sessions };
     else if (path === `/api/v1/projects/${project}`) body = { project: projects[0] };
     else if (path === '/api/v1/sessions') body = { sessions };
@@ -95,6 +105,7 @@ try {
         unavailable: [],
         hasMore: false
       };
+    else if (path === '/api/v1/connectors/devices/lan/sessions-list') body = { groups: [] };
     else if (path === '/api/v1/connections') body = { connections: [] };
     else {
       report.unsupported.push(path);
@@ -102,29 +113,27 @@ try {
     }
     return route.fulfill({ json: body });
   });
-  await context.addInitScript(
-    ({ account, tenant, session }) =>
-      localStorage.setItem(`keeco.session.pins.${tenant}:${account}`, JSON.stringify([session])),
-    { account, tenant, session }
-  );
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   page.on('pageerror', (error) => report.errors.push(String(error)));
-  await page.goto('http://127.0.0.1:5173');
-  await page.getByRole('heading', { name: 'KeeCo', exact: true }).waitFor();
-  await page.getByRole('link', { name: 'KeeCo', exact: true }).waitFor();
+  await page.goto(process.env.MOBILE_UI_ORIGIN ?? 'http://127.0.0.1:5173');
+  await page.locator('.home-mobile-header button[aria-haspopup="dialog"]').waitFor();
+  const projectRow = page
+    .getByRole('region', { name: '本机会话' })
+    .getByRole('button', { name: 'KeeCo', exact: true });
+  await projectRow.waitFor();
   const composer = page.locator('.mobile-home-composer textarea');
   await composer.fill('保留这段未发送的草稿');
   await composer.blur();
-  await page.getByRole('link', { name: 'KeeCo', exact: true }).click();
-  assert.equal(
-    await page.getByRole('link', { name: 'KeeCo', exact: true }).getAttribute('aria-expanded'),
-    'true'
-  );
+  assert.equal(await projectRow.getAttribute('aria-expanded'), 'true');
+  await projectRow.click();
+  assert.equal(await projectRow.getAttribute('aria-expanded'), 'false');
+  await projectRow.click();
+  assert.equal(await projectRow.getAttribute('aria-expanded'), 'true');
   await page.screenshot({ path: join(evidence, 'home.png') });
   report.checks.push('project expands in place');
-  await page.getByRole('button', { name: '搜索会话', exact: true }).click();
-  assert.equal(await page.getByRole('dialog').count(), 0);
+  await page.getByRole('button', { name: '搜索全部内容', exact: true }).click();
+  await page.getByRole('dialog').waitFor();
   await page.getByRole('combobox', { name: '搜索工作空间内容' }).fill('梳理');
   await page.getByRole('option', { name: /梳理移动端首页布局/ }).waitFor();
   await page.screenshot({ path: join(evidence, 'search.png') });
@@ -133,21 +142,29 @@ try {
   report.checks.push('inline search and draft retention');
   await page.getByRole('button', { name: '展开导航', exact: true }).click();
   await page.waitForTimeout(300);
-  const offset = await page.locator('.sess-main').evaluate((el) => el.getBoundingClientRect().left);
-  assert.ok(offset > 250 && offset < 390, `page offset ${offset}`);
+  const main = await page.locator('.sess-main').boundingBox();
+  const sidebar = await page.locator('.workspace-mobile-sidebar').boundingBox();
+  assert.equal(main.x, 0);
+  assert.equal(main.width, 390);
+  assert.ok(sidebar.x === 0 && sidebar.width > 250 && sidebar.width < main.width);
+  assert.equal(
+    await page.evaluate(() => document.elementFromPoint(innerWidth - 4, 100)?.className),
+    'mobile-navigation-dismiss'
+  );
   assert.equal(await page.getByRole('dialog').count(), 0);
   await page.screenshot({ path: join(evidence, 'sidebar.png') });
-  await page.getByRole('link', { name: '设置', exact: true }).click();
-  await page.locator('.mobile-settings-index').waitFor();
+  await page.getByRole('button', { name: '应用菜单', exact: true }).click();
+  await page.getByRole('menuitem', { name: '设置', exact: true }).click();
+  await page.locator('.settings-layout-index').waitFor();
   await page.screenshot({ path: join(evidence, 'settings.png') });
-  report.checks.push('push navigation and grouped settings');
-  await page.getByRole('combobox', { name: '主题模式', exact: true }).click();
+  report.checks.push('navigation drawer and grouped settings');
   await page
-    .locator('.ant-select-item-option-content')
-    .filter({ hasText: /^暗色$/ })
+    .locator('.settings-layout-index')
+    .getByRole('link', { name: '设置', exact: true })
     .click();
+  await page.getByRole('button', { name: '暗色', exact: true }).click();
   await page.reload();
-  await page.locator('.mobile-settings-index').waitFor();
+  await page.getByRole('button', { name: '暗色', exact: true }).waitFor();
   assert.equal(
     await page.locator('html').evaluate((el) => el.classList.contains('theme-dark')),
     true
@@ -157,22 +174,23 @@ try {
     'rgb(255, 255, 255)'
   );
   await page.screenshot({ path: join(evidence, 'settings-dark.png') });
-  await page.getByRole('combobox', { name: '主题模式', exact: true }).click();
-  await page
-    .locator('.ant-select-item-option-content')
-    .filter({ hasText: /^明亮$/ })
-    .click();
+  await page.getByRole('button', { name: '明亮', exact: true }).click();
   report.checks.push('appearance selection persists across reload and changes the actual theme');
 
-  await page.goto('http://127.0.0.1:5173');
+  await page.goto(process.env.MOBILE_UI_ORIGIN ?? 'http://127.0.0.1:5173');
   for (const size of [
     { width: 320, height: 640 },
     { width: 844, height: 390 }
   ]) {
     await page.setViewportSize(size);
     await composer.waitFor();
+    // Resize events reach the visual viewport on the next rendering frame.
+    await page.evaluate(() => new Promise(requestAnimationFrame));
     const bounds = await composer.boundingBox();
-    assert.ok(bounds && bounds.y + bounds.height <= size.height, JSON.stringify({ size, bounds }));
+    assert.ok(
+      bounds && bounds.y >= 0 && bounds.y + bounds.height <= size.height,
+      JSON.stringify({ size, bounds })
+    );
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
       false

@@ -78,6 +78,9 @@ interface SheetCell {
   formula: string;
   type: string;
   style: number;
+  /** External URL or internal `#Sheet!A1` target of a `<hyperlink ref>` that
+   *  covers this cell; absent when the cell has no link. */
+  hyperlink?: string;
 }
 
 /** One column's value filter inside a worksheet autoFilter. `values` lists the
@@ -339,6 +342,9 @@ type CellEdit =
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
   | { type: 'insertRows'; sheetId: string; atRow: number; count: number }
   | { type: 'insertColumns'; sheetId: string; atCol: number; count: number }
+  | { type: 'insertCells'; sheetId: string; range: string; shift: 'right' | 'down' }
+  | { type: 'deleteRows'; sheetId: string; atRow: number; count: number }
+  | { type: 'deleteColumns'; sheetId: string; atCol: number; count: number }
   | { type: 'setDefaultRowHeight'; sheetId: string; height: number }
   | { type: 'setSheetZeroHeight'; sheetId: string; zeroHeight: boolean }
   | { type: 'setRowHidden'; sheetId: string; row: string; hidden: boolean }
@@ -347,6 +353,7 @@ type CellEdit =
   | { type: 'mergeCells'; sheetId: string; range: string }
   | { type: 'unmergeCells'; sheetId: string; range: string }
   | { type: 'setAutoFilter'; sheetId: string; range: string; enabled: boolean }
+  | { type: 'setHyperlink'; sheetId: string; cell: string; url: string | null }
   | { type: 'setPrintArea'; sheetId: string; range: string }
   | {
       type: 'setPrintTitles';
@@ -360,8 +367,25 @@ type CellEdit =
       type: 'setDataValidation';
       sheetId: string;
       range: string;
-      kind: 'list' | 'none';
+      kind: 'list' | 'listSource' | 'none' | 'whole' | 'decimal';
       values?: string[];
+      /** A1 reference the dropdown reads its options from, for kind 'listSource'.
+       *  `$A$1:$A$10` reads this sheet, `Data!$A$1:$A$10` another tab. */
+      source?: string;
+      /** Numeric rule comparison; present for whole/decimal. */
+      operator?:
+        | 'between'
+        | 'notBetween'
+        | 'greaterThan'
+        | 'lessThan'
+        | 'greaterThanOrEqual'
+        | 'lessThanOrEqual'
+        | 'equal'
+        | 'notEqual';
+      /** First bound of a numeric rule. */
+      value1?: number;
+      /** Second bound; present for between/notBetween. */
+      value2?: number;
     }
   | {
       type: 'setConditionalFormat';
@@ -369,11 +393,13 @@ type CellEdit =
       range: string;
       rule:
         | {
-            operator: 'greaterThan' | 'lessThan' | 'between';
+            operator: ConditionalOperator;
             value1: string;
             value2?: string;
             fill: string;
           }
+        | { preset: 'duplicate' | 'unique'; fill: string }
+        | { expression: string; fill: string }
         | 'none';
     }
   | {
@@ -404,7 +430,23 @@ type CellEdit =
     }
   | { type: 'reorderRangeRows'; sheetId: string; range: string; sourceRows: number[] }
   | { type: 'freezePanes'; sheetId: string; frozenRows: number; frozenColumns: number }
-  | { type: 'moveSheet'; sheetId: string; toIndex: number };
+  | { type: 'moveSheet'; sheetId: string; toIndex: number }
+  | {
+      type: 'setDefinedName';
+      /** Workbook-global name; a letter/underscore/backslash start, then letters,
+       *  digits, periods and underscores. Must not look like a cell reference. */
+      name: string;
+      /** What the name points at: a range (`Sheet1!$A$1:$B$2`) or a formula
+       *  (`SUM(...)`); a leading `=` is accepted and dropped. */
+      refersTo: string;
+    }
+  | { type: 'deleteDefinedName'; name: string }
+  | {
+      type: 'setCalcMode';
+      /** 'auto' recalculates on every change; 'manual' waits for the user to
+       *  recalculate (F9). Both refresh the cached results on the next open. */
+      mode: 'auto' | 'manual';
+    };
 type CellValueEdit = Extract<CellEdit, { type: 'setTableCell' | 'setCellFormula' }>;
 
 function parseCellEdits(raw: unknown): CellEdit[] {
@@ -467,6 +509,9 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setRowHeight',
         'insertRows',
         'insertColumns',
+        'insertCells',
+        'deleteRows',
+        'deleteColumns',
         'setDefaultRowHeight',
         'setSheetZeroHeight',
         'setRowOutline',
@@ -474,6 +519,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'mergeCells',
         'unmergeCells',
         'setAutoFilter',
+        'setHyperlink',
         'setPrintTitles',
         'setPrintArea',
         'setDataValidation',
@@ -493,7 +539,10 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'moveSheet',
         'duplicateSheet',
         'setSheetVisibility',
-        'setSheetTabColor'
+        'setSheetTabColor',
+        'setDefinedName',
+        'deleteDefinedName',
+        'setCalcMode'
       ].includes(String(command['type']))
     )
       throw new OfficeError('operationUnsupported', 'Spreadsheet command is not implemented yet.');
@@ -561,6 +610,34 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         (color !== undefined && !(typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color)))
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet tab color is invalid.');
+      return command as CellEdit;
+    }
+    // Defined names are workbook-global, so these two commands carry no sheetId.
+    if (command['type'] === 'setDefinedName') {
+      if (
+        Object.keys(command).some((key) => !['type', 'name', 'refersTo'].includes(key)) ||
+        !validDefinedName(command['name']) ||
+        typeof command['refersTo'] !== 'string' ||
+        !validDefinedNameFormula(command['refersTo'])
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet defined name is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'deleteDefinedName') {
+      if (
+        Object.keys(command).some((key) => !['type', 'name'].includes(key)) ||
+        !validDefinedName(command['name'])
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet defined name is invalid.');
+      return command as CellEdit;
+    }
+    // Calculation mode is workbook-global, so it carries no sheetId.
+    if (command['type'] === 'setCalcMode') {
+      if (
+        Object.keys(command).some((key) => !['type', 'mode'].includes(key)) ||
+        (command['mode'] !== 'auto' && command['mode'] !== 'manual')
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet calculation mode is invalid.');
       return command as CellEdit;
     }
     if (typeof command['sheetId'] !== 'string' || !/^s[1-9][0-9]*$/.test(command['sheetId']))
@@ -736,7 +813,8 @@ function parseCellEdits(raw: unknown): CellEdit[] {
       command['type'] === 'setDataValidation' ||
       command['type'] === 'setConditionalFormat' ||
       command['type'] === 'reorderRangeRows' ||
-      command['type'] === 'setRangeValues'
+      command['type'] === 'setRangeValues' ||
+      command['type'] === 'insertCells'
     ) {
       const bounds = typeof command['range'] === 'string' ? rangeBounds(command['range']) : null;
       if (
@@ -748,23 +826,39 @@ function parseCellEdits(raw: unknown): CellEdit[] {
               'range',
               ...(command['type'] === 'reorderRangeRows' ? ['sourceRows'] : []),
               ...(command['type'] === 'setAutoFilter' ? ['enabled'] : []),
-              ...(command['type'] === 'setDataValidation' ? ['kind', 'values'] : []),
+              ...(command['type'] === 'setDataValidation'
+                ? ['kind', 'values', 'source', 'operator', 'value1', 'value2']
+                : []),
               ...(command['type'] === 'setConditionalFormat' ? ['rule'] : []),
-              ...(command['type'] === 'setRangeValues' ? ['values', 'parseFormulas'] : [])
+              ...(command['type'] === 'setRangeValues' ? ['values', 'parseFormulas'] : []),
+              ...(command['type'] === 'insertCells' ? ['shift'] : [])
             ].includes(key)
         ) ||
         (command['type'] === 'setAutoFilter' && typeof command['enabled'] !== 'boolean') ||
+        (command['type'] === 'insertCells' &&
+          command['shift'] !== 'right' &&
+          command['shift'] !== 'down') ||
         (command['type'] === 'setConditionalFormat' &&
           !(
             command['rule'] === 'none' ||
             (typeof command['rule'] === 'object' &&
               command['rule'] !== null &&
-              ['greaterThan', 'lessThan', 'between'].includes(
-                (command['rule'] as Record<string, unknown>)['operator'] as string
-              ) &&
-              typeof (command['rule'] as Record<string, unknown>)['value1'] === 'string' &&
-              ((command['rule'] as Record<string, unknown>)['operator'] !== 'between' ||
-                typeof (command['rule'] as Record<string, unknown>)['value2'] === 'string') &&
+              ((command['rule'] as Record<string, unknown>)['preset'] !== undefined
+                ? ['duplicate', 'unique'].includes(
+                    (command['rule'] as Record<string, unknown>)['preset'] as string
+                  )
+                : (command['rule'] as Record<string, unknown>)['expression'] !== undefined
+                  ? typeof (command['rule'] as Record<string, unknown>)['expression'] ===
+                      'string' && (command['rule'] as Record<string, unknown>)['expression'] !== ''
+                  : CONDITIONAL_OPERATORS.has(
+                      (command['rule'] as Record<string, unknown>)['operator'] as string
+                    ) &&
+                    typeof (command['rule'] as Record<string, unknown>)['value1'] === 'string' &&
+                    (!CONDITIONAL_TWO_BOUND.has(
+                      (command['rule'] as Record<string, unknown>)['operator'] as string
+                    ) ||
+                      typeof (command['rule'] as Record<string, unknown>)['value2'] ===
+                        'string')) &&
               typeof (command['rule'] as Record<string, unknown>)['fill'] === 'string' &&
               /^#[0-9A-Fa-f]{6}$/.test(
                 (command['rule'] as Record<string, unknown>)['fill'] as string
@@ -784,7 +878,10 @@ function parseCellEdits(raw: unknown): CellEdit[] {
                   [...item].length <= 255 &&
                   validCellText(item) &&
                   !item.includes(',')
-              ))
+              )) ||
+            ((command['kind'] === 'whole' || command['kind'] === 'decimal') &&
+              validValidationRule(command)) ||
+            (command['kind'] === 'listSource' && validListSource(command['source']))
           )) ||
         (!bounds && !(command['type'] === 'setPrintArea' && command['range'] === ''))
       )
@@ -1292,6 +1389,35 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         throw new OfficeError('operationInvalid', 'Spreadsheet column insertion is invalid.');
       return command as CellEdit;
     }
+    if (command['type'] === 'setHyperlink') {
+      const url = command['url'];
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'cell', 'url'].includes(key)) ||
+        typeof command['cell'] !== 'string' ||
+        !cellPosition(command['cell']) ||
+        (url !== null && (typeof url !== 'string' || !validHyperlinkTarget(url)))
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet hyperlink is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'deleteRows') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'atRow', 'count'].includes(key)) ||
+        boundedInteger(command['atRow'], 1, 1_048_576) === null ||
+        boundedInteger(command['count'], 1, 1_048_576) === null
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet row deletion is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'deleteColumns') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'atCol', 'count'].includes(key)) ||
+        boundedInteger(command['atCol'], 1, 16_384) === null ||
+        boundedInteger(command['count'], 1, 16_384) === null
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet column deletion is invalid.');
+      return command as CellEdit;
+    }
     if (command['type'] === 'setDefaultRowHeight') {
       if (
         Object.keys(command).some((key) => !['type', 'sheetId', 'height'].includes(key)) ||
@@ -1367,6 +1493,30 @@ function validSheetName(value: unknown): value is string {
   );
 }
 
+/** A workbook defined name: starts with a letter, underscore or backslash, then
+ *  letters, digits, periods and underscores. It must not read as a cell
+ *  reference (Excel rejects `A1`, `R1C1`, …). Length is capped at Excel's 255. */
+function validDefinedName(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    [...value].length >= 1 &&
+    [...value].length <= 255 &&
+    // Excel accepts a letter (any script), underscore or backslash to start,
+    // then letters, digits, periods and underscores.
+    /^[\p{L}_\\][\p{L}\p{N}_.\\]*$/u.test(value) &&
+    cellPosition(value) === null &&
+    !/^R\d*C\d*$/i.test(value)
+  );
+}
+
+/** A defined name's target: a range/formula with no XML-breaking control
+ *  characters, bounded to Excel's 8192-character formula limit. A leading `=`
+ *  is allowed (and dropped when written). */
+function validDefinedNameFormula(value: string): boolean {
+  const body = value.startsWith('=') ? value.slice(1) : value;
+  return body.trim() !== '' && [...body].length <= 8_192 && validCellText(body);
+}
+
 function validTableName(value: string): boolean {
   return (
     value.length > 0 &&
@@ -1390,6 +1540,97 @@ function validCellText(value: string): boolean {
       code !== 0xffff
     );
   });
+}
+
+/** The comparison operators a numeric (whole/decimal) data validation accepts,
+ *  matching the `operator` attribute Excel writes on `<dataValidation>`. */
+const VALIDATION_OPERATORS = new Set([
+  'between',
+  'notBetween',
+  'greaterThan',
+  'lessThan',
+  'greaterThanOrEqual',
+  'lessThanOrEqual',
+  'equal',
+  'notEqual'
+]);
+
+/** A whole/decimal validation rule: a known operator, a finite value1, and for
+ *  the two-between operators a finite value2 as well. */
+function validValidationRule(command: Record<string, unknown>): boolean {
+  const operator = command['operator'];
+  if (typeof operator !== 'string' || !VALIDATION_OPERATORS.has(operator)) return false;
+  const value1 = command['value1'];
+  if (typeof value1 !== 'number' || !Number.isFinite(value1)) return false;
+  if (operator !== 'between' && operator !== 'notBetween') return command['value2'] === undefined;
+  const value2 = command['value2'];
+  return typeof value2 === 'number' && Number.isFinite(value2);
+}
+
+/** A list-source reference: `$A$1:$A$10` on this sheet, `Data!$A$1:$A$10` or
+ *  `'Q1 Data'!$A$1:$A$10` on another. Absolute markers are optional because
+ *  Excel accepts both, but the address must be a cell range or a defined name
+ *  and never a union, so a malformed token cannot reach `formula1`. */
+function validListSource(source: unknown): boolean {
+  if (typeof source !== 'string') return false;
+  const trimmed = source.trim();
+  if (!trimmed || [...trimmed].length > 255 || !validCellText(trimmed)) return false;
+  if (trimmed.startsWith('=')) return false;
+  return listSourceAddress(trimmed) !== null;
+}
+
+/** Split a list source into its sheet qualifier (absent for this sheet) and its
+ *  address, or return null when the text is not a plain A1 range. */
+function listSourceAddress(source: string): { sheet?: string; address: string } | null {
+  const text = source.trim();
+  let rest = text;
+  let sheet: string | undefined;
+  if (rest.startsWith("'")) {
+    let index = 1;
+    let name = '';
+    let closed = false;
+    while (index < rest.length) {
+      if (rest[index] === "'") {
+        if (rest[index + 1] === "'") {
+          name += "'";
+          index += 2;
+          continue;
+        }
+        index += 1;
+        closed = true;
+        break;
+      }
+      name += rest[index];
+      index += 1;
+    }
+    if (!closed || !name || rest[index] !== '!') return null;
+    sheet = name;
+    rest = rest.slice(index + 1);
+  } else {
+    const bang = rest.lastIndexOf('!');
+    if (bang >= 0) {
+      const name = rest.slice(0, bang);
+      if (!/^[A-Za-z_\u0080-\uFFFF][A-Za-z0-9_.\u0080-\uFFFF]*$/.test(name)) return null;
+      sheet = name;
+      rest = rest.slice(bang + 1);
+    }
+  }
+  // A3:B7 style only: no unions, no whole-row/column spans, no stray operators.
+  const range = /^(\$?[A-Za-z]{1,3}\$?[1-9]\d*):(\$?[A-Za-z]{1,3}\$?[1-9]\d*)$/.exec(rest);
+  if (!range) return null;
+  // rangeBounds parses plain A1 (no `$` markers); strip them for the bounds
+  // check but keep the address as written so absolute references stay intact.
+  if (!rangeBounds(rest.replaceAll('$', ''))) return null;
+  return sheet === undefined ? { address: rest } : { sheet, address: rest };
+}
+
+/** A hyperlink target: an http(s)/mailto URL, a `#`-prefixed internal jump, or
+ *  a `file:` link. Whitespace and control characters would corrupt the
+ *  relationship Target or the `location` attribute, so they are refused. */
+function validHyperlinkTarget(value: string): boolean {
+  if (!value || [...value].length > 2083 || /\s/.test(value) || !validCellText(value)) return false;
+  if (value.startsWith('#')) return value.length > 1;
+  return /^(?:https?:|mailto:|file:)/i.test(value);
 }
 
 function child(parent: XmlElement, local: string): XmlElement | undefined {
@@ -1587,6 +1828,88 @@ function shiftSqrefColumns(value: string, at: number, count: number): string | n
     shifted.push(next);
   }
   return shifted.join(' ');
+}
+
+/** The inverse of shifting: contract one A1 token or `A1:B2` range after
+ *  `count` rows/columns are deleted starting at `at` (1-based, inclusive).
+ *  Returns `{ kind: 'drop' }` when the whole reference falls inside the
+ *  deleted band, otherwise `{ kind: 'keep', ref }` with the surviving span
+ *  (a straddling range shrinks; a range past the band moves left/up by
+ *  `count`). Only one axis is read, selected by `axis`. */
+function shrinkReference(
+  ref: string,
+  at: number,
+  count: number,
+  axis: 'row' | 'column'
+): { kind: 'drop' } | { kind: 'keep'; ref: string } {
+  const parts = ref.split(':');
+  if (parts.length > 2) return { kind: 'keep', ref };
+  const parse = (
+    token: string
+  ): { absCol: string; col: string; absRow: string; row: number } | null => {
+    const match = /^(\$?)([A-Za-z]{1,3})(\$?)([1-9]\d{0,6})$/.exec(token);
+    if (!match) return null;
+    const column = columnPosition(match[2]!);
+    const row = Number(match[4]);
+    if (column === null || !Number.isInteger(row) || row < 1 || row > 1_048_576) return null;
+    return { absCol: match[1]!, col: match[2]!, absRow: match[3]!, row };
+  };
+  const lo = parse(parts[0]!);
+  const hi = parts.length === 2 ? parse(parts[1]!) : lo;
+  if (!lo || !hi) return { kind: 'keep', ref };
+  const loValue = axis === 'row' ? lo.row : columnPosition(lo.col)!;
+  const hiValue = axis === 'row' ? hi.row : columnPosition(hi.col)!;
+  const bandEnd = at + count - 1;
+  // Wholly before the band, or wholly after it: move by `count` when after.
+  if (hiValue < at || loValue > bandEnd) {
+    const delta = loValue > bandEnd ? -count : 0;
+    const rebuild = (token: typeof lo, value: number): string =>
+      axis === 'row'
+        ? `${token.absCol}${token.col}${token.absRow}${value}`
+        : `${token.absCol}${cellName(1, value).replace(/[0-9]+$/, '')}${token.absRow}${token.row}`;
+    const head = rebuild(lo, loValue + delta);
+    return {
+      kind: 'keep',
+      ref: parts.length === 2 ? `${head}:${rebuild(hi, hiValue + delta)}` : head
+    };
+  }
+  // Wholly inside the band: the reference disappears.
+  if (loValue >= at && hiValue <= bandEnd) return { kind: 'drop' };
+  // Straddles: the top/left edge stays (or pins to `at`), the bottom/right
+  // edge shrinks by `count` if it lies past the band, else to `at-1`.
+  const newLo = loValue < at ? loValue : at;
+  const newHi = hiValue > bandEnd ? hiValue - count : Math.min(hiValue, at - 1);
+  if (newHi < newLo) return { kind: 'drop' };
+  const rebuild = (token: typeof lo, value: number): string =>
+    axis === 'row'
+      ? `${token.absCol}${token.col}${token.absRow}${value}`
+      : `${token.absCol}${cellName(1, value).replace(/[0-9]+$/, '')}${token.absRow}${token.row}`;
+  const head = rebuild(lo, newLo);
+  return {
+    kind: 'keep',
+    ref: parts.length === 2 ? `${head}:${rebuild(hi, newHi)}` : head
+  };
+}
+
+/** Contract a whitespace-separated `sqref` list; tokens that fall wholly
+ *  inside the deleted band are removed. Returns `dropped: true` when no token
+ *  survives, so the caller can delete the whole element. */
+function shrinkSqref(
+  value: string,
+  at: number,
+  count: number,
+  axis: 'row' | 'column'
+): { dropped: boolean; value: string } {
+  const tokens = value
+    .trim()
+    .split(/\s+/)
+    .filter((token) => token !== '');
+  const kept: string[] = [];
+  for (const token of tokens) {
+    const result = shrinkReference(token, at, count, axis);
+    if (result.kind === 'keep') kept.push(result.ref);
+  }
+  return { dropped: kept.length === 0, value: kept.join(' ') };
 }
 
 function parseTarget(raw: unknown): XlsxInspectTarget | null {
@@ -1898,6 +2221,75 @@ function styleViews(archive: OoxmlPackage): Array<Record<string, unknown>> {
   });
 }
 
+/** The worksheet's relationship part, e.g. `xl/worksheets/_rels/sheet1.xml.rels`. */
+function sheetRelsPath(entry: SheetEntry): string {
+  return `xl/worksheets/_rels/${posix.basename(entry.part)}.rels`;
+}
+
+/** The URL or internal target of a `<hyperlink>`: an external link points at a
+ *  relationship by `r:id` (whose Target is the URL, or a `#fragment` internal
+ *  jump), while an in-workbook link carries its destination in `location`. */
+function hyperlinkTarget(
+  link: XmlElement,
+  relations: Map<string, { target: string; external: boolean }>
+): string | undefined {
+  const relationId = attr(link, 'id', REL);
+  const relation = relationId ? relations.get(relationId) : undefined;
+  const location = attr(link, 'location');
+  if (location) {
+    if (relation?.external && relation.target.startsWith('#')) {
+      // A `#Sheet!A1` internal target lives on the relationship; keep its form.
+      return relation.target;
+    }
+    return `#${location}`;
+  }
+  if (relation) return relation.target;
+  return undefined;
+}
+
+/** Copy each `<hyperlink ref>`'s target onto the covered cells. A ref is a
+ *  single cell or an `A1:B2` range; only cells the engine already materialized
+ *  (non-empty) receive the link. */
+function applyCellHyperlinks(
+  root: XmlElement,
+  archive: OoxmlPackage,
+  entry: SheetEntry,
+  cells: SheetCell[]
+): void {
+  const hyperlinks = child(root, 'hyperlinks');
+  if (!hyperlinks) return;
+  const relations = new Map<string, { target: string; external: boolean }>();
+  const relsPart = sheetRelsPath(entry);
+  if (archive.has(relsPart)) {
+    const relsRoot = parseXml(archive.part(relsPart));
+    if (relsRoot.ns === PACKAGE_REL && relsRoot.localName === 'Relationships')
+      for (const relation of directChildren(relsRoot, PACKAGE_REL, 'Relationship')) {
+        const id = attr(relation, 'Id');
+        const target = attr(relation, 'Target');
+        if (id && target)
+          relations.set(id, {
+            target,
+            external: attr(relation, 'TargetMode') === 'External'
+          });
+      }
+  }
+  for (const link of directChildren(hyperlinks, SHEET, 'hyperlink')) {
+    const ref = attr(link, 'ref');
+    const bounds = ref ? rangeBounds(ref) : null;
+    const target = hyperlinkTarget(link, relations);
+    if (!bounds || !target) continue;
+    for (const cell of cells) {
+      if (
+        cell.row >= bounds.top &&
+        cell.row <= bounds.bottom &&
+        cell.column >= bounds.left &&
+        cell.column <= bounds.right
+      )
+        cell.hyperlink = target;
+    }
+  }
+}
+
 function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]): ParsedSheet {
   const root = parseXml(archive.part(entry.part));
   if (root.ns !== SHEET || root.localName !== 'worksheet')
@@ -1982,6 +2374,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     )
       sortConstraint = true;
   });
+  applyCellHyperlinks(root, archive, entry, cells);
   const mergedCells = child(root, 'mergeCells')
     ? directChildren(child(root, 'mergeCells')!, SHEET, 'mergeCell').map(
         (element) => attr(element, 'ref') ?? ''
@@ -3006,12 +3399,17 @@ function patchOutlineSummary(
     ]);
   }
   if (!data) return source;
-  // sheetFormatPr precedes cols and sheetData in the worksheet child order.
+  // sheetFormatPr precedes cols and sheetData in the worksheet child order;
+  // defaultRowHeight is required by CT_SheetFormatProperties.
   const cols = child(root, 'cols');
   const offset = cols?.start ?? data.start;
   const name = root.prefix ? `${root.prefix}:sheetFormatPr` : 'sheetFormatPr';
   return applyBytePatches(source, [
-    { start: offset, end: offset, bytes: encode(`<${name} ${attrName}="${level}"/>`) }
+    {
+      start: offset,
+      end: offset,
+      bytes: encode(`<${name} defaultRowHeight="15" ${attrName}="${level}"/>`)
+    }
   ]);
 }
 
@@ -3044,13 +3442,7 @@ function patchOutlineSummaryBelow(source: Uint8Array, summaryBelow: boolean): Ui
           )
         }
       ]);
-    return applyBytePatches(source, [
-      {
-        start: sheetProperties.openEnd,
-        end: sheetProperties.openEnd,
-        bytes: new TextEncoder().encode(markup)
-      }
-    ]);
+    return insertSheetPrChild(source, sheetProperties, 'outlinePr', markup);
   }
   const name = root.prefix ? `${root.prefix}:sheetPr` : 'sheetPr';
   return insertWorksheetChild(source, root, 'sheetPr', `<${name}>${markup}</${name}>`);
@@ -3085,13 +3477,7 @@ function patchOutlineSummaryRight(source: Uint8Array, summaryRight: boolean): Ui
           )
         }
       ]);
-    return applyBytePatches(source, [
-      {
-        start: sheetProperties.openEnd,
-        end: sheetProperties.openEnd,
-        bytes: new TextEncoder().encode(markup)
-      }
-    ]);
+    return insertSheetPrChild(source, sheetProperties, 'outlinePr', markup);
   }
   const name = root.prefix ? `${root.prefix}:sheetPr` : 'sheetPr';
   return insertWorksheetChild(source, root, 'sheetPr', `<${name}>${markup}</${name}>`);
@@ -3140,8 +3526,13 @@ function patchDefaultColumnWidth(source: Uint8Array, width: number): Uint8Array 
   const cols = child(root, 'cols');
   const offset = cols?.start ?? data.start;
   const name = root.prefix ? `${root.prefix}:sheetFormatPr` : 'sheetFormatPr';
+  // defaultRowHeight is required by CT_SheetFormatProperties.
   return applyBytePatches(source, [
-    { start: offset, end: offset, bytes: encode(`<${name} defaultColWidth="${width}"/>`) }
+    {
+      start: offset,
+      end: offset,
+      bytes: encode(`<${name} defaultRowHeight="15" defaultColWidth="${width}"/>`)
+    }
   ]);
 }
 
@@ -3352,19 +3743,25 @@ function patchPageMargins(source: Uint8Array, preset: 'normal' | 'narrow' | 'wid
     throw new OfficeError('packageInvalid', 'Worksheet has multiple page margins.');
   const values = PAGE_MARGIN_PRESETS[preset];
   const existing = margins[0];
-  if (existing)
+  if (existing) {
+    // CT_PageMargins marks header/footer required; preserve a distance the user
+    // already set via setPageMarginsHeaderFooter and only fill the gap.
+    const filled: Record<string, string> = { ...values };
+    for (const edge of ['header', 'footer'])
+      if (!existing.attrs.some((item) => item.localName === edge)) filled[edge] = '0.3';
     return applyBytePatches(source, [
       {
         start: existing.start,
         end: existing.openEnd,
-        bytes: new TextEncoder().encode(openMarkup(existing, values))
+        bytes: new TextEncoder().encode(openMarkup(existing, filled))
       }
     ]);
+  }
   return insertWorksheetChild(
     source,
     root,
     'pageMargins',
-    childMarkup(root.prefix, 'pageMargins', values)
+    childMarkup(root.prefix, 'pageMargins', { ...values, header: '0.3', footer: '0.3' })
   );
 }
 
@@ -4403,13 +4800,7 @@ function patchPageFit(source: Uint8Array, width: number, height: number): Uint8A
           )
         }
       ]);
-    return applyBytePatches(updated, [
-      {
-        start: sheetProperties.openEnd,
-        end: sheetProperties.openEnd,
-        bytes: new TextEncoder().encode(markup)
-      }
-    ]);
+    return insertSheetPrChild(updated, sheetProperties, 'pageSetUpPr', markup);
   }
   const name = fitRoot.prefix ? `${fitRoot.prefix}:sheetPr` : 'sheetPr';
   return insertWorksheetChild(updated, fitRoot, 'sheetPr', `<${name}>${markup}</${name}>`);
@@ -4444,13 +4835,7 @@ function patchSheetAutoPageBreaks(source: Uint8Array, autoPageBreaks: boolean): 
           )
         }
       ]);
-    return applyBytePatches(source, [
-      {
-        start: sheetProperties.openEnd,
-        end: sheetProperties.openEnd,
-        bytes: new TextEncoder().encode(markup)
-      }
-    ]);
+    return insertSheetPrChild(source, sheetProperties, 'pageSetUpPr', markup);
   }
   const name = root.prefix ? `${root.prefix}:sheetPr` : 'sheetPr';
   return insertWorksheetChild(source, root, 'sheetPr', `<${name}>${markup}</${name}>`);
@@ -4495,16 +4880,35 @@ function patchColumnPageBreak(source: Uint8Array, columns: number[], enabled: bo
       : [])
   );
   if (existing) {
-    const patches = [...target]
-      .filter((column) => !current.has(column))
-      .map((column) => ({
+    const added = [...target].filter((column) => !current.has(column));
+    if (!added.length) return source;
+    const markup = added
+      .map((column) => `<${name('brk')} id="${column}" max="${lastRow || 1_048_576}" man="1"/>`)
+      .join('');
+    // A self-closing <colBreaks/> cannot hold <brk> children; rebuild it as a
+    // container so the breaks stay inside it, and refresh the counts.
+    if (existing.end === existing.openEnd) {
+      const count = current.size + added.length;
+      return applyBytePatches(source, [
+        {
+          start: existing.start,
+          end: existing.end,
+          bytes: new TextEncoder().encode(
+            `${openMarkup(existing, {
+              count: String(count),
+              manualBreakCount: String(count)
+            }).slice(0, -2)}>${markup}</${existing.rawName}>`
+          )
+        }
+      ]);
+    }
+    return applyBytePatches(source, [
+      {
         start: existing.closeStart,
         end: existing.closeStart,
-        bytes: new TextEncoder().encode(
-          `<${name('brk')} id="${column}" max="${lastRow || 1_048_576}" man="1"/>`
-        )
-      }));
-    return patches.length ? applyBytePatches(source, patches) : source;
+        bytes: new TextEncoder().encode(markup)
+      }
+    ]);
   }
   const body = [...target]
     .sort((a, b) => a - b)
@@ -4557,16 +4961,35 @@ function patchRowPageBreak(source: Uint8Array, rows: number[], enabled: boolean)
       : [])
   );
   if (existing) {
-    const patches = [...target]
-      .filter((row) => !current.has(row))
-      .map((row) => ({
+    const added = [...target].filter((row) => !current.has(row));
+    if (!added.length) return source;
+    const markup = added
+      .map((row) => `<${name('brk')} id="${row}" max="${lastColumn || 16383}" man="1"/>`)
+      .join('');
+    // A self-closing <rowBreaks/> cannot hold <brk> children; rebuild it as a
+    // container so the breaks stay inside it, and refresh the counts.
+    if (existing.end === existing.openEnd) {
+      const count = current.size + added.length;
+      return applyBytePatches(source, [
+        {
+          start: existing.start,
+          end: existing.end,
+          bytes: new TextEncoder().encode(
+            `${openMarkup(existing, {
+              count: String(count),
+              manualBreakCount: String(count)
+            }).slice(0, -2)}>${markup}</${existing.rawName}>`
+          )
+        }
+      ]);
+    }
+    return applyBytePatches(source, [
+      {
         start: existing.closeStart,
         end: existing.closeStart,
-        bytes: new TextEncoder().encode(
-          `<${name('brk')} id="${row}" max="${lastColumn || 16383}" man="1"/>`
-        )
-      }));
-    return patches.length ? applyBytePatches(source, patches) : source;
+        bytes: new TextEncoder().encode(markup)
+      }
+    ]);
   }
   const body = [...target]
     .sort((a, b) => a - b)
@@ -4608,15 +5031,42 @@ function patchPrintHeaderFooter(
         (header !== '' || change.header !== undefined
           ? element(root.prefix, 'oddHeader', header)
           : '') + (footer !== '' ? element(root.prefix, 'oddFooter', footer) : '');
+      // Keep the element's own flags (differentFirst, scaleWithDoc, ...) while
+      // turning the self-closing tag into a container.
       return applyBytePatches(source, [
         {
           start: existing.start,
           end: existing.openEnd,
-          bytes: new TextEncoder().encode(`<${existing.rawName}>${body}</${existing.rawName}>`)
+          bytes: new TextEncoder().encode(
+            `${openMarkup(existing, {}).slice(0, -2)}>${body}</${existing.rawName}>`
+          )
         }
       ]);
     }
+    // CT_HeaderFooter sequence: oddHeader, oddFooter, evenHeader, evenFooter,
+    // firstHeader, firstFooter. A new oddHeader/oddFooter must land before any
+    // even/first sibling rather than at the container's close.
+    const order = [
+      'oddHeader',
+      'oddFooter',
+      'evenHeader',
+      'evenFooter',
+      'firstHeader',
+      'firstFooter'
+    ];
+    const insertOffset = (local: string): number => {
+      const position = order.indexOf(local);
+      for (const node of existing.children) {
+        if (node.kind !== 'element' || node.ns !== SHEET) continue;
+        const index = order.indexOf(node.localName);
+        if (index > position) return node.start;
+      }
+      return existing.closeStart;
+    };
     const patches: { start: number; end: number; bytes: Uint8Array }[] = [];
+    // Insertions at the same offset are concatenated in schema order so they
+    // never emit overlapping zero-width patches.
+    const insertions = new Map<number, string[]>();
     const replaceChild = (
       node: XmlElement | undefined,
       local: string,
@@ -4633,16 +5083,27 @@ function patchPrintHeaderFooter(
                 bytes: new TextEncoder().encode(element(root.prefix, local, value))
               }
         );
-      else if (value !== '')
-        patches.push({
-          start: existing.closeStart,
-          end: existing.closeStart,
-          bytes: new TextEncoder().encode(element(root.prefix, local, value))
-        });
+      else if (value !== '') {
+        const offset = insertOffset(local);
+        const values = insertions.get(offset) ?? [];
+        values.push(element(root.prefix, local, value));
+        insertions.set(offset, values);
+      }
     };
     replaceChild(headerNode, 'oddHeader', change.header);
     replaceChild(footerNode, 'oddFooter', change.footer);
-    return patches.length ? applyBytePatches(source, patches) : source;
+    for (const [offset, markup] of insertions)
+      patches.push({
+        start: offset,
+        end: offset,
+        bytes: new TextEncoder().encode(markup.join(''))
+      });
+    return patches.length
+      ? applyBytePatches(
+          source,
+          patches.sort((left, right) => left.start - right.start)
+        )
+      : source;
   }
   const inner =
     (change.header !== undefined ? element(root.prefix, 'oddHeader', change.header) : '') +
@@ -4750,6 +5211,38 @@ function insertWorksheetChild(
     const index = node.ns === SHEET ? WORKSHEET_CHILD_ORDER.indexOf(node.localName) : -1;
     if (index < 0)
       throw new OfficeError('operationUnsupported', 'Worksheet has an unknown direct extension.');
+    if (index > position) {
+      offset = node.start;
+      break;
+    }
+  }
+  return applyBytePatches(source, [
+    { start: offset, end: offset, bytes: new TextEncoder().encode(markup) }
+  ]);
+}
+
+/** Insert a child into `<sheetPr>` at its schema position. CT_SheetPr orders
+ *  tabColor before outlinePr before pageSetUpPr, so a plain append would put a
+ *  new outlinePr/pageSetUpPr ahead of an existing tabColor. */
+function insertSheetPrChild(
+  source: Uint8Array,
+  sheetPr: XmlElement,
+  local: string,
+  markup: string
+): Uint8Array {
+  const order = ['tabColor', 'outlinePr', 'pageSetUpPr'];
+  const position = order.indexOf(local);
+  if (position < 0 || sheetPr.end === sheetPr.openEnd)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Worksheet properties cannot be safely extended.'
+    );
+  let offset = sheetPr.closeStart;
+  for (const node of sheetPr.children) {
+    if (node.kind !== 'element') continue;
+    const index = node.ns === SHEET ? order.indexOf(node.localName) : -1;
+    if (index < 0)
+      throw new OfficeError('operationUnsupported', 'Worksheet properties carry an unknown child.');
     if (index > position) {
       offset = node.start;
       break;
@@ -5094,16 +5587,20 @@ function patchAutoFilter(source: Uint8Array, range: RangeBounds, enabled: boolea
 }
 
 /** Set a dropdown (list) validation over `range`, or clear validations on it.
- *  The list is written as an inline `formula1` so the file needs no extra
- *  defined name; items are comma-joined, which is why values may not contain a
- *  comma (the engine's validation rejects one). A matching existing entry is
- *  replaced in place; otherwise one `dataValidation` is appended to the sheet's
- *  single `dataValidations` container. */
+ *  `kind: 'list'` writes the options inline as a comma-joined `formula1`, which
+ *  is why values may not contain a comma (the engine's validation rejects one).
+ *  `kind: 'listSource'` writes an A1 reference instead, so the options stay in
+ *  a range another tab can own; the reference is left as written and follows
+ *  rename/delete through the worksheet reference rewrite. A matching existing
+ *  entry is replaced in place; otherwise one `dataValidation` is appended to the
+ *  sheet's single `dataValidations` container. */
 function patchDataValidation(
   source: Uint8Array,
   range: RangeBounds,
-  kind: 'list' | 'none',
-  values: string[]
+  kind: 'list' | 'listSource' | 'none' | 'whole' | 'decimal',
+  values: string[],
+  rule?: { operator: string; value1: number; value2?: number },
+  source_: string = ''
 ): Uint8Array {
   const root = parseXml(source);
   const ref = `${cellName(range.top, range.left)}:${cellName(range.bottom, range.right)}`;
@@ -5141,11 +5638,23 @@ function patchDataValidation(
       ...removals
     ]);
   }
-  const escaped = `"${values.join(',').replaceAll('"', '""')}"`;
   const validation =
-    `<${name('dataValidation')} type="list" allowBlank="1" sqref="${ref}">` +
-    `<${name('formula1')}>${escapeXmlText(escaped)}</${name('formula1')}>` +
-    `</${name('dataValidation')}>`;
+    kind === 'list'
+      ? `<${name('dataValidation')} type="list" allowBlank="1" sqref="${ref}">` +
+        `<${name('formula1')}>${escapeXmlText(`"${values.join(',').replaceAll('"', '""')}"`)}</${name('formula1')}>` +
+        `</${name('dataValidation')}>`
+      : kind === 'listSource'
+        ? // A range reference stays unquoted so Excel resolves it as a source.
+          `<${name('dataValidation')} type="list" allowBlank="1" sqref="${ref}">` +
+          `<${name('formula1')}>${escapeXmlText(source_.trim())}</${name('formula1')}>` +
+          `</${name('dataValidation')}>`
+        : // whole/decimal: a cellIs rule with the numeric bounds in formula1/2.
+          `<${name('dataValidation')} type="${kind}" operator="${rule!.operator}" allowBlank="1" sqref="${ref}">` +
+          `<${name('formula1')}>${escapeXmlText(String(rule!.value1))}</${name('formula1')}>` +
+          (rule!.value2 === undefined
+            ? ''
+            : `<${name('formula2')}>${escapeXmlText(String(rule!.value2))}</${name('formula2')}>`) +
+          `</${name('dataValidation')}>`;
   if (entries.length)
     return applyBytePatches(
       source,
@@ -5181,14 +5690,55 @@ function patchDataValidation(
   );
 }
 
+/** The cellIs comparison operators a conditional-format rule accepts, matching
+ *  the `operator` attribute Excel writes on `<cfRule>`. */
+type ConditionalOperator =
+  | 'greaterThan'
+  | 'lessThan'
+  | 'between'
+  | 'notBetween'
+  | 'greaterThanOrEqual'
+  | 'lessThanOrEqual'
+  | 'equal'
+  | 'notEqual';
+
+const CONDITIONAL_OPERATORS = new Set<string>([
+  'greaterThan',
+  'lessThan',
+  'between',
+  'notBetween',
+  'greaterThanOrEqual',
+  'lessThanOrEqual',
+  'equal',
+  'notEqual'
+]);
+/** Operators that compare against two formulas (lower and upper bounds). */
+const CONDITIONAL_TWO_BOUND = new Set<string>(['between', 'notBetween']);
+
 /** A cellIs conditional-format rule: the fill applies when the cell value
- *  compares as `operator` against `value1` (and `value2` for between). */
-type ConditionalFormatRule = {
-  operator: 'greaterThan' | 'lessThan' | 'between';
+ *  compares as `operator` against `value1` (and `value2` for between/notBetween). */
+type CellIsFormatRule = {
+  operator: ConditionalOperator;
   value1: string;
   value2?: string;
   fill: string;
 };
+
+type PresetFormatRule = { preset: 'duplicate' | 'unique'; fill: string };
+
+/** A formula rule: the fill applies to every cell in the range for which
+ *  `expression` evaluates true. Relative addresses stay relative, so
+ *  `$B2>100` shades a whole row from its B column. */
+type ExpressionFormatRule = { expression: string; fill: string };
+
+type ConditionalFormatRule = CellIsFormatRule | PresetFormatRule | ExpressionFormatRule;
+
+/** Write numeric inputs as numbers and all other inputs as escaped Excel text literals. */
+function conditionalFormulaLiteral(value: string): string {
+  const trimmed = value.trim();
+  if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed)) return trimmed;
+  return `"${trimmed.replaceAll('"', '""')}"`;
+}
 
 /** Append a `dxf` (differential format) with the given solid fill to
  *  `xl/styles.xml`, or reuse an identical one. Returns the patched styles
@@ -5244,14 +5794,26 @@ function ensureDxfFill(
       dxfId: total - 1
     };
   }
-  // No dxfs container yet: insert it after cellXfs (schema order).
+  // No dxfs container yet. CT_Stylesheet orders dxfs after cellXfs and
+  // cellStyles, with tableStyles/colors/extLst following it. Insert after the
+  // last of cellXfs/cellStyles and before any later sibling.
   const cellXfs = child(root, 'cellXfs');
   if (!cellXfs || root.end === root.openEnd)
     throw new OfficeError('operationUnsupported', 'Workbook styles cannot be safely extended.');
+  const cellStyles = child(root, 'cellStyles');
   const markup = `<${name('dxfs')} count="1">${dxfMarkup}</${name('dxfs')}>`;
+  const after = cellStyles && cellStyles.start > cellXfs.start ? cellStyles : cellXfs;
+  let offset = after.end;
+  for (const node of root.children) {
+    if (node.kind !== 'element' || node.start <= after.start) continue;
+    if (['tableStyles', 'colors', 'extLst'].includes(node.localName)) {
+      offset = node.start;
+      break;
+    }
+  }
   return {
     bytes: applyBytePatches(stylesSource, [
-      { start: cellXfs.end, end: cellXfs.end, bytes: new TextEncoder().encode(markup) }
+      { start: offset, end: offset, bytes: new TextEncoder().encode(markup) }
     ]),
     dxfId: 0
   };
@@ -5303,16 +5865,20 @@ function patchConditionalFormat(
     existingPriority !== undefined && priorityCounts.get(existingPriority) === 1
       ? existingPriority
       : maxPriority + 1;
-  const formulas =
-    rule.operator === 'between'
-      ? `<${name('formula')}>${escapeXmlText(rule.value1)}</${name('formula')}>` +
-        `<${name('formula')}>${escapeXmlText(rule.value2 ?? rule.value1)}</${name('formula')}>`
-      : `<${name('formula')}>${escapeXmlText(rule.value1)}</${name('formula')}>`;
-  const markup =
-    `<${name('conditionalFormatting')} sqref="${ref}">` +
-    `<${name('cfRule')} type="cellIs" dxfId="${dxfId}" priority="${priority}" operator="${rule.operator}">` +
-    formulas +
-    `</${name('cfRule')}></${name('conditionalFormatting')}>`;
+  const cfRule =
+    'preset' in rule
+      ? `<${name('cfRule')} type="${rule.preset === 'duplicate' ? 'duplicateValues' : 'uniqueValues'}" dxfId="${dxfId}" priority="${priority}"/>`
+      : 'expression' in rule
+        ? `<${name('cfRule')} type="expression" dxfId="${dxfId}" priority="${priority}">` +
+          `<${name('formula')}>${escapeXmlText(rule.expression)}</${name('formula')}>` +
+          `</${name('cfRule')}>`
+        : `<${name('cfRule')} type="cellIs" dxfId="${dxfId}" priority="${priority}" operator="${rule.operator}">` +
+          (CONDITIONAL_TWO_BOUND.has(rule.operator)
+            ? `<${name('formula')}>${escapeXmlText(conditionalFormulaLiteral(rule.value1))}</${name('formula')}>` +
+              `<${name('formula')}>${escapeXmlText(conditionalFormulaLiteral(rule.value2 ?? rule.value1))}</${name('formula')}>`
+            : `<${name('formula')}>${escapeXmlText(conditionalFormulaLiteral(rule.value1))}</${name('formula')}>`) +
+          `</${name('cfRule')}>`;
+  const markup = `<${name('conditionalFormatting')} sqref="${ref}">${cfRule}</${name('conditionalFormatting')}>`;
   if (blocks.length)
     return {
       sheet: applyBytePatches(
@@ -7994,7 +8560,136 @@ function patchPrintArea(
   );
 }
 
+/** The `<definedNames>` group and its `<definedName>` children, or the pieces
+ *  needed to create them, refusing any content this engine cannot preserve. */
+function definedNameGroup(root: XmlElement): {
+  group: XmlElement | undefined;
+  names: XmlElement[];
+} {
+  const groups = directChildren(root, SHEET, 'definedNames');
+  if (groups.length > 1)
+    throw new OfficeError('packageInvalid', 'Workbook has multiple defined-name groups.');
+  const group = groups[0];
+  if (
+    group &&
+    group.children.some((node) =>
+      node.kind === 'element'
+        ? node.ns !== SHEET || node.localName !== 'definedName'
+        : node.kind !== 'text' || node.text.trim() !== ''
+    )
+  )
+    throw new OfficeError(
+      'operationUnsupported',
+      'Workbook defined-name group has unsupported content.'
+    );
+  return { group, names: group ? directChildren(group, SHEET, 'definedName') : [] };
+}
+
+/** The localSheetId of a sheet-scoped name, or undefined for a global one.
+ *  Refuses a malformed index rather than guessing. */
+function definedNameScope(element: XmlElement): number | undefined {
+  const local = attr(element, 'localSheetId');
+  if (local === undefined) return undefined;
+  const index = Number(local);
+  if (!Number.isInteger(index) || index < 0)
+    throw new OfficeError('packageInvalid', 'Workbook name sheet index is invalid.');
+  return index;
+}
+
+/** Insert or replace a workbook-global defined name. A sheet-scoped name of the
+ *  same text (e.g. a `_xlnm` built-in) is left alone; this manages the user's
+ *  global names. The value is stored as the `<definedName>` text. */
+function patchDefinedName(source: Uint8Array, name: string, refersTo: string): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'workbook')
+    throw new OfficeError('packageInvalid', 'Workbook root is invalid.');
+  const { group, names } = definedNameGroup(root);
+  const value = refersTo.startsWith('=') ? refersTo.slice(1) : refersTo;
+  const matching = names.filter(
+    (element) => attr(element, 'name') === name && definedNameScope(element) === undefined
+  );
+  if (matching.length > 1)
+    throw new OfficeError('packageInvalid', 'Workbook has duplicate defined names.');
+  const existing = matching[0];
+  if (
+    existing &&
+    existing.children.some((node) => node.kind === 'element' || node.kind === 'other')
+  )
+    throw new OfficeError('operationUnsupported', 'Defined name has unsupported content.');
+  const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
+  const prefix = existing?.prefix ?? group?.prefix ?? root.prefix;
+  const element = prefix ? `${prefix}:definedName` : 'definedName';
+  const markup = `<${element} name="${xmlAttribute(name)}">${escapeXmlText(value)}</${element}>`;
+  if (existing)
+    return applyBytePatches(source, [
+      { start: existing.start, end: existing.end, bytes: encode(markup) }
+    ]);
+  if (group && group.end === group.openEnd)
+    return applyBytePatches(source, [
+      {
+        start: group.start,
+        end: group.end,
+        bytes: encode(`${openMarkup(group, {}).slice(0, -2)}>${markup}</${group.rawName}>`)
+      }
+    ]);
+  if (group)
+    return applyBytePatches(source, [
+      { start: group.closeStart, end: group.closeStart, bytes: encode(markup) }
+    ]);
+  const container = prefix ? `${prefix}:definedNames` : 'definedNames';
+  return insertWorkbookChild(
+    source,
+    root,
+    'definedNames',
+    `<${container}>${markup}</${container}>`
+  );
+}
+
+/** Remove a workbook-global defined name. A missing name is a no-op; the last
+ *  name in the group removes the empty `<definedNames>` wrapper too. */
+function patchDeleteDefinedName(source: Uint8Array, name: string): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'workbook')
+    throw new OfficeError('packageInvalid', 'Workbook root is invalid.');
+  const { group, names } = definedNameGroup(root);
+  const matching = names.filter(
+    (element) => attr(element, 'name') === name && definedNameScope(element) === undefined
+  );
+  if (matching.length === 0 || !group) return source;
+  if (matching.length > 1)
+    throw new OfficeError('packageInvalid', 'Workbook has duplicate defined names.');
+  if (names.length === 1)
+    return applyBytePatches(source, [
+      { start: group.start, end: group.end, bytes: new Uint8Array() }
+    ]);
+  const target = matching[0]!;
+  return applyBytePatches(source, [
+    { start: target.start, end: target.end, bytes: new Uint8Array() }
+  ]);
+}
+
+/** The workbook's current calculation mode from calcPr@calcMode. Excel treats a
+ *  missing or unrecognized value as automatic. */
+function workbookCalcMode(archive: OoxmlPackage): 'auto' | 'manual' {
+  const settings = directChildren(parseXml(archive.part('xl/workbook.xml')), SHEET, 'calcPr');
+  const mode = settings[0] ? attr(settings[0], 'calcMode') : undefined;
+  return mode === 'manual' ? 'manual' : 'auto';
+}
+
 function requestWorkbookRecalculation(source: Uint8Array): Uint8Array {
+  return patchWorkbookCalcMode(source, 'auto', true);
+}
+
+/** Write calcPr@calcMode and, when `markDirty` is set, ask Excel to recompute
+ *  on open. Other calcPr attributes (calcId, iterate, …) are preserved; an
+ *  existing empty element is rewritten in place, and a missing one is inserted
+ *  in schema order. Setting automatic mode without `markDirty` leaves an
+ *  already-correct element untouched. */
+function patchWorkbookCalcMode(
+  source: Uint8Array,
+  mode: 'auto' | 'manual',
+  markDirty: boolean
+): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'workbook')
     throw new OfficeError('packageInvalid', 'Workbook root is invalid.');
@@ -8002,7 +8697,6 @@ function requestWorkbookRecalculation(source: Uint8Array): Uint8Array {
   if (settings.length > 1)
     throw new OfficeError('packageInvalid', 'Workbook has multiple calculation settings.');
   const existing = settings[0];
-  const values = { calcMode: 'auto', fullCalcOnLoad: '1', forceFullCalc: '1' };
   if (existing) {
     const unsupportedChild = existing.children.some((node) =>
       node.kind === 'element'
@@ -8011,7 +8705,14 @@ function requestWorkbookRecalculation(source: Uint8Array): Uint8Array {
     );
     if (unsupportedChild)
       throw new OfficeError('operationUnsupported', 'Workbook calculation settings are complex.');
-    const markup = openMarkup(existing, values);
+    // Switching to manual clears any stale recalc flag; every other calcPr
+    // attribute (calcId, iterate, …) is preserved. Setting automatic mode
+    // without markDirty keeps the element exactly as it is.
+    const removed = markDirty ? [] : ['fullCalcOnLoad', 'forceFullCalc'];
+    const changes = markDirty
+      ? { calcMode: mode, fullCalcOnLoad: '1', forceFullCalc: '1' }
+      : { calcMode: mode };
+    const markup = openMarkupWithout(existing, removed, changes);
     if (existing.children.some((node) => node.kind === 'element'))
       return applyBytePatches(source, [
         {
@@ -8020,15 +8721,21 @@ function requestWorkbookRecalculation(source: Uint8Array): Uint8Array {
           bytes: new TextEncoder().encode(markup)
         }
       ]);
+    const rendered = markup.endsWith('/>') ? markup : `${markup.slice(0, -1)}/>`;
     return applyBytePatches(source, [
-      {
-        start: existing.start,
-        end: existing.end,
-        bytes: new TextEncoder().encode(markup.endsWith('/>') ? markup : `${markup.slice(0, -1)}/>`)
-      }
+      { start: existing.start, end: existing.end, bytes: new TextEncoder().encode(rendered) }
     ]);
   }
-  return insertWorkbookChild(source, root, 'calcPr', childMarkup(root.prefix, 'calcPr', values));
+  return insertWorkbookChild(
+    source,
+    root,
+    'calcPr',
+    childMarkup(
+      root.prefix,
+      'calcPr',
+      markDirty ? { calcMode: mode, fullCalcOnLoad: '1', forceFullCalc: '1' } : { calcMode: mode }
+    )
+  );
 }
 
 function refuseFormulaValue(parsed: ParsedSheet, cell: string): void {
@@ -8608,7 +9315,11 @@ function refuseInsertInlineReferences(root: XmlElement, axis: string): void {
       'operationUnsupported',
       `工作表含有条件公式或验证公式，插入${axis}未改写这些引用，原文件未修改。`
     );
-  if (directChildren(child(root, 'hyperlinks') ?? root, SHEET, 'hyperlink').some((link) => attr(link, 'location')))
+  if (
+    directChildren(child(root, 'hyperlinks') ?? root, SHEET, 'hyperlink').some((link) =>
+      attr(link, 'location')
+    )
+  )
     throw new OfficeError(
       'operationUnsupported',
       `工作表含有内部超链接目标，插入${axis}未改写这些引用，原文件未修改。`
@@ -8971,12 +9682,26 @@ function patchInsertColumns(source: Uint8Array, at: number, count: number): Uint
       if (next !== ref) shiftOpen(merge, 'ref', next);
     }
 
-  // <autoFilter ref>
+  // <autoFilter ref>: shift the range, and re-base each <filterColumn colId>.
+  // colId is the offset from the range's first column, so inserting inside the
+  // range to the left of a filtered column must raise that column's offset.
   const autoFilter = child(root, 'autoFilter');
   const autoFilterRef = autoFilter ? attr(autoFilter, 'ref') : undefined;
   if (autoFilter && autoFilterRef) {
     const next = shiftRef(autoFilterRef);
     if (next !== autoFilterRef) shiftOpen(autoFilter, 'ref', next);
+    const bounds = rangeBounds(autoFilterRef);
+    if (bounds) {
+      const newLeft = bounds.left >= at ? bounds.left + count : bounds.left;
+      for (const column of directChildren(autoFilter, SHEET, 'filterColumn')) {
+        const colId = Number(attr(column, 'colId'));
+        if (!Number.isInteger(colId) || colId < 0) continue;
+        const absolute = bounds.left + colId;
+        const newAbsolute = absolute >= at ? absolute + count : absolute;
+        const newColId = newAbsolute - newLeft;
+        if (newColId !== colId) shiftOpen(column, 'colId', String(newColId));
+      }
+    }
   }
 
   // <conditionalFormatting sqref>
@@ -9016,6 +9741,793 @@ function patchInsertColumns(source: Uint8Array, at: number, count: number): Uint
       if (!Number.isInteger(id) || id <= 0) continue;
       if (id >= at) shiftOpen(brk, 'id', String(id + count));
     }
+
+  return applyBytePatches(
+    source,
+    patches.sort((left, right) => left.start - right.start)
+  );
+}
+
+/** Delete `count` rows starting at `atRow` (1-based, inclusive), pulling every
+ *  row below them up. A `<row>` inside the band is dropped; a row below moves
+ *  up by `count` keeping its attributes and cells. References on the row axis
+ *  shrink or disappear: a merge fully inside the band is dropped (a merge only
+ *  partly covered is refused, as Excel does), an auto filter / conditional
+ *  format / validation / hyperlink that falls wholly inside is dropped, a
+ *  straddling one shrinks, and page breaks inside the band are removed. */
+function patchDeleteRows(source: Uint8Array, at: number, count: number): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  refuseInsertDrawing(root, '行');
+  const bandEnd = at + count - 1;
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const decoder = new TextDecoder();
+  const raw = (element: XmlElement): string =>
+    decoder.decode(source.subarray(element.start, element.end));
+  const shiftOpen = (element: XmlElement, attribute: string, value: string): void => {
+    patches.push({
+      start: element.start,
+      end: element.openEnd,
+      bytes: encode(openMarkup(element, { [attribute]: value }))
+    });
+  };
+  const drop = (element: XmlElement): void => {
+    patches.push({ start: element.start, end: element.end, bytes: new Uint8Array() });
+  };
+  // Shrink a container's counted children on the row axis; drop children wholly
+  // inside the band, shift straddling ones, and recompute/drop the container.
+  const shrinkChildren = (
+    container: XmlElement | undefined,
+    childName: string,
+    attribute: string,
+    transform: (
+      child: XmlElement
+    ) => { kind: 'drop' } | { kind: 'keep'; value: string } | { kind: 'refuse' } | null,
+    countAttr?: string
+  ): void => {
+    if (!container) return;
+    const children = directChildren(container, SHEET, childName);
+    if (!children.length) return;
+    const drops: XmlElement[] = [];
+    const keeps: Array<{ child: XmlElement; value: string }> = [];
+    for (const child of children) {
+      const plan = transform(child);
+      if (!plan) continue;
+      if (plan.kind === 'refuse')
+        throw new OfficeError('operationInvalid', '不能删除合并单元格的一部分，原文件未修改。');
+      if (plan.kind === 'drop') drops.push(child);
+      else keeps.push({ child, value: plan.value });
+    }
+    if (!drops.length && !keeps.length) return;
+    const remaining = children.length - drops.length;
+    if (remaining === 0) {
+      drop(container);
+      return;
+    }
+    for (const child of drops) drop(child);
+    for (const { child, value } of keeps) shiftOpen(child, attribute, value);
+    if (drops.length && countAttr)
+      patches.push({
+        start: container.start,
+        end: container.openEnd,
+        bytes: encode(openMarkup(container, { [countAttr]: String(remaining) }))
+      });
+  };
+  // Classify an [lo,hi] span against the deleted band on the row axis.
+  const classify = (lo: number, hi: number): 'outside' | 'inside' | 'straddle' =>
+    hi < at || lo > bandEnd ? 'outside' : lo >= at && hi <= bandEnd ? 'inside' : 'straddle';
+
+  // <dimension ref> is advisory; contract it when possible, keep it otherwise.
+  const dimension = child(root, 'dimension');
+  const dimensionRef = dimension ? attr(dimension, 'ref') : undefined;
+  if (dimension && dimensionRef) {
+    const result = shrinkReference(dimensionRef, at, count, 'row');
+    if (result.kind === 'keep' && result.ref !== dimensionRef)
+      shiftOpen(dimension, 'ref', result.ref);
+  }
+
+  // <sheetData>: drop rows inside the band, pull later rows up.
+  const data = child(root, 'sheetData');
+  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  if (
+    data.children.some((node) =>
+      node.kind === 'element'
+        ? node.ns !== SHEET || node.localName !== 'row'
+        : node.kind !== 'text' || node.text.trim() !== ''
+    )
+  )
+    throw new OfficeError('operationUnsupported', 'Worksheet data has unsupported content.');
+  const output: string[] = [];
+  let previousRow = 0;
+  for (const row of directChildren(data, SHEET, 'row')) {
+    const number = attr(row, 'r') === undefined ? previousRow + 1 : Number(attr(row, 'r'));
+    if (!Number.isInteger(number) || number <= previousRow || number > 1_048_576)
+      throw new OfficeError('packageInvalid', 'Worksheet row index is invalid.');
+    previousRow = number;
+    if (number >= at && number <= bandEnd) continue; // dropped
+    if (
+      row.children.some((node) =>
+        node.kind === 'element'
+          ? node.ns !== SHEET || node.localName !== 'c'
+          : node.kind !== 'text' || node.text.trim() !== ''
+      )
+    )
+      throw new OfficeError('operationUnsupported', 'Worksheet row has unsupported content.');
+    if (number < at) {
+      output.push(raw(row));
+      continue;
+    }
+    const newRow = number - count;
+    const open = openMarkup(row, { r: String(newRow) });
+    if (row.end === row.openEnd) {
+      output.push(open);
+      continue;
+    }
+    const cells: string[] = [];
+    let previousColumn = 0;
+    for (const cell of directChildren(row, SHEET, 'c')) {
+      const reference = attr(cell, 'r');
+      const position = reference ? cellPosition(reference) : null;
+      if (reference && (!position || position.row !== number))
+        throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
+      const column = position ? position.column : previousColumn + 1;
+      if (column <= previousColumn)
+        throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
+      previousColumn = column;
+      const cellOpen = openMarkupWithout(cell, [], { r: cellName(newRow, column) });
+      const inner =
+        cell.end === cell.openEnd ? '' : decoder.decode(source.subarray(cell.openEnd, cell.end));
+      cells.push(cellOpen + inner);
+    }
+    output.push(`${open}${cells.join('')}</${row.rawName}>`);
+  }
+  if (data.end === data.openEnd)
+    patches.push({
+      start: data.start,
+      end: data.end,
+      bytes: encode(`${openMarkup(data, {}).slice(0, -2)}>${output.join('')}</${data.rawName}>`)
+    });
+  else patches.push({ start: data.openEnd, end: data.closeStart, bytes: encode(output.join('')) });
+
+  // <mergeCell ref> — a merge only partly inside the band is refused.
+  shrinkChildren(
+    child(root, 'mergeCells'),
+    'mergeCell',
+    'ref',
+    (merge) => {
+      const ref = attr(merge, 'ref');
+      const bounds = ref ? rangeBounds(ref) : null;
+      if (!ref || !bounds) return null;
+      const relation = classify(bounds.top, bounds.bottom);
+      if (relation === 'inside') return { kind: 'drop' };
+      if (relation === 'straddle') return { kind: 'refuse' };
+      const result = shrinkReference(ref, at, count, 'row');
+      if (result.kind === 'drop') return { kind: 'drop' };
+      return result.ref === ref ? null : { kind: 'keep', value: result.ref };
+    },
+    'count'
+  );
+
+  // <autoFilter ref> — rows only, so filter column offsets are unchanged.
+  const autoFilter = child(root, 'autoFilter');
+  if (autoFilter) {
+    const ref = attr(autoFilter, 'ref');
+    const result = ref ? shrinkReference(ref, at, count, 'row') : null;
+    if (result?.kind === 'drop') drop(autoFilter);
+    else if (result && ref && result.ref !== ref) shiftOpen(autoFilter, 'ref', result.ref);
+  }
+
+  // <conditionalFormatting sqref>
+  for (const block of directChildren(root, SHEET, 'conditionalFormatting')) {
+    const sqref = attr(block, 'sqref');
+    if (!sqref) continue;
+    const result = shrinkSqref(sqref, at, count, 'row');
+    if (result.dropped) drop(block);
+    else if (result.value !== sqref) shiftOpen(block, 'sqref', result.value);
+  }
+
+  // <dataValidations><dataValidation sqref>
+  shrinkChildren(
+    child(root, 'dataValidations'),
+    'dataValidation',
+    'sqref',
+    (validation) => {
+      const sqref = attr(validation, 'sqref');
+      if (!sqref) return null;
+      const result = shrinkSqref(sqref, at, count, 'row');
+      if (result.dropped) return { kind: 'drop' };
+      return result.value === sqref ? null : { kind: 'keep', value: result.value };
+    },
+    'count'
+  );
+
+  // <hyperlinks><hyperlink ref>
+  shrinkChildren(child(root, 'hyperlinks'), 'hyperlink', 'ref', (link) => {
+    const ref = attr(link, 'ref');
+    if (!ref) return null;
+    const result = shrinkReference(ref, at, count, 'row');
+    if (result.kind === 'drop') return { kind: 'drop' };
+    return result.ref === ref ? null : { kind: 'keep', value: result.ref };
+  });
+
+  // <rowBreaks><brk id> — drop breaks inside the band, move those below it up.
+  shrinkChildren(
+    child(root, 'rowBreaks'),
+    'brk',
+    'id',
+    (brk) => {
+      const id = Number(attr(brk, 'id'));
+      if (!Number.isInteger(id) || id <= 0) return null;
+      if (id >= at && id <= bandEnd) return { kind: 'drop' };
+      if (id > bandEnd) return { kind: 'keep', value: String(id - count) };
+      return null;
+    },
+    'count'
+  );
+
+  return applyBytePatches(
+    source,
+    patches.sort((left, right) => left.start - right.start)
+  );
+}
+
+/** Delete `count` columns starting at `atCol` (1-based, inclusive), pulling
+ *  every column to the right left. Each row keeps its number; a cell inside the
+ *  band is dropped, a cell to the right moves left by `count`. `<cols>` ranges
+ *  split or shrink so widths follow their columns. References on the column
+ *  axis shrink or disappear like patchDeleteRows, and the auto filter's
+ *  per-column filters are re-based (dropped columns lose their filter). */
+function patchDeleteColumns(source: Uint8Array, at: number, count: number): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  refuseInsertDrawing(root, '列');
+  const bandEnd = at + count - 1;
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const decoder = new TextDecoder();
+  const raw = (element: XmlElement): string =>
+    decoder.decode(source.subarray(element.start, element.end));
+  const shiftOpen = (element: XmlElement, attribute: string, value: string): void => {
+    patches.push({
+      start: element.start,
+      end: element.openEnd,
+      bytes: encode(openMarkup(element, { [attribute]: value }))
+    });
+  };
+  const drop = (element: XmlElement): void => {
+    patches.push({ start: element.start, end: element.end, bytes: new Uint8Array() });
+  };
+  const shrinkChildren = (
+    container: XmlElement | undefined,
+    childName: string,
+    attribute: string,
+    transform: (
+      child: XmlElement
+    ) => { kind: 'drop' } | { kind: 'keep'; value: string } | { kind: 'refuse' } | null,
+    countAttr?: string
+  ): void => {
+    if (!container) return;
+    const children = directChildren(container, SHEET, childName);
+    if (!children.length) return;
+    const drops: XmlElement[] = [];
+    const keeps: Array<{ child: XmlElement; value: string }> = [];
+    for (const child of children) {
+      const plan = transform(child);
+      if (!plan) continue;
+      if (plan.kind === 'refuse')
+        throw new OfficeError('operationInvalid', '不能删除合并单元格的一部分，原文件未修改。');
+      if (plan.kind === 'drop') drops.push(child);
+      else keeps.push({ child, value: plan.value });
+    }
+    if (!drops.length && !keeps.length) return;
+    const remaining = children.length - drops.length;
+    if (remaining === 0) {
+      drop(container);
+      return;
+    }
+    for (const child of drops) drop(child);
+    for (const { child, value } of keeps) shiftOpen(child, attribute, value);
+    if (drops.length && countAttr)
+      patches.push({
+        start: container.start,
+        end: container.openEnd,
+        bytes: encode(openMarkup(container, { [countAttr]: String(remaining) }))
+      });
+  };
+  const classify = (lo: number, hi: number): 'outside' | 'inside' | 'straddle' =>
+    hi < at || lo > bandEnd ? 'outside' : lo >= at && hi <= bandEnd ? 'inside' : 'straddle';
+
+  // <dimension ref>
+  const dimension = child(root, 'dimension');
+  const dimensionRef = dimension ? attr(dimension, 'ref') : undefined;
+  if (dimension && dimensionRef) {
+    const result = shrinkReference(dimensionRef, at, count, 'column');
+    if (result.kind === 'keep' && result.ref !== dimensionRef)
+      shiftOpen(dimension, 'ref', result.ref);
+  }
+
+  // <cols>: drop widths inside the band, shift those to the right, split those
+  // straddling it.
+  const { container, ranges } = columnRanges(root);
+  if (container && ranges.length) {
+    const cols: string[] = [];
+    for (const range of ranges) {
+      if (range.max < at) {
+        cols.push(raw(range.element));
+        continue;
+      }
+      if (range.min > bandEnd) {
+        cols.push(
+          columnMarkup(range.element, {
+            min: String(range.min - count),
+            max: String(range.max - count)
+          })
+        );
+        continue;
+      }
+      // Straddles or is wholly inside: keep the left part, shift the right part.
+      if (range.min < at)
+        cols.push(columnMarkup(range.element, { min: String(range.min), max: String(at - 1) }));
+      if (range.max > bandEnd)
+        cols.push(
+          columnMarkup(range.element, {
+            min: String(at),
+            max: String(range.max - count)
+          })
+        );
+    }
+    if (cols.length === 0) drop(container);
+    else if (container.end === container.openEnd)
+      patches.push({
+        start: container.start,
+        end: container.end,
+        bytes: encode(
+          `${openMarkup(container, {}).slice(0, -2)}>${cols.join('')}</${container.rawName}>`
+        )
+      });
+    else
+      patches.push({
+        start: container.openEnd,
+        end: container.closeStart,
+        bytes: encode(cols.join(''))
+      });
+  }
+
+  // <sheetData>: keep every row; drop cells inside the band, move the rest left.
+  const data = child(root, 'sheetData');
+  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  if (
+    data.children.some((node) =>
+      node.kind === 'element'
+        ? node.ns !== SHEET || node.localName !== 'row'
+        : node.kind !== 'text' || node.text.trim() !== ''
+    )
+  )
+    throw new OfficeError('operationUnsupported', 'Worksheet data has unsupported content.');
+  const output: string[] = [];
+  let previousRow = 0;
+  for (const row of directChildren(data, SHEET, 'row')) {
+    const number = attr(row, 'r') === undefined ? previousRow + 1 : Number(attr(row, 'r'));
+    if (!Number.isInteger(number) || number <= previousRow || number > 1_048_576)
+      throw new OfficeError('packageInvalid', 'Worksheet row index is invalid.');
+    previousRow = number;
+    if (
+      row.children.some((node) =>
+        node.kind === 'element'
+          ? node.ns !== SHEET || node.localName !== 'c'
+          : node.kind !== 'text' || node.text.trim() !== ''
+      )
+    )
+      throw new OfficeError('operationUnsupported', 'Worksheet row has unsupported content.');
+    const cells = directChildren(row, SHEET, 'c');
+    let touches = false;
+    const positions: number[] = [];
+    let previousColumn = 0;
+    for (const cell of cells) {
+      const reference = attr(cell, 'r');
+      const position = reference ? cellPosition(reference) : null;
+      if (reference && (!position || position.row !== number))
+        throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
+      const column = position ? position.column : previousColumn + 1;
+      if (column <= previousColumn)
+        throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
+      previousColumn = column;
+      positions.push(column);
+      if (column >= at) touches = true;
+    }
+    if (!touches) {
+      output.push(raw(row));
+      continue;
+    }
+    const body = cells
+      .map((cell, index) => {
+        const column = positions[index]!;
+        if (column >= at && column <= bandEnd) return '';
+        if (column < at) return raw(cell);
+        const cellOpen = openMarkupWithout(cell, [], { r: cellName(number, column - count) });
+        const inner =
+          cell.end === cell.openEnd ? '' : decoder.decode(source.subarray(cell.openEnd, cell.end));
+        return cellOpen + inner;
+      })
+      .join('');
+    output.push(`${openMarkup(row, {})}${body}</${row.rawName}>`);
+  }
+  if (data.end === data.openEnd)
+    patches.push({
+      start: data.start,
+      end: data.end,
+      bytes: encode(`${openMarkup(data, {}).slice(0, -2)}>${output.join('')}</${data.rawName}>`)
+    });
+  else patches.push({ start: data.openEnd, end: data.closeStart, bytes: encode(output.join('')) });
+
+  // <mergeCell ref> — a merge only partly inside the band is refused.
+  shrinkChildren(
+    child(root, 'mergeCells'),
+    'mergeCell',
+    'ref',
+    (merge) => {
+      const ref = attr(merge, 'ref');
+      const bounds = ref ? rangeBounds(ref) : null;
+      if (!ref || !bounds) return null;
+      const relation = classify(bounds.left, bounds.right);
+      if (relation === 'inside') return { kind: 'drop' };
+      if (relation === 'straddle') return { kind: 'refuse' };
+      const result = shrinkReference(ref, at, count, 'column');
+      if (result.kind === 'drop') return { kind: 'drop' };
+      return result.ref === ref ? null : { kind: 'keep', value: result.ref };
+    },
+    'count'
+  );
+
+  // <autoFilter ref> and its per-column filters (colId is an offset from the
+  // range's left edge, so a deleted left edge or filtered column re-bases them).
+  const autoFilter = child(root, 'autoFilter');
+  if (autoFilter) {
+    const ref = attr(autoFilter, 'ref');
+    const bounds = ref ? rangeBounds(ref) : null;
+    const result = ref ? shrinkReference(ref, at, count, 'column') : null;
+    if (result?.kind === 'drop') drop(autoFilter);
+    else if (result && ref && bounds) {
+      if (result.ref !== ref) shiftOpen(autoFilter, 'ref', result.ref);
+      const newBounds = rangeBounds(result.ref) ?? bounds;
+      for (const column of directChildren(autoFilter, SHEET, 'filterColumn')) {
+        const colId = Number(attr(column, 'colId'));
+        if (!Number.isInteger(colId) || colId < 0) continue;
+        const absolute = bounds.left + colId;
+        if (absolute >= at && absolute <= bandEnd) {
+          drop(column);
+          continue;
+        }
+        const newColId = (absolute > bandEnd ? absolute - count : absolute) - newBounds.left;
+        if (newColId !== colId && newColId >= 0) shiftOpen(column, 'colId', String(newColId));
+      }
+    }
+  }
+
+  // <conditionalFormatting sqref>
+  for (const block of directChildren(root, SHEET, 'conditionalFormatting')) {
+    const sqref = attr(block, 'sqref');
+    if (!sqref) continue;
+    const result = shrinkSqref(sqref, at, count, 'column');
+    if (result.dropped) drop(block);
+    else if (result.value !== sqref) shiftOpen(block, 'sqref', result.value);
+  }
+
+  // <dataValidations><dataValidation sqref>
+  shrinkChildren(
+    child(root, 'dataValidations'),
+    'dataValidation',
+    'sqref',
+    (validation) => {
+      const sqref = attr(validation, 'sqref');
+      if (!sqref) return null;
+      const result = shrinkSqref(sqref, at, count, 'column');
+      if (result.dropped) return { kind: 'drop' };
+      return result.value === sqref ? null : { kind: 'keep', value: result.value };
+    },
+    'count'
+  );
+
+  // <hyperlinks><hyperlink ref>
+  shrinkChildren(child(root, 'hyperlinks'), 'hyperlink', 'ref', (link) => {
+    const ref = attr(link, 'ref');
+    if (!ref) return null;
+    const result = shrinkReference(ref, at, count, 'column');
+    if (result.kind === 'drop') return { kind: 'drop' };
+    return result.ref === ref ? null : { kind: 'keep', value: result.ref };
+  });
+
+  // <colBreaks><brk id>
+  shrinkChildren(
+    child(root, 'colBreaks'),
+    'brk',
+    'id',
+    (brk) => {
+      const id = Number(attr(brk, 'id'));
+      if (!Number.isInteger(id) || id <= 0) return null;
+      if (id >= at && id <= bandEnd) return { kind: 'drop' };
+      if (id > bandEnd) return { kind: 'keep', value: String(id - count) };
+      return null;
+    },
+    'count'
+  );
+
+  return applyBytePatches(
+    source,
+    patches.sort((left, right) => left.start - right.start)
+  );
+}
+
+/** Decide how `bounds` moves when `count` cells at/after `at` (on one axis) are
+ *  shifted by `count`. A range wholly before `at` stays; one wholly at/after
+ *  `at` moves by `count`; a single-cell range sitting exactly at `at` (inside the
+ *  band) is ambiguous but handled by the caller; a range that partly overlaps
+ *  the band straddles it and cannot be rewritten safely. `axis` selects column
+ *  or row. Returns the shifted bounds, or 'straddle' to refuse. */
+function shiftBandBounds(
+  bounds: RangeBounds,
+  at: number,
+  count: number,
+  axis: 'column' | 'row'
+): RangeBounds | 'straddle' {
+  const lo = axis === 'column' ? bounds.left : bounds.top;
+  const hi = axis === 'column' ? bounds.right : bounds.bottom;
+  const move = (value: number): number => (value >= at ? value + count : value);
+  if (hi < at) return bounds; // wholly before the band
+  if (lo >= at) {
+    // wholly at/after the band
+    return axis === 'column'
+      ? { ...bounds, left: move(bounds.left), right: move(bounds.right) }
+      : { ...bounds, top: move(bounds.top), bottom: move(bounds.bottom) };
+  }
+  // lo < at <= hi: the band cuts through the range. The band is [at, sheetEnd]
+  // on this axis, so the range necessarily spills past it — rewriting one edge
+  // would silently change what the reference covers.
+  return 'straddle';
+}
+
+/** Refuse if any worksheet reference straddles the band, so insertCells never
+ *  rewrites a reference it cannot keep faithful. `at` is the first row/column
+ *  the cells are pushed away from. */
+function refuseStraddlingReferences(root: XmlElement, at: number, axis: 'column' | 'row'): void {
+  const check = (value: string | undefined, what: string): void => {
+    if (!value) return;
+    for (const token of value.split(/\s+/).filter(Boolean)) {
+      const bounds = rangeBounds(token);
+      if (bounds && shiftBandBounds(bounds, at, 1, axis) === 'straddle')
+        throw new OfficeError(
+          'operationUnsupported',
+          `工作表含有跨越插入区域的${what}，插入单元格无法安全改写，原文件未修改。`
+        );
+    }
+  };
+  for (const merge of directChildren(child(root, 'mergeCells') ?? root, SHEET, 'mergeCell'))
+    check(attr(merge, 'ref'), '合并单元格');
+  for (const block of directChildren(root, SHEET, 'conditionalFormatting'))
+    check(attr(block, 'sqref'), '条件格式区域');
+  for (const validation of directChildren(
+    child(root, 'dataValidations') ?? root,
+    SHEET,
+    'dataValidation'
+  ))
+    check(attr(validation, 'sqref'), '数据验证区域');
+  for (const link of directChildren(child(root, 'hyperlinks') ?? root, SHEET, 'hyperlink'))
+    check(attr(link, 'ref'), '超链接');
+  const autoFilter = child(root, 'autoFilter');
+  check(autoFilter ? attr(autoFilter, 'ref') : undefined, '筛选区域');
+}
+
+/** Insert blank cells for `range`, pushing existing cells aside. `shift:'right'`
+ *  moves every cell in the range's rows from its left column across by the
+ *  range's width; `shift:'down'` moves every cell in the range's columns from
+ *  its top row down by the range's height. Cells that would leave the sheet or
+ *  the loaded window are dropped, matching Excel; the dimension grows to the new
+ *  extent. References (merges, conditional formats, validations, hyperlinks,
+ *  auto filter) wholly before the band stay, wholly after it move, and one that
+ *  straddles refuses the command. Refuses formulas and drawing objects like the
+ *  row/column inserts. */
+function patchInsertCells(
+  source: Uint8Array,
+  bounds: RangeBounds,
+  shift: 'right' | 'down'
+): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  refuseInsertDrawing(root, '单元格');
+  refuseInsertInlineReferences(root, '单元格');
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const decoder = new TextDecoder();
+  const shiftOpen = (element: XmlElement, attribute: string, value: string): void => {
+    patches.push({
+      start: element.start,
+      end: element.openEnd,
+      bytes: encode(openMarkup(element, { [attribute]: value }))
+    });
+  };
+  const count = shift === 'right' ? bounds.right - bounds.left + 1 : bounds.bottom - bounds.top + 1;
+  const at = shift === 'right' ? bounds.left : bounds.top;
+  const axis: 'column' | 'row' = shift === 'right' ? 'column' : 'row';
+  const limit = shift === 'right' ? 16_384 : 1_048_576;
+  if (at + count - 1 > limit)
+    throw new OfficeError('operationInvalid', '插入单元格超出工作表边界，原文件未修改。');
+
+  // Refuse before any bytes change: a straddling reference cannot be rewritten.
+  refuseStraddlingReferences(root, at, axis);
+
+  const data = child(root, 'sheetData');
+  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  if (
+    data.children.some((node) =>
+      node.kind === 'element'
+        ? node.ns !== SHEET || node.localName !== 'row'
+        : node.kind !== 'text' || node.text.trim() !== ''
+    )
+  )
+    throw new OfficeError('operationUnsupported', 'Worksheet data has unsupported content.');
+
+  // Map the old cell position to its new one, or drop it.
+  const relocate = (row: number, column: number): { row: number; column: number } | null => {
+    if (shift === 'right') {
+      if (row < bounds.top || row > bounds.bottom) return { row, column };
+      if (column < bounds.left) return { row, column };
+      const next = column + count;
+      return next > limit ? null : { row, column: next };
+    }
+    if (column < bounds.left || column > bounds.right) return { row, column };
+    if (row < bounds.top) return { row, column };
+    const next = row + count;
+    return next > limit ? null : { row: next, column };
+  };
+
+  // Rebuild sheetData. Rows never move on either axis — right-shift reorders
+  // each row's cells, down-shift pushes only the rows' in-band cells down — so
+  // every row keeps its own number and attributes; a cell's ride on its `<c>`.
+  interface RowBuilder {
+    source: XmlElement | null;
+    cells: Array<{ column: number; cell: XmlElement; inner: string }>;
+  }
+  const rows = new Map<number, RowBuilder>();
+  const builderFor = (number: number): RowBuilder => {
+    let entry = rows.get(number);
+    if (!entry) {
+      entry = { source: null, cells: [] };
+      rows.set(number, entry);
+    }
+    return entry;
+  };
+  let previousRow = 0;
+  for (const row of directChildren(data, SHEET, 'row')) {
+    const number = attr(row, 'r') === undefined ? previousRow + 1 : Number(attr(row, 'r'));
+    if (!Number.isInteger(number) || number <= previousRow || number > 1_048_576)
+      throw new OfficeError('packageInvalid', 'Worksheet row index is invalid.');
+    previousRow = number;
+    if (
+      row.children.some((node) =>
+        node.kind === 'element'
+          ? node.ns !== SHEET || node.localName !== 'c'
+          : node.kind !== 'text' || node.text.trim() !== ''
+      )
+    )
+      throw new OfficeError('operationUnsupported', 'Worksheet row has unsupported content.');
+    // Rows never move on either axis: right-shift reorders each row's cells,
+    // and down-shift pushes only the rows' in-band cells down while the row
+    // heights, hidden flags and out-of-band cells stay. So the row keeps its
+    // own number and attributes throughout.
+    const dest = builderFor(number);
+    if (!dest.source) dest.source = row;
+    let previousColumn = 0;
+    for (const cell of directChildren(row, SHEET, 'c')) {
+      const reference = attr(cell, 'r');
+      const position = reference ? cellPosition(reference) : null;
+      if (reference && (!position || position.row !== number))
+        throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
+      const column = position ? position.column : previousColumn + 1;
+      if (column <= previousColumn)
+        throw new OfficeError('packageInvalid', 'Worksheet cell reference is invalid.');
+      previousColumn = column;
+      const target = relocate(number, column);
+      if (!target) continue;
+      const inner =
+        cell.end === cell.openEnd ? '' : decoder.decode(source.subarray(cell.openEnd, cell.end));
+      builderFor(target.row).cells.push({ column: target.column, cell, inner });
+    }
+  }
+
+  const output: string[] = [];
+  for (const number of [...rows.keys()].sort((a, b) => a - b)) {
+    const entry = rows.get(number)!;
+    if (entry.cells.length === 0 && !entry.source) continue;
+    const name = entry.source ? entry.source.rawName : 'row';
+    const open = entry.source
+      ? openMarkup(entry.source, { r: String(number) })
+      : `<${name} r="${number}">`;
+    const body = entry.cells
+      .sort((a, b) => a.column - b.column)
+      .map(
+        (item) =>
+          openMarkupWithout(item.cell, [], { r: cellName(number, item.column) }) + item.inner
+      )
+      .join('');
+    output.push(`${open}${body}</${name}>`);
+  }
+  if (data.end === data.openEnd)
+    patches.push({
+      start: data.start,
+      end: data.end,
+      bytes: encode(`${openMarkup(data, {}).slice(0, -2)}>${output.join('')}</${data.rawName}>`)
+    });
+  else patches.push({ start: data.openEnd, end: data.closeStart, bytes: encode(output.join('')) });
+
+  // dimension grows to the new extent (advisory but cheap to keep consistent).
+  const dimension = child(root, 'dimension');
+  if (dimension) {
+    const ref = attr(dimension, 'ref');
+    const existing = ref ? rangeBounds(ref) : null;
+    if (existing) {
+      const next =
+        shift === 'right'
+          ? { ...existing, right: Math.min(limit, existing.right + count) }
+          : { ...existing, bottom: Math.min(limit, existing.bottom + count) };
+      const value = `${cellName(next.top, next.left)}:${cellName(next.bottom, next.right)}`;
+      if (value !== ref) shiftOpen(dimension, 'ref', value);
+    }
+  }
+
+  // Shift references wholly after the band; straddlers already refused.
+  const moveRange = (value: string): string | null => {
+    const b = rangeBounds(value);
+    if (!b) return null;
+    const next = shiftBandBounds(b, at, count, axis);
+    if (next === 'straddle') return null;
+    return `${cellName(next.top, next.left)}:${cellName(next.bottom, next.right)}`;
+  };
+  for (const merge of directChildren(child(root, 'mergeCells') ?? root, SHEET, 'mergeCell')) {
+    const ref = attr(merge, 'ref');
+    if (!ref) continue;
+    const next = moveRange(ref);
+    if (next && next !== ref) shiftOpen(merge, 'ref', next);
+  }
+  const autoFilter = child(root, 'autoFilter');
+  const filterRef = autoFilter ? attr(autoFilter, 'ref') : undefined;
+  if (autoFilter && filterRef) {
+    const next = moveRange(filterRef);
+    if (next && next !== filterRef) shiftOpen(autoFilter, 'ref', next);
+  }
+  for (const block of directChildren(root, SHEET, 'conditionalFormatting')) {
+    const sqref = attr(block, 'sqref');
+    if (!sqref) continue;
+    const moved = sqref
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((token) => moveRange(token) ?? token);
+    const joined = moved.join(' ');
+    if (joined !== sqref) shiftOpen(block, 'sqref', joined);
+  }
+  for (const validation of directChildren(
+    child(root, 'dataValidations') ?? root,
+    SHEET,
+    'dataValidation'
+  )) {
+    const sqref = attr(validation, 'sqref');
+    if (!sqref) continue;
+    const moved = sqref
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((token) => moveRange(token) ?? token);
+    const joined = moved.join(' ');
+    if (joined !== sqref) shiftOpen(validation, 'sqref', joined);
+  }
+  for (const link of directChildren(child(root, 'hyperlinks') ?? root, SHEET, 'hyperlink')) {
+    const ref = attr(link, 'ref');
+    if (!ref) continue;
+    const next = moveRange(ref);
+    if (next && next !== ref) shiftOpen(link, 'ref', next);
+  }
 
   return applyBytePatches(
     source,
@@ -10247,6 +11759,121 @@ function placeExcelChart(
   return archive.replaceParts(replacements);
 }
 
+/** Set or clear the hyperlink on one cell. An http(s)/mailto/file target is an
+ *  external link stored as a worksheet relationship (`TargetMode="External"`)
+ *  referenced by `r:id`; a `#`-prefixed target is an in-workbook jump stored in
+ *  the `<hyperlink>`'s `location` attribute. Every other `<hyperlink>` and any
+ *  orphaned relationship are preserved, so a link removed here never disturbs
+ *  the cell's other formatting or an unrelated relationship. */
+function placeSheetHyperlink(
+  archive: OoxmlPackage,
+  entry: SheetEntry,
+  command: Extract<CellEdit, { type: 'setHyperlink' }>
+): Uint8Array {
+  const position = cellPosition(command.cell)!;
+  const cellRef = cellName(position.row, position.column);
+  const root = parseXml(archive.part(entry.part));
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const containers = directChildren(root, SHEET, 'hyperlinks');
+  if (containers.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple hyperlink groups.');
+  const container = containers[0];
+  const existing = container ? directChildren(container, SHEET, 'hyperlink') : [];
+  if (
+    container &&
+    container.children.some((node) =>
+      node.kind === 'element'
+        ? node.ns !== SHEET || node.localName !== 'hyperlink'
+        : node.kind !== 'text' || node.text.trim() !== ''
+    )
+  )
+    throw new OfficeError('operationUnsupported', 'Hyperlink group has unsupported content.');
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+  const raw = (element: XmlElement): string =>
+    decoder.decode(archive.part(entry.part).subarray(element.start, element.end));
+  const matches = (link: XmlElement): boolean => {
+    const ref = attr(link, 'ref');
+    const bounds = ref ? rangeBounds(ref) : null;
+    return Boolean(
+      bounds &&
+      position.row >= bounds.top &&
+      position.row <= bounds.bottom &&
+      position.column >= bounds.left &&
+      position.column <= bounds.right
+    );
+  };
+  const target = command.url;
+  // Re-emit every hyperlink except the ones covering this cell, then append the
+  // new link (if any) so a single cell never ends up with two targets.
+  const others = existing.filter((link) => !matches(link));
+  const removed = existing.filter((link) => matches(link));
+  const removedIds = new Set(
+    removed.map((link) => attr(link, 'id', REL)).filter((id): id is string => Boolean(id))
+  );
+  const relsPart = sheetRelsPath(entry);
+  const relsXml = archive.has(relsPart) ? decoder.decode(archive.part(relsPart)) : undefined;
+  let nextRels = relsXml;
+  let markup = '';
+  if (target) {
+    if (target.startsWith('#')) {
+      // An in-workbook jump carries its destination in `location`.
+      markup = `<hyperlink ref="${xmlAttribute(cellRef)}" location="${xmlAttribute(target.slice(1))}"/>`;
+    } else {
+      // A fresh id keeps the new relationship independent of any link removed
+      // from this cell; the old relationship is dropped below as an orphan.
+      let index = 1;
+      while (relsXml?.includes(`Id="rIdHyperlink${index}"`)) index += 1;
+      const newId = `rIdHyperlink${index}`;
+      const relationship = `<Relationship Id="${newId}" Type="${REL}/hyperlink" Target="${xmlAttribute(target)}" TargetMode="External"/>`;
+      nextRels = relsXml
+        ? relsXml.replace('</Relationships>', `${relationship}</Relationships>`)
+        : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PACKAGE_REL}">${relationship}</Relationships>`;
+      markup = `<hyperlink ref="${xmlAttribute(cellRef)}" r:id="${newId}"/>`;
+    }
+  }
+  // Drop the relationships of links removed from this cell that no surviving
+  // hyperlink still references.
+  if (nextRels && removedIds.size) {
+    const stillUsed = new Set(
+      others.map((link) => attr(link, 'id', REL)).filter((id): id is string => Boolean(id))
+    );
+    for (const id of removedIds)
+      if (!stillUsed.has(id))
+        nextRels = nextRels!.replace(
+          new RegExp(`<Relationship[^>]*\\bId="${xmlAttribute(id)}"[^>]*/>`),
+          ''
+        );
+  }
+  const children = [...others.map(raw), markup].filter((value) => value !== '');
+  const encoderParts: Record<string, Uint8Array> = {};
+  if (children.length) {
+    if (container) {
+      const open = openMarkup(container, {});
+      const body = open.endsWith('/>')
+        ? `${open.slice(0, -2)}>${children.join('')}</${container.rawName}>`
+        : `${open}${children.join('')}</${container.rawName}>`;
+      encoderParts[entry.part] = applyBytePatches(archive.part(entry.part), [
+        { start: container.start, end: container.end, bytes: encoder.encode(body) }
+      ]);
+    } else {
+      encoderParts[entry.part] = insertWorksheetChild(
+        archive.part(entry.part),
+        root,
+        'hyperlinks',
+        `<hyperlinks>${children.join('')}</hyperlinks>`
+      );
+    }
+  } else if (container) {
+    encoderParts[entry.part] = applyBytePatches(archive.part(entry.part), [
+      { start: container.start, end: container.end, bytes: new Uint8Array() }
+    ]);
+  }
+  if (nextRels !== relsXml) encoderParts[relsPart] = encoder.encode(nextRels!);
+  return archive.replaceParts(encoderParts);
+}
+
 const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
   setTableCell: {
     type: 'object',
@@ -10374,6 +12001,19 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       parseFormulas: { type: 'boolean' }
     }
   },
+  setHyperlink: {
+    type: 'object',
+    required: ['type', 'sheetId', 'cell', 'url'],
+    additionalProperties: false,
+    description:
+      'Put a hyperlink on one cell, replacing any link already covering it. url is an http(s), mailto or file address (stored as a worksheet relationship), a #-prefixed in-workbook jump such as #Sheet2!A1, or null to remove the cell’s link. Other links on the sheet and the cell content are untouched.',
+    properties: {
+      type: { const: 'setHyperlink' },
+      sheetId: { type: 'string' },
+      cell: { type: 'string' },
+      url: { type: ['string', 'null'] }
+    }
+  },
   setPrintArea: {
     type: 'object',
     required: ['type', 'sheetId', 'range'],
@@ -10391,13 +12031,29 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
     required: ['type', 'sheetId', 'range', 'kind'],
     additionalProperties: false,
     description:
-      'Add a dropdown (list) data validation over a range, or clear the validations on it with kind "none". values lists 1–32 dropdown options, each up to 255 characters and without a comma (the list is comma-joined inline). Re-applying to the same range replaces the entry.',
+      'Add a data validation over a range, or clear the validations on it with kind "none". kind "list" takes values (1–32 dropdown options, each up to 255 characters and without a comma; the list is comma-joined inline). kind "listSource" takes source, an A1 range reference such as "$A$1:$A$10" (this sheet) or "Data!$A$1:$A$10" (another tab); the dropdown reads its options from that range. kind "whole" or "decimal" takes a numeric rule: operator (between, notBetween, greaterThan, lessThan, greaterThanOrEqual, lessThanOrEqual, equal, notEqual), value1, and value2 for the two between operators. Re-applying to the same range replaces the entry.',
     properties: {
       type: { const: 'setDataValidation' },
       sheetId: { type: 'string' },
       range: { type: 'string' },
-      kind: { type: 'string', enum: ['list', 'none'] },
-      values: { type: 'array', items: { type: 'string' } }
+      kind: { type: 'string', enum: ['list', 'listSource', 'none', 'whole', 'decimal'] },
+      values: { type: 'array', items: { type: 'string' } },
+      source: { type: 'string' },
+      operator: {
+        type: 'string',
+        enum: [
+          'between',
+          'notBetween',
+          'greaterThan',
+          'lessThan',
+          'greaterThanOrEqual',
+          'lessThanOrEqual',
+          'equal',
+          'notEqual'
+        ]
+      },
+      value1: { type: 'number' },
+      value2: { type: 'number' }
     }
   },
   setConditionalFormat: {
@@ -10405,7 +12061,7 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
     required: ['type', 'sheetId', 'range', 'rule'],
     additionalProperties: false,
     description:
-      'Add a cellIs conditional-format rule over a range, or clear the rules on it with rule "none". The rule compares the cell value (greaterThan, lessThan or between) and paints the fill "#RRGGBB" when it matches. Re-applying to the same range replaces its rule.',
+      'Add a conditional-format rule over a range, or clear the rules on it with rule "none". A cellIs rule compares the cell value with operator (greaterThan, lessThan, between, notBetween, greaterThanOrEqual, lessThanOrEqual, equal, notEqual) against value1 (and value2 for between/notBetween); a preset rule with preset "duplicate" or "unique" marks cells whose value repeats or does not repeat in the range; an expression rule shades every cell whose formula evaluates true. Each paints the fill "#RRGGBB" when it matches. Re-applying to the same range replaces its rule.',
     properties: {
       type: { const: 'setConditionalFormat' },
       sheetId: { type: 'string' },
@@ -10418,9 +12074,39 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
             required: ['operator', 'value1', 'fill'],
             additionalProperties: false,
             properties: {
-              operator: { type: 'string', enum: ['greaterThan', 'lessThan', 'between'] },
+              operator: {
+                type: 'string',
+                enum: [
+                  'greaterThan',
+                  'lessThan',
+                  'between',
+                  'notBetween',
+                  'greaterThanOrEqual',
+                  'lessThanOrEqual',
+                  'equal',
+                  'notEqual'
+                ]
+              },
               value1: { type: 'string' },
               value2: { type: 'string' },
+              fill: { type: 'string', pattern: '^#[0-9A-Fa-f]{6}$' }
+            }
+          },
+          {
+            type: 'object',
+            required: ['preset', 'fill'],
+            additionalProperties: false,
+            properties: {
+              preset: { type: 'string', enum: ['duplicate', 'unique'] },
+              fill: { type: 'string', pattern: '^#[0-9A-Fa-f]{6}$' }
+            }
+          },
+          {
+            type: 'object',
+            required: ['expression', 'fill'],
+            additionalProperties: false,
+            properties: {
+              expression: { type: 'string', minLength: 1 },
               fill: { type: 'string', pattern: '^#[0-9A-Fa-f]{6}$' }
             }
           }
@@ -11091,6 +12777,40 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' }
     }
   },
+  setDefinedName: {
+    type: 'object',
+    required: ['type', 'name', 'refersTo'],
+    additionalProperties: false,
+    description:
+      'Insert or replace a workbook-global defined name (Excel “名称管理器”). name starts with a letter, underscore or backslash and uses letters, digits, periods and underscores; it must not read as a cell reference. refersTo is the name’s target, either a range (Sheet1!$A$1:$B$2) or a formula (SUM(...)); a leading = is accepted and dropped. Re-applying the same name replaces its target. Sheet-scoped built-in names (e.g. _xlnm.Print_Area) are managed by their own commands and are never touched here.',
+    properties: {
+      type: { const: 'setDefinedName' },
+      name: { type: 'string' },
+      refersTo: { type: 'string' }
+    }
+  },
+  deleteDefinedName: {
+    type: 'object',
+    required: ['type', 'name'],
+    additionalProperties: false,
+    description:
+      'Remove a workbook-global defined name by its exact text. A missing name is a no-op. Formulas that used the name are not rewritten; a workbook with a calculation chain is still editable here, and Excel recomputes on open.',
+    properties: {
+      type: { const: 'deleteDefinedName' },
+      name: { type: 'string' }
+    }
+  },
+  setCalcMode: {
+    type: 'object',
+    required: ['type', 'mode'],
+    additionalProperties: false,
+    description:
+      'Set the workbook calculation mode (Excel 公式 → 计算选项). "auto" recalculates on every change; "manual" waits for the user to press F9. Both write calcPr@calcMode and ask Excel to refresh cached results on the next open; other calcPr attributes (calcId, iterate, …) are preserved. A protected workbook refuses the change.',
+    properties: {
+      type: { const: 'setCalcMode' },
+      mode: { type: 'string', enum: ['auto', 'manual'] }
+    }
+  },
   insertChart: {
     type: 'object',
     required: ['type', 'sheetId', 'range'],
@@ -11142,6 +12862,45 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       sheetId: { type: 'string' },
       atCol: { type: 'integer', minimum: 1, maximum: 16384 },
       count: { type: 'integer', minimum: 1, maximum: 16384 }
+    }
+  },
+  deleteRows: {
+    type: 'object',
+    required: ['type', 'sheetId', 'atRow', 'count'],
+    additionalProperties: false,
+    description:
+      'Delete count rows starting at row atRow, pulling every row below them up. A merge fully inside the deleted rows is removed, a merge only partly covered is refused, and a merge below moves up. Merged cells, page breaks, the auto filter, conditional formats, validations and hyperlinks that fall wholly inside are removed, straddling ones shrink, and the used range contracts. Refuses a sheet that contains formulas or drawing objects, and a workbook that carries named or print areas, charts, tables or pivots.',
+    properties: {
+      type: { const: 'deleteRows' },
+      sheetId: { type: 'string' },
+      atRow: { type: 'integer', minimum: 1, maximum: 1048576 },
+      count: { type: 'integer', minimum: 1, maximum: 1048576 }
+    }
+  },
+  deleteColumns: {
+    type: 'object',
+    required: ['type', 'sheetId', 'atCol', 'count'],
+    additionalProperties: false,
+    description:
+      'Delete count columns starting at column atCol, pulling every column to the right left. Column widths split or shrink so widths follow their columns. A merge fully inside the deleted columns is removed, a merge only partly covered is refused, and a merge to the right moves left. The auto filter re-bases its per-column filters and drops the filters of deleted columns; conditional formats, validations and hyperlinks that fall wholly inside are removed, straddling ones shrink. Refuses a sheet that contains formulas or drawing objects, and a workbook that carries named or print areas, charts, tables or pivots.',
+    properties: {
+      type: { const: 'deleteColumns' },
+      sheetId: { type: 'string' },
+      atCol: { type: 'integer', minimum: 1, maximum: 16384 },
+      count: { type: 'integer', minimum: 1, maximum: 16384 }
+    }
+  },
+  insertCells: {
+    type: 'object',
+    required: ['type', 'sheetId', 'range', 'shift'],
+    additionalProperties: false,
+    description:
+      'Insert blank cells for range, pushing the existing cells aside: shift "right" moves the cells in the range’s rows from its left column onward across the sheet, shift "down" moves the cells in the range’s columns from its top row down. Cells that would leave the loaded window or the sheet edge are dropped, matching Excel. Merged cells, conditional formats, validations, hyperlinks, the auto filter and the used range shift only when they sit wholly outside the affected band; one that straddles it refuses the command. Refuses a sheet that contains formulas or drawing objects, and a workbook that carries named or print areas, charts, tables or pivots, because those references cannot be shifted safely.',
+    properties: {
+      type: { const: 'insertCells' },
+      sheetId: { type: 'string' },
+      range: { type: 'string' },
+      shift: { type: 'string', enum: ['right', 'down'] }
     }
   }
 };
@@ -11204,6 +12963,9 @@ export class XlsxFormatEngine {
         'setRowHeight',
         'insertRows',
         'insertColumns',
+        'insertCells',
+        'deleteRows',
+        'deleteColumns',
         'setDefaultRowHeight',
         'setSheetZeroHeight',
         'setRowOutline',
@@ -11211,6 +12973,7 @@ export class XlsxFormatEngine {
         'mergeCells',
         'unmergeCells',
         'setAutoFilter',
+        'setHyperlink',
         'setPrintTitles',
         'setPrintArea',
         'setDataValidation',
@@ -11228,7 +12991,10 @@ export class XlsxFormatEngine {
         'moveSheet',
         'duplicateSheet',
         'setSheetVisibility',
-        'setSheetTabColor'
+        'setSheetTabColor',
+        'setDefinedName',
+        'deleteDefinedName',
+        'setCalcMode'
       ],
       commandSchemas: XLSX_COMMAND_SCHEMAS
     };
@@ -11380,6 +13146,7 @@ export class XlsxFormatEngine {
             ...(cachedDisagrees(cell, calculated.get(cell.cell))
               ? { calculationMismatch: true }
               : {}),
+            ...(cell.hyperlink ? { hyperlink: cell.hyperlink } : {}),
             format: styles[cell.style] ?? {}
           }));
           // The default inspect also covers the empty cells in the initial
@@ -11544,6 +13311,7 @@ export class XlsxFormatEngine {
           : {}),
         definedNames: definedNameViews(archive),
         cellStyles: namedCellStyles(archive),
+        calcMode: workbookCalcMode(archive),
         ...(excelChartStyle(archive) !== undefined ? { chartStyle: excelChartStyle(archive) } : {}),
         statistics: { sheets: sheets.length, rows }
       }
@@ -11771,6 +13539,31 @@ export class XlsxFormatEngine {
         updated = archive.replace(
           entry.part,
           patchSheetTabColor(archive.part(entry.part), command.color)
+        );
+        continue;
+      }
+      if (command.type === 'setDefinedName' || command.type === 'deleteDefinedName') {
+        // Defined names are workbook-global; a protected workbook blocks the edit
+        // the same way it blocks every other structural change.
+        if (workbookSafety(archive).protected)
+          throw new OfficeError('operationUnsupported', 'Workbook is protected and read-only.');
+        const workbook =
+          command.type === 'setDefinedName'
+            ? patchDefinedName(archive.part('xl/workbook.xml'), command.name, command.refersTo)
+            : patchDeleteDefinedName(archive.part('xl/workbook.xml'), command.name);
+        updated = archive.replace('xl/workbook.xml', workbook);
+        continue;
+      }
+      if (command.type === 'setCalcMode') {
+        // Calculation mode is workbook-global and touches only calcPr, so a
+        // protected workbook is the only blocker.
+        if (workbookSafety(archive).protected)
+          throw new OfficeError('operationUnsupported', 'Workbook is protected and read-only.');
+        // Ask Excel to refresh cached results on open so a switch to manual
+        // never leaves stale values behind.
+        updated = archive.replace(
+          'xl/workbook.xml',
+          patchWorkbookCalcMode(archive.part('xl/workbook.xml'), command.mode, true)
         );
         continue;
       }
@@ -12192,6 +13985,9 @@ export class XlsxFormatEngine {
         );
         updated = archive.replaceParts({ [entry.part]: sheet, 'xl/workbook.xml': workbook });
         continue;
+      } else if (command.type === 'setHyperlink') {
+        updated = placeSheetHyperlink(archive, entry, command);
+        continue;
       } else if (command.type === 'setPrintTitles') {
         updated = archive.replaceParts({
           'xl/workbook.xml': patchPrintTitles(
@@ -12218,12 +14014,22 @@ export class XlsxFormatEngine {
         continue;
       } else if (command.type === 'setDataValidation') {
         const bounds = rangeBounds(command.range)!;
+        const rule =
+          command.operator !== undefined
+            ? {
+                operator: command.operator,
+                value1: command.value1!,
+                ...(command.value2 !== undefined ? { value2: command.value2 } : {})
+              }
+            : undefined;
         updated = archive.replaceParts({
           [entry.part]: patchDataValidation(
             archive.part(entry.part),
             bounds,
             command.kind,
-            command.values ?? []
+            command.values ?? [],
+            rule,
+            command.source ?? ''
           )
         });
         continue;
@@ -12506,6 +14312,80 @@ export class XlsxFormatEngine {
             entry.name,
             { ...filterBounds, left: newLeft, right: newRight },
             true
+          );
+          updated = archive.replaceParts({ [entry.part]: sheet, 'xl/workbook.xml': workbook });
+        } else updated = archive.replace(entry.part, sheet);
+        continue;
+      } else if (command.type === 'insertCells') {
+        const bounds = rangeBounds(command.range)!;
+        refuseInsertFormulas(parsed, '单元格');
+        if (safety.namedReferences)
+          throw new OfficeError(
+            'operationUnsupported',
+            '工作簿含有命名区域或打印区域，插入单元格未改写这些引用，原文件未修改。'
+          );
+        assertDocumentResources((parsed.cells.length + 1) * 128, 'Excel 插入单元格');
+        const sheet = patchInsertCells(archive.part(entry.part), bounds, command.shift);
+        // The auto filter's _FilterDatabase name follows its range; a filter that
+        // sits wholly after the band moves, one before it stays. A straddler was
+        // already refused inside patchInsertCells.
+        const filterBounds = parsed.autoFilter ? rangeBounds(parsed.autoFilter) : null;
+        if (filterBounds) {
+          const count =
+            command.shift === 'right'
+              ? bounds.right - bounds.left + 1
+              : bounds.bottom - bounds.top + 1;
+          const at = command.shift === 'right' ? bounds.left : bounds.top;
+          const moved = shiftBandBounds(
+            filterBounds,
+            at,
+            count,
+            command.shift === 'right' ? 'column' : 'row'
+          );
+          if (moved !== 'straddle') {
+            const workbook = patchFilterName(
+              archive.part('xl/workbook.xml'),
+              catalog.findIndex((item) => item.id === entry.id),
+              entry.name,
+              moved,
+              true
+            );
+            updated = archive.replaceParts({ [entry.part]: sheet, 'xl/workbook.xml': workbook });
+            continue;
+          }
+        }
+        updated = archive.replace(entry.part, sheet);
+        continue;
+      } else if (command.type === 'deleteRows' || command.type === 'deleteColumns') {
+        const axis = command.type === 'deleteRows' ? 'row' : 'column';
+        const at = command.type === 'deleteRows' ? command.atRow : command.atCol;
+        const count = command.count;
+        refuseInsertFormulas(parsed, axis === 'row' ? '行' : '列');
+        if (safety.namedReferences)
+          throw new OfficeError(
+            'operationUnsupported',
+            `工作簿含有命名区域或打印区域，删除${axis === 'row' ? '行' : '列'}未改写这些引用，原文件未修改。`
+          );
+        assertDocumentResources(
+          (parsed.cells.length + parsed.rowCount + parsed.columnCount + 1) * 128,
+          `Excel 删除${axis === 'row' ? '行' : '列'}`
+        );
+        const sheet =
+          axis === 'row'
+            ? patchDeleteRows(archive.part(entry.part), at, count)
+            : patchDeleteColumns(archive.part(entry.part), at, count);
+        // The auto filter's _FilterDatabase name follows its contracted range; a
+        // filter swallowed by the deletion removes the name entirely.
+        const filterRef = parsed.autoFilter;
+        const shrunk = filterRef ? shrinkReference(filterRef, at, count, axis) : null;
+        if (shrunk) {
+          const bounds = shrunk.kind === 'keep' ? rangeBounds(shrunk.ref) : null;
+          const workbook = patchFilterName(
+            archive.part('xl/workbook.xml'),
+            catalog.findIndex((item) => item.id === entry.id),
+            entry.name,
+            bounds ?? rangeBounds(filterRef!) ?? { left: 1, top: 1, right: 1, bottom: 1 },
+            shrunk.kind === 'keep' && bounds !== null
           );
           updated = archive.replaceParts({ [entry.part]: sheet, 'xl/workbook.xml': workbook });
         } else updated = archive.replace(entry.part, sheet);

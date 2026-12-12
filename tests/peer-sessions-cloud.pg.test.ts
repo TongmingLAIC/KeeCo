@@ -2,10 +2,11 @@ import { createModelProviderFetch } from '@keeco/model-gateway';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { newSessionToken } from '@keeco/identity';
-import { PgSessionStore } from '@keeco/session';
+import { PgSessionDelegationStore } from '@keeco/session';
+import { checkPeerSessionFile } from './helpers/peer-session-file.js';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 import { createServer } from 'node:http';
-import { revalidateSessionRun } from '../packages/agent-runtime/src/store/session-authorization.js';
+import { revalidateSessionRun } from '../packages/agent-runtime/src/store/pg.js';
 
 it('uses one cloud node and separate account/session grants, original drafts and revocation fences', async () => {
   const world = await cloudCredentialWorld({
@@ -74,7 +75,7 @@ it('uses one cloud node and separate account/session grants, original drafts and
           [accountId]
         )
       ).rows[0];
-      const session = await new PgSessionStore(world.pool).createSession({
+      const session = await new PgSessionDelegationStore(world.pool).createSession({
         sessionId: newEntityId(),
         tenantId: member.tenant_id,
         workspaceId: 'default',
@@ -122,15 +123,33 @@ it('uses one cloud node and separate account/session grants, original drafts and
       payload: { defaultModelId: catalog.json().data.id }
     });
     expect(preferred.statusCode, preferred.body).toBe(200);
-    const directory = (key: string, targetDeviceId = instanceId, account = false) =>
+    const directory = (
+      key: string,
+      targetDeviceId = instanceId,
+      account = false,
+      context = false,
+      create = false
+    ) =>
       world.app.inject({
         method: 'POST',
-        url: '/api/v1/device-resources/sessions' + (account ? '?scope=account' : ''),
-        headers: { authorization: `Bearer ${key}` },
+        url:
+          '/api/v1/device-resources/sessions?' +
+          new URLSearchParams({
+            ...(account ? { scope: 'account' } : {}),
+            ...(context ? { context: 'true' } : {})
+          }),
+        headers: {
+          authorization: `Bearer ${key}`,
+          ...(create ? { 'x-keeco-peer-session-create': '1' } : {})
+        },
         payload: { targetDeviceId }
       });
     const connected = await directory(a.key, instanceId, true);
     expect(connected.statusCode, connected.body).toBe(200);
+    expect(connected.json()).not.toHaveProperty('canCreateSession');
+    expect((await directory(a.key, instanceId, true, false, true)).json().canCreateSession).toBe(
+      true
+    );
     const accountPairingId: string = connected.json().accountPairingId;
     const accountAuthority = { pairingId: accountPairingId, grantId: accountPairingId };
     expect(connected.json().sessions).toEqual([
@@ -198,6 +217,27 @@ it('uses one cloud node and separate account/session grants, original drafts and
       (await request(`/api/v1/sessions/${b.session.id}`, 'GET', undefined, a.key, b.session.id))
         .statusCode
     ).toBe(403);
+    await checkPeerSessionFile(world.app, a.headers, a.session.id, async (path, query) => {
+      const response = await world.app.inject({
+        method: 'POST',
+        url: '/api/v1/device-resources/session-request',
+        headers: { authorization: 'Bearer ' + a.key },
+        payload: {
+          version: 1,
+          targetDeviceId: instanceId,
+          pairingId: grant.pairingId,
+          grantId: grant.id,
+          sessionId: a.session.id,
+          path,
+          method: 'GET',
+          query
+        }
+      });
+      expect(response.statusCode, response.body.slice(0, 300)).toBe(200);
+      return response.json();
+    });
+    const detail = await request(`/api/v1/sessions/${a.session.id}`);
+    expect(detail.json().body.session.remoteAccess.viewerDeviceId).toBe(a.deviceId);
     const draft = await request('/api/v1/session-drafts', 'POST', {});
     expect(draft.statusCode, draft.body).toBe(200);
     expect(draft.json().status, draft.body).toBe(201);
@@ -221,6 +261,14 @@ it('uses one cloud node and separate account/session grants, original drafts and
       ])
     ).rows;
     expect(stored).toHaveLength(1);
+    const sentEvent = await world.pool.query(
+      "SELECT payload FROM session_events WHERE session_id=$1 AND type='input.accepted'",
+      [a.session.id]
+    );
+    expect(sentEvent.rows[0]?.payload.senderDevice).toEqual({
+      id: a.deviceId,
+      label: 'Isolated peer'
+    });
     const binding = stored[0].authority_ceiling.peerAccess;
     expect(binding).toMatchObject({
       accountId: a.accountId,
@@ -244,7 +292,7 @@ it('uses one cloud node and separate account/session grants, original drafts and
       await world.pool.query('SELECT id FROM agent_runs WHERE session_id=$1', [a.session.id])
     ).rows[0];
     expect(await revalidateSessionRun(world.pool, run.id)).toEqual({ ok: true });
-    const questions = new PgSessionStore(world.pool);
+    const questions = new PgSessionDelegationStore(world.pool);
     const questionId = newEntityId();
     await questions.createQuestion({ tenantId: a.member.tenant_id }, a.session.id, {
       questionId,
@@ -256,6 +304,37 @@ it('uses one cloud node and separate account/session grants, original drafts and
       waitingDelegationIds: [],
       now: new Date()
     });
+    const eventId = newEntityId();
+    await questions.appendEvents({ tenantId: a.member.tenant_id }, a.session.id, [
+      {
+        eventId,
+        itemId: `question:${questionId}`,
+        type: 'question.asked',
+        source: { kind: 'session', id: a.session.id, eventId },
+        actor: { type: 'human', id: a.member.id },
+        payload: {
+          questionId,
+          question: 'Continue?',
+          blocking: 'run',
+          sourceInputSeq: 1,
+          stopEpoch: a.session.stopEpoch
+        },
+        occurredAt: new Date()
+      }
+    ]);
+    const overview = await directory(a.key, instanceId, true, true);
+    expect(overview.statusCode, overview.body).toBe(200);
+    expect(overview.json().sessions).toMatchObject([
+      { id: a.session.id, liveRun: { status: 'waiting' } }
+    ]);
+    const scopedOverview = await directory(a.key, instanceId, false, true);
+    expect(scopedOverview.json().sessions).toMatchObject([
+      { id: a.session.id, liveRun: { status: 'waiting' } }
+    ]);
+    expect(scopedOverview.json().sessions[0]).not.toHaveProperty('project');
+    expect((await directory(a.key, instanceId, true)).json().sessions[0]).not.toHaveProperty(
+      'liveRun'
+    );
     const answerPath = `/api/v1/genui/sessions/${a.session.id}/questions/${questionId}/answers`;
     expect(
       (await request(answerPath, 'POST', { answer: 'yes', followUp: false }, b.key)).statusCode
@@ -364,6 +443,56 @@ it('uses one cloud node and separate account/session grants, original drafts and
         ])
       ).rows[0].allowed;
     expect(await stillAllowed()).toBe(true);
+    const createRequest = {
+      accountId: a.accountId,
+      sourceDeviceId: a.deviceId,
+      deviceId: instanceId,
+      pairingId: accountPairingId,
+      commandKey: newEntityId()
+    };
+    const create = (payload: Record<string, unknown> = createRequest, key = a.key) =>
+      world.app.inject({
+        method: 'POST',
+        url: '/api/v1/device-resources/sessions-create',
+        headers: { authorization: `Bearer ${key}` },
+        payload
+      });
+    expect((await create({ ...createRequest, pairingId: grant.id })).statusCode).toBe(403);
+    expect((await create({ ...createRequest, deviceId: newEntityId() })).statusCode).toBe(403);
+    expect((await create({ ...createRequest, sourceDeviceId: b.deviceId })).statusCode).toBe(403);
+    expect((await create({ ...createRequest, accountId: b.accountId })).statusCode).toBe(403);
+    expect((await create(createRequest, b.key)).statusCode).toBe(403);
+    expect((await create({ ...createRequest, grantId: grant.id })).statusCode).toBe(400);
+    const [created, replay] = await Promise.all([create(), create()]);
+    expect(created.statusCode, created.body).toBe(200);
+    expect(replay.json()).toEqual(created.json());
+    const newId = created.json().sessionId;
+    expect(
+      (await accountRequest(`/api/v1/sessions/${newId}`, undefined, newId)).json()
+    ).toMatchObject({
+      status: 200,
+      body: { role: 'owner', session: { id: newId } }
+    });
+    const firstDraft = await accountRequest('/api/v1/session-drafts', { sessionId: newId }, newId);
+    expect(firstDraft.json(), firstDraft.body).toMatchObject({ status: 201 });
+    const firstInput = await accountRequest(
+      '/api/v1/session-inputs',
+      {
+        submissionToken: firstDraft.json().body.submissionToken,
+        sessionId: newId,
+        kind: 'advance',
+        text: 'First input on the selected cloud device'
+      },
+      newId
+    );
+    expect(firstInput.json().status, firstInput.body).toBeLessThan(300);
+    await expect
+      .poll(
+        async () =>
+          (await accountRequest(`/api/v1/sessions/${newId}/items`, undefined, newId)).body,
+        { timeout: 20000 }
+      )
+      .toContain('Cloud remote answer');
     const revokeDevice = await world.app.inject({
       method: 'POST',
       url: `/api/v1/account/device-access/${a.deviceId}/revoke`,
@@ -371,6 +500,7 @@ it('uses one cloud node and separate account/session grants, original drafts and
     });
     expect(revokeDevice.statusCode, revokeDevice.body).toBe(200);
     expect(await stillAllowed()).toBe(false);
+    expect((await create()).statusCode).toBe(401);
     expect((await accountRequest(detailPath)).statusCode).toBe(401);
   } finally {
     model.closeAllConnections();

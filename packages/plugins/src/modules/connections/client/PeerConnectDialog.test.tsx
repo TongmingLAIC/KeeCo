@@ -2,18 +2,25 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { MOBILE_FORM_QUERY } from '@keeco/shared/hooks/useMobileForm';
 import { PeerConnectDialog } from './PeerConnectDialog';
 const request = vi.hoisted(() => vi.fn());
 vi.mock('@keeco/shared/api/client', () => ({ apiRequest: request }));
 const changed = vi.fn(),
   closed = vi.fn();
-const mount = () =>
+const mount = (options: { initialTab?: 'invite' | 'join' | 'nearby' } = {}) =>
   render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
       <MemoryRouter>
-        <PeerConnectDialog remoteAvailable name="我的电脑" onClose={closed} onChanged={changed} />
+        <PeerConnectDialog
+          remoteAvailable
+          name="我的电脑"
+          {...options}
+          onClose={closed}
+          onChanged={changed}
+        />
       </MemoryRouter>
     </QueryClientProvider>
   );
@@ -58,7 +65,7 @@ it('creates a local invitation with automatic network selection and lets the use
   mount();
   fireEvent.click(screen.getByRole('tab', { name: '让对方连接' }));
   const copyCode = await screen.findByRole('button', { name: '复制连接码' });
-  expect(copyCode.classList.contains('ant-btn-variant-outlined')).toBe(true);
+  expect(copyCode.classList.contains('ant-btn-variant-solid')).toBe(true);
   expect(request.mock.calls[0]).toEqual([
     '/api/v1/connectors/devices/lan/prepare',
     { method: 'POST', body: { label: '我的电脑' } }
@@ -107,54 +114,77 @@ it('keeps the outgoing request visible until the peer acknowledges pairing witho
   expect(request.mock.calls.some(([url]) => url.endsWith('/grant'))).toBe(false);
 });
 
-it('includes own-session access in the matching-code approval for a personal device', async () => {
-  let state = 'pending';
-  request.mockImplementation(async (url: string) => {
-    if (url.endsWith('/invite'))
-      return { invitationId: 'current-invite', code: 'secret', expiresAt: '2030-01-01T00:00:00Z' };
-    if (url.endsWith('/status'))
-      return {
-        ownerSessionAccessAvailable: true,
-        pairs: [
-          {
-            id: 'other',
-            invitationId: 'earlier-invite',
-            label: '其他设备',
-            state: 'pending',
-            direction: 'incoming',
-            grants: []
-          },
-          {
-            id: 'incoming',
-            invitationId: 'current-invite',
-            label: '手机',
-            direction: 'incoming',
-            state,
-            acknowledged: false,
-            verificationCode: '12345 67890',
-            grants: []
-          }
-        ]
-      };
-    if (url.endsWith('/decide')) state = 'paired';
-    return {};
-  });
-  mount();
-  fireEvent.click(screen.getByRole('tab', { name: '让对方连接' }));
-  await screen.findByText('请核对两台设备上的数字');
-  expect(screen.queryByText('其他设备')).toBeNull();
-  expect(request.mock.calls.some(([url]) => url.endsWith('/decide'))).toBe(false);
-  const ownDevice = screen.getByRole('checkbox', { name: '这是我的设备，可用我的账号访问会话' });
-  expect((ownDevice as HTMLInputElement).checked).toBe(false);
-  fireEvent.click(ownDevice);
-  fireEvent.click(screen.getByRole('button', { name: '一致，允许连接' }));
-  await screen.findByText('等待另一台设备确认完成…');
-  expect(request).toHaveBeenCalledWith('/api/v1/connectors/devices/lan/decide', {
-    method: 'POST',
-    body: { pairingId: 'incoming', approve: true, useOwnerSessions: true }
-  });
-  expect(screen.queryByText('配对完成')).toBeNull();
-});
+it.each(['desktop default', 'unchecked', 'unavailable', 'rejected', 'mobile default'] as const)(
+  'submits the matching-code decision with the selected session access (%s)',
+  async (scenario) => {
+    const mobile = scenario === 'mobile default';
+    if (mobile) {
+      const matchMedia = window.matchMedia;
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        ...matchMedia(query),
+        matches: query === MOBILE_FORM_QUERY
+      }));
+    }
+    let state = 'pending';
+    request.mockImplementation(async (url: string) => {
+      if (url.endsWith('/invite'))
+        return {
+          invitationId: 'current-invite',
+          code: 'secret',
+          expiresAt: '2030-01-01T00:00:00Z'
+        };
+      if (url.endsWith('/status'))
+        return {
+          ownerSessionAccessAvailable: scenario !== 'unavailable',
+          pairs: [
+            {
+              id: 'other',
+              invitationId: 'earlier-invite',
+              label: '其他设备',
+              state: 'pending',
+              direction: 'incoming',
+              grants: []
+            },
+            {
+              id: 'incoming',
+              invitationId: 'current-invite',
+              label: '手机',
+              direction: 'incoming',
+              state,
+              acknowledged: false,
+              verificationCode: '12345 67890',
+              grants: []
+            }
+          ]
+        };
+      if (url.endsWith('/decide')) state = scenario === 'rejected' ? 'rejected' : 'paired';
+      return {};
+    });
+    mount();
+    fireEvent.click(screen.getByRole('tab', { name: '让对方连接' }));
+    await screen.findByText('请核对两台设备上的数字');
+    expect(screen.queryByText('其他设备')).toBeNull();
+    expect(request.mock.calls.some(([url]) => url.endsWith('/decide'))).toBe(false);
+    const ownDevice = screen.queryByRole<HTMLInputElement>('checkbox', {
+      name: '这是我的设备，可用我的账号访问会话'
+    });
+    if (scenario === 'unavailable') expect(ownDevice).toBeNull();
+    else expect(ownDevice?.checked).toBe(!mobile);
+    if (scenario === 'unchecked') fireEvent.click(ownDevice!);
+    const approve = scenario !== 'rejected';
+    fireEvent.click(screen.getByRole('button', { name: approve ? '一致，允许连接' : '拒绝' }));
+    await screen.findByText(approve ? '等待另一台设备确认完成…' : '已拒绝连接');
+    expect(request).toHaveBeenCalledWith('/api/v1/connectors/devices/lan/decide', {
+      method: 'POST',
+      body: {
+        pairingId: 'incoming',
+        approve,
+        ...(scenario === 'desktop default' ? { useOwnerSessions: true } : {})
+      }
+    });
+    expect(screen.queryByText('配对完成')).toBeNull();
+  }
+);
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -237,7 +267,23 @@ it('keeps the short remote code and offers service authorization before metadata
 });
 
 it('lists nearby discovery candidates without identity claims and identifies paired devices only via verification', async () => {
+  let verifies = true;
+  let savedEndpoint = 'https://192.0.2.19:4311';
   request.mockImplementation(async (url: string) => {
+    if (url.endsWith('/check-connection')) {
+      savedEndpoint = 'https://192.0.2.20:4311';
+      return {};
+    }
+    if (url.endsWith('/status'))
+      return {
+        pairs: [
+          {
+            id: '019a1234-0000-7000-8000-000000000201',
+            endpoint: savedEndpoint,
+            state: 'paired'
+          }
+        ]
+      };
     if (url.endsWith('/discovery/interfaces'))
       return {
         addresses: [
@@ -279,7 +325,8 @@ it('lists nearby discovery candidates without identity claims and identifies pai
         ],
         completedAt: '2030-01-01T00:00:00Z'
       };
-    if (url.endsWith('/nearby-verify'))
+    if (url.endsWith('/nearby-verify')) {
+      if (!verifies) throw new Error('verification unavailable');
       return {
         identified: [
           {
@@ -291,15 +338,20 @@ it('lists nearby discovery candidates without identity claims and identifies pai
           }
         ]
       };
+    }
     if (url.endsWith('/invite'))
       return { code: 'nearby-invitation', expiresAt: '2030-01-01T00:00:00Z' };
     return { pairs: [] };
   });
-  mount();
-  fireEvent.click(screen.getByRole('button', { name: '查找附近设备' }));
+  mount({ initialTab: 'nearby' });
+  expect(
+    (await screen.findByRole('tab', { name: '查找附近设备' })).getAttribute('aria-selected')
+  ).toBe('true');
   fireEvent.click(await screen.findByRole('button', { name: '扫描附近设备' }));
   await screen.findByText('KeeCo-a1b2c3 · 192.0.2.20:4311');
   await screen.findByText(/家里的电脑/);
+  fireEvent.click(screen.getByRole('button', { name: '更新地址' }));
+  await screen.findByText('已配对设备的地址已更新');
   // The unsupported-version row stays present but is never sent to verification.
   expect(request.mock.calls.some(([url]) => url.endsWith('/nearby-verify'))).toBe(true);
   expect(request).toHaveBeenCalledWith('/api/v1/connectors/devices/lan/nearby-verify', {
@@ -307,12 +359,30 @@ it('lists nearby discovery candidates without identity claims and identifies pai
     body: { candidates: [{ address: '192.0.2.20', port: 4311 }] }
   });
   expect(screen.getByText('版本不兼容')).toBeTruthy();
+  verifies = false;
+  fireEvent.click(screen.getByRole('button', { name: '重新扫描' }));
+  await screen.findByText('KeeCo-a1b2c3');
+  expect(screen.queryByText('家里的电脑')).toBeNull();
+  expect(screen.queryByRole('button', { name: '更新地址' })).toBeNull();
   // Assist actions keep the invitation handshake as the only pairing path.
   fireEvent.click(screen.getByRole('button', { name: '显示连接码' }));
   await screen.findByRole('button', { name: '复制连接码' });
-  fireEvent.click(screen.getByRole('button', { name: '查找附近设备' }));
+  fireEvent.click(screen.getByRole('tab', { name: '连接对方' }));
+  await screen.findByLabelText('连接码');
+});
+
+it('keeps code entry available when the nearby network cannot be read', async () => {
+  request.mockImplementation(async (url: string) => {
+    if (url.endsWith('/discovery/interfaces')) throw new Error('discovery unavailable');
+    return { pairs: [] };
+  });
+  mount({ initialTab: 'nearby' });
+  await screen.findByText('附近设备发现不可用，请检查网络');
   fireEvent.click(screen.getByRole('button', { name: '输入连接码' }));
   await screen.findByLabelText('连接码');
+  expect(
+    request.mock.calls.some(([url]) => url.endsWith('/prepare') || url.endsWith('/invite'))
+  ).toBe(false);
 });
 
 it('cancels an outgoing request without losing the code or silently granting content', async () => {

@@ -2,24 +2,27 @@
  * Native Office execution is covered by person-document-execution.pg.test.ts. */
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import Fastify from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import {
-  PgSessionStore,
-  PgSessionResourceStore,
+  SqlSessionResourceStore,
   SessionResources,
   reconcileSessionDocumentVersions,
-  type SessionActorRef
+  type SessionActorRef,
+  pgSessionStore
 } from '@keeco/session';
 import type {
   CollaborationResourceService,
   CollaborationResourceProjection
 } from './helpers/retired-execution/index.js';
-import { PgSessionResourceAuthority } from '../packages/execution-plane/src/session-resource-authority.js';
+import {
+  SessionResourceAuthority,
+  SqlDocumentRevisionSource
+} from '../packages/execution-plane/src/session-resource-authority.js';
 import { registerCollaborationResourceRoutes } from './helpers/retired-api/collaboration-resources.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 
@@ -34,8 +37,8 @@ describePg('Session resource repair after collaboration projection retirement', 
     const owner: SessionActorRef = { type: 'human', id: 'owner', authorityCeiling: scope };
     const sessionId = 'resource-session';
     try {
-      await migrate(pool, resolve('migrations'), schema);
-      const store = new PgSessionStore(pool);
+      await migrateTestSchema(pool, schema);
+      const store = pgSessionStore(pool);
       await store.createSession({
         ...scope,
         sessionId,
@@ -55,9 +58,12 @@ describePg('Session resource repair after collaboration projection retirement', 
       });
       const resources = () =>
         new SessionResources({
-          store: new PgSessionStore(pool),
-          resources: new PgSessionResourceStore(pool),
-          authority: new PgSessionResourceAuthority(pool, null)
+          store: pgSessionStore(pool),
+          resources: new SqlSessionResourceStore(postgresEngine(pool, { detached: true })),
+          authority: new SessionResourceAuthority({
+            documents: new SqlDocumentRevisionSource(postgresEngine(pool, { detached: true })),
+            artifacts: null
+          })
         });
       async function documentVersion(version: number) {
         const content = Buffer.from(`# Human document ${version}`);
@@ -101,7 +107,12 @@ describePg('Session resource repair after collaboration projection retirement', 
           actor: { type: 'human', id: 'foreign' }
         })
       ).rejects.toThrow('committed_version_not_authorized');
-      expect(await new PgSessionResourceStore(pool).listLinks(scope, sessionId)).toHaveLength(1);
+      expect(
+        await new SqlSessionResourceStore(postgresEngine(pool, { detached: true })).listLinks(
+          scope,
+          sessionId
+        )
+      ).toHaveLength(1);
 
       // Fresh services repair from committed Document rows, independent of a
       // legacy outer run, a model call, or the process that saved the revision.
@@ -165,7 +176,7 @@ describePg('Session resource repair after collaboration projection retirement', 
       ).toBeNull();
     } finally {
       await app.close();
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   });

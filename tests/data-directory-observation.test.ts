@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import {
-  UnifiedDataStore,
   DataPublications,
   textDigest,
   syncDataDirectory,
@@ -17,6 +16,8 @@ import {
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import * as dataDomain from '@keeco/plugins/data';
 import { AsyncResource } from 'node:async_hooks';
+import { openUnifiedDataStore, openDataPublications } from './helpers/local-stores.js';
+import { applyDataSchema } from '@keeco/local-schema';
 
 let root: string, db: SqliteDatabase;
 beforeEach(async () => {
@@ -40,7 +41,7 @@ async function observe(recursive: boolean, change: () => Promise<void>, dryRun =
     signal: new AbortController().signal
   };
   const projectId = newEntityId();
-  const store = await UnifiedDataStore.open(
+  const store = await openUnifiedDataStore(
     db,
     {
       read: async () => {
@@ -181,7 +182,7 @@ async function directoryWorld(requireScope = false) {
       return { name: path, text, source };
     }
   };
-  const store = await UnifiedDataStore.open(
+  const store = await openUnifiedDataStore(
     db,
     {
       read: async (_inv, source) => {
@@ -205,8 +206,8 @@ async function directoryWorld(requireScope = false) {
       }
     }
   );
-  await DataPublications.open(db, store);
-  await dataDomain.initializeDataDirectory(db);
+  await openDataPublications(db, store);
+  await applyDataSchema(db);
   const transaction = db.transaction.bind(db);
   vi.spyOn(db, 'transaction').mockImplementation(async (...args) => {
     if (reading && args[0].some((s) => /^(?:INSERT|UPDATE|DELETE)/i.test(s.sql.trim())))
@@ -1174,7 +1175,7 @@ it.each([false, true])(
       digest: textDigest(text),
       readMode: 'conditional'
     };
-    const other = await UnifiedDataStore.open(
+    const other = await openUnifiedDataStore(
       db,
       { read: async () => readFile(filename, 'utf8') },
       {},

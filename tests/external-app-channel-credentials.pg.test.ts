@@ -2,9 +2,9 @@ import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
+import { createPool, postgresIsolatedEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { PgCredentialStore, credentialKey } from '@keeco/credentials';
+import { SqlCredentialStore, credentialKey } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   ExternalAppChannelCredentials,
@@ -50,14 +50,15 @@ test('uses one real PG connection for bound channel credentials and rolls back l
     await pool.query(`CREATE SCHEMA "${schema}"`);
     await pool.query(`CREATE TABLE credential_records (
       tenant_id TEXT NOT NULL, scope TEXT NOT NULL, record_id TEXT NOT NULL,
-      sealed_payload TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL,
+      sealed_payload TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      updated_at TIMESTAMPTZ NOT NULL,
       PRIMARY KEY(tenant_id,scope,record_id))`);
     await pool.query(`CREATE TABLE channel_test_authority (
       installation_id TEXT PRIMARY KEY, binding TEXT NOT NULL,
       generation INTEGER NOT NULL, app_partition TEXT NOT NULL, active BOOLEAN NOT NULL)`);
     await pool.query('CREATE TABLE channel_test_provision_checks (installation_id TEXT NOT NULL)');
-    const credentials = new PgCredentialStore(
-      pool,
+    const credentials = new SqlCredentialStore(
+      postgresIsolatedEngine(pool),
       new SecretsBox({ masterKey: generateMasterKey() })
     );
     const tenantId = newEntityId(),
@@ -79,7 +80,7 @@ test('uses one real PG connection for bound channel credentials and rolls back l
         identity(binding),
         appPartition
       ]);
-      await credentials.modifyRecord(
+      await credentials.transactRecord(
         appPartition,
         credentialKey('provider-app', binding.providerAppId),
         () => ({ clientSecret: `secret-${binding.appId}` })
@@ -101,7 +102,7 @@ test('uses one real PG connection for bound channel credentials and rolls back l
           [binding.installationId]
         )
       ).rows[0];
-      if (!hostActive || !row || row['active'] !== true || row['binding'] !== identity(binding))
+      if (!hostActive || !row || !row['active'] || row['binding'] !== identity(binding))
         throw new Error('isolated authority revoked');
       return {
         generation: String(row['generation']),
@@ -109,7 +110,7 @@ test('uses one real PG connection for bound channel credentials and rolls back l
       };
     };
     const guard: ExternalAppChannelProvisionGuard = async (binding, reader, task) => {
-      // PG row locks must be acquired through the mutation reader, not by the outer callback.
+      // PG row locks must be acquired through the transaction reader, not by the outer callback.
       if (!reader) return task();
       const before = await authorize(binding, 'provision', reader);
       await reader.query('INSERT INTO channel_test_provision_checks VALUES ($1)', [
@@ -195,7 +196,7 @@ test('uses one real PG connection for bound channel credentials and rolls back l
       two.tenantId,
       externalAppChannelCredentialKey(two.installationId)
     );
-    await credentials.modifyRecord(one.tenantId, key, () => secondRecord);
+    await credentials.transactRecord(one.tenantId, key, () => secondRecord);
     await expect(first.resolve('feishu')).rejects.toMatchObject({
       code: 'channel_event_credentials'
     });

@@ -1,4 +1,8 @@
-import { inputEventIdentity } from './input-event-identity.js';
+import {
+  inputEventIdentity,
+  questionFollowUpRefusal,
+  type QuestionSource
+} from './input-event-identity.js';
 import { readPlanForReview, reviewedPlanPrompt, turnTaskModeOf } from './plan-review.js';
 import { parseLeadingSessionCommand, type SessionCommandDefinition } from '@keeco/contracts';
 import type {
@@ -34,6 +38,7 @@ import type { SessionStore } from './ports.js';
  */
 
 export type SessionExecutionOptions = import('@keeco/contracts').SessionExecutionOptions;
+const unconfirmedQuestionMessage = '回答已保存。请先核对前次操作的结果，再从输入框继续。';
 
 export interface SessionExecutionPort {
   /** Preflight model admission; a refusal must NOT consume the draft. */
@@ -121,7 +126,7 @@ export interface SessionExecutionPort {
     contextInputs?: Record<string, unknown>;
   }): Promise<
     | { outcome: 'created' | 'duplicate'; runId: string; sessionBound?: boolean }
-    | { outcome: 'refused'; reason: string }
+    | { outcome: 'refused'; reason: string; question?: QuestionSource }
     | {
         /** Accepted for deferred adoption by the fenced SessionScheduler. */
         outcome: 'deferred';
@@ -160,6 +165,11 @@ export interface SessionServiceOptions {
   store: SessionStore;
   admission: SessionAdmissionStore;
   execution: SessionExecutionPort;
+  defaultAgent?: (
+    tenantId: string,
+    sessionId: string,
+    userId: string
+  ) => Promise<{ agentId: string; agentInstallationId: string } | null>;
   /** Current application authority, supplied by the host for all entry paths. */
   application?: {
     withPermissions<T>(
@@ -332,6 +342,7 @@ export class SessionService {
   private readonly store: SessionStore;
   private readonly admission: SessionAdmissionStore;
   private readonly execution: SessionExecutionPort;
+  private readonly defaultAgent: SessionServiceOptions['defaultAgent'];
   private readonly draftTtlMs: number;
   private readonly now: () => Date;
   private readonly kick: () => void;
@@ -346,6 +357,7 @@ export class SessionService {
     this.store = options.store;
     this.admission = options.admission;
     this.execution = options.execution;
+    this.defaultAgent = options.defaultAgent;
     this.draftTtlMs = options.draftTtlMs ?? DEFAULT_DRAFT_TTL_MS;
     this.now = options.now ?? (() => new Date());
     this.kick = options.kick ?? (() => undefined);
@@ -376,6 +388,7 @@ export class SessionService {
       actor.type !== 'human' ||
       (body.kind !== 'advance' && body.kind !== 'queue') ||
       typeof body.text !== 'string' ||
+      !body.text.trimStart().startsWith('/') ||
       !mirrorsOwnText(body) ||
       body.reviewedPlan ||
       body.discussionReference ||
@@ -555,6 +568,26 @@ export class SessionService {
       input,
       historyFromInputSeq
     );
+  }
+
+  private async withDefaultAgent(
+    scope: { tenantId: string },
+    actor: SessionActorRef,
+    body: SubmitBody
+  ): Promise<SubmitBody> {
+    if (
+      !this.defaultAgent ||
+      !body.sessionId ||
+      actor.type !== 'human' ||
+      body.agentId ||
+      body.agents?.length ||
+      body.externalAgent ||
+      body.agentDebug ||
+      body.retryRunId
+    )
+      return body;
+    const agent = await this.defaultAgent(scope.tenantId, body.sessionId, actor.id);
+    return agent ? { ...body, ...agent } : body;
   }
 
   // ---- Submit ---------------------------------------------------------------
@@ -820,6 +853,8 @@ export class SessionService {
       }
     };
     if (input.kind !== 'context' && prior?.status !== 'accepted') {
+      if (input.kind === 'advance' || input.kind === 'queue')
+        body = await admit(() => this.withDefaultAgent(scope, actor, body));
       const continuationRunId = (acceptedActor.authorityCeiling as { continuationRunId?: string })
         .continuationRunId;
       const preflight = await admit(() =>
@@ -870,6 +905,13 @@ export class SessionService {
         })
       );
       if (!preflight.ok) {
+        if (continuationRunId && preflight.reason === 'unknown_side_effect')
+          return {
+            ok: false,
+            code: preflight.reason,
+            status: 409,
+            message: unconfirmedQuestionMessage
+          };
         if (preflight.reason === 'agent_selection_unauthorized')
           return {
             ok: false,
@@ -1142,7 +1184,9 @@ export class SessionService {
         receipt.sessionId,
         { inputId: receipt.inputId, inputSeq: receipt.inputSeq },
         objective,
-        goalExecutionOf(body)
+        goalExecutionOf(
+          await this.withDefaultAgent(scope, actor, { ...body, sessionId: receipt.sessionId })
+        )
       );
       this.kick();
       return { ...receipt, goalId: id };
@@ -1292,7 +1336,19 @@ export class SessionService {
           itemId: `input:${input.inputId}`,
           payload: { inputId: input.inputId, reason: submitted.reason },
           occurredAt: this.now()
-        }
+        },
+        ...(submitted.outcome === 'refused' &&
+        submitted.reason === 'unknown_side_effect' &&
+        submitted.question
+          ? [
+              questionFollowUpRefusal(
+                submitted.question,
+                submitted.reason,
+                unconfirmedQuestionMessage,
+                this.now()
+              )
+            ]
+          : [])
       ]);
       if (submitted.outcome === 'deferred') {
         if (input.kind === 'steer' && submitted.reason === 'steer_run_input_adoption_pending')
@@ -2115,6 +2171,10 @@ function goalExecutionOf(body: SubmitBody): SessionGoalExecution {
     attachmentVersionIds: body.attachmentVersionIds ?? [],
     ...(body.modelId ? { modelId: body.modelId } : {}),
     ...(body.agentId ? { agentId: body.agentId } : {}),
+    ...(body.agentInstallationId ? { agentInstallationId: body.agentInstallationId } : {}),
+    ...(body.agentInstallationRevisionId
+      ? { agentInstallationRevisionId: body.agentInstallationRevisionId }
+      : {}),
     ...(body.skills?.length ? { skills: body.skills } : {}),
     ...(body.knowledgeBaseIds?.length ? { knowledgeBaseIds: body.knowledgeBaseIds } : {}),
     ...(body.resourceReferences?.length ? { resourceReferences: body.resourceReferences } : {}),

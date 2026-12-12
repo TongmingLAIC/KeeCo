@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterAll, afterEach } from 'vitest';
 import { act, cleanup } from '@testing-library/react';
+import { resetServiceAvailabilityForTest } from '../api/serviceAvailability';
 
 /**
  * Global render cleanup for every client test. Antd/rc-component hooks
@@ -12,6 +13,7 @@ import { act, cleanup } from '@testing-library/react';
  */
 afterEach(() => {
   cleanup();
+  resetServiceAvailabilityForTest();
 });
 
 afterAll(async () => {

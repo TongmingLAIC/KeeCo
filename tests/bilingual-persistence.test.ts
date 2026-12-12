@@ -5,9 +5,9 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteModelCatalogStore } from '@keeco/model-gateway';
 import { readDesktopSettings, writeDesktopSettings } from '../apps/desktop/src/config-bootstrap.js';
 import { bundledPluginDocumentation } from '../apps/api/src/bundled-plugin-documentation.js';
+import { openSqliteModelCatalogStore } from '@keeco/model-gateway';
 it('round-trips the standard model preference name across a SQLite reopen', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'keeco-bilingual-'));
   let db: SqliteDatabase | undefined;
@@ -15,8 +15,7 @@ it('round-trips the standard model preference name across a SQLite reopen', asyn
     db = await SqliteDatabase.open(join(dir, 'test.sqlite'));
     const { ownerId, tenantId, userId } = await ensureTestLocalOwner(db);
     const resolver = { resolveOwnerId: async () => ownerId };
-    let store = new SqliteModelCatalogStore(db, resolver);
-    await store.initialize();
+    let store = await openSqliteModelCatalogStore(db, resolver);
     const input = {
       tenantId,
       userId,
@@ -27,7 +26,7 @@ it('round-trips the standard model preference name across a SQLite reopen', asyn
     await store.savePreference(input);
     await db.close();
     db = await SqliteDatabase.open(join(dir, 'test.sqlite'));
-    store = new SqliteModelCatalogStore(db, resolver);
+    store = await openSqliteModelCatalogStore(db, resolver);
     expect((await store.getPreference(tenantId, userId, 'personal'))?.defaultModelName).toEqual(
       input.defaultModelName
     );
@@ -69,10 +68,28 @@ it('provides actionable English startup diagnostics without echoing unsafe input
   expect(startupDiagnostic('desktop_data_root_unwritable', 'en-US').action).toContain(
     'permissions'
   );
-  expect(startupDiagnostic('backend_start_timeout', 'en-US').action).toContain(
-    'Keep the database and keychain'
-  );
+  expect(startupDiagnostic('backend_start_timeout', 'en-US').action).toContain('try again');
   expect(JSON.stringify(startupDiagnostic('secret=/private/key', 'en-US'))).not.toContain(
     '/private/key'
   );
+  const { fatalPageUrl } = await import('../apps/desktop/src/startup-page.js');
+  const url = fatalPageUrl(
+    {
+      diagnostic: startupDiagnostic('backend_exited', 'en-US', 'development', 'local-data'),
+      stage: 'local-data',
+      started: { environment: 0, service: 1000 },
+      time: new Date(1500),
+      attempt: 1,
+      system: 'Windows',
+      version: '1.0'
+    },
+    'en-US',
+    { logo: '', controls: '', recoveryStyles: '' },
+    false,
+    12
+  );
+  const html = decodeURIComponent(url);
+  expect(html).toContain('KeeCo stopped while opening your local data.');
+  expect(html).toContain('Find in log');
+  expect(html).not.toMatch(/\p{Script=Han}/u);
 });

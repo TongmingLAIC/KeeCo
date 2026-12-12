@@ -8,7 +8,7 @@
 .pro-page-container--embedded.admin-page-container {
   padding: var(--keeco-space-5) var(--keeco-space-6);
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .pro-page-container--embedded.admin-page-container {
     padding: var(--keeco-space-4);
   }

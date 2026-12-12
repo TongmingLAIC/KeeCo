@@ -17,12 +17,12 @@ describe.runIf(enabled)('real local authoring executors', () => {
     const signal = AbortSignal.timeout(60_000);
     const session = await port.open({
       actor,
-      policy: { tools: ['project.files.write', 'project.process.run'], maxToolCalls: 3 },
+      policy: { tools: ['workspace.files.write', 'project.process.run'], maxToolCalls: 3 },
       signal
     });
     try {
       await session.invoke(
-        'project.files.write',
+        'workspace.files.write',
         { path: 'main.js', text: 'console.log(6 * 7)' },
         'write',
         signal

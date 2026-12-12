@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { isEntityId } from '@keeco/ids';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 it('enforces the directory installation switch for contact mutations and original revisions across restart', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-directory-mutations-'));

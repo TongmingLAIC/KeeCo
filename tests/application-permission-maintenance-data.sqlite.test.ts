@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import { nativeSessionHistoryContext } from '@keeco/execution-plane';
 import { SessionEvidenceReader } from '@keeco/execution-plane';
 import { createLocalSessionMaintenanceSourceValidator } from '../apps/api/src/local-session-compaction.js';
@@ -55,7 +55,7 @@ it.each([
         reader: () => reader,
         principal: async (owner) => {
           const result = await (
-            await SqliteAuthorityCeilingSource.open(f.db)
+            await openSqliteAuthorityCeilingSource(f.db)
           ).ceiling({
             subject: { kind: 'local-owner', ownerId: owner.ownerId },
             workspaceId: 'personal'
@@ -112,14 +112,14 @@ it('maintenance source enumeration requires the original reader lifetime and an 
       await f.permissions.assertApplicationMaintenanceSourcePermission(
         request,
         parent.sourceScope,
-        'project.files.read',
+        'workspace.files.read',
         { path: 'reports/input.csv' }
       );
       await expect(
         f.permissions.assertApplicationMaintenanceSourcePermission(
           request,
           { ...parent.sourceScope },
-          'project.files.read',
+          'workspace.files.read',
           { path: 'reports/input.csv' }
         )
       ).rejects.toThrow('session_maintenance_source_scope_required');
@@ -128,7 +128,7 @@ it('maintenance source enumeration requires the original reader lifetime and an 
         f.permissions.assertApplicationMaintenanceSourcePermission(
           request,
           parent.sourceScope,
-          'project.files.read',
+          'workspace.files.read',
           { path: 'reports/input.csv' }
         )
       ).rejects.toThrow('application_maintenance_permission_required');
@@ -138,7 +138,7 @@ it('maintenance source enumeration requires the original reader lifetime and an 
       f.permissions.assertApplicationMaintenanceSourcePermission(
         f.request,
         saved!.sourceScope,
-        'project.files.read',
+        'workspace.files.read',
         { path: 'reports/input.csv' }
       )
     ).rejects.toThrow('session_maintenance_source_scope_required');

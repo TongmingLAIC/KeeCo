@@ -931,6 +931,111 @@ describe('bounded Session history loading', () => {
     expect(mocks.stream).toHaveBeenCalledTimes(1);
   });
 
+  it('resumes a remote snapshot without waiting for a suspended native read', async () => {
+    vi.spyOn(await import('./SessionAccess'), 'useRemoteSession').mockReturnValue({
+      deviceId: 'remote-device',
+      pairingId: 'pair',
+      grantId: 'grant',
+      sessionId: 's1'
+    });
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    let rejectOld!: (reason: unknown) => void;
+    mocks.detail.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectOld = reject;
+        })
+    );
+    mocks.items.mockResolvedValue({
+      items: [item('restored', 100)],
+      through: 100,
+      policyRevision: 1
+    });
+    const { result } = renderHook(() => useSessionView('s1'));
+    await waitFor(() => expect(mocks.detail).toHaveBeenCalledTimes(1));
+    const signal = mocks.detail.mock.calls[0]![1] as AbortSignal;
+    visibility.mockReturnValue('hidden');
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
+    visibility.mockReturnValue('visible');
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
+    await waitFor(() => expect(result.current.state.items.restored).toBeTruthy());
+    expect(signal.aborted).toBe(true);
+    await act(async () => {
+      rejectOld(new ApiError(403, 'old grant'));
+    });
+    expect(result.current.state.status).toBe('ready');
+    expect(result.current.state.connection).not.toBe('revoked');
+  });
+
+  it('reopens the remote tail for a restored grant on the same route and applies idle polls', async () => {
+    vi.spyOn(await import('./SessionAccess'), 'useRemoteSession').mockReturnValue({
+      deviceId: 'remote-device',
+      pairingId: 'pair',
+      grantId: 'grant',
+      sessionId: 's1'
+    });
+    const remote = detail();
+    remote.session.remoteAccess = { deviceId: 'remote-device', actions: ['read'] };
+    mocks.detail.mockResolvedValue(remote);
+    mocks.items.mockResolvedValue({ items: [item('saved', 100)], through: 100, policyRevision: 1 });
+    const { result } = renderHook(() => useSessionView('s1'));
+    await waitFor(() => expect(result.current.state.items.saved).toBeTruthy());
+    const previous = mocks.stream.mock.calls[0]!;
+    await act(async () => {
+      previous[2].onServerError('SESSION_REVOKED');
+      await result.current.refresh();
+    });
+    expect(previous[3].aborted).toBe(true);
+    await waitFor(() => expect(mocks.stream).toHaveBeenCalledTimes(2));
+    expect(result.current.state.connection).toBe('connecting');
+    const events = mocks.stream.mock.calls[1]![2];
+    act(() => events.onServerError('STREAM_DISCONNECTED'));
+    expect(result.current.state.connection).toBe('reconnecting');
+    act(() => {
+      events.onEnvelope({
+        kind: 'events',
+        page: { events: [], cursor: 'restored-cursor', policyRevision: 1, resyncRequired: false }
+      });
+    });
+    expect(result.current.state).toMatchObject({ connection: 'live', cursor: 'restored-cursor' });
+    expect(result.current.state.items.saved).toBeTruthy();
+    act(() => window.dispatchEvent(new Event('offline')));
+    expect(result.current.state.connection).toBe('offline');
+  });
+
+  it('keeps the first remote read failure actionable while retrying and permits manual recovery', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(await import('./SessionAccess'), 'useRemoteSession').mockReturnValue({
+      deviceId: 'remote-device',
+      pairingId: 'pair',
+      grantId: 'grant',
+      sessionId: 's1'
+    });
+    mocks.items.mockResolvedValue({
+      items: [item('returned', 20)],
+      through: 20,
+      policyRevision: 1
+    });
+    mocks.detail
+      .mockRejectedValueOnce(new ApiError(503, '设备离线'))
+      .mockImplementationOnce(() => new Promise(() => {}));
+    const { result } = renderHook(() => useSessionView('s1'));
+    await act(async () => {});
+    expect(result.current.state).toMatchObject({ status: 'error', error: '设备离线' });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(mocks.detail).toHaveBeenCalledTimes(2);
+    expect(result.current.state).toMatchObject({ status: 'error', error: '设备离线' });
+    const retrySignal = mocks.detail.mock.calls[1]![1] as AbortSignal;
+    await act(async () => {
+      await result.current.reconnect();
+    });
+    expect(retrySignal.aborted).toBe(true);
+    expect(result.current.state.status).toBe('ready');
+    expect(result.current.state.items.returned).toBeTruthy();
+  });
+
   it('does not retry revoked access and cancels a pending retry when leaving the session', async () => {
     vi.useFakeTimers();
     mocks.detail.mockRejectedValueOnce(new ApiError(403, 'forbidden'));

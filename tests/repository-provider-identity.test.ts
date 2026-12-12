@@ -5,19 +5,20 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { credentialKey } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   ConnectionAuthService,
   ConnectorRegistry,
   EgressService,
-  SqliteConnectionCoreStore,
+  openSqliteConnectionCoreStore,
   createSecretInputAuthMethod,
   type AuthorizedFetch
 } from '@keeco/connections';
 import type { Principal } from '@keeco/contracts';
 import { githubProviderDefinition } from '../packages/plugins/src/modules/github/provider.js';
 import { giteeProviderDefinition } from '../packages/plugins/src/modules/gitee/provider.js';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -84,9 +85,8 @@ for (const define of definitions) {
       cleanup.push(() => rm(root, { recursive: true, force: true }));
       const database = await SqliteDatabase.open(join(root, 'owner.sqlite'));
       cleanup.push(() => database.close());
-      const core = new SqliteConnectionCoreStore(database);
-      await core.migrate();
-      const credentials = await SqliteCredentialStore.open(
+      const core = await openSqliteConnectionCoreStore(database);
+      const credentials = await openSqliteCredentialStore(
         database,
         new SecretsBox({ masterKey: generateMasterKey() })
       );

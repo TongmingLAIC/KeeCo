@@ -1,23 +1,28 @@
 import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import {
-  Alert,
-  Badge,
   Button,
+  ContentState,
   Drawer,
-  Input,
   Modal,
   Select,
+  Tag,
   Typography
 } from '@keeco/components/basic';
 import { type ProColumns } from '@keeco/components/advanced/ProControls';
-import { Code2, GitBranch, Plus } from 'lucide-react';
+import { DetailSection, DetailSummary } from '@keeco/components/advanced/DetailLayout';
+import { PageActionsSlot, PageHeader, PagePanel } from '@keeco/components/advanced/PageSkeletons';
+import { MetricCard, MetricGrid } from '@keeco/components/advanced/MetricCard';
+import { Bot, Code2, GitBranch, Plus, Rocket, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import type { AvailableAgentGrant } from '@keeco/shared/api';
 import type { Agent } from '@keeco/shared/api/types/agentLifecycle';
 import { useAgents } from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
 import { useTenantAgentGrants } from '@keeco/plugins/agents/client/hooks/catalog';
-import { DataProTable, ListToolbar, ProPageContainer } from '@keeco/components/advanced';
+import { DataProTable, ProPageContainer } from '@keeco/components/advanced';
 import { TableActionGroup, type TableActionItem } from '@keeco/components';
 import { agentImportStudioPath, agentStudioPath } from './agents/agentRoutes';
 import { SandboxManifestGrantsTab } from './agents/components/SandboxManifestGrantsTab';
@@ -28,6 +33,7 @@ import {
   presentAgentAuthorization,
   presentAgentEnvironmentStatus,
   presentAgentInspectionStatus,
+  presentAgentReleaseStatus,
   presentCatalogRelease,
   presentCatalogSourceLine
 } from '@keeco/plugins/authoring/client/agentWorkflow/model/agentCatalogPresentation';
@@ -46,15 +52,43 @@ interface AgentQueryForm {
   keyword?: string;
 }
 
-export function agentCreatePath(tenantId: string, task: 'new' | 'import' = 'new') {
-  if (task === 'import') {
-    return tenantRoute(tenantId, 'agent', { task });
-  }
-  return agentStudioPath(tenantId);
+const SOURCE_OPTIONS = [
+  { value: 'all', label: '全部来源' },
+  { value: 'native', label: '平台原生' },
+  { value: 'git', label: 'Git 仓库' },
+  { value: 'source', label: '源代码' },
+  { value: 'oci', label: 'OCI 镜像（已停用）' },
+  { value: 'template', label: '模板' }
+];
+const RELEASE_OPTIONS = [
+  { value: 'all', label: '全部发布状态' },
+  { value: 'not_released', label: '未发布' },
+  { value: 'stable', label: '正式版已发布' },
+  { value: 'beta', label: '测试版已发布' },
+  { value: 'canary', label: '灰度版已发布' },
+  { value: 'revoked', label: '已撤销' }
+];
+const PUBLISHED = new Set(['stable', 'beta', 'canary']);
+
+function optionValue(options: { value: string }[], value: string | null) {
+  return options.some((option) => option.value === value) ? value! : 'all';
 }
 
-export function canPublishAgentFromLibrary(agent: Agent) {
-  return isPlatformNativeAgent(agent.sourceKind);
+function needsAttention(agent: Agent) {
+  return (
+    agent.inspectionStatus === 'failed' ||
+    agent.inspectionStatus === 'blocked' ||
+    agent.environmentStatus === 'needs_resolution' ||
+    agent.environmentStatus === 'blocked'
+  );
+}
+
+export function SemanticTag({ label, color }: { label: string; color?: string }) {
+  return (
+    <Tag color={color ?? 'default'} bordered={false}>
+      {label}
+    </Tag>
+  );
 }
 
 export function canEditAgentFromLibrary(agent: Agent) {
@@ -103,6 +137,55 @@ export function AgentIdentityCell({ agent, href }: { agent: Agent; href?: string
   );
 }
 
+function AgentGrantSummary({
+  agent,
+  grants,
+  grantsLoading,
+  editHref,
+  requestsHref
+}: {
+  agent: Agent;
+  grants: AvailableAgentGrant[] | undefined;
+  grantsLoading: boolean;
+  editHref?: string;
+  requestsHref: string;
+}) {
+  const view = assetDisplayView(agent);
+  const release =
+    !agent.releaseStatus || agent.releaseStatus === 'not_released'
+      ? { label: '未发布' }
+      : {
+          label: presentCatalogRelease(agent.releaseStatus),
+          color: presentAgentReleaseStatus(agent.releaseStatus).color
+        };
+  const auth = grantsLoading ? undefined : presentAgentAuthorization(agent.id, grants);
+  return (
+    <DetailSummary
+      icon={<Bot size={20} />}
+      title={view.name.trim() || agent.id}
+      meta={
+        <>
+          <SemanticTag {...release} />
+          {auth && <SemanticTag label={auth.label} color={auth.color} />}
+        </>
+      }
+      subtitle={presentCatalogSourceLine(agent)}
+      actions={
+        <>
+          {editHref && (
+            <Link className="agent-grant-summary-link" to={editHref}>
+              编辑智能体
+            </Link>
+          )}
+          <Link className="agent-grant-summary-link" to={requestsHref}>
+            查看模型请求
+          </Link>
+        </>
+      }
+    />
+  );
+}
+
 export default function AgentCenterPage() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -113,16 +196,32 @@ export default function AgentCenterPage() {
   const grantsQuery = useTenantAgentGrants();
   const [createOpen, setCreateOpen] = useState(false);
   const [grantAgentId, setGrantAgentId] = useState<string>();
-  const [keyword, setKeyword] = useState('');
-  const [source, setSource] = useState('all');
-  const [release, setRelease] = useState('all');
+  const keyword = searchParams.get('q') ?? '';
+  const source = optionValue(SOURCE_OPTIONS, searchParams.get('source'));
+  const release = optionValue(RELEASE_OPTIONS, searchParams.get('release'));
   const grantFromQuery = searchParams.get('grant')?.trim() || undefined;
 
   useEffect(() => {
     if (grantFromQuery) setGrantAgentId(grantFromQuery);
   }, [grantFromQuery]);
 
-  const agents = agentsQuery.error ? [] : (agentsQuery.data ?? []);
+  function setFilter(values: Partial<Record<'q' | 'source' | 'release', string>>) {
+    setSearchParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        for (const [key, value] of Object.entries(values)) {
+          if (value && value !== 'all') next.set(key, value);
+          else next.delete(key);
+        }
+        return next;
+      },
+      { replace: true }
+    );
+  }
+  const clearFilters = () => setFilter({ q: '', source: 'all', release: 'all' });
+
+  const agentList = Array.isArray(agentsQuery.data) ? agentsQuery.data : undefined;
+  const agents = useMemo(() => agentList ?? [], [agentList]);
   const filteredAgents = useMemo(
     () => agents.filter((agent) => agentMatchesCatalog(agent, { keyword, source, release })),
     [agents, keyword, release, source]
@@ -130,6 +229,22 @@ export default function AgentCenterPage() {
   const filtersActive = Boolean(keyword.trim() || source !== 'all' || release !== 'all');
   const grantAgent = agents.find((agent) => agent.id === grantAgentId);
   const selectedGrant = grantAgentId ? findAgentGrant(grantAgentId, grantsQuery.data) : undefined;
+  const publishedCount = agents.filter((agent) => PUBLISHED.has(agent.releaseStatus ?? '')).length;
+  const grantedCount = agents.filter(
+    (agent) => findAgentGrant(agent.id, grantsQuery.data)?.grant.status === 'enabled'
+  ).length;
+  const attentionCount = agents.filter(needsAttention).length;
+  const refreshing = agentsQuery.isFetching || grantsQuery.isFetching;
+  const refresh = () => void Promise.all([agentsQuery.refetch(), grantsQuery.refetch()]);
+
+  function closeGrant() {
+    setGrantAgentId(undefined);
+    if (searchParams.has('grant')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('grant');
+      setSearchParams(next, { replace: true });
+    }
+  }
 
   function chooseAccessMethod(kind: AgentAccessKind) {
     setCreateOpen(false);
@@ -170,7 +285,7 @@ export default function AgentCenterPage() {
             agent.environmentStatus === 'needs_resolution' ? '环境待完善' : environment.label;
           return (
             <div className="agent-catalog-stack">
-              <span>{inspection.label}</span>
+              <SemanticTag {...inspection} />
               <span className="agent-catalog-meta">{environmentLabel}</span>
             </div>
           );
@@ -184,11 +299,14 @@ export default function AgentCenterPage() {
         width: 160,
         render: (_dom, agent) => {
           if (!agent.releaseStatus || agent.releaseStatus === 'not_released') {
-            return <span>未发布</span>;
+            return <SemanticTag label="未发布" />;
           }
           return (
             <div className="agent-catalog-stack">
-              <span>{presentCatalogRelease(agent.releaseStatus)}</span>
+              <SemanticTag
+                label={presentCatalogRelease(agent.releaseStatus)}
+                color={presentAgentReleaseStatus(agent.releaseStatus).color}
+              />
               {agent.releaseStatus !== 'revoked' && agent.publishedAt && (
                 <span className="agent-catalog-meta">
                   {formatActivityDateTime(agent.publishedAt)}
@@ -207,11 +325,9 @@ export default function AgentCenterPage() {
           if (grantsQuery.error || grantsQuery.isLoading)
             return <Text type="secondary">{grantsQuery.error ? '读取失败' : '加载中…'}</Text>;
           const auth = presentAgentAuthorization(agent.id, grantsQuery.data);
-          const tone =
-            auth.color === 'success' || auth.color === 'warning' ? auth.color : 'default';
           return (
             <div className="agent-catalog-stack">
-              <Badge status={tone} text={auth.label} />
+              <SemanticTag label={auth.label} color={auth.color} />
               {auth.detail ? <span className="agent-catalog-meta">{auth.detail}</span> : null}
             </div>
           );
@@ -231,7 +347,6 @@ export default function AgentCenterPage() {
               key: 'grant',
               label: '管理授权',
               ariaLabel: `管理授权 · ${name}`,
-              variant: 'outlined',
               onClick: () => setGrantAgentId(agent.id)
             },
             {
@@ -258,141 +373,281 @@ export default function AgentCenterPage() {
     [grantsQuery.data, grantsQuery.error, grantsQuery.isLoading, navigate, pathname, tenantId]
   );
 
+  const createAgent = (
+    <Button
+      type="primary"
+      icon={<Plus size={16} aria-hidden />}
+      onClick={() => setCreateOpen(true)}
+    >
+      新建智能体
+    </Button>
+  );
+  const agentsReady = agentList !== undefined;
+
   return (
-    <ProPageContainer surface="admin" className="agent-governance-page">
-      {grantsQuery.error && (
-        <Alert
-          className="agent-governance-alert"
-          type="warning"
-          title="智能体授权记录读取失败"
-          action={<Button onClick={() => void grantsQuery.refetch()}>重试</Button>}
+    <ProPageContainer surface="admin">
+      <div className="governance-page">
+        <PageHeader
+          title="智能体管理"
+          description="创建和发布企业智能体，并设置成员的使用范围。"
+          actions={
+            <>
+              <EnterpriseCreatorReviewEntry kind="agent" tenantId={tenantId} />
+              <Button loading={refreshing} onClick={refresh}>
+                刷新
+              </Button>
+            </>
+          }
+          primaryAction={createAgent}
         />
-      )}
-      <ListToolbar
-        className="agent-directory-toolbar"
-        actions={
-          <>
-            <EnterpriseCreatorReviewEntry kind="agent" tenantId={tenantId} />
-            <Button
-              variant="outlined"
-              loading={agentsQuery.isFetching || grantsQuery.isFetching}
-              onClick={() => void Promise.all([agentsQuery.refetch(), grantsQuery.refetch()])}
-            >
-              刷新
-            </Button>
-            <Button type="primary" icon={<Plus size={15} />} onClick={() => setCreateOpen(true)}>
-              新建智能体
-            </Button>
-          </>
-        }
-      >
-        <Input
-          aria-label="搜索智能体"
-          placeholder="名称、简介或来源"
-          value={keyword}
-          allowClear
-          onChange={(event) => setKeyword(event.target.value)}
-        />
-        <Select
-          aria-label="来源"
-          value={source}
-          className="agent-catalog-filter"
-          options={[
-            { value: 'all', label: '全部来源' },
-            { value: 'native', label: '平台原生' },
-            { value: 'git', label: 'Git 仓库' },
-            { value: 'source', label: '源代码' },
-            { value: 'oci', label: 'OCI 镜像（已停用）' },
-            { value: 'template', label: '模板' }
-          ]}
-          onChange={setSource}
-        />
-        <Select
-          aria-label="发布状态"
-          value={release}
-          className="agent-catalog-filter agent-catalog-filter-release"
-          options={[
-            { value: 'all', label: '全部发布状态' },
-            { value: 'not_released', label: '未发布' },
-            { value: 'revoked', label: '已撤销' },
-            { value: 'stable', label: '正式版已发布' },
-            { value: 'beta', label: '测试版已发布' },
-            { value: 'canary', label: '灰度版已发布' }
-          ]}
-          onChange={setRelease}
-        />
-        <Button
-          type="text"
-          disabled={!filtersActive}
-          onClick={() => {
-            setKeyword('');
-            setSource('all');
-            setRelease('all');
-          }}
-        >
-          重置
-        </Button>
-      </ListToolbar>
-      <DataProTable<Agent, AgentQueryForm>
-        rowKey="id"
-        className="agent-lifecycle-agent-table"
-        search={false}
-        cardBordered={false}
-        columns={columns}
-        dataSource={filteredAgents}
-        loading={agentsQuery.isLoading}
-        columnsStateKey="tenant-agent-center-v2"
-        scroll={{ x: 'max-content' }}
-        pagination={{
-          defaultPageSize: 20,
-          showSizeChanger: false,
-          showTotal: (total) => `共 ${total} 个 · 20 个 / 页`
-        }}
-        loadError={
-          agentsQuery.error
-            ? {
-                message: '智能体列表加载失败',
-                onRetry: () => void agentsQuery.refetch()
+        <MetricGrid label="智能体概况">
+          <MetricCard
+            label="智能体"
+            icon={Bot}
+            loading={agentsQuery.isLoading}
+            unavailable={!agentsReady}
+            value={agents.length.toLocaleString()}
+            unit="个"
+            meta={
+              agentsReady
+                ? `平台原生 ${agents.filter((agent) => isPlatformNativeAgent(agent.sourceKind)).length} 个`
+                : '列表暂不可用'
+            }
+          />
+          <MetricCard
+            label="已发布"
+            icon={Rocket}
+            loading={agentsQuery.isLoading}
+            unavailable={!agentsReady}
+            value={publishedCount.toLocaleString()}
+            unit="个"
+            meta={agentsReady ? `未发布 ${agents.length - publishedCount} 个` : '列表暂不可用'}
+          />
+          <MetricCard
+            label="成员可用"
+            icon={ShieldCheck}
+            tone="success"
+            loading={agentsQuery.isLoading || grantsQuery.isLoading}
+            unavailable={!agentsReady || !grantsQuery.data}
+            value={grantedCount.toLocaleString()}
+            unit="个"
+            meta={grantsQuery.data ? '已授权并启用' : '授权记录暂不可用'}
+          />
+          <MetricCard
+            label="需要处理"
+            icon={TriangleAlert}
+            tone={attentionCount ? 'warning' : 'neutral'}
+            loading={agentsQuery.isLoading}
+            unavailable={!agentsReady}
+            value={attentionCount.toLocaleString()}
+            unit="个"
+            meta="检查未通过或运行环境待完善"
+          />
+        </MetricGrid>
+        <PagePanel flush aria-label="智能体列表" aria-busy={agentsQuery.isLoading}>
+          <div className="governance-filter-bar">
+            <UnifiedSearchInput
+              className="governance-filter-search"
+              aria-label="搜索智能体"
+              placeholder="搜索名称、简介或来源"
+              value={keyword}
+              onChange={(q) => setFilter({ q })}
+            />
+            <Select
+              aria-label="来源"
+              value={source}
+              className="governance-filter-select"
+              options={SOURCE_OPTIONS}
+              onChange={(value: string) => setFilter({ source: value })}
+            />
+            <Select
+              aria-label="发布状态"
+              value={release}
+              className="governance-filter-select"
+              options={RELEASE_OPTIONS}
+              onChange={(value: string) => setFilter({ release: value })}
+            />
+            {filtersActive && (
+              <Button type="text" onClick={clearFilters}>
+                清除筛选
+              </Button>
+            )}
+            <PageActionsSlot />
+          </div>
+          {grantsQuery.error && (
+            <StatusNotice as="div" tone="warning" className="governance-panel-notice" role="alert">
+              使用授权读取失败，授权列暂不可用。
+              <Button
+                type="link"
+                loading={grantsQuery.isFetching}
+                onClick={() => void grantsQuery.refetch()}
+              >
+                重试
+              </Button>
+            </StatusNotice>
+          )}
+          {agentsQuery.error && agentsReady && (
+            <StatusNotice as="div" tone="error" className="governance-panel-notice" role="alert">
+              刷新失败，当前显示上次结果。
+              <Button
+                type="link"
+                loading={agentsQuery.isFetching}
+                onClick={() => void agentsQuery.refetch()}
+              >
+                重试
+              </Button>
+            </StatusNotice>
+          )}
+          {!agentsQuery.isLoading && !agentsReady ? (
+            <ContentState
+              tone="error"
+              title="智能体列表加载失败"
+              description={agentsQuery.error?.message || undefined}
+              actions={
+                <Button loading={agentsQuery.isFetching} onClick={() => void agentsQuery.refetch()}>
+                  重试
+                </Button>
               }
-            : null
-        }
-        options={false}
-        toolBarRender={false}
-        locale={{
-          emptyText: (
-            <Text type="secondary">
-              {keyword.trim() ? '没有匹配的智能体，请调整搜索条件' : '暂无智能体'}
-            </Text>
-          )
-        }}
-      />
+            />
+          ) : agentsReady && filteredAgents.length === 0 ? (
+            <ContentState
+              icon={<Bot size={32} aria-hidden />}
+              title={filtersActive ? '没有匹配的智能体' : '还没有智能体'}
+              description={
+                filtersActive
+                  ? '调整搜索词、来源或发布状态后再试。'
+                  : '从空白开始配置，或从 Git 仓库导入智能体。'
+              }
+              actions={
+                filtersActive ? (
+                  <Button onClick={clearFilters}>清除筛选</Button>
+                ) : (
+                  <Button type="primary" onClick={() => setCreateOpen(true)}>
+                    新建智能体
+                  </Button>
+                )
+              }
+            />
+          ) : (
+            <DataProTable<Agent, AgentQueryForm>
+              rowKey="id"
+              className="governance-table"
+              search={false}
+              cardBordered={false}
+              columns={columns}
+              dataSource={filteredAgents}
+              loading={agentsQuery.isLoading}
+              columnsStateKey="tenant-agent-center-v2"
+              scroll={{ x: 'max-content' }}
+              pagination={{
+                defaultPageSize: 20,
+                showSizeChanger: false,
+                hideOnSinglePage: true,
+                showTotal: (total) => `共 ${total} 个`
+              }}
+              options={false}
+              toolBarRender={false}
+              rowClassName="admin-row-clickable"
+              onRow={(agent) => ({
+                onClick: (event) => {
+                  const target = event.target;
+                  if (target instanceof Element && target.closest('a, button, [role="menuitem"]'))
+                    return;
+                  setGrantAgentId(agent.id);
+                }
+              })}
+            />
+          )}
+        </PagePanel>
+      </div>
 
       <Drawer
         open={Boolean(grantAgentId)}
-        title={`${grantAgent?.name || '智能体'} · 使用范围`}
+        title="使用授权"
         overlaySize="standard"
         destroyOnHidden
-        onClose={() => {
-          setGrantAgentId(undefined);
-          if (searchParams.has('grant')) {
-            const next = new URLSearchParams(searchParams);
-            next.delete('grant');
-            setSearchParams(next, { replace: true });
-          }
-        }}
+        onClose={closeGrant}
       >
-        {selectedGrant ? (
-          <SandboxManifestGrantsTab
-            grantEntry={selectedGrant}
-            packageKey={selectedGrant?.release.key}
-            disabled={grantsQuery.isLoading}
+        {grantAgent ? (
+          <div className="agent-grant-drawer">
+            <AgentGrantSummary
+              agent={grantAgent}
+              grants={grantsQuery.data}
+              grantsLoading={grantsQuery.isLoading}
+              editHref={
+                canEditAgentFromLibrary(grantAgent)
+                  ? rebaseAdminHref(
+                      agentEditPath(tenantId, grantAgent.id, grantAgent.sourceKind),
+                      pathname
+                    )
+                  : undefined
+              }
+              requestsHref={rebaseAdminHref(
+                tenantRoute(tenantId, 'traces', { agentId: grantAgent.id }),
+                pathname
+              )}
+            />
+            {selectedGrant ? (
+              <SandboxManifestGrantsTab
+                grantEntry={selectedGrant}
+                packageKey={selectedGrant.release.key}
+                disabled={grantsQuery.isLoading}
+              />
+            ) : grantsQuery.error ? (
+              <ContentState
+                tone="error"
+                title="授权记录读取失败"
+                description={grantsQuery.error.message || undefined}
+                actions={
+                  <Button
+                    loading={grantsQuery.isFetching}
+                    onClick={() => void grantsQuery.refetch()}
+                  >
+                    重试
+                  </Button>
+                }
+              />
+            ) : grantsQuery.isLoading ? (
+              <ContentState busy title="正在读取授权记录" />
+            ) : (
+              <DetailSection
+                title="创建授权"
+                description="选择一个已发布版本和可见范围，范围内的成员即可使用。"
+              >
+                <AgentGrantCreatePanel
+                  key={grantAgent.id}
+                  agent={grantAgent}
+                  publishHref={
+                    isPlatformNativeAgent(grantAgent.sourceKind)
+                      ? rebaseAdminHref(
+                          agentStudioPath(tenantId, grantAgent.id, { publish: true }),
+                          pathname
+                        )
+                      : undefined
+                  }
+                />
+              </DetailSection>
+            )}
+          </div>
+        ) : agentsReady ? (
+          <ContentState
+            title="找不到这个智能体"
+            description="它可能已被删除，或当前账号无权查看。"
+            actions={<Button onClick={closeGrant}>返回智能体列表</Button>}
           />
-        ) : grantAgent && !grantsQuery.isLoading && !grantsQuery.error ? (
-          <AgentGrantCreatePanel key={grantAgent.id} agent={grantAgent} />
+        ) : agentsQuery.error ? (
+          <ContentState
+            tone="error"
+            title="智能体读取失败"
+            description={agentsQuery.error.message || undefined}
+            actions={
+              <Button loading={agentsQuery.isFetching} onClick={() => void agentsQuery.refetch()}>
+                重试
+              </Button>
+            }
+          />
         ) : (
-          <Text type="secondary">
-            {grantsQuery.error ? '授权记录加载失败，请刷新后重试' : '正在加载授权记录…'}
-          </Text>
+          <ContentState busy title="正在读取智能体" />
         )}
       </Drawer>
 

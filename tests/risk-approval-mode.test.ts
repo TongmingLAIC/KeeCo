@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sessionExecutionOptionsSchema } from '@keeco/contracts';
 import { requiresToolApproval } from '@keeco/agent-runtime';
+import { permissionControl } from './helpers/permission-policy.js';
 
 describe('four approval levels', () => {
   it('accepts risk-only approval at session admission', () => {
@@ -17,7 +18,7 @@ describe('four approval levels', () => {
     ['permissions.update', 'idempotent', [true, true, true, false]],
     ['external.records.update', 'idempotent', [true, true, true, false]],
     ['mail.send', 'idempotent', [true, true, true, false]],
-    ['project.shell.run', 'external-unknown', [true, true, true, false]],
+    ['shell.run', 'external-unknown', [true, true, true, false]],
     ['plugin.unknown', 'idempotent', [true, true, true, false]],
     ['files.write', 'external-unknown', [true, true, true, false]]
   ] as const)('applies all levels to %s (%s)', (capabilityId, sideEffect, expected) => {
@@ -94,7 +95,9 @@ it.each([
             scope: { kind: 'resources' }
           }) as never,
         allows: async () => authorized
-      }
+      },
+      undefined,
+      permissionControl
     );
     expect(
       await policy({
@@ -151,7 +154,9 @@ it.each([
         definition: () => ({ id: 'provider.action', sideEffect }) as never,
         offer: async () => ({ providerEnabled: true, scope: { kind: 'resources' } }) as never,
         allows: async () => true
-      }
+      },
+      undefined,
+      permissionControl
     );
     expect(await policy(input)).toMatchObject({
       kind,
@@ -159,9 +164,15 @@ it.each([
     });
     if (sideEffect === 'idempotent' && mode === 'on_demand')
       expect(await policy({ ...input, sideEffect: 'none' })).toMatchObject({ kind: 'ask' });
-    const missing = createRunToolApprovalPolicyCore(store, {
-      waiver: async () => 'authorization-required'
-    });
+    const missing = createRunToolApprovalPolicyCore(
+      store,
+      {
+        waiver: async () => 'authorization-required'
+      },
+      undefined,
+      undefined,
+      permissionControl
+    );
     expect(await missing(input)).toMatchObject({
       kind: 'ask',
       requiresAuthorization: true,

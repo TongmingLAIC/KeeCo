@@ -4,13 +4,14 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
   AcpClientRole,
-  PgAcpProtocolStore,
+  SqlAcpProtocolStore,
   executionPrincipalFromTransport
 } from '@keeco/protocol-acp';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 (existsSync(configPath) ? describe : describe.skip)(
@@ -23,8 +24,8 @@ const configPath = resolve('.local/test-database.yaml');
       const pool = createPool({ ...config.database, schema }, () => {});
       const roles: AcpClientRole[] = [];
       try {
-        await migrate(pool, resolve('migrations'), schema);
-        const store = new PgAcpProtocolStore(pool, { schema });
+        await migrateTestSchema(pool, schema);
+        const store = new SqlAcpProtocolStore(postgresEngine(pool, { detached: true }));
         const principal = {
           kind: 'user' as const,
           id: newEntityId(),
@@ -78,7 +79,7 @@ const configPath = resolve('.local/test-database.yaml');
         await role.close();
         const fresh = new AcpClientRole({
           ...deps,
-          protocolStore: new PgAcpProtocolStore(pool, { schema })
+          protocolStore: new SqlAcpProtocolStore(postgresEngine(pool, { detached: true }))
         });
         roles.push(fresh);
         const history = await fresh.configurationHistory({
@@ -94,7 +95,7 @@ const configPath = resolve('.local/test-database.yaml');
         expect(history.available).toBe(false);
       } finally {
         await Promise.all(roles.map((role) => role.close()));
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
         await pool.end();
       }
     }, 30000);

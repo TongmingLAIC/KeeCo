@@ -1,5 +1,5 @@
 export function isManifestResourceName(name: string): boolean;
-export type ResourceKind = 'Plugin' | 'Agent' | 'Workflow' | 'Skill' | 'Mcp';
+export type ResourceKind = 'Plugin' | 'Agent' | 'Workflow' | 'Skill' | 'Mcp' | 'Model';
 export type ResourceGroup = 'plugins' | 'agents' | 'workflows' | 'skills' | 'mcps';
 export type MemberReference = { name?: string; namespace?: string; dependency?: string };
 export function manifestResourceKey(kind: ResourceKind, name: string, namespace?: string): string;
@@ -19,6 +19,21 @@ export interface ManifestDependency {
   version?: string;
   manifest?: string;
   digest?: string;
+}
+export type ManifestModelDiscovery =
+  { mode: 'manual' } | { mode: 'list'; protocol: string; endpoint?: string };
+export interface ManifestModelRoute {
+  endpoint: string;
+  protocol: string;
+  setup?: { order: number; suggestedModel?: string };
+  operations: Record<string, string>;
+  discovery: ManifestModelDiscovery;
+}
+export interface ManifestModelQuery {
+  endpoint: string;
+  credential: string;
+  protocol: string;
+  version: string;
 }
 export interface ManifestResource {
   apiVersion: 'keeco.dev/v1alpha1';
@@ -62,11 +77,42 @@ export interface ManifestResource {
     publicActions?: Record<string, Fields>;
     identities?: Record<string, Fields>;
     connections?: Record<string, Fields>;
+    credentials?: Record<
+      string,
+      {
+        label: string;
+        secret: true;
+        kind?: import('@keeco/contracts/model-service-interfaces').ModelCredentialKind;
+        purpose?: import('@keeco/contracts/model-service-interfaces').ModelCredentialPurpose;
+      }
+    >;
+    endpoints?: Record<
+      string,
+      { title?: string; baseUrl: string; aliases?: string[]; credentialOptions: string[] }
+    >;
+    modelQueries?: Record<string, ManifestModelQuery>;
+    usageQueries?: Record<string, ManifestModelQuery>;
+    services?: Partial<
+      Record<
+        'language' | 'embeddings' | 'rerank' | 'image' | 'audio' | 'video',
+        { routes: Record<string, ManifestModelRoute> }
+      >
+    >;
   };
 }
-export function parseManifest(source: string): {
+export interface ManifestParseOptions {
+  /** Accept Model service declarations; only the host build registers them. */
+  modelServices?: boolean;
+}
+export function parseManifest(
+  source: string,
+  options?: ManifestParseOptions
+): {
   root: string;
   resources: Map<string, ManifestResource>;
   owners: Map<string, string>;
 };
-export function checkManifest(source: string): { root: string; resources: number };
+export function checkManifest(
+  source: string,
+  options?: ManifestParseOptions
+): { root: string; resources: number };

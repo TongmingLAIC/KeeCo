@@ -13,7 +13,6 @@ export interface MenuSearchMatch {
   pageId?: string;
   title: string;
   sourcePath: string;
-  pending: boolean;
 }
 
 export interface MenuSearchGroup {
@@ -73,7 +72,6 @@ export function searchMenuGroups(groups: MenuSearchGroup[], query: string): Menu
           applicationId: application.id,
           title: application.name,
           sourcePath: `${group.name} → ${applicationName}`,
-          pending: application.pages.length > 0 && application.pages.every((page) => page.pending),
           weight: applicationWeight * 4
         });
       }
@@ -87,7 +85,6 @@ export function searchMenuGroups(groups: MenuSearchGroup[], query: string): Menu
             pageId: page.id,
             title: page.label,
             sourcePath: `${group.name} → ${applicationName} → ${page.label}`,
-            pending: page.pending === true,
             weight: pageWeight * 2 + 1
           });
         }

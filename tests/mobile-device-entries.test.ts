@@ -1,7 +1,7 @@
 import { Context } from '@keeco/cordis';
 import { openComposition, mobileProfile } from '@keeco/plugins/composition/portable';
 import { SqliteRunStore } from '@keeco/agent-runtime';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import { CapabilityPermissions, SqliteCapabilityPermissionStorage } from '@keeco/execution-plane';
 import { openTrustedPluginRegistry } from '../apps/mobile/host/trusted-plugin-registry.js';
 import { registerDeviceBundles } from '../apps/mobile/host/trusted-device-bundles.js';
@@ -253,7 +253,7 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
       (row) => row.revision.packageKey === '@keeco/plugins/photos'
     )!;
     const proof = await (
-      await SqliteAuthorityCeilingSource.open(db)
+      await openSqliteAuthorityCeilingSource(db)
     ).ceiling({
       subject: { kind: 'local-owner', ownerId: owner.ownerId },
       workspaceId: 'personal'

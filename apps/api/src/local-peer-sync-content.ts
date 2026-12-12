@@ -26,7 +26,7 @@ import {
   type ArtifactService
 } from '@keeco/artifacts';
 import { documentDigest, type DocumentStore } from '@keeco/document';
-import type { SqliteSyncReplicas, SessionStore, SessionContextService } from '@keeco/session';
+import type { SqlSyncReplicas, SessionStore, SessionContextService } from '@keeco/session';
 
 const id = z.uuidv7();
 const request = z
@@ -112,7 +112,7 @@ export class LocalPeerSyncContent {
           id: string
         ): Promise<{ artifactId: string; digest: string; name: string; mediaType: string }>;
       };
-      replicas: SqliteSyncReplicas;
+      replicas: SqlSyncReplicas;
     }
   ) {}
   private key(grant: ContentGrant, ref: PeerSyncContentRef) {
@@ -602,7 +602,7 @@ export class LocalPeerSyncContent {
         private: data.private
       }
     );
-    await this.deps.replicas.database.transaction([
+    await this.deps.replicas.engine.transaction([
       {
         sql: `INSERT INTO sync_independent_imports(owner_id,source_key,resource_id,source_device_id,source_resource_id,source_version,source_digest,resource_kind)
       VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(owner_id,source_key) DO UPDATE SET source_key=excluded.source_key WHERE resource_id=excluded.resource_id RETURNING resource_id`,
@@ -661,7 +661,7 @@ export class LocalPeerSyncContent {
         ])
       )
       .digest('hex');
-    const db = this.deps.replicas.database;
+    const db = this.deps.replicas.engine;
     return db.coordinate(`peer-independent-import:${key}`, async () => {
       await assert();
       const source = await this.sessionSnapshot(actor, ref, material);
@@ -773,7 +773,7 @@ export class LocalPeerSyncContent {
         ])
       )
       .digest('hex');
-    const db = this.deps.replicas.database;
+    const db = this.deps.replicas.engine;
     return this.deps.documentAccess(actor, 'create', assert, () =>
       db.coordinate(`peer-independent-import:${key}`, async () => {
         await assert();

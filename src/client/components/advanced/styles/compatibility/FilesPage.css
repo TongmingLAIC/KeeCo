@@ -38,15 +38,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-@media (max-width: 850px) {
-  .files-navigation :is(a) {
-    font-size: 0;
-    padding: 0;
-  }
-  .files-navigation :is(a, button) {
-    justify-content: center;
-  }
-}
 .files-unsupported button {
   margin-right: 16px;
 }

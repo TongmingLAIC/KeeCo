@@ -17,6 +17,9 @@
 //   important      !important
 //   ant-override   .ant-* selectors outside shared components (src/client/components)
 //   legacy-alias   var(--app-*) / var(--admin-*) / var(--aurora-*) references
+//   breakpoint     width media queries other than the 767px / 768px boundary, and the
+//                  500px / 501px form heights outside the mobile form query or its complement
+//   safe-area      env(safe-area-inset-*) instead of --keeco-safe-* tokens
 //
 // A line containing `token-exempt` (with a reason) is skipped; exemptions are
 // counted and printed so they stay reviewable.
@@ -59,7 +62,9 @@ const rules = [
   'shadow',
   'important',
   'ant-override',
-  'legacy-alias'
+  'legacy-alias',
+  'breakpoint',
+  'safe-area'
 ];
 
 async function walk(dir, files, includeExcluded = false) {
@@ -86,7 +91,6 @@ async function walk(dir, files, includeExcluded = false) {
 async function collectFiles(includeExcluded = false) {
   const files = [];
   for (const dir of scanRoots) await walk(dir, files, includeExcluded);
-  if (includeExcluded) await walk('src/documentation/src', files, true);
   for (const directory of process.argv.includes('--system')
     ? []
     : pluginClientPaths.pluginClientRoots(root)) {
@@ -113,6 +117,18 @@ function radiusViolations(value) {
   return sizes.some((size) => !radii.has(Number.parseFloat(size))) ? 1 : 0;
 }
 
+const formQueries = new Set([
+  '(max-width: 767px), (max-height: 500px) and (pointer: coarse)',
+  '(min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine)'
+]);
+
+function mediaQuery(line) {
+  return line
+    .replace(/^.*@media\s*/, '')
+    .replace(/\s*\{.*$/, '')
+    .trim();
+}
+
 function scanCss(rel, source) {
   const result = Object.fromEntries(rules.map((rule) => [rule, 0]));
   let exempt = 0;
@@ -127,6 +143,13 @@ function scanCss(rel, source) {
     result.color += count(line, colorLiteral);
     result.important += count(line, /!important/g);
     result['legacy-alias'] += count(line, legacyAlias);
+    result['safe-area'] += count(line, /env\(\s*safe-area-inset-/g);
+    if (line.includes('@media')) {
+      for (const [, edge, size] of line.matchAll(/\((max|min)-width:\s*(\d*\.?\d+)px\)/g))
+        if (Number(size) !== (edge === 'max' ? 767 : 768)) result.breakpoint += 1;
+      if (/-height:\s*50[01]px/.test(line) && !formQueries.has(mediaQuery(line)))
+        result.breakpoint += 1;
+    }
     if (!shared && /\.ant-[a-z]/.test(line) && !/^\s*[a-z-]+\s*:/.test(line)) {
       result['ant-override'] += count(line, /\.ant-[a-z]/g);
     }

@@ -1,0 +1,15 @@
+.settings-identity {
+  display: flex;
+  justify-content: center;
+  padding: var(--keeco-space-2) 0 var(--keeco-space-6);
+}
+.settings-identity > :is(a, button, div) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  height: auto;
+}
+.settings-identity strong {
+  font-weight: var(--keeco-weight-strong);
+}

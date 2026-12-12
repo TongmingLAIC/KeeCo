@@ -11,28 +11,31 @@
  * and caches it under the repo's git-ignored `/.cache` together with the host
  * key that sealed it, then hands each caller a private copy so tests stay
  * isolated. The cache outlives the process on purpose: a per-process temp dir
- * would rebuild the template on every `vitest` invocation.
+ * would rebuild the template on every `vitest` invocation. Its name carries a
+ * fingerprint of the host sources, so a template never outlives the code that
+ * built it.
  *
  * The template is bound to its host key: rows sealed with one key cannot be
  * opened with another (`Ciphertext did not authenticate under any keyring
- * slot`). The key travels with the template for that reason. The data root
- * itself is portable — blob keys are digest-relative and the optimization-code
- * closure materializes under the root, so copying the directory is enough.
+ * slot`). The key travels with the template for that reason, and a host that
+ * boots a copy under its own key receives the template key as a retired slot.
+ * The data root itself is portable — blob keys are digest-relative and the
+ * optimization-code closure materializes under the root, so copying the
+ * directory is enough.
  */
 
 import { createHash, randomBytes } from 'node:crypto';
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { TEMPLATE_PREFIX, sourceFingerprint, templateRoot } from './warm-template-location.js';
 import { ensureImmutableDirectory } from './immutable-directory-cache.js';
 import { configSchema } from '@keeco/config';
-import { startPersonalLocal, type PersonalLocalRuntime } from '../../apps/api/src/local-entry.js';
-
-// Repo root regardless of the runner's cwd: this file lives at tests/helpers/.
-const REPO_ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));
-
-const TEMPLATE_VERSION = 'v2';
+import {
+  startPersonalLocal as startColdPersonalLocal,
+  type LocalHostKeyChannel,
+  type PersonalLocalRuntime
+} from '../../apps/api/src/local-entry.js';
 
 /** One in-memory key slot, reconstructed from bytes so a copied root stays openable. */
 export interface WarmHostKey {
@@ -53,11 +56,8 @@ function hostKeyFromBytes(key: Uint8Array, keyId: string): WarmHostKey {
   };
 }
 
-// Cache under the repo's git-ignored `/.cache` so a template survives across
-// separate `vitest` invocations (each is its own process). `os.tmpdir` would be
-// per-container and rebuilt on every run, which defeats the whole point.
 function templateLocation(name: string) {
-  const base = resolve(REPO_ROOT, '.cache', `keeco-warm-template-${TEMPLATE_VERSION}-${name}`);
+  const base = templateRoot(name);
   return {
     root: base,
     data: join(base, 'snapshot'),
@@ -79,7 +79,7 @@ async function buildTemplate(name: string, staging: string): Promise<void> {
   const key = hostKeyFromBytes(keyBytes, keyId);
   const source = await mkdtemp(join(tmpdir(), `keeco-warm-build-${name}-`));
   try {
-    const host = await startPersonalLocal(
+    const host = await startColdPersonalLocal(
       configSchema.parse({
         identity: {
           mode: 'local-default',
@@ -114,13 +114,28 @@ async function ensureTemplate(name: string): Promise<WarmHostKey> {
   let pending = builds.get(name);
   if (!pending) {
     pending = (async () => {
-      await ensureImmutableDirectory(location.root, (staging) => buildTemplate(name, staging));
+      await ensureImmutableDirectory(location.root, async (staging) => {
+        await buildTemplate(name, staging);
+        // Templates of other source states can never be opened again.
+        const cache = resolve(location.root, '..');
+        for (const entry of await readdir(cache))
+          if (
+            entry.startsWith(TEMPLATE_PREFIX) &&
+            !entry.includes('.building-') &&
+            !entry.endsWith(`-${sourceFingerprint()}`)
+          )
+            await rm(join(cache, entry), { recursive: true, force: true });
+      });
       // Read the published winner's key, which may belong to another process.
       return readTemplateKey(location.keyFile);
     })().finally(() => builds.delete(name));
     builds.set(name, pending);
   }
   return pending;
+}
+
+export async function prepareWarmTemplate(): Promise<void> {
+  await ensureTemplate('default');
 }
 
 export interface WarmPersonalLocal {
@@ -146,7 +161,7 @@ export async function openWarmPersonalLocal(
   const root = await mkdtemp(join(tmpdir(), `keeco-warm-open-${name}-`));
   await rm(root, { recursive: true, force: true });
   await cp(location.data, root, { recursive: true });
-  const host = await startPersonalLocal(
+  const host = await startColdPersonalLocal(
     configSchema.parse({
       identity: {
         mode: 'local-default',
@@ -175,3 +190,48 @@ export async function openWarmPersonalLocal(
     }
   };
 }
+
+function withRetiredKey(
+  channel: LocalHostKeyChannel,
+  retired: { keyId: string; key: Uint8Array }
+): LocalHostKeyChannel {
+  return new Proxy(channel, {
+    get(target, property) {
+      if (property === 'retiredKeyIds')
+        return async () => [...((await target.retiredKeyIds?.()) ?? []), retired.keyId];
+      if (property === 'historical')
+        return async (keyId: string) =>
+          keyId === retired.keyId
+            ? { keyId, key: new Uint8Array(retired.key) }
+            : target.historical(keyId);
+      const value: unknown = Reflect.get(target, property, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    }
+  });
+}
+
+/**
+ * `startPersonalLocal` for isolated tests: an empty data root starts as a
+ * private copy of the warm template instead of installing every shipped
+ * plugin again. The caller keeps its own host key and therefore its own host
+ * identity. Import the entry itself in a test of the first boot;
+ * KEECO_TEST_COLD_HOST=1 makes every caller boot cold.
+ */
+export const startPersonalLocal: typeof startColdPersonalLocal = async (config, options = {}) => {
+  const dataRoot = config.personal?.dataRoot;
+  if (
+    process.env.KEECO_TEST_COLD_HOST === '1' ||
+    !options.hostKey ||
+    !dataRoot ||
+    config.identity.mode !== 'local-default'
+  )
+    return startColdPersonalLocal(config, options);
+  const template = await (await ensureTemplate('default')).current();
+  const entries = await readdir(dataRoot).catch(() => []);
+  if (!entries.length)
+    await cp(join(templateLocation('default').data, 'data'), dataRoot, { recursive: true });
+  return startColdPersonalLocal(config, {
+    ...options,
+    hostKey: withRetiredKey(options.hostKey, template)
+  });
+};

@@ -36,6 +36,8 @@ export interface BuiltinToolContribution {
     Record<string, import('@keeco/contracts').SessionActivityAction>
   >;
   /** Allows this owner’s non-interactive read to overlap the streaming model response. */
+  /** Declared effects of a call. `network` names the argument that lists the hosts it asks to reach. */
+  readonly effects?: { readonly network?: string };
   readonly taskReadScope?: 'session-folder' | 'pinned-instructions';
   readonly streamingRead?: true;
   readonly executionTimeoutMs?: number;

@@ -3,7 +3,7 @@ import {
   EchoModelAdapter,
   ExecutionPublicationService,
   LocalTrustedTarget,
-  PgExecutionPublicationStore,
+  SqlExecutionPublicationStore,
   PgRunStore,
   buildExecutionBinding,
   isBindingIntact,
@@ -18,9 +18,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { registerRuntimeExecRoutes } from '../apps/api/src/runtime-executions.js';
+import { migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /**
  * POST /api/v1/agent-executions/plugins/revisions — Cordis-native derivation
@@ -95,7 +96,7 @@ describePg('agent execution plugin revisions surface (PostgreSQL)', () => {
     const pool: Pool = createPool({ ...fileConfig.database, schema }, () => {});
     cleanup.push(() => pool.end());
     cleanup.push(() => pool.query('DROP SCHEMA "' + schema + '" CASCADE'));
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
 
     // The "current authority" surface: v1 first, then a widened v2 after the
     // first derivation — exactly what a real re-resolution would observe.
@@ -185,7 +186,7 @@ describePg('agent execution plugin revisions surface (PostgreSQL)', () => {
     );
 
     const publications = new ExecutionPublicationService({
-      store: new PgExecutionPublicationStore(pool),
+      store: new SqlExecutionPublicationStore(postgresEngine(pool, { detached: true })),
       resolver
     });
     const app: FastifyInstance = Fastify({ logger: false });
@@ -262,7 +263,7 @@ describePg('agent execution plugin revisions surface (PostgreSQL)', () => {
     expect(secondBody.revision).toBe(run.leaseGeneration + 2);
     expect(secondBody.items).toHaveLength(2);
 
-    const store = new PgExecutionPublicationStore(pool);
+    const store = new SqlExecutionPublicationStore(postgresEngine(pool, { detached: true }));
     const latest = await store.latestApproved(TENANT, AGENT.agentId, AGENT.installationId);
     expect(latest?.generation).toBe(2);
     expect(latest?.closureDigest).toBe(secondBody.revisionToken);
@@ -284,7 +285,7 @@ describePg('agent execution plugin revisions surface (PostgreSQL)', () => {
     const pool: Pool = createPool({ ...fileConfig.database, schema }, () => {});
     cleanup.push(() => pool.end());
     cleanup.push(() => pool.query('DROP SCHEMA "' + schema + '" CASCADE'));
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
 
     const ledger = new PgRunStore(pool);
     const runs = new AgentRunService({

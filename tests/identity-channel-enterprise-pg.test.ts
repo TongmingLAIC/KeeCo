@@ -3,18 +3,19 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadConfig } from '@keeco/config';
+import { postgresEngine } from '@keeco/storage';
 import { openMigratedTestPool } from './helpers/bounded-test-database.js';
 import {
-  PgChannelEnterpriseTenantReader,
-  PgExternalIdentityBindingRepository,
-  PgIdentityStore,
+  SqlIdentityStore,
+  SqlChannelEnterpriseTenantReader,
+  SqlExternalIdentityBindingRepository,
   resolveChannelActor,
   CHANNEL_IDENTITY_UNBOUND
 } from '@keeco/identity';
 
 /**
  * P19 batch 44: the enterprise corp-tenant mapping for the channel identity
- * plane — PgChannelEnterpriseTenantReader over enterprise_auth_settings
+ * plane — SqlChannelEnterpriseTenantReader over enterprise_auth_settings
  * (0059, no new migration), exercised through the real resolveChannelActor
  * enterprise branch (batch 40 ported the decision logic with an in-memory
  * reader; this pins the SQL and the app-side wiring inputs). Fidelity notes
@@ -36,9 +37,11 @@ describePg('channel enterprise tenant mapping (PostgreSQL)', () => {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
     const pool = await openMigratedTestPool(fileConfig.database, cleanup);
-    const store = new PgIdentityStore(pool);
-    const reader = new PgChannelEnterpriseTenantReader(pool);
-    const bindings = new PgExternalIdentityBindingRepository(pool);
+    const store = new SqlIdentityStore(postgresEngine(pool, { detached: true }));
+    const reader = new SqlChannelEnterpriseTenantReader(postgresEngine(pool, { detached: true }));
+    const bindings = new SqlExternalIdentityBindingRepository(
+      postgresEngine(pool, { detached: true })
+    );
 
     // Seed: an enterprise tenant with an enabled feishu corp mapping, an
     // active member, and the durable channel binding in that tenant.

@@ -1,3 +1,4 @@
+import { isTransientSessionReadError } from './sessionReadRecovery';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 /**
  * 统一 Session — view hook: authoritative load, SSE envelope tail, one-shot
@@ -18,6 +19,7 @@ import { useCallback, useContext, useEffect, useMemo, useReducer, useRef, useSta
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@keeco/shared/auth';
 import { ApiError } from '@keeco/shared/api';
+import { apiProblemCode } from '@keeco/shared/api/errors';
 import { interactionsApi } from '@keeco/shared/api/interactions';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { SessionDocumentReference, SessionExecutionOptions } from '@keeco/contracts';
@@ -150,7 +152,8 @@ export interface UseSessionViewResult {
 
 export function useSessionView(
   sessionId: string | null,
-  embedded?: { scope: string; onCreated: (id: string) => void }
+  embedded?: { scope: string; onCreated: (id: string) => void },
+  onAdmissionBlocked?: (blocked: boolean) => void
 ): UseSessionViewResult {
   const sessionApi = useSessionApi();
   const { sendSessionInput } = useSessionSubmission();
@@ -316,6 +319,7 @@ export function useSessionView(
     if (
       !userId ||
       !sessionId ||
+      (!localTimeline && document.visibilityState === 'hidden') ||
       activeSession.current !== sessionId ||
       activeIdentity.current !== identity
     )
@@ -338,7 +342,7 @@ export function useSessionView(
       activeSession.current === sessionId &&
       activeIdentity.current === identity &&
       loadingRef.current === load;
-    dispatch({ type: 'loadStarted' });
+    if (localTimeline || !stateRef.current.error) dispatch({ type: 'loadStarted' });
     try {
       const factsAtStart = sessionFactEvents.current;
       const readPage = (replace: boolean, after?: number) =>
@@ -361,7 +365,7 @@ export function useSessionView(
       const detail = await getSessionDetail(sessionId, controller.signal);
       if (!current()) return;
       // An explicit refresh may restore access after a previous refusal closed the stream.
-      setStreamScope(`${identity}:${sessionId}`);
+      setStreamScope(`${epoch}:${identity}:${sessionId}`);
       while (detail.hasMoreInputs) {
         const last = detail.inputs.at(-1)?.inputSeq;
         if (last === undefined) break;
@@ -473,14 +477,7 @@ export function useSessionView(
       }
       // Retry reads after a transient outage, without replaying submissions
       // or treating a permission/not-found response as a connection failure.
-      if (
-        (error instanceof ApiError &&
-          (error.status === 0 ||
-            error.status === 408 ||
-            error.status === 429 ||
-            error.status >= 500)) ||
-        error instanceof TypeError
-      ) {
+      if (isTransientSessionReadError(error)) {
         const waitMs = Math.min(1000 * 2 ** Math.min(loadRetryAttempt.current++, 4), 15000);
         loadRetryTimer.current = window.setTimeout(() => {
           if (activeSession.current === sessionId && activeIdentity.current === identity)
@@ -525,7 +522,7 @@ export function useSessionView(
     initialEnvelopes.current = [];
     // Subscribe alongside the initial read. Authorized frames stay buffered until
     // the snapshot is ready, including the first (non-replayable) text fragment.
-    setStreamScope(sessionId ? `${identity}:${sessionId}` : undefined);
+    setStreamScope(sessionId ? `${accessEpoch.current}:${identity}:${sessionId}` : undefined);
     setInheritedMessages([]);
     setShowForkOrigin(false);
     nativeHasOlder.current = false;
@@ -818,7 +815,7 @@ export function useSessionView(
       !visible ||
       !userId ||
       !sessionId ||
-      streamScope !== `${identity}:${sessionId}` ||
+      streamScope !== `${accessEpoch.current}:${identity}:${sessionId}` ||
       state.connection === 'revoked'
     )
       return;
@@ -826,6 +823,12 @@ export function useSessionView(
     let stopped = false;
     const epoch = accessEpoch.current;
     let attempt = 0;
+    const interrupted = () => {
+      const view = stateRef.current;
+      const reachable =
+        !localTimeline && view.session && !view.error && view.connection !== 'offline';
+      dispatch({ type: 'connection', value: reachable ? 'reconnecting' : 'offline' });
+    };
     const run = async (): Promise<void> => {
       while (!stopped && !controller.signal.aborted) {
         if (attempt > 0) {
@@ -847,7 +850,10 @@ export function useSessionView(
                   activeIdentity.current !== identity
                 )
                   return;
-                if (envelope.kind === 'events') cursorRef.current = envelope.page.cursor;
+                if (envelope.kind === 'events') {
+                  attempt = 0;
+                  cursorRef.current = envelope.page.cursor;
+                }
                 if (!initialSnapshotReady.current) {
                   // Bound provisional memory. Durable history can be re-read;
                   // a dropped preview remains visibly incomplete, never guessed.
@@ -872,7 +878,7 @@ export function useSessionView(
                   controller.abort();
                   return;
                 }
-                dispatch({ type: 'connection', value: 'offline' });
+                interrupted();
                 if (code === 'STREAM_INVALID_FRAME') void loadDetail();
               }
             },
@@ -880,11 +886,11 @@ export function useSessionView(
           );
           if (stopped || controller.signal.aborted) return;
           attempt += 1;
-          dispatch({ type: 'connection', value: 'offline' });
+          interrupted();
         } catch {
           if (stopped || controller.signal.aborted) return;
           attempt += 1;
-          dispatch({ type: 'connection', value: 'offline' });
+          interrupted();
         }
       }
     };
@@ -901,6 +907,7 @@ export function useSessionView(
     streamScope,
     revokedRef.current,
     streamRetry,
+    localTimeline,
     loadDetail,
     revokeAccess,
     applyTailEnvelope
@@ -908,19 +915,40 @@ export function useSessionView(
 
   // ---- Offline bridge --------------------------------------------------------------
 
+  const reconnect = useCallback(async () => {
+    if (!localTimeline) {
+      // A suspended native request can outlive its network. Do not queue the
+      // foreground read behind that request or let it replace the fresh snapshot.
+      loadingRef.current?.controller.abort();
+      loadingRef.current = null;
+      reloadRequested.current = false;
+    }
+    setStreamRetry((value) => value + 1);
+    await loadDetail();
+  }, [loadDetail, localTimeline]);
+
   useEffect(() => {
     const goOffline = () => dispatch({ type: 'connection', value: 'offline' });
     const goOnline = () => {
-      setStreamRetry((value) => value + 1);
-      void loadDetail();
+      if (!accessRevoked.current) void reconnect();
+    };
+    const resume = () => {
+      if (!localTimeline && document.visibilityState !== 'hidden') goOnline();
+    };
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) resume();
     };
     window.addEventListener('offline', goOffline);
     window.addEventListener('online', goOnline);
+    document.addEventListener('visibilitychange', resume);
+    window.addEventListener('pageshow', restored);
     return () => {
       window.removeEventListener('offline', goOffline);
       window.removeEventListener('online', goOnline);
+      document.removeEventListener('visibilitychange', resume);
+      window.removeEventListener('pageshow', restored);
     };
-  }, [loadDetail]);
+  }, [reconnect, localTimeline]);
 
   // ---- Submit (single owner) --------------------------------------------------------
 
@@ -945,8 +973,8 @@ export function useSessionView(
         ? `session:${remoteSession ? remoteSessionKey(remoteSession) : sessionId}`
         : (embeddedRef.current?.scope ?? (projectId ? `project:${projectId}` : 'new'));
       const key = userId ? `${userId}:${scope}` : '';
+      const actor = entryActor.current;
       try {
-        const actor = entryActor.current;
         let targetSessionId = sessionId;
         if (!remoteSession && !sessionId && input.websiteResourceIds?.length) {
           const resourceIds = [...new Set(input.websiteResourceIds)];
@@ -1021,6 +1049,8 @@ export function useSessionView(
               }
             : {})
         });
+        if (actor === entryActor.current && activeSession.current === sessionId)
+          onAdmissionBlocked?.(false);
         if (sessionId && state.session?.externalAgent && actor === entryActor.current)
           window.dispatchEvent(new Event('keeco-projects-changed'));
         if (!sessionId) {
@@ -1086,6 +1116,13 @@ export function useSessionView(
           disposition: result.disposition
         };
       } catch (error) {
+        if (
+          actor === entryActor.current &&
+          activeSession.current === sessionId &&
+          error instanceof ApiError &&
+          apiProblemCode(error) === 'model_admission_refused'
+        )
+          onAdmissionBlocked?.(true);
         const message = presentSessionSubmissionError(error);
         return {
           ok: false,
@@ -1109,6 +1146,7 @@ export function useSessionView(
       location.search,
       location.state,
       loadDetail,
+      onAdmissionBlocked,
       state.liveRun,
       state.session
     ]
@@ -1334,11 +1372,6 @@ export function useSessionView(
     if (!sessionId || !state.session) return;
     await archiveSession(sessionId, state.session.revision);
   }, [sessionId, state.session]);
-
-  const reconnect = useCallback(async () => {
-    setStreamRetry((value) => value + 1);
-    await loadDetail();
-  }, [loadDetail]);
 
   return useMemo(
     () => ({

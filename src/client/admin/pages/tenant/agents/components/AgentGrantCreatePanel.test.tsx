@@ -73,7 +73,7 @@ function show() {
 }
 async function chooseRelease() {
   fireEvent.mouseDown(screen.getByRole('combobox', { name: '发布版本' }));
-  fireEvent.click(await screen.findByText(/stable ·/));
+  fireEvent.click(await screen.findByText(/正式版 ·/));
 }
 
 describe('原生智能体首次授权', () => {

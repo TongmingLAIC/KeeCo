@@ -10,9 +10,11 @@ vi.mock('@keeco/shared/interfaceCopy', async (importOriginal) => {
 });
 import {
   officeSheetCommonFunctionItems,
+  officeSheetFormulaItems,
   officeSheetFreezeItems,
   officeSheetRangeHidden,
   officeSheetInsertItems,
+  officeSheetDeleteItems,
   officeSheetQuickDataItems,
   officeSheetRowsHidden,
   officeSheetViewItems,
@@ -564,6 +566,57 @@ it('inserts columns left and right of the selection when a handler is supplied',
   expect(insertColumns).toHaveBeenLastCalledWith({ at: 4, count: 3 });
 });
 
+it('edits the active cell link through the insert menu', () => {
+  const edit = vi.fn();
+  const items = officeSheetInsertItems('A1:B3', false, undefined, undefined, undefined, undefined, {
+    edit,
+    cell: 'B2'
+  }) as Array<Item & { key?: string }>;
+  const link = items.find((item) => item.key === 'insert-link')!;
+  expect(String(link.label)).toBe('链接');
+  link.onClick!();
+  expect(edit).toHaveBeenLastCalledWith('B2');
+});
+
+it('labels the link entry as 编辑链接 when the cell already has one', () => {
+  const items = officeSheetInsertItems('A1:B3', false, undefined, undefined, undefined, undefined, {
+    edit: vi.fn(),
+    cell: 'A1',
+    current: 'https://example.com'
+  }) as Array<Item & { key?: string }>;
+  const link = items.find((item) => item.key === 'insert-link')!;
+  expect(String(link.label)).toBe('编辑链接');
+});
+
+it('keeps the link entry pending without a cell handler', () => {
+  const items = officeSheetInsertItems('A1:B3') as Array<{
+    key?: string;
+    disabled?: boolean;
+    children?: unknown;
+  }>;
+  const link = items.find((item) => item.key === 'insert-object:2')!;
+  expect(link.disabled).toBe(true);
+  expect(link.children).toBeUndefined();
+});
+
+it('deletes the selected rows and columns when handlers are supplied', () => {
+  const deleteRows = vi.fn();
+  const deleteColumns = vi.fn();
+  const items = officeSheetDeleteItems('A2:C4', deleteRows, deleteColumns) as Item[];
+  expect(items.map((item) => String(item.label))).toEqual(['删除3行', '删除3列']);
+  expect(items[0]!.disabled).toBeUndefined();
+  expect(items[1]!.disabled).toBeUndefined();
+  items[0]!.onClick!();
+  expect(deleteRows).toHaveBeenLastCalledWith({ at: 2, count: 3 });
+  items[1]!.onClick!();
+  expect(deleteColumns).toHaveBeenLastCalledWith({ at: 1, count: 3 });
+});
+
+it('keeps the delete entries pending without handlers', () => {
+  const items = officeSheetDeleteItems('A2:C4') as Item[];
+  expect(items.every((item) => item.disabled === true)).toBe(true);
+  expect(items.every((item) => item.onClick === undefined)).toBe(true);
+});
 it('toggles the selected rows through the view submenu', () => {
   const onToggle = vi.fn();
   const onShowAll = vi.fn();
@@ -709,4 +762,138 @@ it('marks the data-label toggle on its label because the menu has no checked sta
   expect(onToggleShowValues).toHaveBeenLastCalledWith(true);
   const on = chartOf(true).children!.find((item) => item.key === 'insert-chart:labels')!;
   expect(String(on.label)).toBe('✓ 显示数据标签');
+});
+it('keeps 名称管理 pending without a handler and live with one', () => {
+  const pending = officeSheetFormulaItems(vi.fn(), false) as Array<
+    Item & { key?: string; onClick?: () => void }
+  >;
+  const pendingEntry = pending.find((item) => item.key === 'formula-tools:name-manager')!;
+  expect(pendingEntry.disabled).toBe(true);
+  expect(pendingEntry.onClick).toBeUndefined();
+
+  const open = vi.fn();
+  const live = officeSheetFormulaItems(vi.fn(), false, { open, disabled: false }) as Array<
+    Item & { key?: string }
+  >;
+  const liveEntry = live.find((item) => item.key === 'formula-tools:name-manager')!;
+  expect(liveEntry.disabled).toBe(false);
+  liveEntry.onClick!();
+  expect(open).toHaveBeenCalledTimes(1);
+
+  const locked = officeSheetFormulaItems(vi.fn(), false, {
+    open: vi.fn(),
+    disabled: true
+  }) as Array<Item & { key?: string }>;
+  expect(locked.find((item) => item.key === 'formula-tools:name-manager')!.disabled).toBe(true);
+});
+
+it('keeps 计算选项 pending without a setter and live with one', () => {
+  const pendingItemsList = officeSheetFormulaItems(vi.fn(), false) as Array<
+    Item & { key?: string; onClick?: () => void; children?: unknown }
+  >;
+  const pendingEntry = pendingItemsList.find((item) => item.key === 'formula-tools:calc-mode')!;
+  expect(pendingEntry.disabled).toBe(true);
+  expect(pendingEntry.onClick).toBeUndefined();
+
+  const set = vi.fn();
+  const live = officeSheetFormulaItems(vi.fn(), false, undefined, {
+    current: 'manual',
+    set,
+    disabled: false
+  }) as Array<Item & { key?: string; children?: Array<Item & { key?: string }> }>;
+  const liveEntry = live.find((item) => item.key === 'formula-tools:calc-mode')!;
+  expect(liveEntry.disabled).toBe(false);
+  const auto = liveEntry.children!.find((item) => item.key === 'formula-tools:calc-mode:auto')!;
+  const manual = liveEntry.children!.find((item) => item.key === 'formula-tools:calc-mode:manual')!;
+  expect(String(manual.label)).toBe('✓ 手动计算');
+  expect(String(auto.label)).toBe('自动计算');
+  auto.onClick!();
+  expect(set).toHaveBeenLastCalledWith('auto');
+  manual.onClick!();
+  expect(set).toHaveBeenLastCalledWith('manual');
+
+  const locked = officeSheetFormulaItems(vi.fn(), false, undefined, {
+    current: 'auto',
+    set: vi.fn(),
+    disabled: true
+  }) as Array<Item & { key?: string }>;
+  expect(locked.find((item) => item.key === 'formula-tools:calc-mode')!.disabled).toBe(true);
+});
+
+it('inserts cells right or down with a handler and stays pending without one', () => {
+  const insertCells = vi.fn();
+  const live = officeSheetInsertItems(
+    'B2:C4',
+    false,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    insertCells
+  ) as Array<{ key?: string; children?: Item[] }>;
+  const cells = live.find((item) => item.key === 'insert-cells')!;
+  expect(cells.children!.map((item) => String(item.label))).toEqual([
+    '插入单元格，现有单元格右移',
+    '插入单元格，现有单元格下移'
+  ]);
+  expect(cells.children!.every((item) => item.disabled === false)).toBe(true);
+  cells.children![0]!.onClick!();
+  expect(insertCells).toHaveBeenLastCalledWith('right');
+  cells.children![1]!.onClick!();
+  expect(insertCells).toHaveBeenLastCalledWith('down');
+
+  const pending = officeSheetInsertItems('B2:C4') as Array<{ key?: string; children?: Item[] }>;
+  const pendingCells = pending.find((item) => item.key === 'insert-cells')!;
+  expect(pendingCells.children!.every((item) => item.disabled === true)).toBe(true);
+  expect(pendingCells.children!.every((item) => item.onClick === undefined)).toBe(true);
+});
+
+it('keeps 快速创建 pending without a handler and live with one', () => {
+  const pending = officeSheetFormulaItems(vi.fn(), false) as Array<
+    Item & { key?: string; onClick?: () => void }
+  >;
+  const pendingEntry = pending.find((item) => item.key === 'formula-tools:quick-create')!;
+  expect(pendingEntry.disabled).toBe(true);
+  expect(pendingEntry.onClick).toBeUndefined();
+
+  const open = vi.fn();
+  const live = officeSheetFormulaItems(vi.fn(), false, undefined, undefined, {
+    open,
+    disabled: false
+  }) as Array<Item & { key?: string }>;
+  const liveEntry = live.find((item) => item.key === 'formula-tools:quick-create')!;
+  expect(liveEntry.disabled).toBe(false);
+  liveEntry.onClick!();
+  expect(open).toHaveBeenCalledTimes(1);
+
+  const locked = officeSheetFormulaItems(vi.fn(), false, undefined, undefined, {
+    open: vi.fn(),
+    disabled: true
+  }) as Array<Item & { key?: string }>;
+  expect(locked.find((item) => item.key === 'formula-tools:quick-create')!.disabled).toBe(true);
+});
+
+it('offers 函数库 instead of the pending categories when a handler is supplied', () => {
+  const pending = officeSheetFormulaItems(vi.fn(), false) as Array<Item & { key?: string }>;
+  // Without a handler the categories stay separate placeholders.
+  expect(pending.some((item) => item.key === 'formula-category:0')).toBe(true);
+  expect(pending.some((item) => item.key === 'formula-category:library')).toBe(false);
+
+  const open = vi.fn();
+  const live = officeSheetFormulaItems(vi.fn(), false, undefined, undefined, undefined, {
+    open,
+    disabled: false
+  }) as Array<Item & { key?: string; onClick?: () => void }>;
+  const entry = live.find((item) => item.key === 'formula-category:library')!;
+  expect(entry.disabled).toBe(false);
+  expect(String(entry.label)).toBe('函数库…');
+  entry.onClick!();
+  expect(open).toHaveBeenCalledTimes(1);
+
+  const locked = officeSheetFormulaItems(vi.fn(), false, undefined, undefined, undefined, {
+    open: vi.fn(),
+    disabled: true
+  }) as Array<Item & { key?: string }>;
+  expect(locked.find((item) => item.key === 'formula-category:library')!.disabled).toBe(true);
 });

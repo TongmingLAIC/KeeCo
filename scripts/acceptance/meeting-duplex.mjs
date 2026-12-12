@@ -348,13 +348,13 @@ try {
     upstreamModelId: 'paraformer-realtime-v2',
     protocol: 'dashscope.asr.realtime'
   });
-  const settings = page.getByRole('dialog', { name: '会议设置', exact: true });
+  const settings = page.getByRole('dialog', { name: '友声设置', exact: true });
   const chosenModel = settings.locator('.sess-meeting-model-choice .ant-select-content');
   async function openSettings() {
     // Allow the full startup budget for session controls on a cold packaged
     // launch, including Rosetta, rather than relying on the visible title.
-    await strip.getByRole('button', { name: '会议设置', exact: true }).waitFor({ timeout: 60000 });
-    await strip.getByRole('button', { name: '会议设置', exact: true }).click();
+    await strip.getByRole('button', { name: '友声设置', exact: true }).waitFor({ timeout: 60000 });
+    await strip.getByRole('button', { name: '友声设置', exact: true }).click();
     await settings.waitFor();
   }
   async function closeSettings() {

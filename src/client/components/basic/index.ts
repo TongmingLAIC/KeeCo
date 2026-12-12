@@ -1,13 +1,14 @@
 import './TabControls.css';
 import './optionControls.css';
 
-// The explicit QRCode export below overrides the wildcard with the product component.
+// The explicit QRCode and Dropdown exports below override the wildcard with the product components.
 // eslint-disable-next-line no-restricted-imports
 export * from 'antd';
 export { Alert } from './Alert';
 export { StatusNotice, StateIcon, type NoticeTone } from './StatusNotice';
 export { QRCode, type QRCodeProps } from './QRCode';
 export { Card, type CardProps } from './Card';
+export { Dropdown } from './Dropdown';
 export { ListItemButton } from './ListItemButton';
 export {
   HighImpactActionButton,
@@ -28,6 +29,7 @@ export { ComponentsProvider } from './ComponentsProvider';
 export { viewportPopupPlacements } from './viewportPopupPlacements';
 export { ConfirmActionButton, type ConfirmActionButtonProps } from './ConfirmActionButton';
 export { LoadFailure, LoadFailureScope } from './LoadFailure';
+export { ServiceStatusNotice } from './ServiceStatusNotice';
 export { Skeleton } from './Skeleton';
 export { LoadingLogo } from './LoadingLogo';
 export { ContentState } from './ContentState';
@@ -109,7 +111,7 @@ export { Disclosure } from './Disclosure';
 export { ResizeHandle, type ResizeHandleProps, type ResizeHandleCorner } from './ResizeHandle';
 export { SplitHandle, type SplitHandleProps } from './SplitHandle';
 export { ActionSurface, type ActionSurfaceProps } from './ActionSurface';
-export { CanvasSelectionTarget, KeyboardCapture } from './CanvasControls';
+export { CanvasSelectionTarget, KeyboardCapture, SvgSelectionTarget } from './CanvasControls';
 export { AnchoredPanel, type AnchoredPanelProps } from './AnchoredPanel';
 export { UnitInputNumber, type UnitInputNumberProps } from './UnitInputNumber';
 

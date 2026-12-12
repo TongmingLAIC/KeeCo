@@ -1,5 +1,4 @@
 import { Modal, NameAvatar, Popover } from '@keeco/components/basic';
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   SidebarLink,
   SidebarMenuButton,
@@ -9,12 +8,15 @@ import {
 } from '@keeco/components/advanced/SidebarNavigation';
 import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Building2, LogOut } from 'lucide-react';
+import { Building2, ChevronsUpDown, LogOut } from 'lucide-react';
 import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import { UNIFIED_LOGIN_PATH, type AuthUser } from '@keeco/shared/auth';
+import { useManagementScopes } from '@keeco/shared/auth/useManagementScopes';
 import { ManagementToolbarContext } from '../../shared/auth/ManagementScopeContext';
+import { isLocalOwner } from '@keeco/shared/auth/subject';
+import type { AdminConsoleLayoutProps } from './AdminConsoleLayout';
 
 export interface SidebarAccountMenuProps {
   user: AuthUser | null;
@@ -26,22 +28,40 @@ export function SidebarAccountMenu({
   onLogout,
   docsHref,
   compact,
-  showScope
-}: SidebarAccountMenuProps & { docsHref: string; compact: boolean; showScope: boolean }) {
+  surface
+}: SidebarAccountMenuProps & {
+  docsHref: string;
+  compact: boolean;
+  surface: AdminConsoleLayoutProps['surface'];
+}) {
   useInterfaceLanguage();
   const { t } = useTranslation();
   const { pathname, search } = useLocation();
   const toolbar = useContext(ManagementToolbarContext);
+  const { scopes } = useManagementScopes(user);
+  const showScope = surface === 'admin';
+  const switchTarget = showScope
+    ? scopes.some((scope) => !scope.tenantId) && {
+        label: interfaceCopy('平台管理'),
+        href: '/platform',
+        icon: 'platform' as const
+      }
+    : scopes.some((scope) => scope.tenantId) && {
+        label: interfaceCopy('控制台'),
+        href: '/console',
+        icon: 'console' as const
+      };
   const [open, setOpen] = useState(false);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const id = useId();
   const menuLabel = interfaceCopy('应用菜单');
-  const localOwner = user?.kind === 'local-owner';
+  const localOwner = isLocalOwner(user);
   const userName =
     (localOwner ? user.deviceName : user?.name?.trim() || user?.email) ||
     t('settings.common.profile');
+  const accountDetail = showScope && toolbar?.name ? toolbar.name : localOwner ? '' : user?.email;
   const accountLabel = localOwner ? interfaceCopy('我的设备') : interfaceCopy('账号设置');
   useEffect(() => setOpen(false), [pathname, search]);
   useEffect(() => {
@@ -112,26 +132,34 @@ export function SidebarAccountMenu({
               <span>{t('settings.common.backToApp')}</span>
             </SidebarLink>
             {showScope && toolbar && (
-              <>
-                <SidebarMenuButton
-                  role="menuitem"
-                  disabled={toolbar.busy}
-                  loading={toolbar.busy}
-                  title={toolbar.name}
-                  onClick={() => void toolbar.leave()}
-                >
-                  <Building2 size={24} aria-hidden />
-                  <span className="console-menu-scope">
-                    <span>{interfaceCopy('更换管理企业')}</span>
-                    <small>{toolbar.name}</small>
-                  </span>
-                </SidebarMenuButton>
-                {toolbar.error && (
-                  <StatusNotice as="div" tone="error" role="alert">
-                    {toolbar.error}
-                  </StatusNotice>
-                )}
-              </>
+              <SidebarMenuButton
+                role="menuitem"
+                disabled={toolbar.busy}
+                loading={toolbar.busy}
+                title={toolbar.name}
+                onClick={() => {
+                  closeMenu();
+                  toolbar.chooseScope();
+                }}
+              >
+                <Building2 size={24} aria-hidden />
+                <span className="console-menu-scope">
+                  <span>{interfaceCopy('更换管理企业')}</span>
+                  <small>{toolbar.name}</small>
+                </span>
+              </SidebarMenuButton>
+            )}
+            {switchTarget && (
+              <SidebarLink
+                kind="menu"
+                to={switchTarget.href}
+                reloadDocument
+                role="menuitem"
+                onClick={closeMenu}
+              >
+                <NavigationIcon name={switchTarget.icon} />
+                <span>{switchTarget.label}</span>
+              </SidebarLink>
             )}
             <SidebarLink
               kind="menu"
@@ -180,8 +208,16 @@ export function SidebarAccountMenu({
             }
           }}
         >
-          <NavigationIcon name="menu" active={open} />
-          <span className="console-app-menu-label">{menuLabel}</span>
+          {localOwner ? (
+            <NavigationIcon name="device" active={open} />
+          ) : (
+            <NameAvatar fullText={userName} size={28} aria-hidden />
+          )}
+          <span className="console-app-menu-label">
+            <strong>{userName}</strong>
+            {accountDetail && accountDetail !== userName && <small>{accountDetail}</small>}
+          </span>
+          <ChevronsUpDown size={14} aria-hidden className="console-app-menu-chevron" />
         </SidebarRailButton>
       </Popover>
 

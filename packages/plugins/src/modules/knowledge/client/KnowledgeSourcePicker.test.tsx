@@ -42,7 +42,7 @@ beforeEach(() => {
   }));
   vi.stubGlobal(
     'matchMedia',
-    vi.fn(() => ({ matches: false, addListener: vi.fn(), removeListener: vi.fn() }))
+    vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
   );
   vi.stubGlobal(
     'ResizeObserver',

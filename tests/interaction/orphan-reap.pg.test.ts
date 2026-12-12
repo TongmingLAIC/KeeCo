@@ -1,8 +1,9 @@
 import { beforeAll, afterAll, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
+import { postgresEngine } from '@keeco/storage';
 import {
   LeaseManager,
-  PgInteractionStore,
+  SqlInteractionStore,
   RecoveryService,
   ResourceManager,
   tombstoneBlocks
@@ -30,14 +31,14 @@ import { desktopSurfaceKey, makeSpec, testScope } from './helpers/fixtures.js';
  */
 describeInteractionPg('WP12 pg: orphan reap + backup read-back', () => {
   let db: InteractionPgDatabase;
-  let storeA: PgInteractionStore;
-  let storeB: PgInteractionStore;
+  let storeA: SqlInteractionStore;
+  let storeB: SqlInteractionStore;
   const provider = new DeterministicProvider();
 
   beforeAll(async () => {
     db = await openInteractionPgDatabase();
-    storeA = new PgInteractionStore(db.pool);
-    storeB = new PgInteractionStore(await db.secondPool());
+    storeA = new SqlInteractionStore(postgresEngine(db.pool, { detached: true }));
+    storeB = new SqlInteractionStore(postgresEngine(await db.secondPool(), { detached: true }));
   });
 
   afterAll(async () => {
@@ -47,7 +48,7 @@ describeInteractionPg('WP12 pg: orphan reap + backup read-back', () => {
   const RUN = { kind: 'run' as const, runId: newEntityId() };
   const ACCOUNT = newEntityId();
 
-  async function provisionOn(store: PgInteractionStore) {
+  async function provisionOn(store: SqlInteractionStore) {
     const resources = new ResourceManager({ store, provider });
     const result = await resources.provision({
       scope: testScope(),

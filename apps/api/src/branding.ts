@@ -82,7 +82,8 @@ function matchesIfNoneMatch(request: FastifyRequest, etag: string): boolean {
   const header = request.headers['if-none-match'];
   if (!header) return false;
   const candidates = Array.isArray(header) ? header.join(',') : header;
-  return candidates.split(',').some((candidate) => candidate.trim() === etag);
+  // If-None-Match compares weakly: a compressing proxy returns the tag as W/"…".
+  return candidates.split(',').some((candidate) => candidate.trim().replace(/^W\//, '') === etag);
 }
 
 function sendAsset(reply: FastifyReply, asset: Asset): FastifyReply {

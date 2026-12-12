@@ -5,12 +5,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Context } from '@keeco/cordis';
 import { configSchema, loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { AgentContextService } from '@keeco/agent-context';
 import { buildExecutionBinding, PgRunStore } from '@keeco/agent-runtime';
-import { PgSessionStore } from '@keeco/session';
+import { pgSessionStore } from '@keeco/session';
 import { composeExecutionWorker } from '@keeco/execution-plane';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 // Real isolated worker composition, Session and Run. No driver step or model is used.
 it('mounts Office history validation in the standalone worker and retains rejection across restart', async () => {
@@ -37,7 +38,7 @@ it('mounts Office history validation in the standalone worker and retains reject
   let context = new Context();
   let worker: Awaited<ReturnType<typeof composeExecutionWorker>> | undefined;
   try {
-    await migrate(pool, 'migrations', schema);
+    await migrateTestSchema(pool, schema);
     const tenantId = newEntityId(),
       workspaceId = newEntityId(),
       userId = newEntityId();
@@ -50,7 +51,7 @@ it('mounts Office history validation in the standalone worker and retains reject
       source: 'http-session' as const,
       delegatedBy: null
     };
-    await new PgSessionStore(pool).createSession({
+    await pgSessionStore(pool).createSession({
       sessionId,
       tenantId,
       workspaceId,
@@ -135,7 +136,7 @@ it('mounts Office history validation in the standalone worker and retains reject
     capture.mockRestore();
     await worker?.close();
     await context.fiber.dispose();
-    await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+    await dropTestSchema(pool, schema);
     await pool.end();
     await rm(root, { recursive: true, force: true });
   }

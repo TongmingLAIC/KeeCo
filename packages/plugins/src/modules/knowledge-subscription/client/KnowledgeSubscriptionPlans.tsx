@@ -34,7 +34,7 @@ import {
 } from '@keeco/components/basic';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import { useAuth } from '@keeco/shared/auth';
-import { authSubjectId } from '@keeco/shared/auth/subject';
+import { authSubjectId, isLocalOwner } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 
 const path = '/api/v1/knowledge-subscription/plans';
@@ -72,7 +72,7 @@ export function useKnowledgePlans(enabled = true) {
   return useQuery({
     queryKey: [path, authSubjectId(user), user?.tenantId],
     queryFn: ({ signal }) => apiGet<SubscriptionPlanDirectory>(path, { signal }),
-    enabled: enabled && user?.kind === 'local-owner',
+    enabled: enabled && isLocalOwner(user),
     retry: false
   });
 }
@@ -135,11 +135,10 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
   const client = useQueryClient();
   const fieldId = useId();
   const prefsKey = [speechPath, authSubjectId(user)] as const;
-  const refresh = () => void client.invalidateQueries({ queryKey: prefsKey });
   const prefs = useQuery({
     queryKey: prefsKey,
     queryFn: ({ signal }) => apiGet<SpeechPrefs | null>(speechPath, { signal }),
-    enabled: videoAvailable && user?.kind === 'local-owner',
+    enabled: videoAvailable && isLocalOwner(user),
     retry: false
   });
   const defaults = useQuery({
@@ -224,7 +223,7 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
     // A model keeps its own voices. On the page the person meant to switch, so the
     // model's own voice comes along: the one used last on it, else its first proven
     // one, else the first saved one. Nothing is lost when that cannot be read.
-    let voice = '';
+    let voice: string;
     try {
       const report = await apiGet<{
         voices: { voice: string; verified: boolean; lastUsedAt: number }[];
@@ -252,12 +251,6 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
     if (!next || saving) return;
     setVerifyNotice(undefined);
     void save({ provider: provider as SpeechPrefs['provider'], modelId, voice: next });
-  };
-  const pickVoice = (voice: string) => {
-    setVoiceOptionsOpen(false);
-    if (voice === savedVoice || saving) return;
-    setVerifyNotice(undefined);
-    void save({ provider: provider as SpeechPrefs['provider'], modelId, voice });
   };
   const removeVoice = async (voice: string) => {
     if (saving) return;
@@ -458,7 +451,7 @@ function HostSettings() {
   const settings = useQuery({
     queryKey: [hostSettingsPath, authSubjectId(user)],
     queryFn: ({ signal }) => apiGet<KnowledgeHostSettings>(hostSettingsPath, { signal }),
-    enabled: user?.kind === 'local-owner',
+    enabled: isLocalOwner(user),
     retry: false
   });
   const fieldId = useId();
@@ -572,7 +565,7 @@ function KnowledgeNetworkSettings() {
   const settings = useQuery({
     queryKey: [hostSettingsPath, authSubjectId(user)],
     queryFn: ({ signal }) => apiGet<KnowledgeHostSettings>(hostSettingsPath, { signal }),
-    enabled: user?.kind === 'local-owner',
+    enabled: isLocalOwner(user),
     retry: false
   });
   const [hostInput, setHostInput] = useState('');
@@ -700,7 +693,7 @@ export function KnowledgePlanManager() {
   const hostSettings = useQuery({
     queryKey: [hostSettingsPath, authSubjectId(user)],
     queryFn: ({ signal }) => apiGet<KnowledgeHostSettings>(hostSettingsPath, { signal }),
-    enabled: user?.kind === 'local-owner',
+    enabled: isLocalOwner(user),
     retry: false
   });
   const [addingSource, setAddingSource] = useState(false);

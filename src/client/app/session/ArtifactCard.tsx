@@ -30,7 +30,7 @@ export function ArtifactCard({
   list = false
 }: {
   /** The artifact revision delivered in this turn. */
-  item: SessionItemView;
+  item: Pick<SessionItemView, 'itemId' | 'sessionId' | 'payload'>;
   compact?: boolean;
   list?: boolean;
   onOpen?: OpenSessionArtifact;

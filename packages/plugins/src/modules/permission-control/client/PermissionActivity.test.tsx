@@ -529,7 +529,8 @@ it('keeps the way back on the title row, outside the heading', async () => {
   mount('/permission-control');
   const title = await screen.findByRole('heading', { level: 1, name: '权限许可' });
   const back = screen.getByRole('button', { name: '返回' });
-  expect(back.parentElement).toBe(title.parentElement);
+  const row = title.closest('.keeco-page-header-heading');
+  expect(row?.contains(back)).toBe(true);
   expect(title.contains(back)).toBe(false);
 });
 

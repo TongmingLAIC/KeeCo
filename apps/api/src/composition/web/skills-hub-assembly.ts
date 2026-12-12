@@ -4,29 +4,28 @@ import type { AppConfig } from '@keeco/config';
 import { SkillPublicationSource } from '@keeco/plugins/composition';
 import { communitySkillSource } from '@keeco/plugins/linkee-community';
 import {
-  PgSkillHubStore,
-  PgSkillPublicationStore,
+  SqlSkillHubStore,
+  SqlSkillPublicationStore,
   SkillHubAcquisitionService,
   SkillHubClient,
   SkillPublicationService,
   type HubSourceConfig,
   type SkillService
 } from '@keeco/plugins/skills';
-import { PgPolicyStore } from '@keeco/plugins/websearch';
 import type { StandardPluginService } from '@keeco/plugin-platform';
 import type { SecretsBox } from '@keeco/secrets';
-import type { createPool } from '@keeco/storage';
+import { postgresEngine, postgresIsolatedEngine, type createPool } from '@keeco/storage';
 import { DNSAddressResolver, SafeWebTransport } from '@keeco/websearch';
+import { currentHostPlatform } from '@keeco/connections';
 import type { FastifyInstance } from 'fastify';
-import { platform as hostPlatform } from 'node:os';
 import { installedMemoryGuide } from '../../memory-guide.js';
 import { publicSkillSource } from '../../public-skill-network.js';
 import type { StandardMcpSession } from '../../standard-mcp-session.js';
 import type { StandardSkillOwner } from '../../standard-skill-owner.js';
 import {
-  createPgSkillHubCredentialReader,
-  createPgSkillHubCredentialWriter
-} from '../../storage/skill-hub-credentials-pg.js';
+  createSkillHubCredentialReader,
+  createSkillHubCredentialWriter
+} from '../../storage/skill-hub-credentials.js';
 import { pgSkillStoreAuthority } from '../../skill-store-authority.js';
 import type { InstalledCatalogOptions } from '../../installed-skill-catalog.js';
 import type { PlatformRuntime } from '../../runtime.js';
@@ -61,7 +60,7 @@ export interface SkillsHubAssembly {
     operatingSystem: 'darwin' | 'win32' | 'linux';
     clientType: 'web';
   };
-  readonly skillHubCredentialWriter: ReturnType<typeof createPgSkillHubCredentialWriter> | null;
+  readonly skillHubCredentialWriter: ReturnType<typeof createSkillHubCredentialWriter> | null;
   readonly skillHubFor: (
     tenantId: string
   ) => { client: SkillHubClient; acquisitions: SkillHubAcquisitionService } | null;
@@ -82,9 +81,13 @@ export interface SkillsHubAssembly {
 export function assembleSkillsHub(deps: SkillsHubAssemblyDeps): SkillsHubAssembly {
   const { pool, config, app, runtime, skills, artifacts, secretsBox } = deps;
   const { authorizeSkill, standardPlugins, standardSkillOwner } = deps;
-  const dbSchema = config.database?.schema ?? 'keeco';
   const skillPublications =
-    pool && skills ? new SkillPublicationService(skills, new PgSkillPublicationStore(pool)) : null;
+    pool && skills
+      ? new SkillPublicationService(
+          skills,
+          new SqlSkillPublicationStore(postgresEngine(pool, { detached: true }))
+        )
+      : null;
   const skillStoreSource =
     pool && skills && skillPublications
       ? new SkillPublicationSource(
@@ -97,8 +100,8 @@ export function assembleSkillsHub(deps: SkillsHubAssemblyDeps): SkillsHubAssembl
   if (skillStoreSource) {
     runtime.context.pluginResources.attachSkillSource(skillStoreSource);
   }
-  const skillHubStore = pool ? new PgSkillHubStore(pool) : null;
-  const skillHubPlatform = hostPlatform();
+  const skillHubStore = pool ? new SqlSkillHubStore(postgresIsolatedEngine(pool)) : null;
+  const skillHubPlatform = currentHostPlatform();
   const skillHubTarget = {
     operatingSystem:
       skillHubPlatform === 'darwin' || skillHubPlatform === 'win32'
@@ -130,7 +133,9 @@ export function assembleSkillsHub(deps: SkillsHubAssemblyDeps): SkillsHubAssembl
     { client: SkillHubClient; acquisitions: SkillHubAcquisitionService }
   >();
   const skillHubCredentialWriter =
-    pool && secretsBox ? createPgSkillHubCredentialWriter(pool, secretsBox) : null;
+    pool && secretsBox
+      ? createSkillHubCredentialWriter(postgresEngine(pool, { detached: true }), secretsBox)
+      : null;
   const publicSkillNetwork = new SafeWebTransport({
     proxyMode: config.websearch.proxyMode,
     proxyUrl: config.websearch.proxyUrl,
@@ -144,15 +149,14 @@ export function assembleSkillsHub(deps: SkillsHubAssemblyDeps): SkillsHubAssembl
     if (!pool || !skills || !artifacts || !skillPublications || !skillHubStore) return null;
     const cached = skillHubClientCache.get(tenantId);
     if (cached) return cached;
-    const policies = new PgPolicyStore(pool, dbSchema, config.websearch.defaultProvider);
     const client = new SkillHubClient({
-      publicSkills: publicSkillSource(
-        publicSkillNetwork,
-        async () => tenantId,
-        async (id) => (await policies.read(id)).internetBlacklist
-      ),
+      publicSkills: publicSkillSource(publicSkillNetwork, async () => tenantId),
       sources: skillHubSources,
-      credentials: createPgSkillHubCredentialReader(pool, secretsBox, tenantId)
+      credentials: createSkillHubCredentialReader(
+        postgresEngine(pool, { detached: true }),
+        secretsBox,
+        tenantId
+      )
     });
     const acquisitions = new SkillHubAcquisitionService(
       client,

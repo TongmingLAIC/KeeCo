@@ -9,10 +9,10 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SecretsAccess } from '@keeco/secrets';
 import {
-  SqliteLocalOwnerStore,
-  SqliteAccountConnections,
-  SqliteDeviceTrustStore,
-  SqlitePeerTrustStore
+  openSqliteLocalOwnerStore,
+  openSqliteAccountConnections,
+  openSqliteDeviceTrustStore,
+  openSqlitePeerTrustStore
 } from '@keeco/identity';
 import {
   PeerConnectionsService,
@@ -82,7 +82,7 @@ async function host(
     historical: async () => null
   });
   const sealer = new SecretsAccessOutboundSealer(secrets);
-  const accounts = await SqliteLocalOwnerStore.open(db, {
+  const accounts = await openSqliteLocalOwnerStore(db, {
     sessionTtlMs: 86400000,
     deviceName: label,
     sealer
@@ -95,8 +95,8 @@ async function host(
   const token = identity.token;
   const deviceId = newEntityId(),
     deviceKey = randomBytes(32).toString('base64url');
-  const credentials = await SqliteDeviceTrustStore.open(db, { outboundSealer: sealer });
-  const links = new SqliteAccountConnections(db, sealer);
+  const credentials = await openSqliteDeviceTrustStore(db, { outboundSealer: sealer });
+  const links = openSqliteAccountConnections(db, sealer);
   const connection = await links.begin({
     ownerId,
     accountId: newEntityId(),
@@ -116,7 +116,7 @@ async function host(
   });
   server.credentials.set(deviceKey, deviceId);
   let clock = Date.now();
-  const trust = await SqlitePeerTrustStore.open(db, sealer, () => new Date(clock), {
+  const trust = await openSqlitePeerTrustStore(db, sealer, () => new Date(clock), {
     sha256Hex: (text) => createHash('sha256').update(text).digest('hex'),
     randomUrlSafeToken: () => randomBytes(32).toString('base64url')
   });
@@ -395,7 +395,7 @@ it('persists relay-only consent and reports the actual encrypted route without s
     webRtcExpiresAt: null,
     connection: { state: 'connected', path: 'wss-relay' }
   });
-  const observations = await b.trust.db.query(
+  const observations = await b.trust.engine.query(
     "SELECT payload FROM identity_audit_log WHERE action='peer.connection.observe' AND resource_id=?",
     [pairingId]
   );

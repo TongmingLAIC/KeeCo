@@ -1,0 +1,174 @@
+import { RouteError, type HostRoute } from '@keeco/contracts/host-route';
+import { z } from 'zod';
+import type { StandardPluginService } from './standard-service.js';
+import { StandardPluginError, type StandardActor } from './standard-types.js';
+
+export interface StandardPluginRouteContext {
+  /** The caller the host authenticated; every service call decides for this actor. */
+  readonly actor: StandardActor;
+  readonly service: Pick<
+    StandardPluginService,
+    | 'assertAction'
+    | 'inspect'
+    | 'enable'
+    | 'disable'
+    | 'revoke'
+    | 'upgrade'
+    | 'recover'
+    | 'setCodeApproval'
+  >;
+  /** The package catalog as this host presents it to the caller. */
+  packages(): Promise<unknown>;
+  /** The caller's installations as this host presents them. */
+  installations(inventory: string | undefined): Promise<unknown>;
+  /** This host's composition inventory; null when it keeps none. */
+  readonly cordis: (() => Promise<unknown>) | null;
+}
+
+/** A plugin refusal; `reason` names the resource failure behind the code. */
+export class StandardPluginRefusal extends RouteError {
+  constructor(
+    status: number,
+    code: string,
+    readonly reason?: string,
+    /** Text the caller may read; absent when the code is the whole answer. */
+    readonly detail?: string
+  ) {
+    super(status, code, detail ?? code);
+  }
+}
+
+/** The refusal every host answers for a failed plugin operation. */
+export function standardPluginRefusal(error: unknown): StandardPluginRefusal {
+  if (error instanceof z.ZodError) return new StandardPluginRefusal(400, 'invalid_request');
+  if (!(error instanceof StandardPluginError))
+    return new StandardPluginRefusal(500, 'standard_operation_failed');
+  const status =
+    error.code === 'unauthorized'
+      ? 403
+      : error.code === 'not_found'
+        ? 404
+        : error.code === 'owner_unavailable'
+          ? 503
+          : error.code === 'activation_failed' || error.code === 'release_failed'
+            ? 502
+            : error.code === 'invalid_package'
+              ? 400
+              : 409;
+  return new StandardPluginRefusal(
+    status,
+    error.code,
+    error.reason,
+    error.reason === 'manifest_dependency_unresolved' ? error.message : undefined
+  );
+}
+
+const lifecycleSchema = z.strictObject({
+  expectedControlVersion: z.number().int().positive(),
+  targetPackageId: z.string().min(1).optional(),
+  reason: z.string().max(500).optional()
+});
+const revokeSchema = lifecycleSchema.extend({ removeLocalFiles: z.boolean().optional() });
+const enableSchema = lifecycleSchema.extend({
+  approvedDigest: z
+    .string()
+    .regex(/^sha256:[a-f0-9]{64}$/)
+    .optional()
+});
+const idParams = z.object({ id: z.string().min(1) });
+const controlActions = ['enable', 'disable', 'upgrade', 'revoke', 'recover'] as const;
+
+type Route = HostRoute<StandardPluginRouteContext>;
+
+export const listPluginPackagesRoute = {
+  method: 'GET',
+  path: '/api/v1/standard-plugins/packages',
+  operation: 'plugin.packages.list' as const,
+  handler: (ctx) => ctx.packages()
+} satisfies Route;
+
+export const pluginCordisInventoryRoute = {
+  method: 'GET',
+  path: '/api/v1/standard-plugins/cordis',
+  operation: 'plugin.packages.list' as const,
+  async handler(ctx) {
+    await ctx.service.assertAction(ctx.actor, 'read');
+    if (!ctx.cordis) throw new StandardPluginRefusal(503, 'cordis_catalog_unavailable');
+    return { items: await ctx.cordis() };
+  }
+} satisfies Route;
+
+export const listPluginInstallationsRoute = {
+  method: 'GET',
+  path: '/api/v1/standard-plugins/installations',
+  operation: 'plugin.installations.list' as const,
+  handler: (ctx, { query }) =>
+    ctx.installations((query as { inventory?: string } | null)?.inventory)
+} satisfies Route;
+
+export const inspectPluginInstallationRoute = {
+  method: 'GET',
+  path: '/api/v1/standard-plugins/installations/:id',
+  operation: 'plugin.installations.inspect' as const,
+  handler: (ctx, { params }) => ctx.service.inspect(ctx.actor, idParams.parse(params).id)
+} satisfies Route;
+
+export const controlPluginInstallationRoute = {
+  method: 'POST',
+  path: '/api/v1/standard-plugins/installations/:id/:action',
+  operation: 'plugin.installations.control' as const,
+  async handler(ctx, { params, body }) {
+    const { id } = idParams.parse(params);
+    const action = controlActions.find((name) => name === (params as { action?: unknown }).action);
+    if (!action) throw new StandardPluginRefusal(404, 'not_found');
+    if (action === 'enable') {
+      const input = enableSchema.parse(body);
+      return ctx.service.enable(ctx.actor, id, input.expectedControlVersion, input.approvedDigest);
+    }
+    if (action === 'revoke') {
+      const input = revokeSchema.parse(body);
+      return ctx.service.revoke(
+        ctx.actor,
+        id,
+        input.expectedControlVersion,
+        input.reason ?? '',
+        input.removeLocalFiles
+      );
+    }
+    const input = lifecycleSchema.parse(body);
+    if (action === 'upgrade') {
+      if (!input.targetPackageId)
+        throw new StandardPluginError('invalid_package', 'Explicit target required');
+      return ctx.service.upgrade(
+        ctx.actor,
+        id,
+        input.expectedControlVersion,
+        input.targetPackageId
+      );
+    }
+    return ctx.service[action](ctx.actor, id, input.expectedControlVersion);
+  }
+} satisfies Route;
+
+export const pluginCodeApprovalRoute = {
+  method: 'POST',
+  path: '/api/v1/standard-plugins/packages/:id/code-approval',
+  operation: 'plugin.packages.code-approval' as const,
+  async handler(ctx, { params, body }) {
+    const { id } = idParams.parse(params);
+    const input = z
+      .strictObject({ digest: z.string().regex(/^sha256:[a-f0-9]{64}$/), approved: z.boolean() })
+      .parse(body);
+    await ctx.service.setCodeApproval(ctx.actor, id, input.digest, input.approved);
+    return { approved: input.approved, digest: input.digest };
+  }
+} satisfies Route;
+
+export const standardPluginControlRoutes = [
+  listPluginPackagesRoute,
+  pluginCordisInventoryRoute,
+  listPluginInstallationsRoute,
+  inspectPluginInstallationRoute,
+  controlPluginInstallationRoute,
+  pluginCodeApprovalRoute
+];

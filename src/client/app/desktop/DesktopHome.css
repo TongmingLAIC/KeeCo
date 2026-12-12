@@ -579,7 +579,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   background: var(--keeco-color-bg-fill);
   backdrop-filter: blur(20px);
   border-top: 1px solid #fff;
-  padding: 10px 10px max(10px, env(safe-area-inset-bottom));
+  padding: 10px 10px max(10px, var(--keeco-safe-bottom));
 }
 .os-mobile-navigation a {
   display: flex;
@@ -596,12 +596,7 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   color: var(--os-accent);
   font-weight: 600;
 }
-@media (max-width: 1190px) and (min-width: 768px) {
-  .os-desktop-shortcuts {
-    display: none !important;
-  }
-}
-@media (max-width: 540px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .os-mobile .os-topbar {
     padding: 20px 16px 8px;
   }
@@ -870,58 +865,31 @@ html.theme-dark .os-mobile-navigation {
   overflow: hidden;
 }
 
-/* 统一移动首页的紧凑顶栏：唯一一处手机首页导航入口，全部复用既有
-   处理器（共享会话布局的历史抽屉、本页搜索对话框、newConversation
-   位置链）。次要操作为无填充无边框的图标按钮，无新增 UI 实体。 */
-.home-mobile-header {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  padding: 2px 8px;
-}
-.home-mobile-header-title {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 16px;
-  font-weight: 550;
-  letter-spacing: -0.01em;
-  color: var(--sess-text);
-}
-.home-mobile-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-/* 44px touch target, the shared mobile convention (MobileWorkspace
-   .sess-icon-button); no decoration, no extra safe-area/keyboard padding. */
-.home-mobile-header-button {
+.mobile-session-home .mobile-home-device-heading {
   display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  width: 44px;
-  height: 44px;
-  cursor: pointer;
-  transition:
-    color 140ms ease,
-    background-color 140ms ease;
+  min-width: 0;
+  max-width: 100%;
+  vertical-align: middle;
 }
-a.home-mobile-header-button {
+.home-mobile-header .mobile-device-trigger {
+  min-width: 0;
+  max-width: min(64vw, 24rem);
+  gap: var(--keeco-space-1);
+}
+.home-mobile-header .mobile-device-trigger > svg {
+  color: var(--keeco-color-text-secondary);
+}
+.mobile-home-list .mobile-device-sessions .sess-project-tree-item + .sess-project-tree-item {
+  margin-top: var(--keeco-space-3);
+}
+.mobile-home-list .mobile-device-sessions .sess-project-children {
+  margin-inline-start: var(--keeco-space-4);
+  padding-inline-start: var(--keeco-space-3);
+  border-inline-start: 1px solid var(--keeco-color-split);
+}
+.mobile-home-list .mobile-device-sessions .sess-history-entry {
   text-decoration: none;
 }
-
-/* 极矮触摸视口（横屏软键盘）：与 HomeOverview.css / AgentInputComposer.css
-   的同一条件配对——该高度只够自压缩后的 composer（输入行、发送与项目
-   选择器保持可达），非输入导航条整体让位。display:none 不卸载组件：草稿
-   与全部处理器保留，高度恢复后头部即回归。 */
-@media (max-height: 320px) and (pointer: coarse) {
-  .home-mobile-header {
-    display: none;
-  }
+.mobile-home-list .mobile-device-sessions .sess-project-subheading {
+  margin: var(--keeco-space-5) 0 var(--keeco-space-2);
 }

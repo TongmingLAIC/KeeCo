@@ -11,6 +11,12 @@ export {
   type SqliteBackupManifest
 } from './sqlite.js';
 export {
+  PgDatabaseMonitor,
+  SqliteDatabaseMonitor,
+  type DatabaseMetric,
+  type DatabaseMonitor
+} from './database-monitor.js';
+export {
   SqliteOwnerError,
   isSqliteOwnerErrorCode,
   classifySqliteFailure,
@@ -23,9 +29,51 @@ export {
   assertSqliteDriverShape,
   type SqliteDriverPort,
   type SqliteDriverResult,
+  type SqliteDriverTransaction,
   type SqliteDriverStatement,
-  type SqliteDriverValue
+  type SqliteDriverValue,
+  type SqliteMigrationOptions
 } from './driver.js';
+export {
+  StorageEngineError,
+  createTableSql,
+  defineTable,
+  ownsExecution,
+  schemaMismatches,
+  sqliteCommitFence,
+  sqliteEngine,
+  sqliteLeaseFence,
+  type ColumnDefinition,
+  type ColumnType,
+  type CommitCheck,
+  type CommitCheckScope,
+  type CommitFence,
+  type CommitLease,
+  type CoordinateAttempt,
+  type EngineAsyncContext,
+  type EngineColumn,
+  type EngineIndex,
+  type EngineResult,
+  type EngineStatement,
+  type EngineValue,
+  type GuardStatement,
+  type LeaseFence,
+  type IndexDefinition,
+  type StorageEngine,
+  type StorageTransaction,
+  type TableDefinition
+} from './engine.js';
+export {
+  storageEngineConformanceChecks,
+  type StorageEngineConformanceCheck
+} from './engine-conformance.js';
+export {
+  numberedParameters,
+  postgresCommitFence,
+  postgresEngine,
+  postgresIsolatedEngine,
+  postgresTransactionEngine
+} from './engine-postgres.js';
 export {
   sqliteDriverConformanceChecks,
   type SqliteDriverConformanceCheck,
@@ -42,6 +90,7 @@ export {
   type PersonalDataCapacity
 } from './dataroot.js';
 import type { DatabaseConfig } from '@keeco/config';
+import { bindExecutionScope } from './engine-postgres.js';
 
 export {
   acquireRuntimeAdmission,
@@ -98,8 +147,10 @@ export function createPool(
   // now-unqueryable client, while the process remains alive to recover.
   pool.on('connect', (client) => {
     client.on('error', onError);
+    bindExecutionScope(client, executionScope ?? null);
   });
   pool.on('error', onError);
+  bindExecutionScope(pool, executionScope ?? null);
   return pool;
 }
 
@@ -127,7 +178,8 @@ export async function databaseStatus(
       return 'migration-required';
     const columns = await pool.query<{ present: number }>(
       `SELECT count(*)::int AS present FROM information_schema.columns
-       WHERE table_schema=$1 AND ((table_name='sessions' AND column_name IN ('title_source','memory','execution_scope'))
+       WHERE table_schema=$1 AND ((table_name='sessions' AND column_name IN ('title_source','execution_scope'))
+         OR (table_name='session_memory' AND column_name='text')
          OR (table_name IN ('agent_runs','workflow_executions','automation_tasks','automation_runs',
              'channel_outbound_messages','channel_run_completion_routes','session_delivery_manifests',
              'surface_action_executions','session_goals','session_delegations') AND column_name='execution_scope'))`,
@@ -391,8 +443,10 @@ export type { FairScheduler, SchedulingRequest } from './fair-scheduler.js';
 export { assertPersistentMountLimits, type PersistentMountLimit } from './persistent-mounts.js';
 
 export {
+  checkPgCommit,
   pgExecutor,
   pgTransaction,
+  withPgCommitCheck,
   pgCoordinatedTransaction,
   pgResourceResult,
   requirePgResourceResult,
@@ -400,3 +454,4 @@ export {
 } from './pg-transaction.js';
 
 export { FsObjectStore } from './fs-object-store.js';
+export { syncDirectory } from './durable-fs.js';

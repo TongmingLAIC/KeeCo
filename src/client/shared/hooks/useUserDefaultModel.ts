@@ -1,4 +1,4 @@
-import { authSubjectId } from '@keeco/shared/auth/subject';
+import { authSubjectId, authSubjectKind } from '@keeco/shared/auth/subject';
 import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { type AssetText } from '@keeco/contracts';
@@ -17,17 +17,15 @@ export interface UserDefaultModel {
   available: boolean;
 }
 export function useUserDefaultModel(options?: {
+  enabled?: boolean;
   refetchOnMount?: boolean;
   retryOnMount?: boolean;
 }) {
   const { user, status } = useAuth();
   const { i18n } = useTranslation();
   const subjectId = authSubjectId(user);
-  const key = [
-    user?.kind === 'local-owner' ? 'local-owner' : 'account',
-    subjectId,
-    'default-model'
-  ] as const;
+  const enabled = options?.enabled !== false && status === 'authenticated' && Boolean(subjectId);
+  const key = [authSubjectKind(user), subjectId, 'default-model'] as const;
   const client = useQueryClient();
   const query = useQuery({
     queryKey: key,
@@ -37,20 +35,20 @@ export function useUserDefaultModel(options?: {
       displayName:
         data.displayName == null ? null : localizedAssetField(data, 'displayName', i18n.language)
     }),
-    enabled: status === 'authenticated' && Boolean(subjectId),
+    enabled,
     staleTime: 0,
     refetchOnMount: options?.refetchOnMount,
     retryOnMount: options?.retryOnMount,
     refetchInterval: 30_000
   });
   useEffect(() => {
-    if (!subjectId || typeof BroadcastChannel === 'undefined') return;
+    if (!enabled || !subjectId || typeof BroadcastChannel === 'undefined') return;
     const channel = new BroadcastChannel('keeco-default-model:' + subjectId);
     channel.onmessage = () => {
       void client.invalidateQueries({ queryKey: key });
     };
     return () => channel.close();
-  }, [subjectId, client]);
+  }, [enabled, subjectId, client]);
   const save = useMutation({
     mutationKey: key,
     onMutate: () => client.cancelQueries({ queryKey: key }),

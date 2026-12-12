@@ -8,11 +8,13 @@ import {
   validateEmbeddingInput,
   validateEmbeddingResponse,
   resolveEmbeddingMedia,
-  BigModelParameterError,
+  ProviderParameterRefusalError,
   ProviderHttpError,
   ProviderOutputLimitError,
   isLanguageProtocol,
   resolveAnthropicRequestLimit,
+  retriesParameterRefusal,
+  routeWire,
   translateProtocolRequest,
   translateProtocolResult,
   type NativeReceipt
@@ -42,7 +44,7 @@ import {
   type ProtocolRouteGraphReader
 } from './protocol-routing.js';
 import { observedOutputLimit } from './output-limits.js';
-import { readEmbeddingMedia } from './media-read.js';
+import { readProviderMedia } from './media-read.js';
 
 export interface NativeModelCallDeps {
   /** Host-controlled per-attempt transport window. The caller signal can cancel earlier. */
@@ -146,7 +148,7 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
           ? async (url, limit) => {
               await validateNativeBinding(deps.store, deps.policy, principal, selected);
               await input.request.validateInput?.(input.request.signal);
-              return readEmbeddingMedia(deps.fetchMedia!, url, limit, input.request.signal);
+              return readProviderMedia(deps.fetchMedia!, url, limit, input.request.signal);
             }
           : undefined
       );
@@ -214,7 +216,7 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
             ...wire,
             body: applyOutputAllowance(wire.protocol, wire.body, {
               capacity,
-              baseUrl: binding.provider.baseUrl
+              outputTokens: routeWire(binding.provider, wire.protocol)?.outputTokens
             })
           };
         }
@@ -225,12 +227,12 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
           // This endpoint intermittently refuses an identical valid Messages request
           // before streaming. Give that refusal one new authorized, metered attempt.
           if (
-            error instanceof BigModelParameterError &&
+            error instanceof ProviderParameterRefusalError &&
             deps.structuredGeneration &&
-            binding.provider.baseUrl.replace(/\/$/, '') ===
-              'https://open.bigmodel.cn/api/anthropic/v1' &&
-            binding.route.upstreamModelId === 'glm-5.3' &&
-            wire.protocol === 'anthropic.messages' &&
+            retriesParameterRefusal(
+              routeWire(binding.provider, wire.protocol),
+              binding.route.upstreamModelId
+            ) &&
             transmission < 8
           )
             return await send();
@@ -343,6 +345,7 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
           protocol: binding.route.protocol,
           model: binding.route.upstreamModelId,
           baseUrl: provider.baseUrl,
+          tenantId: provider.tenantId,
           ...(deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : {}),
           apiKey
         },

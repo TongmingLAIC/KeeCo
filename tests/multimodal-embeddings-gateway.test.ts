@@ -19,7 +19,8 @@ const picture = {
   source: { type: 'base64', data: 'aGVsbG8=', media_type: 'image/png' }
 };
 async function fixture(
-  protocol: 'jina.embeddings' | 'gemini.embeddings' | 'llamacpp.embeddings',
+  protocol:
+    'jina.embeddings' | 'gemini.embeddings' | 'llamacpp.embeddings' | 'ark.multimodal.embeddings',
   respond: (body: Record<string, unknown>) => unknown
 ) {
   const actor = {
@@ -42,7 +43,10 @@ async function fixture(
   const provider = await service.createProvider(actor, {
     providerKey: 'custom',
     name: 'Custom fixture',
-    baseUrl: 'https://provider.example.test/v1',
+    baseUrl:
+      protocol === 'ark.multimodal.embeddings'
+        ? 'https://ark.cn-beijing.volces.com/api/v3'
+        : 'https://provider.example.test/v1',
     apiKey: 'fixture-key',
     tpmLimit: 100000
   });
@@ -77,7 +81,10 @@ async function fixture(
     const result = await createGovernedNativeModelCall({ ...deps, ...extra })({
       ...actor,
       modelIdentifier: model.id,
-      request: { protocol: 'multimodal.embeddings', body: { input, dimensions: 2 } }
+      request: {
+        protocol: 'multimodal.embeddings',
+        body: { input, dimensions: protocol === 'ark.multimodal.embeddings' ? 1024 : 2 }
+      }
     });
     return new Response(result.body).json();
   };
@@ -142,6 +149,33 @@ describe('native multimodal embedding gateway', () => {
       ])
     ).rejects.toMatchObject({ code: 'provider_native_required' });
     expect(f.sends).toHaveLength(1);
+  });
+
+  it('routes a fused text and image to Ark and rejects independent vectors before dispatch', async () => {
+    const vector = Array(1024).fill(0.25);
+    const f = await fixture('ark.multimodal.embeddings', () => ({
+      data: { embedding: vector, object: 'embedding' },
+      usage: { prompt_tokens: 12, total_tokens: 12 }
+    }));
+    const caption = { type: 'text', text: 'caption' };
+    const result = await f.invoke([{ type: 'multimodal', content: [caption, picture] }]);
+    expect(f.sends[0]?.url).toBe('https://ark.cn-beijing.volces.com/api/v3/embeddings/multimodal');
+    expect(f.sends[0]?.headers.get('authorization')).toBe('Bearer fixture-key');
+    expect(f.sends[0]?.body).toEqual({
+      model: 'upstream-model',
+      encoding_format: 'float',
+      dimensions: 1024,
+      input: [caption, { type: 'image_url', image_url: { url: 'data:image/png;base64,aGVsbG8=' } }]
+    });
+    expect(result.data).toEqual([{ index: 0, embedding: vector }]);
+    await expect(f.invoke([caption, picture])).rejects.toMatchObject({
+      code: 'provider_invalid_response',
+      status: 400
+    });
+    expect(f.sends).toHaveLength(1);
+    expect(await f.usage.list(f.actor.tenantId)).toMatchObject([
+      { protocol: 'ark.multimodal.embeddings', status: 'succeeded', usage: { totalTokens: 12 } }
+    ]);
   });
 
   it('retains unknown usage and rejects wrong vector cardinality with actual burned usage', async () => {

@@ -19,7 +19,7 @@ import { Building2, Cloud, ExternalLink, Monitor, Unplug } from 'lucide-react';
 import './ProfileConnectionsSection.css';
 import { AccountConnectionDialog } from '@keeco/plugins/connections/client/SystemScanDialog';
 import { ConnectedEnterpriseCards, EnterpriseUsageLinks } from './ConnectedEnterpriseCards';
-import { AccountConnectionCode } from './AccountConnectionCode';
+import { AccountConnectionCode } from '@keeco/plugins/connections/client/AccountConnectionCode';
 
 export {
   useAccountConnection,
@@ -266,6 +266,7 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
                 </a>
               )}
               <ListToolbar
+                filters={false}
                 className="plugin-connection-controls"
                 actions={
                   <Button

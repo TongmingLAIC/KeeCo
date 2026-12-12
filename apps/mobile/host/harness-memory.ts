@@ -16,10 +16,11 @@ import {
 import {
   nativeReferenceRequest,
   registerReferenceComposer,
-  createSqliteLedgerNativeRunResolver
+  createLedgerNativeRunResolver
 } from '@keeco/execution-plane/harness-portable';
+import { sqliteEngine } from '@keeco/storage/driver';
 import type { SessionModelMessages } from '@keeco/execution-plane/portable';
-import type { SqliteRunLedgerPort } from '@keeco/plugin-platform/portable';
+import type { LocalRunLedger } from '@keeco/plugin-platform/portable';
 import type { MobileSqliteDriver } from './sqlite-driver.js';
 import type { TrustedSessionStores } from './trusted-session-entries.js';
 
@@ -30,7 +31,7 @@ export async function configureMobileMemoryRuntime(input: {
   provider: ResourceMemoryProvider & MemoryCommands & MemoryWritePolicySource;
   stores: TrustedSessionStores;
   messages: SessionModelMessages;
-  ledger: SqliteRunLedgerPort;
+  ledger: LocalRunLedger;
   driver: MobileSqliteDriver;
 }) {
   const { context, composer, provider, stores, messages, ledger } = input;
@@ -67,7 +68,7 @@ export async function configureMobileMemoryRuntime(input: {
   );
   registerReferenceComposer(context, composer, {
     requestFor: nativeReferenceRequest(
-      createSqliteLedgerNativeRunResolver(input.driver, stores.runs)
+      createLedgerNativeRunResolver(sqliteEngine(input.driver), stores.runs)
     ),
     timeoutMs: 5000,
     required: true

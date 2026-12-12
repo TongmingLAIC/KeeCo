@@ -1,9 +1,10 @@
 import { ManagementShellButton as Button } from '@keeco/components/advanced/ManagementShellButton';
-import type { Ref } from 'react';
+import { useContext, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { ChevronRight, PanelLeftClose, X } from 'lucide-react';
+import { Building2, ChevronRight, PanelLeftClose, Repeat2, X } from 'lucide-react';
 import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
+import { ManagementToolbarContext } from '../../shared/auth/ManagementScopeContext';
 import type { AdminConsoleLayoutProps } from './AdminConsoleLayout';
 
 export interface AdminBreadcrumbItem {
@@ -11,7 +12,7 @@ export interface AdminBreadcrumbItem {
   to?: string;
 }
 
-type HeaderProps = Pick<AdminConsoleLayoutProps, 'rootLabel'> & {
+type HeaderProps = Pick<AdminConsoleLayoutProps, 'rootLabel' | 'surface'> & {
   compact: boolean;
   navigationRef: Ref<HTMLButtonElement>;
   navigationOpen: boolean;
@@ -21,6 +22,7 @@ type HeaderProps = Pick<AdminConsoleLayoutProps, 'rootLabel'> & {
 
 export function AdminConsoleHeader({
   rootLabel,
+  surface,
   compact,
   navigationRef,
   navigationOpen,
@@ -29,6 +31,7 @@ export function AdminConsoleHeader({
 }: HeaderProps) {
   const { profile: branding } = useBranding();
   const { t } = useTranslation();
+  const toolbar = useContext(ManagementToolbarContext);
   const brandName = branding.productShortName || branding.productName;
   const backToApp = t('settings.common.backToApp');
   return (
@@ -48,7 +51,9 @@ export function AdminConsoleHeader({
           <img src={resolveBrandingAsset(branding, 'logo_mark')} alt="" />
           <strong>{brandName}</strong>
         </Link>
-        <span className="console-surface-name">{rootLabel}</span>
+        <span className="console-surface-name" data-surface={surface}>
+          {rootLabel}
+        </span>
       </div>
       <nav className="console-breadcrumb" aria-label="当前位置">
         <ol>
@@ -67,6 +72,23 @@ export function AdminConsoleHeader({
           })}
         </ol>
       </nav>
+      {surface === 'admin' && toolbar && (
+        <div className="console-header-actions">
+          <Button
+            type="text"
+            className="console-header-scope"
+            disabled={toolbar.busy}
+            loading={toolbar.busy}
+            title={`当前企业：${toolbar.name}。点击更换管理企业`}
+            aria-label={`当前企业：${toolbar.name}，更换管理企业`}
+            onClick={toolbar.chooseScope}
+          >
+            <Building2 size={16} aria-hidden />
+            <span className="console-header-scope-name">{toolbar.name}</span>
+            <Repeat2 size={14} aria-hidden className="console-header-scope-switch" />
+          </Button>
+        </div>
+      )}
     </header>
   );
 }

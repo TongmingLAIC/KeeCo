@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { OfficeReadOnlyPreview } from './OfficeReadOnlyPreview';
+import { OfficeReadOnlyPreview, WordReader } from './OfficeReadOnlyPreview';
+import { FileVisualPreview } from '@keeco/components/advanced/resourceDocument/FileVisualPreview';
 import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeDocument } from '@keeco/shared/api/types/office';
 
@@ -43,6 +44,54 @@ it('reads paginated source without an editor or any mutation request', async () 
   expect(vi.mocked(invokeOffice).mock.calls.every(([operation]) => operation === 'inspect')).toBe(
     true
   );
+});
+
+it('reads through every mobile Word block and joins source windows without paging controls', async () => {
+  vi.stubGlobal('matchMedia', () => ({
+    matches: true,
+    addEventListener() {},
+    removeEventListener() {}
+  }));
+  try {
+    const { unmount } = render(
+      <WordReader
+        blocks={Array.from({ length: 83 }, (_, index) => ({
+          blockId: 'p' + index,
+          type: 'paragraph' as const,
+          text: 'Paragraph ' + index
+        }))}
+      />
+    );
+    expect(screen.getByText('Paragraph 82')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '下一段' })).toBeNull();
+    unmount();
+    vi.mocked(invokeOffice).mockImplementation(async (_operation, input) => ({
+      ...base,
+      format: 'markdown',
+      result: {
+        inspect: input.sourceOffset
+          ? { text: '尾行', partial: false, startCharacter: 3 }
+          : { text: '# 页', partial: true, startCharacter: 0, nextCharacter: 3 }
+      }
+    }));
+    const source = render(<OfficeReadOnlyPreview name="notes.md" documentId={base.documentId} />);
+    await screen.findByRole('heading', { name: '页尾行' });
+    expect(screen.queryByRole('button', { name: '下一页' })).toBeNull();
+    source.unmount();
+    const loadBlob = vi.fn();
+    render(
+      <FileVisualPreview
+        sourceKey="unknown"
+        name="project.bin"
+        mediaType="application/octet-stream"
+        loadBlob={loadBlob}
+      />
+    );
+    expect(await screen.findByText('请在电脑端查看')).toBeTruthy();
+    expect(loadBlob).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it('reads Word paragraphs and tables without opening a mutable session', async () => {

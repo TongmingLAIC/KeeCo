@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 import { configSchema, loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { createPool, migrate } from '@keeco/storage';
-import { PgSessionStore, SessionItemProjection } from '@keeco/session';
+import { pgSessionStore, SessionItemProjection } from '@keeco/session';
 import { buildApp } from '../../apps/api/dist/app.js';
 const port = 4314;
 const schema = `recovery_browser_${randomBytes(8).toString('hex')}`;
@@ -62,7 +62,7 @@ try {
   const {
     rows: [user]
   } = await pool.query('SELECT id,tenant_id FROM identity_users WHERE email=$1', [email]);
-  const store = new PgSessionStore(pool);
+  const store = pgSessionStore(pool);
   const sessionId = newEntityId(),
     scope = { tenantId: user.tenant_id };
   await store.createSession({

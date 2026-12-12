@@ -18,20 +18,3 @@ export function isHostOAuthCallbackUrl(provider: HostOAuthProvider, value: strin
     return false;
   }
 }
-
-export function isFeishuCallbackUrl(value: string): boolean {
-  return isHostOAuthCallbackUrl('feishu', value);
-}
-
-const FEISHU_EVENT_PATH = '/api/center/v1/integrations/feishu/events';
-
-export function buildFeishuEventCallbackUrl(hostname: string): string {
-  const value = hostname.trim();
-  if (!value) return '';
-  try {
-    const url = new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`);
-    return `https://${url.host}${FEISHU_EVENT_PATH}`;
-  } catch {
-    return '';
-  }
-}

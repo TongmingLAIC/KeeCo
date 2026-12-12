@@ -1,12 +1,15 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { PgRunStore } from '@keeco/agent-runtime';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { dispatched } from './helpers/run-connection-binding.js';
 
 const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
@@ -20,7 +23,7 @@ test('pins one connection across PostgreSQL hosts and refuses a claimant whose l
   const pool = createPool(database, () => {});
   const peer = createPool(database, () => {});
   try {
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const store = new PgRunStore(pool),
       other = new PgRunStore(peer);
     const claim = await dispatched(store);
@@ -103,7 +106,7 @@ test.each(['scope', 'lock', 'history', 'digest'] as const)(
     const pool = createPool(database, () => {}),
       peer = createPool(database, () => {});
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const store = new PgRunStore(pool);
       const claim = await dispatched(store);
       const input = {

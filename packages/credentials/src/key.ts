@@ -48,7 +48,8 @@ export type CredentialErrorCode =
   | 'credential_invalid_payload'
   | 'credential_ambiguous'
   | 'credential_unreadable'
-  | 'credential_readonly';
+  | 'credential_readonly'
+  | 'credential_conflict';
 
 export class CredentialError extends Error {
   constructor(

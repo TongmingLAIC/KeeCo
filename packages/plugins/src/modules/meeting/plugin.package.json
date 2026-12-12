@@ -2,7 +2,7 @@
   "name": "@keeco/plugins",
   "version": "1.0.0",
   "private": true,
-  "description": "会议",
+  "description": "友声",
   "type": "module",
   "main": "./dist/plugin.mjs",
   "exports": {

@@ -1,14 +1,18 @@
+import { postgresTransactionEngine, postgresEngine } from '@keeco/storage';
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { AuthorizationPortService, PgAuthorizationAuditStore } from '@keeco/identity';
+import { AuthorizationPortService, SqlAuthorizationAuditStore } from '@keeco/identity';
 import type { Decision } from '@keeco/contracts';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { evidenceFixture } from './helpers/authorization-evidence.js';
 
 const configPath = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
@@ -22,9 +26,9 @@ test('reconstructs isolated PG decision evidence and joins the owning transactio
   const readerPool = createPool(database, () => {});
   const ctx = new Context();
   try {
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const f = evidenceFixture();
-    const store = new PgAuthorizationAuditStore(pool);
+    const store = new SqlAuthorizationAuditStore(postgresEngine(pool));
     const service = new AuthorizationPortService(ctx, {
       hostAuthority: 'account',
       auditRequired: true,
@@ -49,7 +53,7 @@ test('reconstructs isolated PG decision evidence and joins the owning transactio
     refused = true;
     const denied = await service.authorize(f.request);
     expect(denied.effect).toBe('deny');
-    const reader = new PgAuthorizationAuditStore(readerPool);
+    const reader = new SqlAuthorizationAuditStore(postgresEngine(readerPool));
     for (const decision of [allowed, denied]) {
       expect(await reader.readDecision(f.scope, decision.decisionId)).toMatchObject({
         effect: decision.effect,
@@ -69,7 +73,7 @@ test('reconstructs isolated PG decision evidence and joins the owning transactio
     const entry = { ...service.auditLog()[0]!, decisionId: newEntityId() };
     try {
       await transaction.query('BEGIN');
-      const audit = new PgAuthorizationAuditStore(transaction);
+      const audit = new SqlAuthorizationAuditStore(postgresTransactionEngine(transaction));
       await transaction.query('INSERT INTO domain_change VALUES ($1)', [newEntityId()]);
       await audit.append(entry);
       expect(await reader.readDecision(f.scope, entry.decisionId)).toBeNull();

@@ -7,19 +7,22 @@ import {
 } from './helpers/host-plugin.js';
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { SqliteRunToolApprovalPort } from '@keeco/plugin-platform';
+import { SqlRunToolApprovalPort } from '@keeco/plugin-platform';
 import { fixture, historicalFixture } from './helpers/application-permission-dependencies.js';
+import { sqliteEngine } from '@keeco/storage';
 
 it('retains original historical declarations after real builtin re-preparation without rewriting their scope', async () => {
   const f = await historicalFixture(async () => ({
-    dependencies: [{ capability: 'project.files.read', arguments: { path: 'reports/input.csv' } }],
+    dependencies: [
+      { capability: 'workspace.files.read', arguments: { path: 'reports/input.csv' } }
+    ],
     sourceDigest: 'original-history-selection',
     withRead: async (task) => task()
   }));
   try {
     const before = await f.declarations.list(f.owner.ownerId, 'builtin:assistant');
-    const initial = await hostPluginBinding(f.host, 'projects');
-    const after = await restartHostPlugin(f.host, 'projects');
+    const initial = await hostPluginBinding(f.host, 'sessions');
+    const after = await restartHostPlugin(f.host, 'sessions');
     expect(after.resourceId).not.toBe(initial.resourceId);
     expect(after.controlVersion).toBe(initial.controlVersion + 2);
     let consumed = 0;
@@ -29,7 +32,7 @@ it('retains original historical declarations after real builtin re-preparation w
         await f.permissions.assertApplicationDependency(
           f.accessRun,
           parent,
-          'project.files.read',
+          'workspace.files.read',
           f.leaf
         );
         consumed++;
@@ -71,12 +74,12 @@ it('does not reuse a prior declaration for an in-flight call after builtin re-pr
     await f.prepare();
     const parent = { capability: f.capability, arguments: f.args, origin: await f.dispatch() };
     await expect(
-      f.permissions.assertApplicationDependency(f.run, parent, 'project.files.read', f.leaf)
+      f.permissions.assertApplicationDependency(f.run, parent, 'workspace.files.read', f.leaf)
     ).resolves.toBeTruthy();
-    const initial = await hostPluginBinding(f.host, 'projects');
-    expect((await restartHostPlugin(f.host, 'projects')).resourceId).not.toBe(initial.resourceId);
+    const initial = await hostPluginBinding(f.host, 'sessions');
+    expect((await restartHostPlugin(f.host, 'sessions')).resourceId).not.toBe(initial.resourceId);
     await expect(
-      f.permissions.assertApplicationDependency(f.run, parent, 'project.files.read', f.leaf)
+      f.permissions.assertApplicationDependency(f.run, parent, 'workspace.files.read', f.leaf)
     ).rejects.toThrow();
   } finally {
     await f.close();
@@ -144,7 +147,9 @@ it('ignores old operation settings when preparing an enabled package', async () 
     const offer = await f.permissions.offer(f.run, f.capability, f.args);
     expect(offer).toMatchObject({ providerEnabled: true, canRemember: false, canAllowTask: false });
     await f.prepare();
-    expect(await new SqliteRunToolApprovalPort(f.db).listApprovals(f.run.id)).toEqual([]);
+    expect(await new SqlRunToolApprovalPort(sqliteEngine(f.db)).listApprovals(f.run.id)).toEqual(
+      []
+    );
   } finally {
     await f.close();
   }

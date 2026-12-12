@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { openSqliteAuthorityCeilingSource } from '@keeco/identity';
 import {
   SqliteRunStore,
   PgMirroringSessionLedgerQueries,
@@ -18,12 +18,14 @@ import {
   SqliteApplicationInvocation,
   createRunPrincipalReader
 } from '@keeco/execution-plane';
-import { createSqliteOfficeUseTool } from '@keeco/plugins/documents';
+import { createLocalOfficeUseTool } from '@keeco/plugins/documents';
 import { officeBuiltinTools, OFFICE_DEPLOYMENT_INSTALLATION } from '@keeco/plugins/documents';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';
 import { createRunToolApprovalPolicyCore } from '../packages/execution-plane/src/harness/approval-core.js';
+import { localRunLedger } from '../apps/api/src/local-run-ledger.js';
+import { sqliteEngine } from '@keeco/storage/driver';
+import { permissionControl } from './helpers/permission-policy.js';
 
 it.each(['office.create', 'office.use', 'office.startgeneration', 'office.listthemes'])(
   'checks original %s native dispatch, declaration, args and current document policy',
@@ -59,7 +61,7 @@ it.each(['office.create', 'office.use', 'office.startgeneration', 'office.listth
       const sessionQueries = new PgMirroringSessionLedgerQueries(db);
       const store = await SqliteRunStore.open(db, { sessions: sessionQueries });
       const proof = await (
-        await SqliteAuthorityCeilingSource.open(db)
+        await openSqliteAuthorityCeilingSource(db)
       ).ceiling({
         subject: { kind: 'local-owner', ownerId: owner.ownerId },
         workspaceId: 'personal'
@@ -146,7 +148,7 @@ it.each(['office.create', 'office.use', 'office.startgeneration', 'office.listth
         approvalMode: 'full_access',
         now: new Date()
       });
-      const ledger = new SqliteRunLedgerPort(db),
+      const ledger = localRunLedger(db),
         runtimeSessionId = newEntityId();
       expect(
         (
@@ -239,7 +241,9 @@ it.each(['office.create', 'office.use', 'office.startgeneration', 'office.listth
       const approve = createRunToolApprovalPolicyCore(
         store,
         { waiver: async () => null },
-        permissions
+        permissions,
+        undefined,
+        permissionControl
       );
       expect(
         await approve({
@@ -293,8 +297,8 @@ it.each(['office.create', 'office.use', 'office.startgeneration', 'office.listth
         (await invocation.invocation(...args)).invocation;
       const tool =
         capability === 'office.use'
-          ? createSqliteOfficeUseTool(
-              db,
+          ? createLocalOfficeUseTool(
+              sqliteEngine(db),
               (context, operation, body, key) =>
                 host.runtime.context.office.invokeWithContext(
                   { ...context, installationId: OFFICE_DEPLOYMENT_INSTALLATION },

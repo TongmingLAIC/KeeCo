@@ -8,9 +8,10 @@ import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { CapabilityPermissions, SqliteCapabilityPermissionStorage } from '@keeco/execution-plane';
-import { SqliteProjects } from '@keeco/session';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { openSqliteProjects } from '@keeco/session';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { openLocalMemory } from '../apps/api/src/local-memory.js';
+import { registerCoreMemoryRoutes } from '../apps/api/src/core-memory.js';
 
 it('excludes personal memory from shared/delegated work, rechecks live task authority on writes, and honors disable/forget after reopen', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-memory-boundary-'));
@@ -60,11 +61,12 @@ it('excludes personal memory from shared/delegated work, rechecks live task auth
     );
     const memory = await openLocalMemory({
       context: host.runtime.context,
+      routes: (...args) => registerCoreMemoryRoutes(app, ...args),
       app,
       db,
       sessions,
       permissions: permission,
-      projects: await SqliteProjects.open(db),
+      projects: await openSqliteProjects(db),
       actor: async () => actor,
       runs: {
         getRun: async () =>

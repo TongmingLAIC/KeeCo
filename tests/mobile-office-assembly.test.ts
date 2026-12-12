@@ -124,7 +124,7 @@ it('assembles the shared Office owner, persists all three formats, exports and f
     ).rejects.toThrow();
     cancelDuringSave = undefined;
     expect(
-      (await mounted.db.query('SELECT document_id FROM local_document_states')).rows
+      (await mounted.db.query('SELECT DISTINCT document_id FROM document_revisions')).rows
     ).toHaveLength(3);
     await expect(read('create', { format: 'docx' }, 'forged')).rejects.toMatchObject({
       code: 'trusted_payload_invalid'

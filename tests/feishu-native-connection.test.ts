@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteCredentialStore, credentialKey } from '@keeco/credentials';
+import { credentialKey } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import type { HostFacts, Principal } from '@keeco/contracts';
 import {
@@ -16,7 +16,7 @@ import {
   ConnectionRefreshService,
   ConnectorRegistry,
   EgressService,
-  SqliteConnectionCoreStore,
+  openSqliteConnectionCoreStore,
   createSecretInputAuthMethod,
   createOAuthPkceAuthMethod,
   createDeviceCodeAuthMethod
@@ -24,6 +24,7 @@ import {
 import { feishuProviderDefinition } from '../packages/plugins/src/modules/feishu/provider/provider.js';
 import { createFeishuNativeCalendarConnector } from '../packages/plugins/src/modules/feishu/provider/calendar.js';
 import { createFeishuApi } from '../packages/plugins/src/modules/feishu/connection/api.js';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -46,9 +47,8 @@ async function fixture(profile: 'web' | 'desktop' = 'web') {
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   const database = await SqliteDatabase.open(join(root, 'isolated.sqlite'));
   cleanup.push(() => database.close());
-  const core = new SqliteConnectionCoreStore(database);
-  await core.migrate();
-  const credentials = await SqliteCredentialStore.open(
+  const core = await openSqliteConnectionCoreStore(database);
+  const credentials = await openSqliteCredentialStore(
     database,
     new SecretsBox({ masterKey: generateMasterKey() })
   );

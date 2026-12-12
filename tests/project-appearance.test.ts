@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { defaultProjectAppearance, projectAppearanceSchema } from '@keeco/contracts';
-import { SqliteProjects } from '@keeco/plugins/sessions';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { openSqliteProjects } from '@keeco/plugins/sessions';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 
 it('persists validated project marks, preserves omitted values, and upgrades legacy projects without changing identity', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-project-appearance-'));
@@ -59,7 +59,7 @@ it('persists validated project marks, preserves omitted values, and upgrades leg
     await database.query('ALTER TABLE projects DROP COLUMN appearance');
     await database.query("DELETE FROM keeco_schema_versions WHERE domain='project-appearance'");
     await database.query("DELETE FROM keeco_domain_migrations WHERE domain='project-appearance'");
-    await SqliteProjects.open(database);
+    await openSqliteProjects(database);
     const migrated = (await get(legacy.id)).json().project;
     expect(migrated).toEqual(legacy);
     expect((await post('/api/v1/projects', legacyInput)).json().project.id).toBe(legacy.id);
@@ -125,7 +125,7 @@ it('persists validated project marks, preserves omitted values, and upgrades leg
           .statusCode
       ).toBe(400);
     }
-    await SqliteProjects.open(database);
+    await openSqliteProjects(database);
     expect((await get(created.id)).json().project.appearance).toEqual(defaultProjectAppearance);
     await runtime.close();
     runtime = await boot();

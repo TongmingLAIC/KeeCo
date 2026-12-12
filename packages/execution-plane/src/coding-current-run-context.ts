@@ -1,6 +1,7 @@
 import { budgetedRunResultView, hasToolResultFailure } from './tool-result-preview.js';
 import { toolEvidenceOwner } from '@keeco/plugins/sessions';
 import { utf8ByteLength } from '@keeco/contracts/utf8';
+import { currentCapabilityId } from '@keeco/contracts';
 import { requireDefaultAgentRuntimeDeepEqual } from '@keeco/agent-runtime/portable';
 const isDeepStrictEqual = (left: unknown, right: unknown) =>
   requireDefaultAgentRuntimeDeepEqual().deepStrictEqual(left, right);
@@ -8,6 +9,7 @@ import { eligibleWorkingSetResults, workingSetStrategy } from '@keeco/agent-cont
 import type { AgentContextStrategy } from '@keeco/agent-context';
 import {
   historyContentDigest,
+  withoutNativeToolReceipt,
   type AgentReferenceRequest,
   type RunStore,
   type RunToolEvidence,
@@ -21,15 +23,15 @@ const canPreviewRunResult = (tool: string) =>
 
 const VERSION = 'coding-current-run-v1';
 const TOOLS = new Set([
-  'project.files.list',
-  'project.files.read',
-  'project.files.glob',
-  'project.files.search',
-  'project.git.status',
-  'project.git.diff',
-  'project.git.log',
-  'project.shell.run',
-  'project.shell.wait',
+  'workspace.files.list',
+  'workspace.files.read',
+  'workspace.files.glob',
+  'workspace.files.search',
+  'git.status',
+  'git.diff',
+  'git.log',
+  'shell.run',
+  'shell.wait',
   'project.process.run',
   'project.process.review'
 ]);
@@ -61,7 +63,8 @@ function hasToolResultFailureFromEvidence(evidence: RunToolEvidence): boolean {
 
 /** Preserve receipt metadata and failure status; only bulky payload fields leave the view. */
 export function codingResultView(evidence: RunToolEvidence): string | null {
-  if (!TOOLS.has(evidence.tool) || !evidence.arguments) return null;
+  const tool = currentCapabilityId(evidence.tool);
+  if (!TOOLS.has(tool) || !evidence.arguments) return null;
   let value: unknown;
   try {
     value = JSON.parse(evidence.result.content);
@@ -83,12 +86,12 @@ export function codingResultView(evidence: RunToolEvidence): string | null {
   };
   // Explicit output fields only: never infer success or erase version, exit,
   // truncation, conflict, timeout or cancellation evidence from an arbitrary tool.
-  if (evidence.tool === 'project.files.read') shrink(receipt, 'text');
-  if (evidence.tool === 'project.files.list') shrink(receipt, 'entries');
-  if (evidence.tool === 'project.files.glob') shrink(receipt, 'paths');
-  if (evidence.tool === 'project.files.search') shrink(receipt, 'hits');
-  if (evidence.tool === 'project.git.diff') shrink(receipt, 'patch');
-  if (['project.git.log', 'project.git.status'].includes(evidence.tool)) shrink(receipt, 'entries');
+  if (tool === 'workspace.files.read') shrink(receipt, 'text');
+  if (tool === 'workspace.files.list') shrink(receipt, 'entries');
+  if (tool === 'workspace.files.glob') shrink(receipt, 'paths');
+  if (tool === 'workspace.files.search') shrink(receipt, 'hits');
+  if (tool === 'git.diff') shrink(receipt, 'patch');
+  if (['git.log', 'git.status'].includes(tool)) shrink(receipt, 'entries');
   const shrinkOutput = (result: Record<string, unknown>, prefix = '') => {
     for (const key of ['stdout', 'stderr'])
       if (record(result[key])) shrink(result[key], 'text', `${prefix}${key}.text`);
@@ -181,7 +184,8 @@ export function codingCurrentRunStrategy(runs: Runs): AgentContextStrategy {
         const name = calls.get(result.toolCallId!)?.name;
         return (
           name !== undefined &&
-          (TOOLS.has(name) || (request.toolResultBudget && canPreviewRunResult(name))) &&
+          (TOOLS.has(currentCapabilityId(name)) ||
+            (request.toolResultBudget && canPreviewRunResult(name))) &&
           utf8ByteLength(result.content) >= 2048 &&
           !result.contentParts?.length &&
           !request.historicalEvidence?.some((evidence) => evidence.toolCallId === result.toolCallId)
@@ -202,6 +206,9 @@ export function codingCurrentRunStrategy(runs: Runs): AgentContextStrategy {
           if (error instanceof Error && error.message === 'tool_result_ambiguous') continue;
           throw error;
         }
+        const receiptContent = evidence
+          ? withoutNativeToolReceipt(evidence, call.id, result.content)
+          : result.content;
         if (
           !evidence?.arguments ||
           evidence.tool !== call.name ||
@@ -210,7 +217,7 @@ export function codingCurrentRunStrategy(runs: Runs): AgentContextStrategy {
             : sameJson(evidence.arguments.content, call.arguments)) ||
           !(evidence.result.encoding === 'text'
             ? evidence.result.content === result.content
-            : sameJson(evidence.result.content, result.content))
+            : sameJson(evidence.result.content, receiptContent))
         )
           continue;
         if (request.toolResultBudget && hasToolResultFailureFromEvidence(evidence)) continue;

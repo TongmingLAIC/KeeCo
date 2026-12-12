@@ -43,7 +43,7 @@ it.each(['permission', 'run'] as const)(
       await wait;
       return {
         dependencies: [
-          { capability: 'project.files.read', arguments: { path: 'reports/input.csv' } }
+          { capability: 'workspace.files.read', arguments: { path: 'reports/input.csv' } }
         ],
         sourceDigest: 'original historical source',
         withRead: async (task) => task()
@@ -85,7 +85,7 @@ it.each(['binding', 'receipt'] as const)(
   async (change) => {
     const f = await historicalFixture(async () => ({
       dependencies: [
-        { capability: 'project.files.read', arguments: { path: 'reports/input.csv' } }
+        { capability: 'workspace.files.read', arguments: { path: 'reports/input.csv' } }
       ],
       sourceDigest: 'original historical source',
       withRead: async (task) => task()
@@ -133,7 +133,7 @@ it.each(['none', 'origin', 'capability', 'arguments'] as const)(
   async (changeParent) => {
     const f = await historicalFixture(async () => ({
       dependencies: [
-        { capability: 'project.files.read', arguments: { path: 'reports/input.csv' } }
+        { capability: 'workspace.files.read', arguments: { path: 'reports/input.csv' } }
       ],
       sourceDigest: 'original historical source',
       withRead: async (task) => task()

@@ -32,7 +32,7 @@
   padding-block: 8px;
   border-top: 1px solid var(--app-border-soft, #e5e9f0);
 }
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   .project-recovery-layout {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -40,22 +40,21 @@ import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Pool, QueryResultRow } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool, postgresEngine } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   ModelCatalogService,
   ModelPublicationRevisionService,
-  PgModelCatalogStore,
-  PgModelPublicationRevisionStore,
+  SqlModelPublicationRevisionStore,
   ProviderCredentialResolver,
   ProviderProbe,
   TenantScopeModelAccessPolicy,
   createDispatchModelClient,
-  type CatalogActor
+  type CatalogActor,
+  SqlModelCatalogStore
 } from '@keeco/model-gateway';
 import {
   AgentRunService,
@@ -74,11 +73,11 @@ import {
 } from '@keeco/execution-plane';
 import {
   AgentAuthoringService,
-  PgAgentPlatformStore,
   WorkflowAuthoringService,
   WorkflowLifecycleService,
   isGraphAgentSpec,
-  parseAgentSpec
+  parseAgentSpec,
+  SqlAgentPlatformStore
 } from '@keeco/agent-platform';
 import {
   fixtures,
@@ -93,6 +92,7 @@ import {
   shaDigestOf as modelDigestOf
 } from './helpers/graph-driver-fixtures.js';
 import { graphPrincipal } from './helpers/graph-bound-fixture.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const suite = !existsSync('.local/test-database.yaml') ? describe.skip : describe;
 
@@ -148,12 +148,12 @@ suite('workflow sub-tasks over the real lanes (T4)', () => {
     const pool = createPool({ ...config.database, schema }, () => {});
     cleanup.push(async () => {
       try {
-        await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
       }
     });
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     await pool.query(
       "INSERT INTO identity_tenants (id, name, status) VALUES ($1, 'Workflow test', 'active') ON CONFLICT DO NOTHING",
       [TENANT]
@@ -234,7 +234,9 @@ suite('workflow sub-tasks over the real lanes (T4)', () => {
     // provider, plus a CAPTURED publication revision (the debug authority
     // resolves model dependencies through it, so the agent spec must pin the
     // captured digest — exactly what authoring does in production).
-    const catalog = new PgModelCatalogStore(pool);
+    const catalog = new SqlModelCatalogStore(postgresEngine(pool, { detached: true }), {
+      preferences: { owner: 'account' }
+    });
     const credentials = new ProviderCredentialResolver(
       new SecretsBox({ masterKey: generateMasterKey() })
     );
@@ -265,7 +267,7 @@ suite('workflow sub-tasks over the real lanes (T4)', () => {
     const publicationRevisions = new ModelPublicationRevisionService(
       catalog,
       policy,
-      new PgModelPublicationRevisionStore(pool)
+      new SqlModelPublicationRevisionStore(postgresEngine(pool, { detached: true }))
     );
     if (!own.userId) throw new Error('Expected authenticated model owner');
     const captured = await publicationRevisions.capture({ ...own, userId: own.userId }, model.id);
@@ -284,7 +286,9 @@ suite('workflow sub-tasks over the real lanes (T4)', () => {
     // literal, so ANY payload the tool call supplies is admissible; the
     // question variant waits for a signal that never comes (cancel/timeout
     // observability without racing a fast model call).
-    const agentPlatformStore = new PgAgentPlatformStore(pool);
+    const agentPlatformStore = new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+      personalDataOwner: 'accountId'
+    });
     const authoring = new WorkflowAuthoringService(agentPlatformStore);
     const lifecycle = new WorkflowLifecycleService(agentPlatformStore);
     const spec = options?.question
@@ -461,7 +465,12 @@ suite('workflow sub-tasks over the real lanes (T4)', () => {
         targets,
         scope: graphPrincipal
       },
-      new WorkflowAgentPinAuthority({ store: new PgAgentPlatformStore(pool), models: catalog })
+      new WorkflowAgentPinAuthority({
+        store: new SqlAgentPlatformStore(postgresEngine(pool, { detached: true }), {
+          personalDataOwner: 'accountId'
+        }),
+        models: catalog
+      })
     );
     const runs = new AgentRunService({
       store,

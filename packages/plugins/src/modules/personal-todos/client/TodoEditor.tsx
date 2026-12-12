@@ -203,7 +203,6 @@ export function TodoEditor({
         open
         title={todo ? '编辑待办' : '新增待办'}
         overlaySize="form"
-        mobileFullscreen
         footer={
           <div className="keeco-todo-actions">
             <Button disabled={busy} onClick={close}>

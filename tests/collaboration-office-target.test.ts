@@ -1,4 +1,4 @@
-import type { Pool } from 'pg';
+import type { OfficeUseDatabase } from '@keeco/plugins/documents';
 import { describe, expect, it, vi } from 'vitest';
 import type { ExecutionCommand } from '@keeco/contracts';
 import {
@@ -109,7 +109,9 @@ describe('Session Cordis Office dispatch gate', () => {
     const message =
       'Office 文件读取需要处理 22020096 字节；本次可处理 18000000 字节。请释放资源后重试；原文件未修改。';
     const result = await createOfficeUseTarget({
-      pool: { query: vi.fn(async () => ({ rowCount: 1, rows: [] })) } as unknown as Pool,
+      engine: {
+        query: vi.fn(async () => ({ rows: [{ ceiling: null }] }))
+      } as unknown as OfficeUseDatabase,
       invoke: async () => {
         throw new OfficeResourceError(message);
       }
@@ -119,7 +121,9 @@ describe('Session Cordis Office dispatch gate', () => {
   it('refuses an operation outside the sealed selection before invoking Office', async () => {
     const invoke = vi.fn(async () => ({ ok: true }));
     const target = createOfficeUseTarget({
-      pool: { query: vi.fn(async () => ({ rowCount: 1, rows: [] })) } as unknown as Pool,
+      engine: {
+        query: vi.fn(async () => ({ rows: [{ ceiling: null }] }))
+      } as unknown as OfficeUseDatabase,
       invoke
     });
     const request = command();
@@ -135,9 +139,11 @@ describe('Session Cordis Office dispatch gate', () => {
     expect(invoke).toHaveBeenCalledOnce();
   });
   it('preserves text overflow guidance so the model can correct the next request', async () => {
-    const pool = { query: vi.fn(async () => ({ rowCount: 1, rows: [] })) } as unknown as Pool;
+    const pool = {
+      query: vi.fn(async () => ({ rows: [{ ceiling: null }] }))
+    } as unknown as OfficeUseDatabase;
     const target = createOfficeUseTarget({
-      pool,
+      engine: pool,
       invoke: async () => {
         throw new OfficeServiceError(
           'invalid_request',
@@ -155,7 +161,9 @@ describe('Session Cordis Office dispatch gate', () => {
 
   it('returns actual argument guidance without echoing unknown field values', async () => {
     const target = createOfficeUseTarget({
-      pool: { query: vi.fn(async () => ({ rowCount: 1, rows: [] })) } as unknown as Pool,
+      engine: {
+        query: vi.fn(async () => ({ rows: [{ ceiling: null }] }))
+      } as unknown as OfficeUseDatabase,
       invoke: async (_context, operation, body) => parseInvocation(operation, body)
     });
     const invalid = command();
@@ -192,9 +200,11 @@ describe('Session Cordis Office dispatch gate', () => {
     });
   });
   it('returns command guidance for an invalid request and keeps other failures on their code', async () => {
-    const pool = { query: vi.fn(async () => ({ rowCount: 1, rows: [] })) } as unknown as Pool;
+    const pool = {
+      query: vi.fn(async () => ({ rows: [{ ceiling: null }] }))
+    } as unknown as OfficeUseDatabase;
     const guided = await createOfficeUseTarget({
-      pool,
+      engine: pool,
       invoke: async () => {
         throw new OfficeServiceError(
           'invalid_request',
@@ -210,7 +220,7 @@ describe('Session Cordis Office dispatch gate', () => {
       }
     });
     const internal = await createOfficeUseTarget({
-      pool,
+      engine: pool,
       invoke: async () => {
         throw new Error('postgres://secret');
       }
@@ -221,7 +231,7 @@ describe('Session Cordis Office dispatch gate', () => {
 
   it('describes the exact create and write contract to the collaboration model', () => {
     const target = createOfficeUseTarget({
-      pool: {} as Pool,
+      engine: {} as OfficeUseDatabase,
       invoke: vi.fn()
     });
     const capability = target.describeCapability(OFFICE_USE_CAPABILITY);
@@ -290,10 +300,10 @@ describe('Session Cordis Office dispatch gate', () => {
   });
 
   it('refuses a free Agent run with no active session membership before mounting Office', async () => {
-    const query = vi.fn(async () => ({ rowCount: 0 }));
+    const query = vi.fn(async () => ({ rows: [] }));
     const invoke = vi.fn();
     const target = createOfficeUseTarget({
-      pool: { query } as unknown as Pool,
+      engine: { query } as unknown as OfficeUseDatabase,
       invoke
     });
     const result = await target.execute(command());
@@ -307,9 +317,9 @@ describe('Session Cordis Office dispatch gate', () => {
   });
 
   it('uses sealed actor and a stable Document idempotency key across retries', async () => {
-    // One roster probe (rowCount 1): an active human member is honestly
+    // One roster probe (one row): an active human member is honestly
     // unscoped — the session surface mints no officeReviews.
-    const query = vi.fn(async (_sql: string) => ({ rowCount: 1, rows: [] }));
+    const query = vi.fn(async (_sql: string) => ({ rows: [{ ceiling: null }] }));
     // B05/V87: each per-call scope release is REPORTED with its actual
     // outcome — the receipt's cordisScope reflects the report, never a
     // hardcoded confirmation.
@@ -326,7 +336,7 @@ describe('Session Cordis Office dispatch gate', () => {
       }
     );
     const target = createOfficeUseTarget({
-      pool: { query } as unknown as Pool,
+      engine: { query } as unknown as OfficeUseDatabase,
       invoke
     });
     const first = await target.execute(command());
@@ -350,7 +360,7 @@ describe('Session Cordis Office dispatch gate', () => {
     const query = vi.fn();
     const invoke = vi.fn();
     const target = createOfficeUseTarget({
-      pool: { query } as unknown as Pool,
+      engine: { query } as unknown as OfficeUseDatabase,
       invoke
     });
     const forged = command();
@@ -378,7 +388,7 @@ describe('Session Cordis Office dispatch gate', () => {
     // unscoped — the Office context carries no `reviews` and the receipt
     // reflects the service's real result in full (document ownership and
     // the Office service's per-operation checks bound the access).
-    const query = vi.fn(async (_sql: string) => ({ rowCount: 1, rows: [] }));
+    const query = vi.fn(async (_sql: string) => ({ rows: [{ ceiling: null }] }));
     const invoke = vi.fn(async (_context: OfficeInvocationContext, operation: string) => ({
       documentId: 'office-document',
       version: operation === 'inspect' ? 1 : 2,
@@ -386,7 +396,10 @@ describe('Session Cordis Office dispatch gate', () => {
       format: 'code',
       metadata: { kind: 'code', text: 'hello PRIVATE', startCharacter: 0, characterCount: 13 }
     }));
-    const target = createOfficeUseTarget({ pool: { query } as unknown as Pool, invoke });
+    const target = createOfficeUseTarget({
+      engine: { query } as unknown as OfficeUseDatabase,
+      invoke
+    });
     const write = command();
     write.input['operation'] = 'transact';
     write.input['arguments'] = {
@@ -422,7 +435,7 @@ describe('Session Cordis Office dispatch gate', () => {
     // run's context) no longer feeds this gate. A session member's read and
     // write receipts carry the service's real result in full — including the
     // new revision after a write, with no stale-selection denial to replay.
-    const query = vi.fn(async (_sql: string) => ({ rowCount: 1, rows: [] }));
+    const query = vi.fn(async (_sql: string) => ({ rows: [{ ceiling: null }] }));
     const invoke = vi.fn(async (_context: OfficeInvocationContext, operation: string) => ({
       documentId: 'office-document',
       version: operation === 'inspect' ? 3 : 4,
@@ -436,7 +449,10 @@ describe('Session Cordis Office dispatch gate', () => {
         ]
       }
     }));
-    const target = createOfficeUseTarget({ pool: { query } as unknown as Pool, invoke });
+    const target = createOfficeUseTarget({
+      engine: { query } as unknown as OfficeUseDatabase,
+      invoke
+    });
     const read = command();
     read.input['operation'] = 'inspect';
     read.input['arguments'] = { documentId: 'office-document' };
@@ -485,7 +501,7 @@ describe('Session Cordis Office dispatch gate', () => {
     // the service's real worksheet window, and an explicit read target
     // reaches the service verbatim instead of being fence-checked against a
     // selection the surface no longer mints.
-    const query = vi.fn(async (_sql: string) => ({ rowCount: 1, rows: [] }));
+    const query = vi.fn(async (_sql: string) => ({ rows: [{ ceiling: null }] }));
     const invoke = vi.fn(
       async (_context: OfficeInvocationContext, _operation: string, _body: string) => ({
         documentId: 'office-document',
@@ -508,7 +524,10 @@ describe('Session Cordis Office dispatch gate', () => {
         }
       })
     );
-    const target = createOfficeUseTarget({ pool: { query } as unknown as Pool, invoke });
+    const target = createOfficeUseTarget({
+      engine: { query } as unknown as OfficeUseDatabase,
+      invoke
+    });
     const read = command();
     read.input['operation'] = 'inspect';
     read.input['arguments'] = { documentId: 'office-document' };
@@ -547,9 +566,9 @@ describe('Session Cordis Office dispatch gate', () => {
 
   it('does not leak infrastructure error messages into Collaboration evidence', async () => {
     const target = createOfficeUseTarget({
-      pool: {
-        query: vi.fn(async () => ({ rowCount: 1, rows: [{ office_reviews: null }] }))
-      } as unknown as Pool,
+      engine: {
+        query: vi.fn(async () => ({ rows: [{ ceiling: null }] }))
+      } as unknown as OfficeUseDatabase,
       invoke: async () => {
         throw new Error('private database endpoint and credential text');
       }

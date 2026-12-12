@@ -2,8 +2,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadConfig } from '@keeco/config';
+import { postgresEngine } from '@keeco/storage';
 import { openMigratedTestPool } from './helpers/bounded-test-database.js';
-import { PgExternalIdentityBindingRepository, PgIdentityStore } from '@keeco/identity';
+import { SqlIdentityStore, SqlExternalIdentityBindingRepository } from '@keeco/identity';
 
 /**
  * P19 batch 41: the PG external identity binding repository is the durable
@@ -26,8 +27,10 @@ describePg('PG external identity binding repository (PostgreSQL)', () => {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
     const pool = await openMigratedTestPool(fileConfig.database, cleanup);
-    const store = new PgIdentityStore(pool);
-    const repository = new PgExternalIdentityBindingRepository(pool);
+    const store = new SqlIdentityStore(postgresEngine(pool, { detached: true }));
+    const repository = new SqlExternalIdentityBindingRepository(
+      postgresEngine(pool, { detached: true })
+    );
 
     const user = await store.createUser({
       id: 'b41-user-1',

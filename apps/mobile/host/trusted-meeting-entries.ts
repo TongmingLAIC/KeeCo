@@ -1,19 +1,22 @@
 import type { Composition } from '@keeco/plugins/composition/portable';
-import { meetingProjection } from '@keeco/plugins/meeting/portable';
+import { meetingProjection, interruptLocalMeetings } from '@keeco/plugins/meeting/portable';
 import { mobileMeetingPayloads } from '@keeco/contracts/mobile-native-bridge';
-import { meetingSnapshot } from '@keeco/contracts';
+import { meetingRoutes, type MeetingRouteContext } from '@keeco/contracts/meeting-routes';
 import {
   createMeetingService,
-  createSqliteMeetingStore,
+  createMeetingStore,
   type MeetingActor
 } from '@keeco/plugins/meeting/portable';
 import { createMeetingTaskPort } from '@keeco/plugins/meeting/portable';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform/portable';
+import { localRunLedger } from './local-run-ledger.js';
 import type { MobileSqliteDriver } from './sqlite-driver.js';
 import type { TrustedLocalOwnerView } from './trusted-entries.js';
 import type { TrustedChatServices } from './trusted-chat-entries.js';
 import type { TrustedSessionStores } from './trusted-session-entries.js';
-import { TrustedEntryFailure, type TrustedEntryHandler } from './trusted-engine-core.js';
+import type { TrustedEntryHandler } from './trusted-engine-core.js';
+import { trustedRouteEntry } from './trusted-route-entry.js';
+import { applyMeetingSchema } from '@keeco/local-schema';
+import { sqliteEngine } from '@keeco/storage/driver';
 
 export async function openTrustedMeetings(
   composition: Pick<Composition, 'mount'>,
@@ -56,8 +59,10 @@ async function openMeetingEntries(
       userId: account.scope.userId
     };
   };
+  await applyMeetingSchema(driver);
+  await interruptLocalMeetings(sqliteEngine(driver));
   const service = await createMeetingService({
-    store: await createSqliteMeetingStore(driver),
+    store: createMeetingStore(sqliteEngine(driver)),
     sessions: stores.sessions,
     sessionProjects: (actor, ids) => stores.projects.sessionProjects(actor, ids),
     validateActor: async (expected) => {
@@ -80,7 +85,7 @@ async function openMeetingEntries(
       admission: stores.admission,
       runs: () => stores.runs,
       workspaceId: 'personal',
-      ledger: () => new SqliteRunLedgerPort(driver),
+      ledger: () => localRunLedger(driver),
       ceiling: async (expected) => {
         const current = await actor();
         if (current.ownerId !== expected.ownerId)
@@ -90,41 +95,39 @@ async function openMeetingEntries(
     })
   });
   const entries = new Map<string, TrustedEntryHandler>();
-  for (const operation of Object.keys(
-    mobileMeetingPayloads
-  ) as (keyof typeof mobileMeetingPayloads)[]) {
-    entries.set(operation, async (raw) => {
-      const parsed = mobileMeetingPayloads[operation].safeParse(raw);
-      if (!parsed.success)
-        throw new TrustedEntryFailure('trusted_payload_invalid', 'invalid meeting request');
-      try {
-        const current = await actor();
-        if (operation === 'meeting.list')
-          return service.catalog(current, mobileMeetingPayloads['meeting.list'].parse(raw));
-        if (operation === 'meeting.get') {
-          const input = mobileMeetingPayloads['meeting.get'].parse(raw);
-          return meetingSnapshot(
-            await service.get(current, input.sessionId, input.history),
-            input,
-            input.history
-          );
-        }
-        const input = mobileMeetingPayloads['meeting.command'].parse(raw);
-        return meetingSnapshot(
-          await service.command(current, input.sessionId, input.command),
-          input
-        );
-      } catch (error) {
-        if (error instanceof Error && 'statusCode' in error && typeof error.statusCode === 'number')
+  for (const route of meetingRoutes)
+    entries.set(
+      route.operation,
+      trustedRouteEntry<MeetingRouteContext>(route, {
+        payload: mobileMeetingPayloads[route.operation],
+        request: ({ command, history, ...query }) => ({
+          query: { ...query, ...(history ? { history: '1' } : {}) },
+          body: command
+        }),
+        invalid: { ok: false, status: 400, code: 'INVALID_REQUEST', message: 'Invalid request' },
+        failure(error) {
+          if (
+            !(error instanceof Error) ||
+            !('statusCode' in error) ||
+            typeof error.statusCode !== 'number'
+          )
+            throw error;
           return {
             ok: false,
             status: error.statusCode,
-            code: 'meeting_request_failed',
+            code: error.statusCode === 503 ? 'SERVICE_UNAVAILABLE' : 'INVALID_REQUEST',
             message: error.message
           };
-        throw error;
-      }
-    });
-  }
+        },
+        async context() {
+          const current = await actor();
+          return {
+            catalog: (query) => service.catalog(current, query),
+            get: (sessionId, history) => service.get(current, sessionId, history),
+            command: (sessionId, command) => service.command(current, sessionId, command)
+          };
+        }
+      })
+    );
   return { service, entries };
 }

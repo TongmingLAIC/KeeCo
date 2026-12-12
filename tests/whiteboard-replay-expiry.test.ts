@@ -5,7 +5,6 @@ import type { RunRecord } from '@keeco/agent-runtime';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import {
-  createSqliteWhiteboardStore,
   createWhiteboardPlugin,
   objectBody,
   whiteboardTools,
@@ -14,6 +13,7 @@ import {
 import { SqliteDatabase } from '@keeco/storage/local';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
+import { openSqliteWhiteboardStore } from './helpers/local-stores.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 
@@ -60,7 +60,7 @@ async function setupWorld() {
   const db = await SqliteDatabase.open(join(rootDir, 'isolated.sqlite'));
   cleanup.push(() => db.close());
   const { ownerId } = await ensureTestLocalOwner(db);
-  const store = await createSqliteWhiteboardStore(db);
+  const store = await openSqliteWhiteboardStore(db);
   const root = new Context();
   const plugin = root.plugin(createWhiteboardPlugin(store));
   await plugin;

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
 import { SqliteDatabase } from '@keeco/storage/local';
-import { SqliteSessionStore } from '@keeco/session';
+import { openSqliteSessionStore } from '@keeco/session';
 import { newEntityId } from '@keeco/ids';
 import { RunningAgents, registerRunningAgentRoutes } from '../apps/api/src/running-agents.js';
 
@@ -13,10 +13,7 @@ it('counts all active tasks by actual executor, deduplicates sessions, and prese
   const db = await SqliteDatabase.open(join(root, 'owner.sqlite'));
   const app = Fastify();
   try {
-    const store = new SqliteSessionStore(db, {
-      bindSessionRun: async () => ({ outcome: 'run_not_found' })
-    });
-    await store.initialize();
+    const store = await openSqliteSessionStore(db);
     await db.query(
       'CREATE TABLE agent_runs(id TEXT,session_id TEXT,tenant_id TEXT,workspace_id TEXT,status TEXT,lease_generation INTEGER)'
     );

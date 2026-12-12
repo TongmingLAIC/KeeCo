@@ -761,6 +761,57 @@ describe('Word format computation', () => {
     ).toThrow(/page layout/);
   });
 
+  test('puts titlePg inside a self-closing section when enabling a different first page', () => {
+    const engine = new DocxFormatEngine();
+    const source = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/_rels/document.xml.rels': bytes(`<Relationships xmlns="${PACKAGE_REL}"/>`),
+      'word/document.xml': bytes(
+        `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>x</w:t></w:r></w:p><w:sectPr/></w:body></w:document>`
+      )
+    });
+    const on = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { differentFirstPage: true } }
+    ]);
+    const xml = new TextDecoder().decode(new OoxmlPackage(on.document).part('word/document.xml'));
+    // A self-closing section is expanded; titlePg must be its first child, not a
+    // sibling after the rebuilt close tag.
+    expect(xml).toMatch(/<w:sectPr><w:titlePg\/>/);
+    expect(xml).not.toContain('</w:sectPr><w:titlePg/>');
+  });
+
+  test('writes the line grid when building a section from scratch', () => {
+    const engine = new DocxFormatEngine();
+    const noSection = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/_rels/document.xml.rels': bytes(`<Relationships xmlns="${PACKAGE_REL}"/>`),
+      'word/document.xml': bytes(
+        `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>x</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    const fromScratch = engine.apply(noSection, [
+      { type: 'setPageLayout', pageLayout: { lineGridPt: 24 } }
+    ]);
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(fromScratch.document).part('word/document.xml'))
+    ).toContain('<w:docGrid w:type="lines" w:linePitch="480"/>');
+
+    // A self-closing section is rebuilt the same way and must carry the grid.
+    const selfClosing = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/_rels/document.xml.rels': bytes(`<Relationships xmlns="${PACKAGE_REL}"/>`),
+      'word/document.xml': bytes(
+        `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>x</w:t></w:r></w:p><w:sectPr/></w:body></w:document>`
+      )
+    });
+    const expanded = engine.apply(selfClosing, [
+      { type: 'setPageLayout', pageLayout: { lineGridPt: 24 } }
+    ]);
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(expanded.document).part('word/document.xml'))
+    ).toContain('<w:docGrid w:type="lines" w:linePitch="480"/>');
+  });
+
   test('sets and clears the document line grid', () => {
     const engine = new DocxFormatEngine();
     const source = documentFixture();
@@ -837,6 +888,30 @@ describe('Word format computation', () => {
         { type: 'setPageLayout', pageLayout: { differentFirstPage: 'yes' } }
       ])
     ).toThrow(/page layout/);
+  });
+
+  test('writes header and footer distances when creating page margins', () => {
+    const engine = new DocxFormatEngine();
+    // A section with page size but no pgMar: setting a distance must create
+    // pgMar carrying header/footer, not silently drop them.
+    const source = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/_rels/document.xml.rels': bytes(`<Relationships xmlns="${PACKAGE_REL}"/>`),
+      'word/document.xml': bytes(
+        `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>x</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>`
+      )
+    });
+    const result = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { headerDistancePt: 36, footerDistancePt: 54 } }
+    ]);
+    expect(result.metadata).toMatchObject({
+      pageLayout: { headerDistancePt: 36, footerDistancePt: 54 }
+    });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain('w:header="720"');
+    expect(xml).toContain('w:footer="1080"');
   });
 
   test('adds page layout to a Word document without a section', () => {

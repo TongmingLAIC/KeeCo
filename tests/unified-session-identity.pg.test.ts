@@ -1,5 +1,6 @@
+import { migrateTestSchema, dropTestSchema } from './helpers/bounded-test-database.js';
 /**
- * US02 (docs/runtime/UNIFIED-SESSION-CONTRACTS.md §3): PgSessionStore against a
+ * US02 (docs/runtime/UNIFIED-SESSION-CONTRACTS.md §3): SqlSessionStore against a
  * throwaway schema with migration 0164 applied. Identity, alias resolution,
  * revision/stop-epoch CAS, membership policy bumps, constructive one-live-root
  * binding on agent_runs, and transactional seq allocation with source-id
@@ -18,7 +19,7 @@ import { loadConfig } from '@keeco/config';
 import type { Pool } from 'pg';
 import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { PgSessionStore } from '@keeco/session';
+import { pgSessionStore, type SqlSessionStore } from '@keeco/session';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -35,7 +36,7 @@ async function freshSchema(throughVersion?: string): Promise<Pool> {
   const pool = createPool(database, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
@@ -70,10 +71,10 @@ async function insertRun(
 const scope = { tenantId: 'tenant-a', workspaceId: 'ws-1' };
 const now = new Date();
 
-describePg('PgSessionStore (US02 unified session identity)', () => {
+describePg('SqlSessionStore (US02 unified session identity)', () => {
   it('creates a session idempotently with alias and owner membership', async () => {
     const pool = await freshSchema();
-    const store = new PgSessionStore(pool);
+    const store = pgSessionStore(pool);
     const sessionId = newEntityId();
     const input = {
       sessionId,
@@ -102,7 +103,7 @@ describePg('PgSessionStore (US02 unified session identity)', () => {
 
   it('preserves historical aliases while refusing a new writer or rebinding in PostgreSQL', async () => {
     const pool = await freshSchema('0179');
-    const store = new PgSessionStore(pool);
+    const store = pgSessionStore(pool);
     const sessionId = newEntityId();
     const base = {
       sessionId,
@@ -122,7 +123,7 @@ describePg('PgSessionStore (US02 unified session identity)', () => {
     );
     const schema = (await pool.query<{ schema: string }>('SELECT current_schema() AS schema'))
       .rows[0]!.schema;
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     expect((await store.resolveAlias(scope.tenantId, 'assistant', 'old-source'))?.sessionId).toBe(
       sessionId
     );
@@ -141,7 +142,7 @@ describePg('PgSessionStore (US02 unified session identity)', () => {
       aliases: [{ sourceKind: 'assistant', sourceId: 'new-source' }]
     };
     await expect(
-      store.createSession(invalid as unknown as Parameters<PgSessionStore['createSession']>[0])
+      store.createSession(invalid as unknown as Parameters<SqlSessionStore['createSession']>[0])
     ).rejects.toMatchObject({ code: 'retired_alias_source' });
     await expect(
       pool.query(
@@ -167,7 +168,7 @@ describePg('PgSessionStore (US02 unified session identity)', () => {
 
   it('lists sessions by active membership, hides tombstoned, paginates', async () => {
     const pool = await freshSchema();
-    const store = new PgSessionStore(pool);
+    const store = pgSessionStore(pool);
     const ids = [newEntityId(), newEntityId(), newEntityId()];
     for (const id of ids) {
       await store.createSession({
@@ -198,7 +199,7 @@ describePg('PgSessionStore (US02 unified session identity)', () => {
 
   it('enforces revision CAS on rename and lifecycle', async () => {
     const pool = await freshSchema();
-    const store = new PgSessionStore(pool);
+    const store = pgSessionStore(pool);
     const sessionId = newEntityId();
     await store.createSession({
       sessionId,
@@ -221,7 +222,7 @@ describePg('PgSessionStore (US02 unified session identity)', () => {
 
   it('bumps stop epoch via CAS together with control revision', async () => {
     const pool = await freshSchema();
-    const store = new PgSessionStore(pool);
+    const store = pgSessionStore(pool);
     const sessionId = newEntityId();
     await store.createSession({
       sessionId,
@@ -243,7 +244,7 @@ describePg('PgSessionStore (US02 unified session identity)', () => {
 
   it('guards membership changes and bumps policy revision', async () => {
     const pool = await freshSchema();
-    const store = new PgSessionStore(pool);
+    const store = pgSessionStore(pool);
     const sessionId = newEntityId();
     await store.createSession({
       sessionId,
@@ -286,7 +287,7 @@ describePg('PgSessionStore (US02 unified session identity)', () => {
 
   it('enforces the constructive one-live-root rule on agent_runs', async () => {
     const pool = await freshSchema();
-    const store = new PgSessionStore(pool);
+    const store = pgSessionStore(pool);
     const sessionId = newEntityId();
     await store.createSession({
       sessionId,
@@ -341,7 +342,7 @@ describePg('PgSessionStore (US02 unified session identity)', () => {
 
   it('allocates consecutive event seqs transactionally and dedupes by source id', async () => {
     const pool = await freshSchema();
-    const store = new PgSessionStore(pool);
+    const store = pgSessionStore(pool);
     const sessionId = newEntityId();
     await store.createSession({
       sessionId,
@@ -386,8 +387,8 @@ describePg('PgSessionStore (US02 unified session identity)', () => {
     // Verify its rerun at its own schema version, then upgrade normally.
     const schema = (await pool.query<{ schema: string }>('SELECT current_schema() AS schema'))
       .rows[0]!.schema;
-    await migrate(pool, resolve('migrations'), schema);
-    const store = new PgSessionStore(pool);
+    await migrateTestSchema(pool, schema);
+    const store = pgSessionStore(pool);
     const sessionId = newEntityId();
     await store.createSession({
       sessionId,

@@ -28,9 +28,10 @@ import { resolve } from 'node:path';
 import { beforeAll, afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { PgRunToolApprovalPort } from '@keeco/plugin-platform';
+import { createPool, postgresEngine } from '@keeco/storage';
+import { SqlRunToolApprovalPort } from '@keeco/plugin-platform';
 import { newEntityId } from '@keeco/ids';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const schema = `p11apr_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
@@ -41,19 +42,19 @@ const digestOf = (seed: string): string => `dg-${seed}-${'x'.repeat(58)}`.slice(
 
 describe.skipIf(!existsSync(configPath))('P11 bridged tool approvals (PostgreSQL)', () => {
   let pool: Pool;
-  let port: PgRunToolApprovalPort;
+  let port: SqlRunToolApprovalPort;
   let runId: string;
 
   beforeAll(async () => {
     const loaded = await loadConfig(configPath);
     if (!loaded.database) throw new Error('Integration database is not configured');
     pool = createPool({ ...loaded.database, schema, maxConnections: 3 }, () => undefined);
-    await migrate(pool, resolve('migrations'), schema);
-    port = new PgRunToolApprovalPort(pool);
+    await migrateTestSchema(pool, schema);
+    port = new SqlRunToolApprovalPort(postgresEngine(pool));
   });
 
   afterAll(async () => {
-    await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`).catch(() => undefined);
+    await dropTestSchema(pool, schema).catch(() => undefined);
     await pool.end().catch(() => undefined);
   });
 

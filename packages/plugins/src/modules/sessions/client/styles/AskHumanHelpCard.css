@@ -4,7 +4,7 @@
   min-height: 36px;
   align-items: center;
 }
-@media (max-width: 720px) {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   .ask-human-help-option {
     min-height: 44px;
   }

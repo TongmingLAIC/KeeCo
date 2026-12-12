@@ -1,4 +1,5 @@
-import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { copyFile, cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
@@ -6,11 +7,23 @@ import { newEntityId } from '@keeco/ids';
 import { importManifestPackage, parseAgentSkill } from '@keeco/imports';
 import { readHostBundle } from '@keeco/plugins/composition';
 import { SqliteDatabase } from '@keeco/storage';
+import { kleinAnalysisPending } from '@keeco/plugins/klein/host/tools';
 import {
   KleinWorkflowHost,
   checkWorkflowBundle,
   workflowTrust
 } from '@keeco/plugins/klein/host/workflow';
+
+it('opens project files to a Klein run only after its static analysis', () => {
+  const tools = ['klein.draft', 'workspace.files.read'];
+  expect(kleinAnalysisPending(['workspace.files.read'], [])).toBe(false);
+  expect(kleinAnalysisPending(tools, [])).toBe(true);
+  expect(kleinAnalysisPending(tools, [{ tool: 'klein.inspect', arguments: {} }])).toBe(true);
+  expect(
+    kleinAnalysisPending(tools, [{ tool: 'klein.inspect', arguments: { discover: true } }])
+  ).toBe(false);
+  expect(kleinAnalysisPending(tools, [{ tool: 'klein.draft', arguments: {} }])).toBe(false);
+});
 
 const kleinModule = (path: string) =>
   new URL('../packages/plugins/src/modules/klein/' + path, import.meta.url).href;
@@ -39,7 +52,7 @@ it('ships the unified workflow inventory and rejects a retired or incomplete can
   const asset = (path: string) =>
     JSON.parse(Buffer.from(producer.supply.files.find((f) => f.path === path)!.content).toString());
   expect(asset('compiler/upstream.lock.json').repository).toBe(
-    'https://github.com/TongmingLAIC/MCPWorkflow'
+    'https://github.com/TongmingLAIC/Klein'
   );
   expect(asset('contracts/catalog.json').tools.map((t: { name: string }) => t.name)).toEqual([
     'klein.inspect',
@@ -47,6 +60,7 @@ it('ships the unified workflow inventory and rejects a retired or incomplete can
     'klein.observe',
     'klein.validate',
     'klein.compile',
+    'klein.rehearse',
     'klein.install'
   ]);
   expect(() =>
@@ -425,6 +439,54 @@ it.skipIf(!upstream).each(['docmost', 'gitea', 'plane'])(
   }
 );
 
+it('locates the frontend of a project', async () => {
+  const { frontendRoots } = await import(kleinModule('compiler/source-project.mjs'));
+  const project = await mkdtemp(join(tmpdir(), 'klein-frontend-'));
+  try {
+    const write = async (path: string, text: string) => {
+      await mkdir(join(project, path, '..'), { recursive: true });
+      await writeFile(join(project, path), text);
+    };
+    expect(await frontendRoots(project)).toEqual(['.']);
+    await write('server/package.json', JSON.stringify({ dependencies: { express: '5' } }));
+    await write('apps/web/package.json', JSON.stringify({ dependencies: { react: '19' } }));
+    await write('apps/web/node_modules/vue/package.json', JSON.stringify({ name: 'vue' }));
+    await write('legacy/src/main/webapp/index.jsp', '<html></html>');
+    expect((await frontendRoots(project)).sort()).toEqual(['apps/web', 'legacy/src/main/webapp']);
+  } finally {
+    await rm(project, { recursive: true, force: true });
+  }
+});
+
+it.skipIf(!upstream)(
+  'rejects source evidence that does not quote a file of the project',
+  async () => {
+    const { validateWorkflow } = await import(kleinModule('compiler/workflow.mjs'));
+    const source = join(upstream!, 'examples/gitea');
+    const load = async (name: string) => JSON.parse(await readFile(join(source, name), 'utf8'));
+    const evidence = await load('evidence/evidence.json');
+    const quoted = evidence.items.find((item: { kind: string }) => item.kind === 'source');
+    const text = quoted.text + '\n// written from memory';
+    const args = {
+      workflow: await load('workflow.json'),
+      catalog: await load('catalog.json'),
+      proposal: await load('evidence/proposal.json'),
+      evidence: {
+        ...evidence,
+        items: evidence.items.map((item: object) =>
+          item === quoted
+            ? { ...quoted, text, sha256: createHash('sha256').update(text).digest('hex') }
+            : item
+        )
+      }
+    };
+    expect(await validateWorkflow({ source, root: upstream, args })).toMatchObject({
+      status: 'invalid',
+      errors: [{ stage: 'evidence', code: 'SOURCE_NOT_IN_PROJECT' }]
+    });
+  }
+);
+
 it.skipIf(!upstream)(
   'reports each stage on its own and lists every missing evidence item',
   async () => {
@@ -508,6 +570,8 @@ it.skipIf(!upstream)(
       await mkdir(join(directory, 'evidence'), { recursive: true });
       for (const name of ['workflow.json', 'catalog.json', 'evidence/proposal.json'])
         await copyFile(join(source, name), join(directory, name));
+      // The evidence quotes these files.
+      await cp(join(source, 'source'), join(root, 'source'), { recursive: true });
       const { plan_sha256, ...evidence } = JSON.parse(
         await readFile(join(source, 'evidence/evidence.json'), 'utf8')
       );
@@ -587,6 +651,51 @@ it.skipIf(!upstream)(
     expect(
       (await extract(example('docmost'), { query: { pathContains: '/spaces', limit: 5 } })).tools
     ).toHaveLength(5);
+  },
+  120_000
+);
+
+it.skipIf(!upstream)(
+  'returns usable source roots when a frontend exceeds the analysis budget',
+  async () => {
+    const { analyzeProject } = await import(kleinModule('compiler/compile-plugin.mjs'));
+    const { compilerPython } = await import(kleinModule('engine/toolchain.mjs'));
+    const python = await compilerPython({ path: process.env.PATH }, undefined);
+    const project = await mkdtemp(join(tmpdir(), 'klein-source-budget-'));
+    const extract = (sourceRoots: string[]) =>
+      analyzeProject({
+        source: project,
+        compiler: join(upstream!, 'compiler'),
+        python,
+        options: { sourceRoots }
+      });
+    try {
+      for (const name of ['records', 'samples', '.private', 'node_modules']) {
+        await mkdir(join(project, 'frontend', name), { recursive: true });
+      }
+      await symlink('records', join(project, 'frontend/alias'), 'dir');
+      await writeFile(
+        join(project, 'frontend/records/api.ts'),
+        "export const me = () => fetch('/me');"
+      );
+      const sample = ' '.repeat(2_000_000);
+      for (let i = 0; i < 15; i++) {
+        await writeFile(join(project, 'frontend/samples', `sample${i}.js`), sample);
+      }
+      const error = await extract(['frontend']).catch((cause: Error) => cause);
+      expect(error).toBeInstanceOf(Error);
+      expect(error.message).toContain('Source budget exceeded');
+      expect(error.message).toContain('frontend/records');
+      expect(error.message).not.toMatch(/frontend\/(?:\.private|node_modules|alias)/);
+      await expect(extract(['frontend/records', 'frontend/samples'])).rejects.toThrow(
+        /Source budget exceeded[^\n]*frontend\/records/
+      );
+      expect(await extract(['frontend/records'])).toMatchObject({
+        tools: [expect.objectContaining({ request: expect.objectContaining({ path: '/me' }) })]
+      });
+    } finally {
+      await rm(project, { recursive: true, force: true });
+    }
   },
   120_000
 );

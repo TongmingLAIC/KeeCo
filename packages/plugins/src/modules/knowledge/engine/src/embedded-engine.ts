@@ -1,11 +1,11 @@
 /**
  * Embedded knowledge engine, a verbatim port of the legacy Go
- * `knowledge/integration/embedded/engine.go`: a durable PostgreSQL-backed
+ * `knowledge/integration/embedded/engine.go`: a durable database-backed
  * engine for installations that do not operate a separate retrieval service.
  * Documents index synchronously on upload; retrieval is a bounded table scan
  * scored by a Han-aware lexical matcher.
  */
-import type { Pool } from 'pg';
+import type { StorageEngine } from '@keeco/storage';
 import { KnowledgeError } from './types.js';
 import { newKnowledgeId } from './memory.js';
 import type {
@@ -28,30 +28,39 @@ const RETRIEVAL_SCAN_LIMIT = 2_000;
 export class EmbeddedKnowledgeEngine implements KnowledgeEngineAdapter {
   readonly type = 'embedded';
 
-  constructor(private readonly pool: Pool) {}
+  constructor(private readonly engine: StorageEngine) {}
 
   async createDataset(spec: KnowledgeDatasetSpec): Promise<KnowledgeEngineDatasetRef> {
     const id = newKnowledgeId();
-    await this.pool.query(
-      'INSERT INTO embedded_knowledge_datasets(id,name,description,config) VALUES($1,$2,$3,$4)',
-      [id, spec.name, spec.description, JSON.stringify(spec.engineConfig)]
+    const now = await this.engine.now();
+    await this.engine.query(
+      'INSERT INTO embedded_knowledge_datasets(id,name,description,config,created_at,updated_at) VALUES(?,?,?,?,?,?)',
+      [id, spec.name, spec.description, JSON.stringify(spec.engineConfig), now, now]
     );
     return { id };
   }
 
   async updateDataset(ref: KnowledgeEngineDatasetRef, spec: KnowledgeDatasetSpec): Promise<void> {
-    const result = await this.pool.query(
-      'UPDATE embedded_knowledge_datasets SET name=$2,description=$3,config=$4,updated_at=now() WHERE id=$1',
-      [ref.id, spec.name, spec.description, JSON.stringify(spec.engineConfig)]
+    const result = await this.engine.query(
+      'UPDATE embedded_knowledge_datasets SET name=?,description=?,config=?,updated_at=? WHERE id=?',
+      [
+        spec.name,
+        spec.description,
+        JSON.stringify(spec.engineConfig),
+        await this.engine.now(),
+        ref.id
+      ]
     );
-    affected(result.rowCount);
+    affected(result.changes);
   }
 
   async deleteDataset(ref: KnowledgeEngineDatasetRef): Promise<void> {
     // No FK cascade (platform rule): remove dependents explicitly.
-    await this.pool.query('DELETE FROM embedded_knowledge_chunks WHERE dataset_id=$1', [ref.id]);
-    await this.pool.query('DELETE FROM embedded_knowledge_documents WHERE dataset_id=$1', [ref.id]);
-    await this.pool.query('DELETE FROM embedded_knowledge_datasets WHERE id=$1', [ref.id]);
+    await this.engine.query('DELETE FROM embedded_knowledge_chunks WHERE dataset_id=?', [ref.id]);
+    await this.engine.query('DELETE FROM embedded_knowledge_documents WHERE dataset_id=?', [
+      ref.id
+    ]);
+    await this.engine.query('DELETE FROM embedded_knowledge_datasets WHERE id=?', [ref.id]);
   }
 
   async uploadDocument(
@@ -59,17 +68,18 @@ export class EmbeddedKnowledgeEngine implements KnowledgeEngineAdapter {
     content: KnowledgeDocumentContent
   ): Promise<KnowledgeEngineDocumentRef> {
     const id = newKnowledgeId();
-    await this.pool.query(
-      `INSERT INTO embedded_knowledge_documents(id,dataset_id,name,mime_type,source_content,status)
-       VALUES($1,$2,$3,$4,$5,'uploaded')`,
-      [id, ref.id, content.name, content.mimeType, content.data]
+    const now = await this.engine.now();
+    await this.engine.query(
+      `INSERT INTO embedded_knowledge_documents(id,dataset_id,name,mime_type,source_content,status,created_at,updated_at)
+       VALUES(?,?,?,?,?,'uploaded',?,?)`,
+      [id, ref.id, content.name, content.mimeType, content.data, now, now]
     );
     try {
       await this.indexDocument(ref.id, id, content.data);
     } catch (error) {
-      await this.pool.query(
-        `UPDATE embedded_knowledge_documents SET status='failed',error=$2,updated_at=now() WHERE id=$1`,
-        [id, error instanceof Error ? error.message : String(error)]
+      await this.engine.query(
+        `UPDATE embedded_knowledge_documents SET status='failed',error=?,updated_at=? WHERE id=?`,
+        [error instanceof Error ? error.message : String(error), await this.engine.now(), id]
       );
       throw error;
     }
@@ -80,15 +90,15 @@ export class EmbeddedKnowledgeEngine implements KnowledgeEngineAdapter {
     ref: KnowledgeEngineDatasetRef,
     doc: KnowledgeEngineDocumentRef
   ): Promise<void> {
-    const result = await this.pool.query<{ source_content: Buffer }>(
-      'SELECT source_content FROM embedded_knowledge_documents WHERE id=$1 AND dataset_id=$2',
+    const result = await this.engine.query(
+      'SELECT source_content FROM embedded_knowledge_documents WHERE id=? AND dataset_id=?',
       [doc.id, ref.id]
     );
     const row = result.rows[0];
     if (!row) {
       throw new KnowledgeError('resource_not_found', 'Resource not found.');
     }
-    await this.indexDocument(ref.id, doc.id, row.source_content);
+    await this.indexDocument(ref.id, doc.id, Buffer.from(row['source_content'] as Uint8Array));
   }
 
   async replaceDocument(
@@ -96,13 +106,13 @@ export class EmbeddedKnowledgeEngine implements KnowledgeEngineAdapter {
     doc: KnowledgeEngineDocumentRef,
     content: KnowledgeDocumentContent
   ): Promise<void> {
-    const result = await this.pool.query(
+    const result = await this.engine.query(
       `UPDATE embedded_knowledge_documents
-       SET name=$3,mime_type=$4,source_content=$5,status='uploaded',error='',updated_at=now()
-       WHERE id=$1 AND dataset_id=$2`,
-      [doc.id, ref.id, content.name, content.mimeType, content.data]
+       SET name=?,mime_type=?,source_content=?,status='uploaded',error='',updated_at=?
+       WHERE id=? AND dataset_id=?`,
+      [content.name, content.mimeType, content.data, await this.engine.now(), doc.id, ref.id]
     );
-    affected(result.rowCount);
+    affected(result.changes);
     await this.indexDocument(ref.id, doc.id, content.data);
   }
 
@@ -110,12 +120,12 @@ export class EmbeddedKnowledgeEngine implements KnowledgeEngineAdapter {
     ref: KnowledgeEngineDatasetRef,
     doc: KnowledgeEngineDocumentRef
   ): Promise<void> {
-    await this.pool.query(
-      'DELETE FROM embedded_knowledge_chunks WHERE dataset_id=$2 AND document_id=$1',
-      [doc.id, ref.id]
+    await this.engine.query(
+      'DELETE FROM embedded_knowledge_chunks WHERE dataset_id=? AND document_id=?',
+      [ref.id, doc.id]
     );
-    await this.pool.query(
-      'DELETE FROM embedded_knowledge_documents WHERE id=$1 AND dataset_id=$2',
+    await this.engine.query(
+      'DELETE FROM embedded_knowledge_documents WHERE id=? AND dataset_id=?',
       [doc.id, ref.id]
     );
   }
@@ -124,19 +134,20 @@ export class EmbeddedKnowledgeEngine implements KnowledgeEngineAdapter {
     ref: KnowledgeEngineDatasetRef,
     doc: KnowledgeEngineDocumentRef
   ): Promise<KnowledgeEngineDocumentStatus> {
-    const result = await this.pool.query<{ status: string; error: string }>(
-      'SELECT status,error FROM embedded_knowledge_documents WHERE id=$1 AND dataset_id=$2',
+    const result = await this.engine.query(
+      'SELECT status,error FROM embedded_knowledge_documents WHERE id=? AND dataset_id=?',
       [doc.id, ref.id]
     );
     const row = result.rows[0];
     if (!row) {
       throw new KnowledgeError('resource_not_found', 'Resource not found.');
     }
+    const status = String(row['status']);
     return {
-      status: row.status,
-      progress: row.status === 'indexed' ? 100 : 0,
+      status,
+      progress: status === 'indexed' ? 100 : 0,
       engineDocumentId: doc.id,
-      error: row.error
+      error: String(row['error'])
     };
   }
 
@@ -146,12 +157,12 @@ export class EmbeddedKnowledgeEngine implements KnowledgeEngineAdapter {
     limit: number
   ): Promise<KnowledgeEngineChunk[]> {
     const effective = limit > 0 ? limit : 100;
-    const result = await this.pool.query<{ id: string; content: string }>(
+    const result = await this.engine.query(
       `SELECT id,content FROM embedded_knowledge_chunks
-       WHERE dataset_id=$1 AND document_id=$2 ORDER BY ordinal,id LIMIT $3`,
+       WHERE dataset_id=? AND document_id=? ORDER BY ordinal,id LIMIT ?`,
       [ref.id, doc.id, effective]
     );
-    return result.rows.map((row) => ({ id: row.id, content: row.content }));
+    return result.rows.map((row) => ({ id: String(row['id']), content: String(row['content']) }));
   }
 
   async addChunk(
@@ -161,11 +172,12 @@ export class EmbeddedKnowledgeEngine implements KnowledgeEngineAdapter {
   ): Promise<KnowledgeEngineChunk> {
     const id = newKnowledgeId();
     const value = content.content.trim();
-    await this.pool.query(
-      `INSERT INTO embedded_knowledge_chunks(id,dataset_id,document_id,ordinal,content)
-       SELECT $1,$2,$3,COALESCE(MAX(ordinal)+1,0),$4 FROM embedded_knowledge_chunks
-       WHERE dataset_id=$2 AND document_id=$3`,
-      [id, ref.id, doc.id, value]
+    const now = await this.engine.now();
+    await this.engine.query(
+      `INSERT INTO embedded_knowledge_chunks(id,dataset_id,document_id,ordinal,content,created_at,updated_at)
+       SELECT ?,?,?,COALESCE(MAX(ordinal)+1,0),?,?,? FROM embedded_knowledge_chunks
+       WHERE dataset_id=? AND document_id=?`,
+      [id, ref.id, doc.id, value, now, now, ref.id, doc.id]
     );
     return { id, content: value };
   }
@@ -177,12 +189,12 @@ export class EmbeddedKnowledgeEngine implements KnowledgeEngineAdapter {
     content: KnowledgeChunkContent
   ): Promise<KnowledgeEngineChunk> {
     const value = content.content.trim();
-    const result = await this.pool.query(
-      `UPDATE embedded_knowledge_chunks SET content=$4,updated_at=now()
-       WHERE id=$1 AND dataset_id=$2 AND document_id=$3`,
-      [chunk.id, ref.id, doc.id, value]
+    const result = await this.engine.query(
+      `UPDATE embedded_knowledge_chunks SET content=?,updated_at=?
+       WHERE id=? AND dataset_id=? AND document_id=?`,
+      [value, await this.engine.now(), chunk.id, ref.id, doc.id]
     );
-    affected(result.rowCount);
+    affected(result.changes);
     return { id: chunk.id, content: value };
   }
 
@@ -191,34 +203,35 @@ export class EmbeddedKnowledgeEngine implements KnowledgeEngineAdapter {
     doc: KnowledgeEngineDocumentRef,
     chunk: KnowledgeChunkRef
   ): Promise<void> {
-    const result = await this.pool.query(
-      'DELETE FROM embedded_knowledge_chunks WHERE id=$1 AND dataset_id=$2 AND document_id=$3',
+    const result = await this.engine.query(
+      'DELETE FROM embedded_knowledge_chunks WHERE id=? AND dataset_id=? AND document_id=?',
       [chunk.id, ref.id, doc.id]
     );
-    affected(result.rowCount);
+    affected(result.changes);
   }
 
   async retrieve(
     ref: KnowledgeEngineDatasetRef,
     query: KnowledgeRetrievalQuery
   ): Promise<KnowledgeRetrievalHit[]> {
-    const result = await this.pool.query<{ document_id: string; name: string; content: string }>(
+    const result = await this.engine.query(
       `SELECT chunk.document_id,document.name,chunk.content
        FROM embedded_knowledge_chunks chunk
        JOIN embedded_knowledge_documents document
          ON document.id=chunk.document_id AND document.status='indexed'
-       WHERE chunk.dataset_id=$1
-       ORDER BY chunk.document_id,chunk.ordinal LIMIT $2`,
+       WHERE chunk.dataset_id=?
+       ORDER BY chunk.document_id,chunk.ordinal LIMIT ?`,
       [ref.id, RETRIEVAL_SCAN_LIMIT]
     );
     const candidates: { documentId: string; name: string; content: string; score: number }[] = [];
     for (const row of result.rows) {
-      const score = lexicalScore(query.query, row.content);
+      const content = String(row['content']);
+      const score = lexicalScore(query.query, content);
       if (score > 0) {
         candidates.push({
-          documentId: row.document_id,
-          name: row.name,
-          content: row.content,
+          documentId: String(row['document_id']),
+          name: String(row['name']),
+          content,
           score
         });
       }
@@ -235,28 +248,28 @@ export class EmbeddedKnowledgeEngine implements KnowledgeEngineAdapter {
     }));
   }
 
-  /** Legacy indexDocument: re-split and replace the document's chunks, then
-   * mark the document indexed. */
+  /** Re-split and replace the document's chunks, then mark the document indexed. */
   private async indexDocument(datasetId: string, documentId: string, data: Buffer): Promise<void> {
     const chunks = splitContent(data.toString('utf8'));
     if (chunks.length === 0) {
       throw new Error('embedded knowledge: document contains no indexable text');
     }
-    await this.pool.query(
-      'DELETE FROM embedded_knowledge_chunks WHERE document_id=$1 AND dataset_id=$2',
-      [documentId, datasetId]
-    );
-    for (const [ordinal, content] of chunks.entries()) {
-      await this.pool.query(
-        'INSERT INTO embedded_knowledge_chunks(id,dataset_id,document_id,ordinal,content) VALUES($1,$2,$3,$4,$5)',
-        [newKnowledgeId(), datasetId, documentId, ordinal, content]
-      );
-    }
-    await this.pool.query(
-      `UPDATE embedded_knowledge_documents SET status='indexed',error='',updated_at=now()
-       WHERE id=$1 AND dataset_id=$2`,
-      [documentId, datasetId]
-    );
+    const now = await this.engine.now();
+    await this.engine.transaction([
+      {
+        sql: 'DELETE FROM embedded_knowledge_chunks WHERE document_id=? AND dataset_id=?',
+        params: [documentId, datasetId]
+      },
+      ...chunks.map((content, ordinal) => ({
+        sql: 'INSERT INTO embedded_knowledge_chunks(id,dataset_id,document_id,ordinal,content,created_at,updated_at) VALUES(?,?,?,?,?,?,?)',
+        params: [newKnowledgeId(), datasetId, documentId, ordinal, content, now, now]
+      })),
+      {
+        sql: `UPDATE embedded_knowledge_documents SET status='indexed',error='',updated_at=?
+       WHERE id=? AND dataset_id=?`,
+        params: [now, documentId, datasetId]
+      }
+    ]);
   }
 }
 
@@ -332,7 +345,7 @@ export function lexicalTerms(value: string): Set<string> {
 }
 
 /** Legacy affected(): zero rows maps to the not-found error. */
-function affected(rowCount: number | null): void {
+function affected(rowCount: number): void {
   if (!rowCount) {
     throw new KnowledgeError('resource_not_found', 'Resource not found.');
   }
