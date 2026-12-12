@@ -1013,11 +1013,23 @@
 .office-ppt-fill-transparency,
 .office-ppt-line-transparency,
 .office-ppt-text-insets,
+.office-ppt-picture-adjust,
 .office-ppt-paragraph-spacing,
 .office-ppt-auto-fit {
   display: flex;
   flex-direction: column;
   gap: var(--keeco-space-2);
+}
+.office-ppt-picture-adjust-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-2);
+}
+.office-ppt-picture-adjust-error {
+  margin: 0;
+  color: var(--keeco-color-danger);
+  font-size: var(--keeco-font-caption);
 }
 .office-ppt-character-spacing-current,
 .office-ppt-line-spacing-current,

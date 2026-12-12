@@ -34,7 +34,8 @@ import {
   type ReplaceTextCommand,
   type ReplaceTextRangeCommand,
   type SetTextBodyCommand,
-  type SetSoftBreakCommand
+  type SetSoftBreakCommand,
+  type SlideTransitionEffect
 } from './protocol.js';
 import {
   attr,
@@ -59,13 +60,21 @@ import {
   applySetNotes,
   applySetSlideHidden,
   applySetSlideBackground,
+  applySetSlideTransition,
   applySetChartData,
   applySetTableCell,
   applySetTableColumnWidth,
   applySetTableRowHeight,
   applySetTableCellFill,
+  applySetTableStyle,
   applySetTableCellAnchor,
+  applySetElementHyperlink,
+  applySetPictureCrop,
+  applySetTextColumns,
+  applySetTextDirection,
   applySetTransform,
+  applySetPictureLum,
+  applySetShapePreset,
   tableCell,
   nativeText,
   notesPart,
@@ -81,6 +90,7 @@ import {
   writeZip,
   type ParsedZip
 } from './zip.js';
+import { applyGroupElements, applyUngroupElement } from './group-ops.js';
 import {
   applyDeleteElement,
   applyElementOrder,
@@ -131,6 +141,8 @@ export interface InspectView {
     layout?: string | undefined;
     /** This slide's effective background (#rrggbb) from its own override, layout or master. */
     backgroundColor?: string | undefined;
+    /** The slide's show transition, absent when it advances instantly. */
+    transition?: { effect: SlideTransitionEffect; durationMs?: number } | undefined;
     /** No title text and no body text. A cover or end slide with a title is not empty. */
     empty: boolean;
     elements: Array<{
@@ -143,10 +155,22 @@ export interface InspectView {
       cxEmu: number;
       cyEmu: number;
       parentId?: string | undefined;
+      /** External hyperlink target, resolved from a:hlinkClick, when set. */
+      hyperlink?: string | undefined;
+      /** Picture crop as percent insets (a:srcRect), when the image is cropped. */
+      crop?: { left: number; top: number; right: number; bottom: number } | undefined;
+      /** Text column count (a:bodyPr@numCol), when the body flows into >1 column. */
+      textColumns?: number | undefined;
+      /** Text body direction (a:bodyPr@vert), when it is not the default horz. */
+      textDirection?: 'vert' | 'vert270' | 'eaVert' | undefined;
       transformEditable: boolean;
       rotationDeg?: number | undefined;
       flipH?: boolean | undefined;
       flipV?: boolean | undefined;
+      /** Picture brightness/contrast adjustment (a:lum), when set. */
+      lum?: { brightness: number; contrast: number } | undefined;
+      /** A shape's OOXML preset geometry (a:prstGeom@prst), when it has one. */
+      shapePreset?: string | undefined;
       fillColor?: string | undefined;
       fillTransparency?: number | undefined;
       textColor?: string | undefined;
@@ -204,6 +228,17 @@ export interface InspectView {
             headerRows: number;
             rowHeights: number[];
             columnWidths: number[];
+          }
+        | undefined;
+      tableStyle?:
+        | {
+            styleId?: string | undefined;
+            firstRow: boolean;
+            lastRow: boolean;
+            firstColumn: boolean;
+            lastColumn: boolean;
+            bandColumn: boolean;
+            bandRow: boolean;
           }
         | undefined;
       rowCount?: number | undefined;
@@ -290,6 +325,65 @@ function readRelationships(bytes: Uint8Array): Array<{ id: string; type: string;
     type: attr(item, 'Type') ?? '',
     target: attr(item, 'Target') ?? ''
   }));
+}
+
+/** The element's external hyperlink target, resolved from its a:hlinkClick r:id. */
+function hyperlinkOf(parts: Map<string, Uint8Array>, element: ElementModel): string | undefined {
+  const cNvPr = elementsByNs(nativeElement(parts, element), NS.presentation, 'cNvPr')[0];
+  const link = cNvPr && directChildren(cNvPr, NS.drawing, 'hlinkClick')[0];
+  const rid = link && attr(link, 'id', NS.relationships);
+  if (!rid) return undefined;
+  const rels = parts.get(relsPath(element.partName));
+  return rels ? readRelationships(rels).find((rel) => rel.id === rid)?.target : undefined;
+}
+
+/** A picture's a:srcRect crop as percent insets, when it has a non-zero crop. */
+function pictureCropOf(
+  parts: Map<string, Uint8Array>,
+  element: ElementModel
+): { left: number; top: number; right: number; bottom: number } | undefined {
+  if (element.kind !== 'picture') return undefined;
+  const blipFill = elementsByNs(nativeElement(parts, element), NS.presentation, 'blipFill')[0];
+  const src = blipFill && directChildren(blipFill, NS.drawing, 'srcRect')[0];
+  if (!src) return undefined;
+  const units = (name: string) => Math.round(Number(attr(src, name) ?? 0) / 1000);
+  const crop = {
+    left: units('l'),
+    top: units('t'),
+    right: units('r'),
+    bottom: units('b')
+  };
+  return crop.left || crop.top || crop.right || crop.bottom ? crop : undefined;
+}
+
+/** A shape's text column count from a:bodyPr@numCol, when it flows into >1 column. */
+function textColumnsOf(parts: Map<string, Uint8Array>, element: ElementModel): number | undefined {
+  if (element.kind !== 'shape') return undefined;
+  const body = elementsByNs(nativeElement(parts, element), NS.presentation, 'txBody')[0];
+  const bodyPr = body && directChildren(body, NS.drawing, 'bodyPr')[0];
+  const count = bodyPr ? Number(attr(bodyPr, 'numCol') ?? 1) : 1;
+  return Number.isFinite(count) && count > 1 ? count : undefined;
+}
+
+/** A shape's text direction from a:bodyPr@vert, when it is not the default horz. */
+function textDirectionOf(
+  parts: Map<string, Uint8Array>,
+  element: ElementModel
+): 'vert' | 'vert270' | 'eaVert' | undefined {
+  if (element.kind !== 'shape') return undefined;
+  const body = elementsByNs(nativeElement(parts, element), NS.presentation, 'txBody')[0];
+  const bodyPr = body && directChildren(body, NS.drawing, 'bodyPr')[0];
+  const vert = bodyPr && attr(bodyPr, 'vert');
+  return vert === 'vert' || vert === 'vert270' || vert === 'eaVert' ? vert : undefined;
+}
+
+/** A shape's a:prstGeom@prst, when it has a preset geometry (not custGeom). */
+function shapePresetOf(parts: Map<string, Uint8Array>, element: ElementModel): string | undefined {
+  if (element.kind !== 'shape') return undefined;
+  const spPr = directChildren(nativeElement(parts, element), NS.presentation, 'spPr')[0];
+  const geom = spPr && directChildren(spPr, NS.drawing, 'prstGeom')[0];
+  const preset = geom && attr(geom, 'prst');
+  return preset || undefined;
 }
 
 function loadParts(opened: { zip: ParsedZip; host: KernelHost }): Map<string, Uint8Array> {
@@ -511,10 +605,20 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
         const capacity = occupancyParagraphs.length
           ? textOccupancy(element, occupancyParagraphs)
           : undefined;
+        const hyperlink = hyperlinkOf(opened.parts, element);
+        const crop = pictureCropOf(opened.parts, element);
+        const textColumns = textColumnsOf(opened.parts, element);
+        const textDirection = textDirectionOf(opened.parts, element);
+        const lum = pictureLumOf(opened.parts, element);
+        const shapePreset = shapePresetOf(opened.parts, element);
         return {
           elementId: element.elementId,
           kind: chart ? ('chart' as const) : cells ? ('table' as const) : element.kind,
           name: element.name,
+          ...(hyperlink ? { hyperlink } : {}),
+          ...(crop ? { crop } : {}),
+          ...(textColumns ? { textColumns } : {}),
+          ...(textDirection ? { textDirection } : {}),
           capability: chart ? ('editableVerified' as const) : element.capability,
           xEmu: element.xEmu,
           yEmu: element.yEmu,
@@ -525,6 +629,8 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           rotationDeg: element.rotationDeg,
           flipH: element.flipH,
           flipV: element.flipV,
+          ...(lum ? { lum } : {}),
+          ...(shapePreset ? { shapePreset } : {}),
           fillColor: element.fillColor,
           fillTransparency: element.fillTransparency,
           lineColor: element.lineColor,
@@ -609,6 +715,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           })),
           cells,
           tableGeometry: table?.geometry,
+          tableStyle: table?.tableStyle,
           rowCount: cells ? Math.max(0, ...cells.map((cell) => cell.row + 1)) : undefined,
           columnCount: cells ? Math.max(0, ...cells.map((cell) => cell.column + 1)) : undefined,
           chart
@@ -620,6 +727,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
         orderKey: slide.orderKey,
         ...(slide.hidden ? { hidden: true } : {}),
         ...(slide.backgroundColor ? { backgroundColor: slide.backgroundColor } : {}),
+        ...(slide.transition ? { transition: slide.transition } : {}),
         notes: inspectNotes(opened.parts, slide.partName),
         layout: layoutNameForSlide(opened.parts, slide.partName),
         empty: !elements.some(
@@ -634,6 +742,22 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
     ...(tableStyles.length > 0 ? { tableStyles } : {}),
     ...(chartStyle !== undefined ? { chartStyle } : {})
   };
+}
+
+/** A picture's a:blip/a:lum brightness and contrast as percent offsets, when
+ *  the image carries a non-zero adjustment. */
+function pictureLumOf(
+  parts: Map<string, Uint8Array>,
+  element: ElementModel
+): { brightness: number; contrast: number } | undefined {
+  if (element.kind !== 'picture') return undefined;
+  const blip = elementsByNs(nativeElement(parts, element), NS.drawing, 'blip')[0];
+  const lum = blip && directChildren(blip, NS.drawing, 'lum')[0];
+  if (!lum) return undefined;
+  const units = (name: string) => Math.round(Number(attr(lum, name) ?? 0) / 1000);
+  const brightness = units('bright'),
+    contrast = units('contrast');
+  return brightness || contrast ? { brightness, contrast } : undefined;
 }
 
 function inspectNotes(parts: Map<string, Uint8Array>, slidePart: string): string | undefined {
@@ -654,12 +778,31 @@ function inspectTable(parts: Map<string, Uint8Array>, element: ElementModel) {
   const rows = directChildren(table, NS.drawing, 'tr');
   const grid = directChildren(table, NS.drawing, 'tblGrid')[0];
   const props = directChildren(table, NS.drawing, 'tblPr')[0];
+  const on = (name: string): boolean =>
+    Boolean(props && ['1', 'true'].includes(attr(props, name) ?? ''));
   const geometry = {
-    headerRows: props && ['1', 'true'].includes(attr(props, 'firstRow') ?? '') ? 1 : 0,
+    headerRows: on('firstRow') ? 1 : 0,
     rowHeights: rows.map((row) => Number(attr(row, 'h'))),
     columnWidths: grid
       ? directChildren(grid, NS.drawing, 'gridCol').map((col) => Number(attr(col, 'w')))
       : []
+  };
+  const styleId = props && directChildren(props, NS.drawing, 'tableStyleId')[0];
+  const styleIdText = styleId
+    ? styleId.children
+        .filter((child) => child.kind === 'text')
+        .map((child) => (child.kind === 'text' ? child.text : ''))
+        .join('')
+        .trim()
+    : '';
+  const tableStyle = {
+    styleId: styleIdText || undefined,
+    firstRow: on('firstRow'),
+    lastRow: on('lastRow'),
+    firstColumn: on('firstCol'),
+    lastColumn: on('lastCol'),
+    bandColumn: on('bandCol'),
+    bandRow: on('bandRow')
   };
   const cellFill = (cell: XmlElement): string | undefined => {
     const props = directChildren(cell, NS.drawing, 'tcPr')[0];
@@ -694,7 +837,7 @@ function inspectTable(parts: Map<string, Uint8Array>, element: ElementModel) {
         ['gridSpan', 'rowSpan'].every((name) => Number(attr(cell, name) ?? '1') === 1)
     }))
   );
-  return { cells, geometry };
+  return { cells, geometry, tableStyle };
 }
 
 export function exportUnmodified(opened: OpenedDocument): Uint8Array {
@@ -1476,6 +1619,10 @@ export function applyCommands(
       applySetChartData(parts, model, command);
     } else if (command.type === 'setTransform') {
       applySetTransform(parts, model, command);
+    } else if (command.type === 'setPictureLum') {
+      applySetPictureLum(parts, model, command);
+    } else if (command.type === 'setShapePreset') {
+      applySetShapePreset(parts, model, command);
     } else if (command.type === 'duplicateElement') {
       applyDuplicateElement(parts, model, command);
     } else if (command.type === 'insertTableRow' || command.type === 'deleteTableRow') {
@@ -1492,7 +1639,13 @@ export function applyCommands(
       // saved revision, never replay a destructive command.
       commandInverses =
         command.type === 'insertTableColumn'
-          ? [{ type: 'deleteTableColumn', elementId: command.elementId, column: command.column + 1 }]
+          ? [
+              {
+                type: 'deleteTableColumn',
+                elementId: command.elementId,
+                column: command.column + 1
+              }
+            ]
           : [];
     } else if (command.type === 'setTableCell') {
       applySetTableCell(parts, model, command);
@@ -1502,10 +1655,20 @@ export function applyCommands(
       applySetTableRowHeight(parts, model, command);
     } else if (command.type === 'setTableCellFill') {
       applySetTableCellFill(parts, model, command);
+    } else if (command.type === 'setTableStyle') {
+      applySetTableStyle(parts, model, command);
     } else if (command.type === 'setTableCellAnchor') {
       applySetTableCellAnchor(parts, model, command);
     } else if (command.type === 'setElementStyle') {
       applySetElementStyle(parts, model, command);
+    } else if (command.type === 'setElementHyperlink') {
+      applySetElementHyperlink(parts, model, command);
+    } else if (command.type === 'setPictureCrop') {
+      applySetPictureCrop(parts, model, command);
+    } else if (command.type === 'setTextColumns') {
+      applySetTextColumns(parts, model, command);
+    } else if (command.type === 'setTextDirection') {
+      applySetTextDirection(parts, model, command);
     } else if (command.type === 'setTextRangeStyle') {
       commandInverses = applySetTextRangeStyle(parts, model, command);
     } else if (command.type === 'setParagraphProps') {
@@ -1526,6 +1689,8 @@ export function applyCommands(
       applySetSlideHidden(parts, model, command);
     } else if (command.type === 'setSlideBackground') {
       applySetSlideBackground(parts, model, command);
+    } else if (command.type === 'setSlideTransition') {
+      applySetSlideTransition(parts, model, command);
     } else if (command.type === 'setBrandMark') {
       if (!host.asset)
         throw new OfficeError('permissionDenied', 'Host has not authorized the brand mark.');
@@ -1550,6 +1715,10 @@ export function applyCommands(
       applyDeleteElement(parts, model, command);
     } else if (command.type === 'setElementOrder') {
       applyElementOrder(parts, model, command);
+    } else if (command.type === 'groupElements') {
+      applyGroupElements(parts, model, command);
+    } else if (command.type === 'ungroupElement') {
+      applyUngroupElement(parts, model, command);
     }
     model = projectDocument(parts, host, opened.sourceDigest);
     if (command.type === 'insertSlide' || command.type === 'duplicateSlide') {
@@ -1958,6 +2127,38 @@ function assertF2(
       const expected = { top: 't', center: 'ctr', bottom: 'b' }[command.anchor];
       if (value !== expected) return 'fail';
     }
+    if (command.type === 'setTableStyle') {
+      const table = elementsByNs(
+        nativeElement(parts, findElement(model, command.elementId).element),
+        NS.drawing,
+        'tbl'
+      )[0];
+      const props = table && directChildren(table, NS.drawing, 'tblPr')[0];
+      for (const [field, name] of [
+        ['firstRow', 'firstRow'],
+        ['lastRow', 'lastRow'],
+        ['firstColumn', 'firstCol'],
+        ['lastColumn', 'lastCol'],
+        ['bandColumn', 'bandCol'],
+        ['bandRow', 'bandRow']
+      ] as const) {
+        const value = command[field];
+        if (value === undefined) continue;
+        const actual = props && ['1', 'true'].includes(attr(props, name) ?? '');
+        if (actual !== value) return 'fail';
+      }
+      if (command.styleId !== undefined) {
+        const node = props && directChildren(props, NS.drawing, 'tableStyleId')[0];
+        const actual = node
+          ? node.children
+              .filter((child) => child.kind === 'text')
+              .map((child) => (child.kind === 'text' ? child.text : ''))
+              .join('')
+              .trim()
+          : '';
+        if (actual !== command.styleId) return 'fail';
+      }
+    }
     if (command.type === 'setTableColumnWidth') {
       const table = elementsByNs(
         nativeElement(parts, findElement(model, command.elementId).element),
@@ -2012,6 +2213,23 @@ function assertF2(
         return 'fail';
       if (command.flipH !== undefined && Boolean(element.flipH) !== command.flipH) return 'fail';
       if (command.flipV !== undefined && Boolean(element.flipV) !== command.flipV) return 'fail';
+    }
+    if (command.type === 'setPictureLum') {
+      const { element } = findElement(model, command.elementId);
+      const lum = pictureLumOf(parts, element);
+      const expected = command.brightness === 0 && command.contrast === 0 ? undefined : command;
+      if (
+        (expected === undefined) !== (lum === undefined) ||
+        (lum &&
+          expected &&
+          (Math.abs(lum.brightness - command.brightness) > 0.001 ||
+            Math.abs(lum.contrast - command.contrast) > 0.001))
+      )
+        return 'fail';
+    }
+    if (command.type === 'setShapePreset') {
+      const { element } = findElement(model, command.elementId);
+      if (shapePresetOf(parts, element) !== command.preset) return 'fail';
     }
     if (command.type === 'setElementStyle') {
       const element = findElement(model, command.elementId).element;
@@ -2431,6 +2649,36 @@ function assertF2(
         !allocated[command.clientRef]
       )
         return 'fail';
+    }
+    if (command.type === 'groupElements') {
+      // One new group must exist and every requested element must now be its child.
+      const groups = model.slides.flatMap((slide) =>
+        slide.elements.filter((element) => element.kind === 'group')
+      );
+      const beforeGroupIds = new Set(
+        before.slides.flatMap((slide) =>
+          slide.elements.filter((element) => element.kind === 'group').map((item) => item.elementId)
+        )
+      );
+      const created = groups.find((group) => !beforeGroupIds.has(group.elementId));
+      if (!created) return 'fail';
+      const children = new Set(
+        model.slides
+          .flatMap((slide) => slide.elements)
+          .filter((element) => element.parentId === created.elementId)
+          .map((element) => element.elementId)
+      );
+      if (command.elementIds.some((id) => !children.has(id))) return 'fail';
+    }
+    if (command.type === 'ungroupElement') {
+      // The group must be gone and no element may still point at it as parent.
+      const stillGrouped = model.slides.some((slide) =>
+        slide.elements.some((element) => element.elementId === command.elementId)
+      );
+      const orphans = model.slides.some((slide) =>
+        slide.elements.some((element) => element.parentId === command.elementId)
+      );
+      if (stillGrouped || orphans) return 'fail';
     }
   }
   return 'pass';
