@@ -2186,6 +2186,7 @@ export function OfficePptEditor({
             { type: 'rearrangeTheme', theme, ...(variant ? { variant } : {}) }
           ])
         }
+        onConvertLegacy={() => apply('convert-legacy', [{ type: 'convertLegacy' }])}
       />
     ) : undefined;
   // Per-slide background override; "inherit" clears it so the layout/master
