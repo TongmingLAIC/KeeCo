@@ -562,3 +562,64 @@ it('maps worktree .git files and symlinked protected entries safely in bubblewra
     await rm(base, { recursive: true, force: true });
   }
 });
+
+it('refuses scope.root or normalized paths that expose host.home and filters home-exposing toolchains', () => {
+  const fakeHome = '/Users/alice';
+  const testHost = { home: fakeHome, memoryBytes: memory };
+  const project = '/Users/alice/workspace/app';
+
+  for (const badRoot of [
+    fakeHome,
+    `${fakeHome}/`,
+    `${fakeHome}/.`,
+    `${project}/../..`,
+    '/Users',
+    '/',
+    'relative/path'
+  ]) {
+    expect(
+      executionPolicy.decide({
+        scope: { kind: 'project', root: badRoot, directories: [] },
+        toolchains: [],
+        host: testHost
+      })
+    ).toMatchObject({ kind: 'refuse' });
+  }
+
+  for (const badDir of [`${fakeHome}/`, `${fakeHome}/.`, `${project}/../..`, '/Users/', '/']) {
+    expect(
+      executionPolicy.decide({
+        scope: { kind: 'project', root: project, directories: [{ path: badDir, access: 'read' }] },
+        toolchains: [],
+        host: testHost
+      })
+    ).toMatchObject({ kind: 'refuse' });
+  }
+
+  const withToolchains = executionPolicy.decide({
+    scope: { kind: 'project', root: project, directories: [] },
+    toolchains: [
+      { kind: 'local', directories: [`${fakeHome}/`], bin: [], env: {} },
+      { kind: 'go', directories: [`${project}/../..`], bin: [], env: {} },
+      { kind: 'uv', directories: ['/Users/alice/.local/bin'], bin: [], env: {} }
+    ],
+    host: testHost
+  });
+  expect(withToolchains).toMatchObject({ kind: 'grant' });
+  if (withToolchains.kind === 'grant') {
+    expect(withToolchains.grant.toolchains.map((t) => t.kind)).toEqual(['uv']);
+  }
+
+  // Sibling path sharing a string prefix with host.home must remain allowed.
+  expect(
+    executionPolicy.decide({
+      scope: {
+        kind: 'project',
+        root: '/Users/alice2/app',
+        directories: [{ path: '/Users/alice2/shared', access: 'read' }]
+      },
+      toolchains: [],
+      host: testHost
+    })
+  ).toMatchObject({ kind: 'grant' });
+});
