@@ -16,7 +16,7 @@ function dropdownOptions(text: string): string[] {
     .filter(Boolean);
 }
 
-type RuleKind = 'list' | 'whole' | 'decimal';
+type RuleKind = 'list' | 'listSource' | 'whole' | 'decimal';
 type RuleOperator =
   | 'between'
   | 'notBetween'
@@ -48,8 +48,20 @@ function parseBound(text: string): number | undefined {
   return Number.isFinite(value) ? value : undefined;
 }
 
-/** Data validation over the selected range: a dropdown list, or a numeric
- *  (whole/decimal) rule; also clears one. */
+/** Mirrors the engine's listSource acceptance: a plain A1 range on this sheet
+ *  (`$A$1:$A$10`) or another tab (`Data!$A$1:$A$10`), optionally with `$`
+ *  markers. Unions, whole rows/columns and formulas are refused upstream, so a
+ *  cheap shape check here keeps the confirm button honest. */
+function validListSource(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.length > 255 || trimmed.startsWith('=')) return false;
+  const sheet = String.raw`(?:'(?:[^']|'')+'|[A-Za-z_\u0080-\uFFFF][A-Za-z0-9_.\u0080-\uFFFF]*)!`;
+  const cell = String.raw`\$?[A-Za-z]{1,3}\$?[1-9]\d*`;
+  return new RegExp(`^(?:${sheet})?${cell}:${cell}$`).test(trimmed);
+}
+
+/** Data validation over the selected range: a dropdown list (inline options or
+ *  a cell-range source), or a numeric (whole/decimal) rule; also clears one. */
 export function OfficeSheetDataValidationDialog({
   sheetId,
   range,
@@ -66,6 +78,7 @@ export function OfficeSheetDataValidationDialog({
   useInterfaceLanguage();
   const [kind, setKind] = useState<RuleKind>('list');
   const [text, setText] = useState('');
+  const [source, setSource] = useState('');
   const [operator, setOperator] = useState<RuleOperator>('between');
   const [value1, setValue1] = useState('');
   const [value2, setValue2] = useState('');
@@ -76,10 +89,12 @@ export function OfficeSheetDataValidationDialog({
   const tooMany = options.length > MAX_OPTIONS;
   const tooLong = options.some((option) => [...option].length > MAX_OPTION_LENGTH);
   const listInvalid = !options.length || tooMany || tooLong;
+  const sourceInvalid = !validListSource(source);
   const bound1 = parseBound(value1);
   const bound2 = parseBound(value2);
   const numericInvalid = bound1 === undefined || (twoBounds(operator) && bound2 === undefined);
-  const invalid = kind === 'list' ? listInvalid : numericInvalid;
+  const invalid =
+    kind === 'list' ? listInvalid : kind === 'listSource' ? sourceInvalid : numericInvalid;
   const apply = (next: 'none' | RuleKind) => {
     if (locked) return;
     if (next !== 'none' && invalid) return;
@@ -91,6 +106,7 @@ export function OfficeSheetDataValidationDialog({
           range: range.address,
           kind: next,
           ...(next === 'list' ? { values: options } : {}),
+          ...(next === 'listSource' ? { source: source.trim() } : {}),
           ...(next === 'whole' || next === 'decimal'
             ? {
                 operator,
@@ -110,7 +126,9 @@ export function OfficeSheetDataValidationDialog({
         : tooLong
           ? interfaceCopy('每个选项最多 {{v0}} 个字符', { v0: MAX_OPTION_LENGTH })
           : interfaceCopy('每行一个选项，或用逗号分隔')
-      : interfaceCopy('输入数值边界；介于需要上下两个边界');
+      : kind === 'listSource'
+        ? interfaceCopy('引用单元格区域，例如 $A$1:$A$10 或 数据!$A$1:$A$10')
+        : interfaceCopy('输入数值边界；介于需要上下两个边界');
   return (
     <Modal
       title={interfaceCopy('数据验证')}
@@ -153,6 +171,7 @@ export function OfficeSheetDataValidationDialog({
             onChange={(value) => setKind(value as RuleKind)}
             options={[
               { value: 'list', label: interfaceCopy('下拉列表') },
+              { value: 'listSource', label: interfaceCopy('区域来源') },
               { value: 'whole', label: interfaceCopy('整数') },
               { value: 'decimal', label: interfaceCopy('小数') }
             ]}
@@ -167,6 +186,16 @@ export function OfficeSheetDataValidationDialog({
               autoSize={{ minRows: 4, maxRows: 8 }}
               placeholder={interfaceCopy('例如：是、否、待定')}
               onChange={(event) => setText(event.target.value)}
+            />
+          </label>
+        ) : kind === 'listSource' ? (
+          <label className="office-sheet-size-field">
+            <span>{interfaceCopy('来源区域')}</span>
+            <Input
+              aria-label={interfaceCopy('来源区域')}
+              value={source}
+              placeholder={interfaceCopy('例如：$A$1:$A$10')}
+              onChange={(event) => setSource(event.target.value)}
             />
           </label>
         ) : (
