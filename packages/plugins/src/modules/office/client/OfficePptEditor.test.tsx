@@ -10,6 +10,9 @@ import { insertSlideLayoutIds } from './OfficePptAdvancedTools';
 import { officePptSlideSize } from './OfficePptStartMenus';
 import { OfficeViewActive } from './officeViewState';
 import type { OfficeSession } from './useOfficeSession';
+import { uploadAgentAttachment } from '@keeco/shared/api/agentAttachments';
+
+vi.mock('@keeco/shared/api/agentAttachments', () => ({ uploadAgentAttachment: vi.fn() }));
 
 it('offers the package layouts when a presentation has a cover layout', () => {
   expect(
@@ -1443,6 +1446,40 @@ it('sets the deck slide size from the 美化 ratio menu instead of a placeholder
     [{ type: 'setSlideSize', size: 'widescreen' }],
     undefined
   );
+});
+
+it('uploads a master logo and applies it as a deck-level brand mark', async () => {
+  vi.mocked(uploadAgentAttachment).mockResolvedValue({ id: 'brand-asset' } as Awaited<
+    ReturnType<typeof uploadAgentAttachment>
+  >);
+  render(workspace());
+  fireEvent.click(screen.getByRole('tab', { name: '美化' }));
+  const panel = await screen.findByRole('toolbar', { name: '美化工具' });
+  const trigger = within(panel).getByRole('button', { name: '母版Logo' });
+  expect((trigger as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.change(screen.getByLabelText('选择母版Logo'), {
+    target: { files: [new File(['png'], 'mark.png', { type: 'image/png' })] }
+  });
+  await waitFor(() =>
+    expect(session.apply).toHaveBeenLastCalledWith(
+      expect.stringMatching(/^brand-mark:/),
+      [{ type: 'setBrandMark', assetId: 'brand-asset' }],
+      undefined
+    )
+  );
+  await screen.findByText('母版 Logo 已应用');
+});
+
+it('refuses a non-PNG master logo without uploading it', async () => {
+  render(workspace());
+  fireEvent.click(screen.getByRole('tab', { name: '美化' }));
+  await screen.findByRole('toolbar', { name: '美化工具' });
+  fireEvent.change(screen.getByLabelText('选择母版Logo'), {
+    target: { files: [new File(['gif'], 'mark.gif', { type: 'image/gif' })] }
+  });
+  await screen.findByText('仅支持 PNG 或 JPEG 图片');
+  expect(uploadAgentAttachment).not.toHaveBeenCalled();
+  expect(session.apply).not.toHaveBeenCalled();
 });
 
 it('classifies the inspected page ratio into the two size presets', () => {

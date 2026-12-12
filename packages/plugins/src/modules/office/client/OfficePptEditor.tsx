@@ -548,6 +548,7 @@ export function OfficePptEditor({
   const [uploadingImage, setUploadingImage] = useState(false);
   const frame = useRef<HTMLDivElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
+  const brandMarkInput = useRef<HTMLInputElement>(null);
   const selectionAnchor = useRef('');
   const drag = useRef<
     | {
@@ -1226,6 +1227,29 @@ export function OfficePptEditor({
       if (imageInput.current) imageInput.current.value = '';
     }
   };
+  // A brand mark lands on every slide master (setBrandMark), so it is a deck-level
+  // property rather than a per-slide element. Only native PNG/JPEG is accepted by
+  // the engine; the host uploads the bytes and hands back an assetId.
+  const applyBrandMark = async (file?: File) => {
+    if (!file || locked) return;
+    if (!['image/png', 'image/jpeg'].includes(file.type)) {
+      setHandoffNotice('仅支持 PNG 或 JPEG 图片');
+      return;
+    }
+    setUploadingImage(true);
+    try {
+      const attachment = await uploadAgentAttachment(file);
+      apply(`brand-mark:${createClientCorrelationToken()}`, [
+        { type: 'setBrandMark', assetId: attachment.id }
+      ]);
+      setHandoffNotice('母版 Logo 已应用');
+    } catch {
+      setHandoffNotice('Logo 上传失败，请重试');
+    } finally {
+      setUploadingImage(false);
+      if (brandMarkInput.current) brandMarkInput.current.value = '';
+    }
+  };
   const themePalette = inspect?.theme ?? themes[theme] ?? themes.business;
 
   const insertSoftBreak = (
@@ -1429,6 +1453,28 @@ export function OfficePptEditor({
       >
         <ImagePlus size={14} />
         {interfaceCopy('图片')}
+      </TextButton>
+    </>
+  );
+  const brandMarkAction = (
+    <>
+      <FilePicker
+        ref={brandMarkInput}
+        hidden
+        accept="image/png,image/jpeg"
+        aria-label={interfaceCopy('选择母版Logo')}
+        onChange={(event) => void applyBrandMark(event.target.files?.[0])}
+      />
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        disabled={locked || uploadingImage}
+        aria-label={interfaceCopy('母版Logo')}
+        onClick={() => brandMarkInput.current?.click()}
+        type="text"
+      >
+        <ImagePlus size={14} />
+        {interfaceCopy('母版Logo')}
       </TextButton>
     </>
   );
@@ -2750,6 +2796,7 @@ export function OfficePptEditor({
         chartAction={chartAction}
         themeAction={themeAction}
         rearrangeThemeAction={rearrangeThemeAction}
+        brandMarkAction={brandMarkAction}
         shapeAction={shapeAction}
         clearFormatAction={clearFormatAction}
         formatPainterAction={formatPainterAction}
