@@ -45,9 +45,14 @@ export type EgressVerdict =
 
 const PRIVATE_V4_CIDRS: ReadonlyArray<{ net: number; bits: number }> = [
   { net: 0x0a000000, bits: 8 }, // 10.0.0.0/8
+  { net: 0x64400000, bits: 10 }, // 100.64.0.0/10 (CGNAT / Alibaba Cloud IMDS)
+  { net: 0xa83f8110, bits: 32 }, // 168.63.129.16/32 (Azure WireServer / IMDS)
+  { net: 0xa9fe0000, bits: 16 }, // 169.254.0.0/16
   { net: 0xac100000, bits: 12 }, // 172.16.0.0/12
   { net: 0xc0a80000, bits: 16 }, // 192.168.0.0/16
-  { net: 0xa9fe0000, bits: 16 } // 169.254.0.0/16
+  { net: 0xc0586300, bits: 24 }, // 192.88.99.0/24 (deprecated 6to4 relay anycast)
+  { net: 0xc6120000, bits: 15 }, // 198.18.0.0/15 (benchmarking)
+  { net: 0xe0000000, bits: 3 } // 224.0.0.0/3 (multicast, reserved, broadcast)
 ];
 
 function ipv4ToLong(host: string): number | null {
@@ -128,9 +133,37 @@ export function classifyHost(host: string): 'loopback' | 'private' | 'public' {
     if (firstFiveZero && v6[5] === 0xffff) {
       return classifyIpv4(((v6[6]! << 16) | v6[7]!) >>> 0);
     }
-    // IPv6 literal: unique-local fc00::/7 and link-local fe80::/10 are private.
+    // RFC 2765 IPv4-translated (::ffff:0:0/96) and RFC 6052 well-known NAT64 (64:ff9b::/96).
+    if (
+      v6[0] === 0 &&
+      v6[1] === 0 &&
+      v6[2] === 0 &&
+      v6[3] === 0 &&
+      v6[4] === 0xffff &&
+      v6[5] === 0
+    ) {
+      return classifyIpv4(((v6[6]! << 16) | v6[7]!) >>> 0);
+    }
+    if (
+      v6[0] === 0x0064 &&
+      v6[1] === 0xff9b &&
+      v6[2] === 0 &&
+      v6[3] === 0 &&
+      v6[4] === 0 &&
+      v6[5] === 0
+    ) {
+      return classifyIpv4(((v6[6]! << 16) | v6[7]!) >>> 0);
+    }
+    // Local-use NAT64 (64:ff9b:1::/48), discard (100::/64), Teredo (2001::/32), 6to4 (2002::/16).
+    if (v6[0] === 0x0064 && v6[1] === 0xff9b && v6[2] === 0x0001) return 'private';
+    if (v6[0] === 0x0100 && v6[1] === 0 && v6[2] === 0 && v6[3] === 0) return 'private';
+    if (v6[0] === 0x2001 && v6[1] === 0x0000) return 'private';
+    if (v6[0] === 0x2002) return 'private';
+    // IPv6 literal: ULA (fc00::/7), link-local (fe80::/10), site-local (fec0::/10), multicast (ff00::/8).
     if ((v6[0]! & 0xfe00) === 0xfc00) return 'private';
     if ((v6[0]! & 0xffc0) === 0xfe80) return 'private';
+    if ((v6[0]! & 0xffc0) === 0xfec0) return 'private';
+    if ((v6[0]! & 0xff00) === 0xff00) return 'private';
     return 'public';
   }
   return 'public';

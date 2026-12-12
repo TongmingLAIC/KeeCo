@@ -131,6 +131,56 @@ describe('egress policy verdicts (unit)', () => {
     expect(policy.check('http://[::ffff:8.8.8.8]/').allowed).toBe(true);
   });
 
+  it('denies cloud metadata, CGNAT, multicast/reserved IPv4, and NAT64/6to4/Teredo/IPv4-translated IPv6 SSRF bypasses', () => {
+    expect(classifyHost('168.63.129.16')).toBe('private');
+    expect(classifyHost('::ffff:168.63.129.16')).toBe('private');
+    expect(classifyHost('100.64.0.1')).toBe('private');
+    expect(classifyHost('100.100.100.200')).toBe('private');
+    expect(classifyHost('198.18.0.1')).toBe('private');
+    expect(classifyHost('192.88.99.1')).toBe('private');
+    expect(classifyHost('224.0.0.1')).toBe('private');
+    expect(classifyHost('240.0.0.1')).toBe('private');
+    expect(classifyHost('255.255.255.255')).toBe('private');
+
+    expect(classifyHost('::ffff:0:127.0.0.1')).toBe('loopback');
+    expect(classifyHost('::ffff:0:169.254.169.254')).toBe('private');
+    expect(classifyHost('64:ff9b::127.0.0.1')).toBe('loopback');
+    expect(classifyHost('64:ff9b::169.254.169.254')).toBe('private');
+    expect(classifyHost('64:ff9b::168.63.129.16')).toBe('private');
+    expect(classifyHost('64:ff9b:1::1')).toBe('private');
+    expect(classifyHost('2002:7f00:0001::')).toBe('private');
+    expect(classifyHost('2002:a9fe:a9fe::')).toBe('private');
+    expect(classifyHost('2001:0000::1')).toBe('private');
+    expect(classifyHost('fec0::1')).toBe('private');
+    expect(classifyHost('ff02::1')).toBe('private');
+    expect(classifyHost('100::1')).toBe('private');
+
+    const policy = new EgressPolicy();
+    for (const url of ['http://[::ffff:0:127.0.0.1]:8080/', 'http://[64:ff9b::127.0.0.1]:8080/']) {
+      expect(policy.check(url)).toEqual({ allowed: false, reason: 'loopback_unmapped' });
+    }
+    for (const url of [
+      'http://168.63.129.16/machine/?comp=goalstate',
+      'http://100.100.100.200/latest/meta-data/',
+      'ws://100.64.0.1:8080/ws',
+      'http://198.18.0.1/',
+      'http://192.88.99.1/',
+      'http://224.0.0.1/',
+      'http://255.255.255.255/',
+      'http://[::ffff:0:169.254.169.254]/latest/meta-data/',
+      'http://[64:ff9b::169.254.169.254]/latest/meta-data/',
+      'http://[64:ff9b::168.63.129.16]/machine/',
+      'http://[64:ff9b:1::1]/',
+      'http://[2002:a9fe:a9fe::]/latest/meta-data/',
+      'http://[2001::1]/',
+      'http://[fec0::1]/',
+      'http://[ff02::1]/',
+      'http://[100::1]/'
+    ]) {
+      expect(policy.check(url)).toEqual({ allowed: false, reason: 'private_address' });
+    }
+  });
+
   it('an explicit public allowlist narrows public access too', () => {
     const policy = new EgressPolicy({ allowedPublicHosts: ['docs.example.com'] });
     expect(policy.check('https://docs.example.com/x').allowed).toBe(true);
