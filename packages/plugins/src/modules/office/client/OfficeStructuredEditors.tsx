@@ -2008,6 +2008,16 @@ export function OfficeTextEditor({
       { type: 'setTableBorders', blockId: selectedBlock.blockId, border }
     ]);
   };
+  const setTableWidth = (change: {
+    widthPt?: number;
+    percent?: number;
+    mode?: 'auto' | 'full';
+  }) => {
+    if (formatLocked || selectedBlock?.type !== 'cell') return;
+    session.stage(`table-width:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
+      { type: 'setTableWidth', blockId: selectedBlock.blockId, ...change }
+    ]);
+  };
   // Table row/column structure edits run as an immediate transaction off the
   // selected cell; they are not style drafts, so they cannot be staged.
   const runTableStructure = (
@@ -3803,6 +3813,34 @@ export function OfficeTextEditor({
             <AntSelect
               size={toolbarView.expanded ? 'small' : undefined}
               variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('表格宽度')}
+              title={interfaceCopy('设置整张表格的宽度')}
+              disabled={formatLocked}
+              value={tableWidthValue(selectedTable)}
+              onChange={(selectedValue) => {
+                if (selectedValue === 'auto') setTableWidth({ mode: 'auto' });
+                else if (selectedValue === 'full') setTableWidth({ mode: 'full' });
+                else if (selectedValue.startsWith('pct:'))
+                  setTableWidth({ percent: Number(selectedValue.slice(4)) });
+                else if (selectedValue.startsWith('pt:'))
+                  setTableWidth({ widthPt: Number(selectedValue.slice(3)) });
+              }}
+              options={[
+                { value: 'auto', label: <>{interfaceCopy('根据内容自动调整')}</> },
+                { value: 'full', label: <>{interfaceCopy('适应窗口 · 100%')}</> },
+                ...[50, 75].map((percent) => ({
+                  value: `pct:${percent}`,
+                  label: <>{interfaceCopy('{{v0}}% 宽度', { v0: percent })}</>
+                })),
+                ...[120, 240, 360].map((width) => ({
+                  value: `pt:${width}`,
+                  label: <>{interfaceCopy('固定 {{v0}} 磅', { v0: width })}</>
+                }))
+              ]}
+            />
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
               aria-label={interfaceCopy('表格缩进')}
               disabled={formatLocked}
               value={String(selectedTable?.indentPt ?? '')}
@@ -5505,6 +5543,22 @@ export function OfficeTextEditor({
 function inspectWordWidth(session: OfficeSession) {
   const layout = session.document?.result?.inspect?.pageLayout;
   return layout ? `${layout.widthPt}pt` : '595.3pt';
+}
+
+/** Map a Word table's width back onto one of the table-width presets. A width
+ *  set outside the presets leaves the control blank rather than echoing a raw
+ *  key the option list does not contain. */
+function tableWidthValue(
+  table: { widthPt?: number; widthPercent?: number; widthMode?: 'auto' | 'full' } | undefined
+): string {
+  if (table?.widthMode === 'auto') return 'auto';
+  if (table?.widthMode === 'full' || table?.widthPercent === 100) return 'full';
+  if (table?.widthPercent === 75) return 'pct:75';
+  if (table?.widthPercent === 50) return 'pct:50';
+  if (table?.widthPt === 120) return 'pt:120';
+  if (table?.widthPt === 240) return 'pt:240';
+  if (table?.widthPt === 360) return 'pt:360';
+  return '';
 }
 
 /** Smart invert flips a cell's rendered ink or fill only in dark mode, and only
