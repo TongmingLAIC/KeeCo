@@ -290,12 +290,18 @@ export class ArtifactService {
             )
               throw new ArtifactUploadCapacityError();
           }
-        await locked.updateStatus(
-          live.tenantId,
-          live.id,
-          { status: 'uploading', failureReason: null, digest: null, sizeBytes: 0, blobKey: null },
-          this.now()
-        );
+        if (
+          !(await locked.updateStatus(
+            live.tenantId,
+            live.id,
+            { status: 'uploading', failureReason: null, digest: null, sizeBytes: 0, blobKey: null },
+            this.now()
+          ))
+        )
+          throw new ArtifactError(
+            'artifact_metadata_commit_failed',
+            'Stalled upload could not be reclaimed'
+          );
       });
       return live;
     });
@@ -366,29 +372,35 @@ export class ArtifactService {
   /** Called only by the serialized durable material owner after recovering its transfer.
    * Keeps the original artifact identity/key; ordinary uploads cannot take over another writer. */
   async resumeMaterial(input: Parameters<ArtifactService['put']>[0]) {
-    const record = input.idempotencyKey
-      ? await this.meta.findByIdempotencyKey(input.tenantId, input.idempotencyKey)
-      : null;
+    const key = input.idempotencyKey?.trim();
+    const record = key ? await this.meta.findByIdempotencyKey(input.tenantId, key) : null;
     if (!record) return this.put(input);
-    if (
-      record.recoveryPolicy === 'retire-on-interruption' ||
-      record.createdBy !== input.createdBy ||
-      record.name !== input.name ||
-      record.mediaType !== input.mediaType ||
-      !input.expectedDigest ||
-      (record.digest !== null && record.digest !== input.expectedDigest) ||
-      record.status === 'deleted'
-    )
+    const name = input.name.trim();
+    const mediaType = input.mediaType.trim();
+    const expectedDigest = input.expectedDigest?.trim();
+    const matchesIdentity = (candidate: ArtifactRecord) =>
+      candidate.recoveryPolicy !== 'retire-on-interruption' &&
+      candidate.createdBy === input.createdBy &&
+      candidate.name === name &&
+      candidate.mediaType === mediaType &&
+      Boolean(expectedDigest) &&
+      (candidate.digest === null || candidate.digest === expectedDigest) &&
+      candidate.status !== 'deleted';
+    if (!matchesIdentity(record))
       throw new ArtifactError('artifact_invalid', 'Material publication identity conflict');
     if (record.status === 'available') return { record, replayed: true };
-    await this.meta.coordinate(`record:${record.id}`, async (store) => {
-      await this.blobs.discardStaging(record.id);
+    const claimed = await this.meta.coordinate(`record:${record.id}`, async (store) => {
+      const live = await store.findByIdempotencyKey(input.tenantId, key!);
+      if (!live || live.id !== record.id || !matchesIdentity(live))
+        throw new ArtifactError('artifact_invalid', 'Material publication identity conflict');
+      if (live.status === 'available') return { record: live, replayed: true as const };
+      await this.blobs.discardStaging(live.id);
       await store.coordinate('storage-admission', async (locked) => {
-        if (record.status === 'failed')
+        if (live.status === 'failed')
           for (const [owner, capacity, slots] of [
             [undefined, this.limits.maxStoredBytes, this.limits.maxUploads],
             [
-              { tenantId: record.tenantId, createdBy: record.createdBy },
+              { tenantId: live.tenantId, createdBy: live.createdBy },
               this.limits.maxOwnerStoredBytes,
               this.limits.maxOwnerUploads
             ]
@@ -400,15 +412,22 @@ export class ArtifactService {
             )
               throw new ArtifactUploadCapacityError();
           }
-        await locked.updateStatus(
-          record.tenantId,
-          record.id,
-          { status: 'uploading', failureReason: null, digest: null, sizeBytes: 0, blobKey: null },
-          this.now()
-        );
+        if (
+          !(await locked.updateStatus(
+            live.tenantId,
+            live.id,
+            { status: 'uploading', failureReason: null, digest: null, sizeBytes: 0, blobKey: null },
+            this.now()
+          ))
+        )
+          throw new ArtifactError(
+            'artifact_metadata_commit_failed',
+            'Material publication could not be claimed'
+          );
       });
+      return { record: live, replayed: false as const };
     });
-    return this.write(record, input);
+    return claimed.replayed ? claimed : this.write(claimed.record, input);
   }
 
   private async write(
@@ -424,15 +443,7 @@ export class ArtifactService {
     } catch (error) {
       // Retain the upload reservation if physical cleanup is unconfirmed.
       // The expiry worker retries that cleanup before releasing admission.
-      try {
-        await this.blobs.discardStaging(record.id);
-      } catch {
-        throw new ArtifactError(
-          'artifact_write_failed',
-          'Upload failed; staging cleanup remains unconfirmed'
-        );
-      }
-      await this.fail(record, 'write_failed', error);
+      await this.fail(record, 'write_failed', 'Upload failed; staging cleanup remains unconfirmed');
       throw new ArtifactError(
         'artifact_write_failed',
         error instanceof Error ? error.message : 'byte write failed'
@@ -440,8 +451,7 @@ export class ArtifactService {
     }
     const digest = `${DIGEST_PREFIX}${staged.digestHex}`;
     if (input.expectedDigest !== undefined && input.expectedDigest.trim() !== digest) {
-      await this.blobs.discardStaging(record.id);
-      await this.fail(record, 'digest_mismatch', new Error('expected digest mismatch'));
+      await this.fail(record, 'digest_mismatch');
       throw new ArtifactError(
         'artifact_digest_mismatch',
         `expected ${input.expectedDigest.trim()}, got ${digest}`
@@ -1054,13 +1064,28 @@ export class ArtifactService {
     return inserted;
   }
 
-  private async fail(record: ArtifactRecord, reason: string, _error: unknown): Promise<void> {
-    await this.meta.updateStatus(
-      record.tenantId,
-      record.id,
-      { status: 'failed', failureReason: reason },
-      this.now()
-    );
+  private async fail(
+    record: ArtifactRecord,
+    reason: string,
+    unconfirmedCleanupMessage?: string
+  ): Promise<void> {
+    await this.meta.coordinate(`record:${record.id}`, async (store) => {
+      const current = await store.get(record.tenantId, record.id);
+      if (current?.status !== 'uploading') return;
+      try {
+        await this.blobs.discardStaging(record.id);
+      } catch (error) {
+        if (unconfirmedCleanupMessage)
+          throw new ArtifactError('artifact_write_failed', unconfirmedCleanupMessage);
+        throw error;
+      }
+      await store.updateStatus(
+        record.tenantId,
+        record.id,
+        { status: 'failed', failureReason: reason },
+        this.now()
+      );
+    });
   }
 }
 
