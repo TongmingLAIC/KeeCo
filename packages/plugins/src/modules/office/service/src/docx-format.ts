@@ -6785,6 +6785,23 @@ function applyTableStructure(
   if (!grid) throw new OfficeError('unsupportedFeature', 'Word table has no column grid.');
   const gridCols = directChildren(grid, WORD, 'gridCol');
   const rows = directChildren(table, WORD, 'tr');
+  const cellsOf = rows.map((row) => directChildren(row, WORD, 'tc'));
+  if (
+    cellsOf.some(
+      (cells) =>
+        cells.length !== gridCols.length ||
+        cells.some((cell) => {
+          const props = child(cell, 'tcPr');
+          return Boolean(
+            props && (child(props, 'vMerge') || child(props, 'gridSpan') || child(props, 'hMerge'))
+          );
+        })
+    )
+  )
+    throw new OfficeError(
+      'unsupportedFeature',
+      'Word table has merged or irregular cells; row/column edits need a regular grid.'
+    );
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   const prefix = table.prefix;
   const name = (local: string): string => xmlName(prefix, local);
@@ -6824,12 +6841,6 @@ function applyTableStructure(
   }
   // Column edits rewrite the grid and every row in lockstep, so a merged grid
   // (a row whose cell count differs from the column count) must be refused.
-  const cellsOf = rows.map((row) => directChildren(row, WORD, 'tc'));
-  if (cellsOf.some((cells) => cells.length !== gridCols.length))
-    throw new OfficeError(
-      'unsupportedFeature',
-      'Word table has merged or irregular cells; row/column edits need a regular grid.'
-    );
   if (command.type === 'insertTableColumn') {
     const at = command.atColumn ?? gridCols.length;
     if (!Number.isInteger(at) || at < 0 || at > gridCols.length)
