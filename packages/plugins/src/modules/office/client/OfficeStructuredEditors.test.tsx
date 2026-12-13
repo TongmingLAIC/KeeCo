@@ -5254,6 +5254,20 @@ it('draws a cell diagonal rule on the cell surface', async () => {
   expect((cell as HTMLElement).style.backgroundImage).toContain('linear-gradient');
 });
 
+it('paints a cell fill pattern over its background colour', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.rowCount = 1;
+  sheet.columnCount = 1;
+  sheet.cells = [
+    { cell: 'A1', value: '条纹', format: { fillColor: '#ffeeaa', fillPattern: 'lightDown' } }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="图案填充.xlsx" onClose={() => {}} />);
+  const cell = await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  expect((cell as HTMLElement).style.backgroundColor).toMatch(/#ffeeaa|255,\s*238,\s*170/i);
+  expect((cell as HTMLElement).style.backgroundImage).toContain('repeating-linear-gradient');
+});
+
 it('shows the engine read-only reason for a sheet that carries a pivot table', async () => {
   gridFixture();
   const sheet = view.result!.inspect!.sheets![0]!;
