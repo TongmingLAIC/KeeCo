@@ -2021,6 +2021,21 @@ export function OfficeTextEditor({
       { type: 'setTableWidth', blockId: selectedBlock.blockId, ...change }
     ]);
   };
+  // Table-level default cell margin; a 0 clears an edge, and the picker applies
+  // the same inset to all four sides.
+  const setTableDefaultCellMargin = (marginPt: number) => {
+    if (formatLocked || selectedBlock?.type !== 'cell') return;
+    session.stage(`table-cell-margin:${selectedBlock.blockId}:${marginPt}`, [
+      {
+        type: 'setTableDefaultCellMargin',
+        blockId: selectedBlock.blockId,
+        topPt: marginPt,
+        leftPt: marginPt,
+        bottomPt: marginPt,
+        rightPt: marginPt
+      }
+    ]);
+  };
   // Table row/column structure edits run as an immediate transaction off the
   // selected cell; they are not style drafts, so they cannot be staged.
   const runTableStructure = (
@@ -3788,6 +3803,22 @@ export function OfficeTextEditor({
                 { value: 'lrTb', label: <>{interfaceCopy('横排')}</> },
                 { value: 'tbRl', label: <>{interfaceCopy('顺时针旋转')}</> },
                 { value: 'btLr', label: <>{interfaceCopy('逆时针旋转')}</> }
+              ]}
+            />
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('表格单元格边距')}
+              title={interfaceCopy('设置整张表格的默认单元格内边距')}
+              disabled={formatLocked}
+              value={String(selectedTable?.cellMarginsPt?.top ?? '')}
+              onChange={(selectedValue) => setTableDefaultCellMargin(Number(selectedValue))}
+              options={[
+                { value: '', label: <>{interfaceCopy('默认边距')}</>, disabled: true },
+                { value: '0', label: <>{interfaceCopy('无内边距')}</> },
+                { value: '2', label: <>{interfaceCopy('2 磅')}</> },
+                { value: '5', label: <>{interfaceCopy('5 磅')}</> },
+                { value: '10', label: <>{interfaceCopy('10 磅')}</> }
               ]}
             />
             <AntSelect

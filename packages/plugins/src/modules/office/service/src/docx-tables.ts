@@ -60,6 +60,9 @@ export interface WordTableView {
   /** Direct table borders from w:tblPr/w:tblBorders: box (all six edges),
    *  outer (perimeter only), or absent when no direct borders are set. */
   border?: 'box' | 'outer';
+  /** Default cell inset in points from tblPr/tblCellMar, one entry per edge
+   *  the table sets directly; absent edges fall back to the style default. */
+  cellMarginsPt?: { top?: number; left?: number; bottom?: number; right?: number };
 }
 
 function integer(element: XmlElement | undefined, fallback: number, minimum = 0) {
@@ -134,6 +137,16 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
     const inside = on('insideH') || on('insideV');
     if (perimeter && inside) view.border = 'box';
     else if (perimeter) view.border = 'outer';
+  }
+  const cellMargins = props && child(props, 'tblCellMar');
+  if (cellMargins) {
+    const margins: { top?: number; left?: number; bottom?: number; right?: number } = {};
+    for (const edge of ['top', 'left', 'bottom', 'right'] as const) {
+      const node = child(cellMargins, edge);
+      const twips = node ? Number(attr(node, 'w', WORD)) : NaN;
+      if (Number.isFinite(twips) && twips >= 0) margins[edge] = twips / 20;
+    }
+    if (Object.keys(margins).length) view.cellMarginsPt = margins;
   }
   const sources: Array<{ source: XmlElement; cell: WordCellView }> = [];
   let active = new Map<string, WordCellView>();

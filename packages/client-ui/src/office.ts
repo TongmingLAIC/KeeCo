@@ -197,6 +197,9 @@ export interface DocxBlock {
   /** Direct table borders from w:tblPr/w:tblBorders: box (all six edges) or
    *  outer (perimeter only); absent when no direct borders are set. */
   border?: 'box' | 'outer';
+  /** Default cell inset in points from tblPr/tblCellMar; absent edges fall back
+   *  to the table style default. */
+  cellMarginsPt?: { top?: number; left?: number; bottom?: number; right?: number };
   cells?: {
     row: number;
     column: number;
