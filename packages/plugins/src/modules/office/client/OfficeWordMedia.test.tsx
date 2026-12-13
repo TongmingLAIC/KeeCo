@@ -324,6 +324,51 @@ it('shows a preserved-object placeholder without following external image relati
   expect(invokeOffice).not.toHaveBeenCalled();
 });
 
+it('applies a row height from the inspected row styles', () => {
+  const table: DocxBlock = {
+    blockId: 't1',
+    type: 'table',
+    rows: 2,
+    columns: 1,
+    cells: [
+      {
+        row: 0,
+        column: 0,
+        rowSpan: 1,
+        columnSpan: 1,
+        children: [{ type: 'paragraph', blockId: 'p1' }]
+      },
+      {
+        row: 1,
+        column: 0,
+        rowSpan: 1,
+        columnSpan: 1,
+        children: [{ type: 'paragraph', blockId: 'p2' }]
+      }
+    ],
+    rowStyles: [
+      { row: 0, heightPt: 36, heightRule: 'atLeast' },
+      { row: 1, heightPt: 24, heightRule: 'exact' }
+    ]
+  };
+  render(
+    <OfficeWordTable
+      table={table}
+      blocks={[
+        { blockId: 'p1', type: 'cell', table: 't1', text: '第一行' },
+        { blockId: 'p2', type: 'cell', table: 't1', text: '第二行' },
+        table
+      ]}
+      renderParagraph={(block) => <p key={block.blockId}>{block.text}</p>}
+    />
+  );
+  const outer = screen.getAllByRole('table')[0] as HTMLTableElement;
+  // atLeast sets a floor; exact pins the height.
+  expect(outer.rows[0]!.style.minHeight).toBe('36pt');
+  expect(outer.rows[0]!.style.height).toBe('');
+  expect(outer.rows[1]!.style.height).toBe('24pt');
+});
+
 it('pads a table cell by its native inner margin', () => {
   const table: DocxBlock = {
     blockId: 't1',

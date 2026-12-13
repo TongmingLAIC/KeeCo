@@ -1,6 +1,6 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import type { DocxBlock } from '@keeco/shared/api/types/office';
 
 type Cell = NonNullable<DocxBlock['cells']>[number];
@@ -73,6 +73,17 @@ export function OfficeWordTable({
     ]);
   }
   const total = table.gridWidthsPt?.reduce((sum, width) => sum + width, 0);
+  // A fixed row height is a w:trHeight that the inspected rowStyles carries;
+  // without applying it the editor and preview would ignore the setting.
+  const rowStyle = (row: number) => table.rowStyles?.find((style) => style.row === row);
+  const rowHeightStyle = (row: number): CSSProperties | undefined => {
+    const style = rowStyle(row);
+    if (!style?.heightPt) return undefined;
+    // atLeast (the default) sets a floor; exact pins the height and clips.
+    return style.heightRule === 'exact'
+      ? { height: `${style.heightPt}pt` }
+      : { minHeight: `${style.heightPt}pt` };
+  };
   return (
     <>
       {table.layoutWarnings?.length ? (
@@ -149,7 +160,11 @@ export function OfficeWordTable({
                 </td>
               );
             }
-            return <tr key={row}>{content}</tr>;
+            return (
+              <tr key={row} style={rowHeightStyle(row)}>
+                {content}
+              </tr>
+            );
           })}
         </tbody>
       </table>
