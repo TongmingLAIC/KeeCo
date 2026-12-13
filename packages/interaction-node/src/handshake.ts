@@ -354,12 +354,15 @@ export class PairingAuthority {
     providers: NodeCredentialClaims['providers'];
     authorityDomain: string;
   }): Promise<NodeCredentialClaims | null> {
+    const record = this.credentials.get(input.nodeId);
+    if (!record || record.revokedAt !== null) return null;
+    if (record.claims.accountId !== input.accountId || record.claims.deviceId !== input.deviceId)
+      return null;
     const claims: NodeCredentialClaims = { ...input };
     if (!(await this.store.updateCredential(input.nodeId, { claims }))) return null;
-    const record = this.credentials.get(input.nodeId);
-    if (record && record.revokedAt === null)
-      this.credentials.set(input.nodeId, { ...record, claims });
-    else if (!record) return null;
+    const latest = this.credentials.get(input.nodeId);
+    if (!latest || latest.revokedAt !== null) return null;
+    this.credentials.set(input.nodeId, { ...latest, claims });
     return claims;
   }
 
@@ -456,8 +459,10 @@ export class PairingAuthority {
    * command envelopes). Same store the verification path reads; a node the
    * authority cannot recall has no secret to mint with — fail closed.
    */
-  credentialSecret(nodeId: string): string | null {
-    if (!this.credentials.has(nodeId)) return null;
+  credentialSecret(nodeId: string, now?: number): string | null {
+    const record = this.credentials.get(nodeId);
+    if (!record) return null;
+    if (record.revokedAt !== null && (now === undefined || record.revokedAt <= now)) return null;
     return this.secrets.load(nodeId);
   }
 }

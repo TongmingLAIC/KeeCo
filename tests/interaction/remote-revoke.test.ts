@@ -175,4 +175,57 @@ describe('remote node pairing and revocation (WP10 steps 1–2)', () => {
     expect(result).toEqual({ handled: false, refusal: { kind: 'unknown_message' } });
     expect(harness.executor.calls).toHaveLength(0);
   });
+
+  it('credentialSecret fails closed after revocation', async () => {
+    const { authority, claims } = await pairedCredential();
+    expect(authority.credentialSecret(claims.nodeId)).not.toBeNull();
+    expect(
+      await authority.revoke({ nodeId: claims.nodeId, reason: 'device_blocked', now: 3_000 })
+    ).toBe(true);
+    expect(authority.credentialSecret(claims.nodeId)).toBeNull();
+    expect(authority.credentialSecret(claims.nodeId, 3_000)).toBeNull();
+  });
+
+  it('narrowScope refuses revoked credentials without mutating stored claims and rejects account/device rebinding', async () => {
+    const { authority, claims } = await pairedCredential();
+    expect(
+      await authority.narrowScope({
+        nodeId: claims.nodeId,
+        accountId: 'foreign-account',
+        deviceId: claims.deviceId,
+        kinds: claims.kinds,
+        providers: claims.providers,
+        authorityDomain: claims.authorityDomain
+      })
+    ).toBeNull();
+    expect(
+      await authority.narrowScope({
+        nodeId: claims.nodeId,
+        accountId: claims.accountId,
+        deviceId: 'other-device',
+        kinds: claims.kinds,
+        providers: claims.providers,
+        authorityDomain: claims.authorityDomain
+      })
+    ).toBeNull();
+    expect(authority.nodeOverview(claims.nodeId)?.claims.accountId).toBe(claims.accountId);
+    expect(authority.nodeOverview(claims.nodeId)?.claims.deviceId).toBe(claims.deviceId);
+
+    expect(await authority.revoke({ nodeId: claims.nodeId, reason: 'user', now: 3_000 })).toBe(
+      true
+    );
+    const narrowedAfterRevoke = await authority.narrowScope({
+      nodeId: claims.nodeId,
+      accountId: claims.accountId,
+      deviceId: claims.deviceId,
+      kinds: claims.kinds,
+      providers: ['mutated-provider'],
+      authorityDomain: 'mutated.domain'
+    });
+    expect(narrowedAfterRevoke).toBeNull();
+    expect(authority.nodeOverview(claims.nodeId)?.claims.providers).toEqual(claims.providers);
+    expect(authority.nodeOverview(claims.nodeId)?.claims.authorityDomain).toBe(
+      claims.authorityDomain
+    );
+  });
 });
