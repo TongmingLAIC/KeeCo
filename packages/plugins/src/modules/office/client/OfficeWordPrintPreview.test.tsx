@@ -138,3 +138,32 @@ it('renders the footer PAGE field in the section page-number format and start', 
   // Page 1, numbered from 3, in lower roman.
   expect(footer.textContent).toContain('iii');
 });
+
+it('swaps the left and right margins on even pages when the section mirrors margins', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeWordPrintPreview
+      blocks={blocks}
+      layout={
+        {
+          pageSize: 'A4',
+          orientation: 'portrait',
+          widthPt: 595,
+          heightPt: 842,
+          marginLeftPt: 80,
+          marginRightPt: 40,
+          mirrorMargins: true
+        } as never
+      }
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const papers = Array.from(document.querySelectorAll<HTMLElement>('.office-word-present-paper'));
+  // Odd page keeps the inside margin on the left; the even page swaps it right.
+  expect(papers[0]!.style.paddingLeft).toBe('80pt');
+  expect(papers[0]!.style.paddingRight).toBe('40pt');
+  expect(papers[1]!.style.paddingLeft).toBe('40pt');
+  expect(papers[1]!.style.paddingRight).toBe('80pt');
+});
