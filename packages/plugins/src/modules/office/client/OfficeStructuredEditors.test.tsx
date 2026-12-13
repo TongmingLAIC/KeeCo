@@ -5208,6 +5208,19 @@ it('strikes through a cell whose font carries the strike style', async () => {
   expect(cell.querySelector('[data-cell]')?.getAttribute('style')).toContain('line-through');
 });
 
+it('indents a cell whose alignment carries an indent level', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.rowCount = 1;
+  sheet.columnCount = 1;
+  sheet.cells = [{ cell: 'A1', value: '缩进', format: { indent: 2 } }];
+  render(<OfficeDocumentEditor documentId="word" name="缩进.xlsx" onClose={() => {}} />);
+  const cell = await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  expect(cell.querySelector('[data-cell]')?.getAttribute('style')).toContain(
+    'padding-inline-start'
+  );
+});
+
 it('shows the engine read-only reason for a sheet that carries a pivot table', async () => {
   gridFixture();
   const sheet = view.result!.inspect!.sheets![0]!;
