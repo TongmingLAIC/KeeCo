@@ -171,6 +171,39 @@ it('moves compact Word selectors into More at narrow widths without losing selec
   }
 });
 
+it('steps a nested Word list in by its level', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          {
+            blockId: 'p1',
+            type: 'paragraph',
+            text: '一级项',
+            editable: true,
+            list: { label: '1.', level: 0, format: 'decimal' }
+          },
+          {
+            blockId: 'p2',
+            type: 'paragraph',
+            text: '二级项',
+            editable: true,
+            list: { label: 'a.', level: 1, format: 'lowerLetter' }
+          }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="列表.docx" onClose={() => {}} />);
+  const nested = (await screen.findByText('二级项')).closest('.office-word-block') as HTMLElement;
+  expect(nested.style.getPropertyValue('--list-level')).toBe('1');
+  const top = screen.getByText('一级项').closest('.office-word-block') as HTMLElement;
+  // Level 0 needs no extra step, so no variable is set.
+  expect(top.style.getPropertyValue('--list-level')).toBe('');
+});
+
 it('applies a Word palette color to the preserved text range and retains it across toolbar modes', async () => {
   render(<OfficeDocumentEditor documentId="word" name="颜色.docx" onClose={() => {}} />);
   const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });

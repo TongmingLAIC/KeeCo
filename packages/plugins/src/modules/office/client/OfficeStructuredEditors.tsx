@@ -2352,6 +2352,9 @@ export function OfficeTextEditor({
         key={block.blockId}
         data-office-block={block.blockId}
         data-list-label={block.list?.label}
+        style={
+          block.list?.level ? ({ '--list-level': block.list.level } as CSSProperties) : undefined
+        }
         className={`office-word-block${selected === block.blockId ? ' is-selected' : ''}${proposalKeys.includes(`word:${block.blockId}`) ? ' has-ai-proposal' : ''}${draftBlock.checkbox?.checked ? ' is-todo-done' : ''}`}
       >
         <div className="office-word-block-tools">

@@ -32,13 +32,14 @@
 .office-zoom-control > .keeco-select {
   width: 112px;
 }
+/* Nested list levels step in by 1.5em per level; level 0 keeps the base 2em. */
 .office-word-block[data-list-label] {
-  padding-left: 2em;
+  padding-left: calc(2em + var(--list-level, 0) * 1.5em);
 }
 .office-word-block[data-list-label]::before {
   content: attr(data-list-label);
   position: absolute;
-  left: 0.5em;
+  left: calc(0.5em + var(--list-level, 0) * 1.5em);
   top: 0;
   line-height: inherit;
 }
