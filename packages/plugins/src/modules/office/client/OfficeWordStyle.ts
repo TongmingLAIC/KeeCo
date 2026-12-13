@@ -197,7 +197,12 @@ export function wordParagraphStyle(format: TextFormat): CSSProperties {
         ? `${format.spaceAfterLines}em`
         : format.spaceAfterPt === undefined
           ? undefined
-          : `${format.spaceAfterPt}pt`
+          : `${format.spaceAfterPt}pt`,
+    // A boxed paragraph frames all four edges; the horizontal-line border is
+    // drawn by each renderer's own bottom rule so it can share the divider.
+    ...(format.border === 'box'
+      ? { border: `1px solid ${format.borderColor ?? 'currentColor'}` }
+      : {})
   };
 }
 export const WORD_HIGHLIGHT_COLORS: Record<string, string> = {
