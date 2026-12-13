@@ -5652,6 +5652,8 @@ export function OfficeSheetEditor({
   const sheetZoom = reading.zoom ?? 100;
   const setSheetZoom = (zoom: number) => setReading((current) => ({ ...current, zoom }));
   const gridlines = reading.gridlines !== false;
+  // sheetView@showRowColHeaders=false drops the row/column headers from the grid.
+  const hideHeaders = sheet.showRowColHeaders === false;
   const toggleGridlines = () =>
     setReading((current) => ({ ...current, gridlines: current.gridlines === false }));
   const prefersDark = usePrefersDark();
@@ -7317,7 +7319,7 @@ export function OfficeSheetEditor({
           <table
             style={{
               width:
-                44 +
+                (hideHeaders ? 0 : 44) +
                 visibleColumns.reduce(
                   (total, column) =>
                     total +
@@ -7337,7 +7339,7 @@ export function OfficeSheetEditor({
             aria-multiselectable="true"
           >
             <colgroup>
-              <col style={{ width: 44 }} />
+              {hideHeaders ? null : <col style={{ width: 44 }} />}
               {visibleColumns.map((column) => (
                 <col
                   key={column}
@@ -7353,63 +7355,65 @@ export function OfficeSheetEditor({
                 />
               ))}
             </colgroup>
-            <thead>
-              <tr>
-                <th />
-                <>
-                  {visibleColumns.map((column) => {
-                    // `columnName` is 0-based; the filter range and cell
-                    // addresses are 1-based, so convert once here.
-                    const oneBased = columnStart + column + 1;
-                    const activeSheet = sheetWindow.sheet ?? sheet;
-                    const filterBounds = activeSheet?.autoFilter
-                      ? sheetRange(activeSheet.autoFilter)
-                      : undefined;
-                    // The value list reads only the loaded window, so offer the
-                    // funnel only when the whole filter range is loaded — else a
-                    // value outside the window would be missing from the list
-                    // and filtering could hide rows the user never saw.
-                    const filterLoaded =
-                      Boolean(activeSheet && filterBounds) &&
-                      sheetWindowCovers(
-                        activeSheet!,
-                        Boolean(inspect?.partial),
-                        filterBounds!.top,
-                        filterBounds!.left,
-                        filterBounds!.bottom - filterBounds!.top + 1,
-                        filterBounds!.right - filterBounds!.left + 1
+            {hideHeaders ? null : (
+              <thead>
+                <tr>
+                  <th />
+                  <>
+                    {visibleColumns.map((column) => {
+                      // `columnName` is 0-based; the filter range and cell
+                      // addresses are 1-based, so convert once here.
+                      const oneBased = columnStart + column + 1;
+                      const activeSheet = sheetWindow.sheet ?? sheet;
+                      const filterBounds = activeSheet?.autoFilter
+                        ? sheetRange(activeSheet.autoFilter)
+                        : undefined;
+                      // The value list reads only the loaded window, so offer the
+                      // funnel only when the whole filter range is loaded — else a
+                      // value outside the window would be missing from the list
+                      // and filtering could hide rows the user never saw.
+                      const filterLoaded =
+                        Boolean(activeSheet && filterBounds) &&
+                        sheetWindowCovers(
+                          activeSheet!,
+                          Boolean(inspect?.partial),
+                          filterBounds!.top,
+                          filterBounds!.left,
+                          filterBounds!.bottom - filterBounds!.top + 1,
+                          filterBounds!.right - filterBounds!.left + 1
+                        );
+                      const showFilter =
+                        Boolean(filterBounds) &&
+                        filterLoaded &&
+                        oneBased >= filterBounds!.left &&
+                        oneBased <= filterBounds!.right;
+                      const filterCurrent = activeSheet?.filterColumns?.find(
+                        (item) => item.colId === oneBased - filterBounds!.left
+                      )?.values;
+                      return (
+                        <th key={column} scope="col">
+                          <span className="office-grid-column-head">
+                            {columnName(columnStart + column)}
+                            {showFilter && activeSheet ? (
+                              <OfficeSheetFilterMenu
+                                sheet={activeSheet}
+                                column={oneBased}
+                                bounds={{ top: filterBounds!.top }}
+                                current={filterCurrent}
+                                disabled={filterLocked}
+                                onApply={(values) =>
+                                  applyFilterColumn(oneBased - filterBounds!.left, values)
+                                }
+                              />
+                            ) : null}
+                          </span>
+                        </th>
                       );
-                    const showFilter =
-                      Boolean(filterBounds) &&
-                      filterLoaded &&
-                      oneBased >= filterBounds!.left &&
-                      oneBased <= filterBounds!.right;
-                    const filterCurrent = activeSheet?.filterColumns?.find(
-                      (item) => item.colId === oneBased - filterBounds!.left
-                    )?.values;
-                    return (
-                      <th key={column} scope="col">
-                        <span className="office-grid-column-head">
-                          {columnName(columnStart + column)}
-                          {showFilter && activeSheet ? (
-                            <OfficeSheetFilterMenu
-                              sheet={activeSheet}
-                              column={oneBased}
-                              bounds={{ top: filterBounds!.top }}
-                              current={filterCurrent}
-                              disabled={filterLocked}
-                              onApply={(values) =>
-                                applyFilterColumn(oneBased - filterBounds!.left, values)
-                              }
-                            />
-                          ) : null}
-                        </span>
-                      </th>
-                    );
-                  })}
-                </>
-              </tr>
-            </thead>
+                    })}
+                  </>
+                </tr>
+              </thead>
+            )}
             <tbody>
               {visibleRows.map((row) => {
                 return (
@@ -7422,7 +7426,7 @@ export function OfficeSheetEditor({
                       position: row <= (sheetWindow.sheet?.frozenRows ?? 0) ? 'sticky' : undefined,
                       top:
                         row <= (sheetWindow.sheet?.frozenRows ?? 0)
-                          ? 27 +
+                          ? (hideHeaders ? 0 : 27) +
                             Array.from(
                               { length: row - 1 },
                               (_, index) =>
@@ -7432,7 +7436,7 @@ export function OfficeSheetEditor({
                       zIndex: row <= (sheetWindow.sheet?.frozenRows ?? 0) ? 2 : undefined
                     }}
                   >
-                    <th scope="row">{row}</th>
+                    {hideHeaders ? null : <th scope="row">{row}</th>}
                     {visibleColumns.map((column) => {
                       const cell = `${columnName(columnStart + column)}${row}`,
                         value = cells.get(cell);
