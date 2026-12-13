@@ -170,6 +170,12 @@ export function OfficeWordPaper({
         : verticalAlign === 'both'
           ? 'space-between'
           : undefined;
+
+  // Mirror margins keep the inside margin on the binding edge: odd pages put
+  // the inside margin on the left, even pages swap it to the right.
+  const mirrored = Boolean(layout?.mirrorMargins) && pageNumber % 2 === 0;
+  const paddingLeft = layout?.marginLeftPt ?? 90;
+  const paddingRight = layout?.marginRightPt ?? 90;
   return (
     <article
       className={`office-word-present-paper${className ? ` ${className}` : ''}`}
@@ -178,8 +184,8 @@ export function OfficeWordPaper({
         minHeight: layout ? `${layout.heightPt}pt` : '841.9pt',
         paddingTop: `${layout?.marginTopPt ?? 72}pt`,
         paddingBottom: `${layout?.marginBottomPt ?? 72}pt`,
-        paddingLeft: `${layout?.marginLeftPt ?? 90}pt`,
-        paddingRight: `${layout?.marginRightPt ?? 90}pt`,
+        paddingLeft: `${mirrored ? paddingRight : paddingLeft}pt`,
+        paddingRight: `${mirrored ? paddingLeft : paddingRight}pt`,
         fontFamily: wordFontFamily({}),
         // A page border frames every edge of the paper just inside the page
         // edge; an inset outline keeps it out of the text margin and layout.
