@@ -7500,9 +7500,11 @@ export function OfficeSheetEditor({
                         session.values[`cell:${sheet.sheetId}:${cell}`] ??
                         (value?.calculation === 'deferred'
                           ? '待重算'
-                          : hideZero
-                            ? ''
-                            : (value?.displayValue ?? value?.value ?? ''));
+                          : sheet.showFormulas && value?.formula && !editing
+                            ? `=${value.formula}`
+                            : hideZero
+                              ? ''
+                              : (value?.displayValue ?? value?.value ?? ''));
                       // A link only shows in its resting state; an open editor
                       // keeps the plain value so the URL styling never fights
                       // the caret.
@@ -7762,9 +7764,11 @@ export function OfficeSheetEditor({
                                 ? valueOf(cell)
                                 : value?.calculation === 'deferred'
                                   ? '待重算'
-                                  : hideZero
-                                    ? ''
-                                    : (value?.displayValue ?? value?.value ?? '')
+                                  : sheet.showFormulas && value?.formula
+                                    ? `=${value.formula}`
+                                    : hideZero
+                                      ? ''
+                                      : (value?.displayValue ?? value?.value ?? '')
                             }
                             title={
                               value?.formula
