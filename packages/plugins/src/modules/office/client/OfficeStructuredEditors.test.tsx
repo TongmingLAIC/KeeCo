@@ -5276,6 +5276,23 @@ it('paints a cell fill pattern over its background colour', async () => {
   expect((cell as HTMLElement).style.backgroundImage).toContain('repeating-linear-gradient');
 });
 
+it('blanks zero-valued cells when the sheet hides zeros', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.rowCount = 1;
+  sheet.columnCount = 2;
+  sheet.showZeros = false;
+  sheet.cells = [
+    { cell: 'A1', value: '0', rawValue: '0', displayValue: '0' },
+    { cell: 'B1', value: '5', rawValue: '5', displayValue: '5' }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="隐藏零值.xlsx" onClose={() => {}} />);
+  const zero = await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  const five = screen.getByRole('gridcell', { name: '数据 B1 单元格' });
+  expect((zero.querySelector('[data-cell]') as HTMLInputElement).value).toBe('');
+  expect((five.querySelector('[data-cell]') as HTMLInputElement).value).toBe('5');
+});
+
 it('shows the engine read-only reason for a sheet that carries a pivot table', async () => {
   gridFixture();
   const sheet = view.result!.inspect!.sheets![0]!;
