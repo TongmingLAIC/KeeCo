@@ -102,7 +102,10 @@ export function OfficeWordTable({
               ? `${table.indentPt ?? 0}pt`
               : table.align === 'center'
                 ? 'auto'
-                : undefined
+                : undefined,
+          // A table-level fill shows through cells that have no shading of
+          // their own, matching how Word paints tblPr/w:shd.
+          background: table.background ? `#${table.background}` : undefined
         }}
       >
         {total && table.gridWidthsPt?.length === columns ? (
