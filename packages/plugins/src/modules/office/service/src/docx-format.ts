@@ -2169,6 +2169,19 @@ interface SetDocumentBackgroundCommand {
   color: string;
 }
 
+/** Convert a body-level Word table to plain paragraphs. Each row becomes one
+ *  paragraph (cells joined by separator), or, with separator 'paragraph', each
+ *  cell becomes its own paragraph. Merged cells, nested tables and embedded
+ *  objects are refused so no structure is lost silently. */
+interface ConvertTableToTextCommand {
+  type: 'convertTableToText';
+  /** Any paragraph inside the table to convert. */
+  blockId: string;
+  /** Field separator between cells in a row; 'paragraph' puts each cell on its
+   *  own paragraph. Defaults to 'tab'. */
+  separator?: 'tab' | 'comma' | 'paragraph';
+}
+
 type WordCommand =
   | WordLinkCommand
   | WordImageCommand
@@ -2194,6 +2207,7 @@ type WordCommand =
   | SetTableDefaultCellMarginCommand
   | SetTodoCommand
   | SetDocumentBackgroundCommand
+  | ConvertTableToTextCommand
   | InsertShapeCommand
   | InsertTextBoxCommand
   | InsertTableOfContentsCommand
@@ -2844,6 +2858,20 @@ function textCommands(raw: unknown): WordCommand[] {
           'Word table default cell margin needs blockId plus at least one of topPt/leftPt/bottomPt/rightPt (0-288 points).'
         );
       parsed.push(command as unknown as SetTableDefaultCellMarginCommand);
+      continue;
+    }
+    if (command['type'] === 'convertTableToText') {
+      if (
+        Object.keys(command).some((key) => !['type', 'blockId', 'separator'].includes(key)) ||
+        !validParagraphId(command['blockId']) ||
+        (command['separator'] !== undefined &&
+          !['tab', 'comma', 'paragraph'].includes(command['separator'] as string))
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word table-to-text needs blockId and an optional separator (tab/comma/paragraph).'
+        );
+      parsed.push(command as unknown as ConvertTableToTextCommand);
       continue;
     }
     if (command['type'] === 'insertShape') {
@@ -7694,6 +7722,86 @@ function applyTableStyle(
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }
 
+/** Convert a body-level table to plain paragraphs, replacing the table in
+ *  place. Each row becomes a paragraph with its cells joined by the separator,
+ *  or each cell its own paragraph with 'paragraph'. Merged cells, nested tables,
+ *  embedded objects and multi-paragraph cells are refused so no content or
+ *  structure is lost silently. */
+function applyConvertTableToText(
+  documentPart: Uint8Array,
+  command: ConvertTableToTextCommand
+): Uint8Array {
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const ids = paragraphIDs(root, body, documentPart);
+  const named = new Map([...ids].map(([paragraph, id]) => [id, paragraph]));
+  const paragraph = named.get(command.blockId);
+  if (!paragraph)
+    throw new OfficeError('targetMissing', `Word paragraph ${command.blockId} is missing.`);
+  let table: XmlElement | undefined;
+  for (let node = parentOf(root, paragraph); node; node = parentOf(root, node)) {
+    if (node.ns === WORD && node.localName === 'tbl') {
+      table = node;
+      break;
+    }
+  }
+  if (!table)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table-to-text requires a paragraph inside a Word table.'
+    );
+  if (parentOf(body, table) !== body)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Only a body-level table can be converted to text.'
+    );
+  const separator = command.separator ?? 'tab';
+  const separatorChar = separator === 'comma' ? ',' : '\t';
+  const allocate = paragraphIdAllocator(ids);
+  const prefix = body.prefix;
+  const rows = directChildren(table, WORD, 'tr');
+  const paragraphs: string[] = [];
+  for (const row of rows) {
+    const cells = directChildren(row, WORD, 'tc');
+    const rowTexts: string[] = [];
+    for (const cell of cells) {
+      const props = child(cell, 'tcPr');
+      if (props && (child(props, 'gridSpan') || child(props, 'vMerge') || child(props, 'hMerge')))
+        throw new OfficeError(
+          'operationUnsupported',
+          'A table with merged cells cannot be converted to text without losing the merge.'
+        );
+      if (directChildren(cell, WORD, 'tbl').length)
+        throw new OfficeError(
+          'operationUnsupported',
+          'A table that contains a nested table cannot be converted to text.'
+        );
+      const cellParagraphs = directChildren(cell, WORD, 'p');
+      // Only plain text survives; a cell with images, fields or several
+      // paragraphs would be reduced unpredictably, so refuse it.
+      if (
+        cellParagraphs.length !== 1 ||
+        cellParagraphs[0]!.children.some(
+          (node) =>
+            node.kind === 'element' && !(node.ns === WORD && ['r', 'pPr'].includes(node.localName))
+        )
+      )
+        throw new OfficeError(
+          'operationUnsupported',
+          'Each table cell must hold exactly one plain paragraph to convert to text.'
+        );
+      rowTexts.push(wordText(cellParagraphs[0]!));
+    }
+    if (separator === 'paragraph') for (const text of rowTexts) paragraphs.push(text);
+    else paragraphs.push(rowTexts.join(separatorChar));
+  }
+  const markup = paragraphs.map((text) => insertedParagraph(text, '', allocate(), prefix)).join('');
+  return applyBytePatches(documentPart, [
+    { start: table.start, end: table.end, bytes: new TextEncoder().encode(markup) }
+  ]);
+}
+
 interface WordComposeParagraph {
   type: 'paragraph';
   text: string;
@@ -8496,6 +8604,7 @@ export class DocxFormatEngine {
         'setTableBorders',
         'setTableWidth',
         'setTableDefaultCellMargin',
+        'convertTableToText',
         'insertCaption',
         'insertTableOfContents',
         'updateTableOfContents',
@@ -9083,6 +9192,18 @@ export class DocxFormatEngine {
             leftPt: { type: 'number', minimum: 0, maximum: 288 },
             bottomPt: { type: 'number', minimum: 0, maximum: 288 },
             rightPt: { type: 'number', minimum: 0, maximum: 288 }
+          }
+        },
+        convertTableToText: {
+          type: 'object',
+          required: ['type', 'blockId'],
+          additionalProperties: false,
+          description:
+            'Convert the body-level Word table that contains blockId (a paragraph inside a table cell) into plain paragraphs, replacing the table in place. Each row becomes one paragraph with its cells joined by separator (tab default, or comma), or each cell its own paragraph with separator "paragraph". Merged cells, nested tables, embedded objects and cells with more than one plain paragraph are refused so no content or structure is lost.',
+          properties: {
+            type: { const: 'convertTableToText' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            separator: { type: 'string', enum: ['tab', 'comma', 'paragraph'] }
           }
         },
         setParagraphStyle: {
@@ -9763,6 +9884,10 @@ export class DocxFormatEngine {
 
       if (command.type === 'setTableStyle') {
         documentPart = applyTableStyle(documentPart, archive, command);
+        continue;
+      }
+      if (command.type === 'convertTableToText') {
+        documentPart = applyConvertTableToText(documentPart, command);
         continue;
       }
       if (command.type === 'setParagraphList') {

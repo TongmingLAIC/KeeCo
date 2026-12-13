@@ -2105,6 +2105,14 @@ export function OfficeTextEditor({
       { type: 'splitTable', blockId: selectedBlock.blockId }
     ]);
   };
+  // Convert the whole table to plain paragraphs; the engine refuses merged cells,
+  // nested tables and cells with more than one paragraph rather than drop them.
+  const convertTableToText = () => {
+    if (formatLocked || selectedBlock?.type !== 'cell') return;
+    session.stage(`table-to-text:${selectedBlock.blockId}`, [
+      { type: 'convertTableToText', blockId: selectedBlock.blockId, separator: 'tab' }
+    ]);
+  };
   // A list applies to whole paragraphs; stage one command per selected block.
   const setList = (format: WordListFormat | 'none') => {
     if (formatLocked) return;
@@ -4054,6 +4062,15 @@ export function OfficeTextEditor({
               onClick={splitTable}
             >
               {interfaceCopy('拆分表格')}
+            </TextButton>
+            <TextButton
+              type="text"
+              aria-label={interfaceCopy('表格转换成文本')}
+              title={interfaceCopy('把整张表格转为以制表符分隔的段落')}
+              disabled={formatLocked}
+              onClick={convertTableToText}
+            >
+              {interfaceCopy('表格转换成文本')}
             </TextButton>
           </div>
           <div className="office-format-section-heading">
