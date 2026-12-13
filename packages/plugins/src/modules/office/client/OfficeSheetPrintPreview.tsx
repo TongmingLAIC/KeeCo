@@ -54,6 +54,9 @@ export function OfficeSheetPrintPreview({
   const columnCount = view?.columnCount ?? sheet.columnCount ?? 0;
   const rows = Array.from({ length: rowCount }, (_, index) => rowStart + index);
   const columns = Array.from({ length: columnCount }, (_, index) => columnStart + index);
+  // printOptions@headings defaults on; false omits the row/column headers from
+  // the printed sheet, matching Excel.
+  const showHeadings = sheet.printOptions?.headings !== false;
 
   return (
     <div
@@ -66,23 +69,25 @@ export function OfficeSheetPrintPreview({
     >
       <div className="office-sheet-print-pages">
         <table
-          className="office-sheet-print-table"
+          className={`office-sheet-print-table${sheet.printOptions?.gridLines === false ? ' is-gridlines-hidden' : ''}`}
           aria-label={interfaceCopy('{{v0}} 打印区域', { v0: sheet.name })}
         >
-          <thead>
-            <tr>
-              <th />
-              {columns.map((column) => (
-                <th key={column} scope="col">
-                  {sheetColumnName(column)}
-                </th>
-              ))}
-            </tr>
-          </thead>
+          {showHeadings ? (
+            <thead>
+              <tr>
+                <th />
+                {columns.map((column) => (
+                  <th key={column} scope="col">
+                    {sheetColumnName(column)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+          ) : null}
           <tbody>
             {rows.map((row) => (
               <tr key={row}>
-                <th scope="row">{row}</th>
+                {showHeadings ? <th scope="row">{row}</th> : null}
                 {columns.map((column) => {
                   const address = `${sheetColumnName(column)}${row}`;
                   const cell = cells.get(address);

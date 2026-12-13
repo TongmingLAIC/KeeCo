@@ -35,6 +35,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* printOptions@gridLines=false drops the cell grid; cells that carry their own
+   border still show it, matching Excel. */
+.office-sheet-print-table.is-gridlines-hidden td {
+  border-color: transparent;
+}
 .office-sheet-print-table thead th,
 .office-sheet-print-table tbody th {
   background: var(--keeco-color-bg-elevated);
