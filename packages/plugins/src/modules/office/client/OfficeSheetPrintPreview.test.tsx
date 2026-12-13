@@ -119,6 +119,27 @@ it('prints a cell with its double underline, strike and wrap', () => {
   expect(cell.style.whiteSpace).toBe('pre-wrap');
 });
 
+it('prints a number-formatted cell with its display text, not the raw value', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={
+        new Map([
+          ['A1', { value: '45000', displayValue: '2023-03-15' }],
+          ['B1', { value: '0.25', displayValue: '25%' }]
+        ])
+      }
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  expect(within(dialog).getByText('2023-03-15')).toBeTruthy();
+  expect(within(dialog).getByText('25%')).toBeTruthy();
+  expect(within(dialog).queryByText('45000')).toBeNull();
+});
+
 it('closes on Escape and prints on Ctrl+P without editing the file', () => {
   const onClose = vi.fn();
   render(
