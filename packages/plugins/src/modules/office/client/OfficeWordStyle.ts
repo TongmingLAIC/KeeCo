@@ -306,6 +306,9 @@ export function wordTextStyle(format: TextFormat): CSSProperties {
     fontKerning: format.kerningPt && format.kerningPt > 0 ? 'normal' : undefined,
     textTransform: format.caps ? 'uppercase' : undefined,
     fontVariant: format.smallCaps ? 'small-caps' : undefined,
+    // A right-to-left run lays its own text out RTL without reordering the
+    // surrounding left-to-right paragraph.
+    ...(format.rtl ? { direction: 'rtl' as const, unicodeBidi: 'embed' as const } : {}),
     fontFamily: wordFontFamily(format)
   };
 }
