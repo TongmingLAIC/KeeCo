@@ -7447,6 +7447,10 @@ export function OfficeSheetEditor({
                         fontSize: style.fontSizePt ? `${style.fontSizePt}pt` : undefined,
                         color: invertCellColor(style.textColor, smartInvert),
                         textAlign: style.align as CSSProperties['textAlign'],
+                        // Each alignment@indent level pads the text ~3 characters
+                        // wide, matching how Excel steps the cell text in.
+                        paddingInlineStart:
+                          style.indent && style.indent > 0 ? `${style.indent * 3}ch` : undefined,
                         verticalAlign:
                           style.vertAlign === 'superscript'
                             ? 'super'
