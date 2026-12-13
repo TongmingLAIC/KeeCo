@@ -22,7 +22,10 @@ import { OfficeWordImage } from '@keeco/plugins/documents/client/OfficeWordImage
 import type { DocxBlock, OfficeDocument, XlsxSheet } from '@keeco/shared/api/types/office';
 import { officeWordPages } from '@keeco/plugins/documents/client/OfficeWordTools';
 import { sheetCellPosition } from '@keeco/plugins/documents/client/officeSheetWindow';
-import { sheetColumnName } from '@keeco/plugins/documents/client/officeSheetEditing';
+import {
+  sheetColumnName,
+  sheetReferenceRange
+} from '@keeco/plugins/documents/client/officeSheetEditing';
 import { useOfficeWordWriting } from './useOfficeWordWriting';
 import './OfficeSnapshotPreview.css';
 
@@ -320,6 +323,15 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
   }, [key, read, sheet?.sheetId]);
   const current = loaded?.key === key ? loaded : undefined;
   const cells = new Map(current?.sheet?.cells.map((cell) => [cell.cell, cell]));
+  // Merged areas collapse into one spanning cell; the covered cells are skipped
+  // so the snapshot keeps the same spans as the sheet.
+  const merges = (current?.sheet?.mergedCells ?? [])
+    .map((ref) => sheetReferenceRange(ref))
+    .filter((area): area is NonNullable<typeof area> => Boolean(area));
+  const mergeAt = (column: number, row: number) =>
+    merges.find(
+      (area) => column >= area.left && column <= area.right && row >= area.top && row <= area.bottom
+    );
   return (
     <div className="office-snapshot-sheet">
       <nav className="tm-option-switch" aria-label={interfaceCopy('快照工作表')}>
@@ -402,9 +414,18 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
                       sheetColumnName(position.columnStart + column) + (position.rowStart + row);
                     const value = cells.get(cell);
                     const format = value?.format;
+                    const merge = mergeAt(position.columnStart + column, position.rowStart + row);
+                    if (
+                      merge &&
+                      (merge.left !== position.columnStart + column ||
+                        merge.top !== position.rowStart + row)
+                    )
+                      return null;
                     return (
                       <td
                         key={column}
+                        rowSpan={merge ? merge.bottom - merge.top + 1 : undefined}
+                        colSpan={merge ? merge.right - merge.left + 1 : undefined}
                         title={value?.formula ? `=${value.formula}` : undefined}
                         style={{
                           fontWeight: format?.bold ? 700 : undefined,
