@@ -368,3 +368,109 @@ it('recovers package maintenance ownership after a process dies while holding it
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
   }
 });
+
+describe('PackageStore.extract path validation', () => {
+  const baseDescriptor = (name: string) => ({
+    name,
+    version: '1.0.0',
+    source: 'builtin' as const,
+    approval: {
+      kind: 'builtin' as const,
+      approvedBy: 'extract-security-test',
+      approvedAt: new Date().toISOString()
+    },
+    dependencies: {}
+  });
+
+  it('rejects unnormalized duplicate paths that would shadow-overwrite earlier entries', async () => {
+    const root = await workdir();
+    const store = new PackageStore(join(root, 'store'));
+    await expect(
+      store.install(
+        baseDescriptor('@keeco/dup-dot'),
+        reader([
+          { path: 'index.js', bytes: 'export const safe = true;\n' },
+          { path: './index.js', bytes: 'export const pwned = true;\n' }
+        ])
+      )
+    ).rejects.toThrow(/archive path/i);
+    await expect(
+      store.install(
+        baseDescriptor('@keeco/dup-slash'),
+        reader([
+          { path: 'lib/a.js', bytes: 'export const a = 1;\n' },
+          { path: 'lib//a.js', bytes: 'export const a = 2;\n' }
+        ])
+      )
+    ).rejects.toThrow(/archive path/i);
+    await expect(
+      store.install(
+        baseDescriptor('@keeco/dup-inner-dot'),
+        reader([
+          { path: 'lib/a.js', bytes: 'export const a = 1;\n' },
+          { path: 'lib/./a.js', bytes: 'export const a = 2;\n' }
+        ])
+      )
+    ).rejects.toThrow(/archive path/i);
+  });
+
+  it('rejects content-manifest replacement via unnormalized or case-variant paths', async () => {
+    const root = await workdir();
+    const store = new PackageStore(join(root, 'store'));
+    await expect(
+      store.install(
+        baseDescriptor('@keeco/manifest-dot'),
+        reader([
+          { path: 'index.js', bytes: 'export default 1;\n' },
+          { path: './keeco-package.json', bytes: '{"spoofed":true}\n' }
+        ])
+      )
+    ).rejects.toThrow(/archive path|content manifest/i);
+    await expect(
+      store.install(
+        baseDescriptor('@keeco/manifest-case'),
+        reader([
+          { path: 'index.js', bytes: 'export default 1;\n' },
+          { path: 'KEECO-PACKAGE.JSON', bytes: '{"spoofed":true}\n' }
+        ])
+      )
+    ).rejects.toThrow(/content manifest/i);
+  });
+
+  it('rejects case-insensitive duplicate paths, backslashes, drive prefixes, NUL bytes, and root-dot', async () => {
+    const root = await workdir();
+    const store = new PackageStore(join(root, 'store'));
+    await expect(
+      store.install(
+        baseDescriptor('@keeco/case-collision'),
+        reader([
+          { path: 'index.js', bytes: 'export const a = 1;\n' },
+          { path: 'Index.js', bytes: 'export const b = 2;\n' }
+        ])
+      )
+    ).rejects.toThrow(/duplicate archive path/i);
+
+    for (const badPath of ['a\\..\\outside.js', 'C:evil.js', 'bad\0.js', '.', 'lib/']) {
+      await expect(
+        store.install(
+          baseDescriptor('@keeco/bad-path'),
+          reader([{ path: badPath, bytes: 'export {};\n' }])
+        )
+      ).rejects.toThrow(/archive path/i);
+    }
+  });
+
+  it('allows valid filenames starting with double dots inside the install root', async () => {
+    const root = await workdir();
+    const store = new PackageStore(join(root, 'store'));
+    const installed = await store.install(
+      baseDescriptor('@keeco/double-dot-file'),
+      reader([
+        { path: 'index.js', bytes: 'export const ok = true;\n' },
+        { path: '..meta.json', bytes: '{"ok":true}\n' }
+      ])
+    );
+    expect(await store.hasContent(installed.descriptor)).toBe(true);
+    expect(await readFile(join(installed.directory, '..meta.json'), 'utf8')).toBe('{"ok":true}\n');
+  });
+});
