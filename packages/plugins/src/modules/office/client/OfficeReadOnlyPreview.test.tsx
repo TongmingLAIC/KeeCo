@@ -103,6 +103,12 @@ it('reads Word paragraphs and tables without opening a mutable session', async (
         blocks: [
           { blockId: 'p1', type: 'paragraph', text: '正文内容' },
           {
+            blockId: 'p-rule',
+            type: 'paragraph',
+            text: '带下边框段落',
+            format: { border: 'horizontal' }
+          },
+          {
             blockId: 'p-list',
             type: 'paragraph',
             text: 'Numbered paragraph',
@@ -136,6 +142,9 @@ it('reads Word paragraphs and tables without opening a mutable session', async (
   expect(screen.getByText('Numbered paragraph').closest('p')?.textContent).toBe(
     '2.1 Numbered paragraph'
   );
+  expect(
+    (screen.getByText('带下边框段落').closest('p') as HTMLParagraphElement).style.borderBottom
+  ).toBe('1px solid');
   expect(screen.getByRole('cell').textContent).toBe('B. 表格内容');
   expect(screen.getAllByText('表格内容')).toHaveLength(1);
   expect(invokeOffice).toHaveBeenCalledTimes(1);

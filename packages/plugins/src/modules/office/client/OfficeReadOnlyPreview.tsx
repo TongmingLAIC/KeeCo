@@ -16,6 +16,8 @@ import {
 } from '@keeco/components/advanced/resourceDocument/FileVisualPreview';
 import { OfficeWordContent } from './OfficeWordContent';
 import { OfficeWordImage } from './OfficeWordImage';
+import { wordTextStyle } from './OfficeWordText';
+import { wordParagraphStyle } from './OfficeWordStyle';
 import type { DocxBlock, XlsxSheet } from '@keeco/shared/api/types/office';
 import './OfficeReadOnlyPreview.css';
 import { z } from 'zod';
@@ -387,7 +389,14 @@ export function WordReader({
       );
     }
     return (
-      <p key={block.blockId}>
+      <p
+        key={block.blockId}
+        style={{
+          ...wordTextStyle(block.format ?? {}),
+          ...wordParagraphStyle(block.format ?? {}),
+          borderBottom: block.format?.border === 'horizontal' ? '1px solid currentColor' : undefined
+        }}
+      >
         {block.list?.label ? <span>{`${block.list.label} `}</span> : null}
         <OfficeWordContent
           block={block}
