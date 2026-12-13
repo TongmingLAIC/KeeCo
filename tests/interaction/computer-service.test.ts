@@ -500,14 +500,14 @@ describe('native authoritative identity and replay boundaries', () => {
       };
       let epochCalls = 0;
       const origCurrentEpoch = source.currentEpoch.bind(source);
-      source.currentEpoch = async () => {
+      source.currentEpoch = async (runId) => {
         epochCalls += 1;
         // 1st call is inside admit() cache check; 2nd call is dequeue recheck.
         if (epochCalls === 2) {
           allowedActions = ['activate'];
           source.epoch = 'epoch-narrowed';
         }
-        return origCurrentEpoch();
+        return origCurrentEpoch(runId);
       };
       const result = await service.act({
         context,

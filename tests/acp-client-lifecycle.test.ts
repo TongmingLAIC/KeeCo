@@ -23,7 +23,7 @@ function makeFakeChild(options?: { onKillTree?: () => Promise<void>; onPromptErr
 } {
   const stdin = new PassThrough();
   const stdout = new PassThrough();
-  const exit = Promise.withResolvers<{ code: number | null; signal: string | null }>();
+  const exit = Promise.withResolvers<{ code: number | null; signal: NodeJS.Signals | null }>();
   let isKilled = false;
 
   let buf = '';
@@ -73,6 +73,7 @@ function makeFakeChild(options?: { onKillTree?: () => Promise<void>; onPromptErr
     pid: 12345,
     stdin,
     stdout,
+    stderr: new PassThrough(),
     exit: exit.promise,
     async killTree() {
       isKilled = true;

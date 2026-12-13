@@ -1384,7 +1384,6 @@ describe('assignTenantRole target tenant and self-assignment guards', () => {
     await stack.service.defineTenantRole({
       actor,
       id: 'role-a-api',
-      code: 'api_specialist',
       name: 'API Specialist',
       permissionTemplate: 'api_admin'
     });
@@ -1431,7 +1430,6 @@ describe('assignTenantRole target tenant and self-assignment guards', () => {
     await stack.service.defineTenantRole({
       actor,
       id: 'role-a-api',
-      code: 'api_specialist',
       name: 'API Specialist',
       permissionTemplate: 'api_admin'
     });

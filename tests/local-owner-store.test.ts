@@ -937,7 +937,12 @@ describe('local owner authority (isolated SQLite)', () => {
       id: 'management-session',
       source,
       credentialVersion: 'host-session',
-      scope: { tenantId: host.owner.tenantId },
+      scope: {
+        userId: host.owner.userId,
+        tenantId: host.owner.tenantId,
+        name: 'Owner',
+        roles: ['tenant_admin']
+      },
       tokenHash,
       expiresAt: new Date(t0 + 30_000).toISOString()
     });
