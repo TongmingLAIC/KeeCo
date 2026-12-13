@@ -7459,7 +7459,10 @@ export function OfficeSheetEditor({
                       const textStyle: CSSProperties = {
                         fontWeight: style.bold ? 700 : 400,
                         fontStyle: style.italic ? 'italic' : 'normal',
-                        textDecoration: style.underline ? 'underline' : undefined,
+                        textDecoration:
+                          [style.underline ? 'underline' : '', style.strike ? 'line-through' : '']
+                            .filter(Boolean)
+                            .join(' ') || undefined,
                         fontFamily: style.fontName,
                         fontSize: style.fontSizePt ? `${style.fontSizePt}pt` : undefined,
                         color: invertCellColor(style.textColor, smartInvert),

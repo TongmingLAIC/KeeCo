@@ -1865,7 +1865,6 @@ it('inserts and deletes Word table rows and columns from the selected cell', asy
   );
 });
 
-
 it('sets a Word table row height and its rule from the row properties', async () => {
   view.result!.inspect!.blocks = [
     {
@@ -1912,7 +1911,6 @@ it('sets a Word table row height and its rule from the row properties', async ()
   );
 });
 
-
 it('resizes a Word table grid column from the selected cell', async () => {
   view.result!.inspect!.blocks = [
     {
@@ -1956,7 +1954,6 @@ it('resizes a Word table grid column from the selected cell', async () => {
     )
   );
 });
-
 
 it('deletes a whole Word table after a one-time confirmation', async () => {
   view.result!.inspect!.blocks = [
@@ -2002,7 +1999,6 @@ it('deletes a whole Word table after a one-time confirmation', async () => {
     )
   );
 });
-
 
 it('splits a Word table before the selected row and disables it on the first row', async () => {
   view.result!.inspect!.blocks = [
@@ -2071,7 +2067,6 @@ it('splits a Word table before the selected row and disables it on the first row
     )
   );
 });
-
 
 it('applies a declared Word table style to the selected table', async () => {
   view.result!.inspect!.blocks = [
@@ -5200,6 +5195,17 @@ it('renders fill across merged spreadsheet cells with vertical alignment', async
   expect(cell.querySelector('[data-cell]')?.getAttribute('style')).not.toContain('background');
   expect(cell.getAttribute('rowspan')).toBe('2');
   expect(cell.getAttribute('colspan')).toBe('1');
+});
+
+it('strikes through a cell whose font carries the strike style', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.rowCount = 1;
+  sheet.columnCount = 1;
+  sheet.cells = [{ cell: 'A1', value: '已作废', format: { strike: true } }];
+  render(<OfficeDocumentEditor documentId="word" name="删除线.xlsx" onClose={() => {}} />);
+  const cell = await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  expect(cell.querySelector('[data-cell]')?.getAttribute('style')).toContain('line-through');
 });
 
 it('shows the engine read-only reason for a sheet that carries a pivot table', async () => {
