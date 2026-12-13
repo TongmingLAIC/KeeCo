@@ -2,7 +2,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { Button, Modal } from '@keeco/components/basic';
 import { useEffect, useRef, type CSSProperties } from 'react';
 import type { XlsxCellFormat, XlsxSheet } from '@keeco/shared/api/types/office';
-import { sheetColumnName } from './officeSheetEditing';
+import { sheetColumnName, sheetReferenceRange } from './officeSheetEditing';
 import './OfficeSheetPrintPreview.css';
 
 type PrintCell = { value: string; format?: XlsxCellFormat };
@@ -55,6 +55,15 @@ export function OfficeSheetPrintPreview({
   // printOptions@headings defaults on; false omits the row/column headers from
   // the printed sheet, matching Excel.
   const showHeadings = sheet.printOptions?.headings !== false;
+  // Merged areas collapse into one spanning cell; the covered cells are skipped
+  // so the printed table keeps the same spans as the sheet.
+  const merges = (sheet.mergedCells ?? [])
+    .map((ref) => sheetReferenceRange(ref))
+    .filter((area): area is NonNullable<typeof area> => Boolean(area));
+  const mergeAt = (column: number, row: number) =>
+    merges.find(
+      (area) => column >= area.left && column <= area.right && row >= area.top && row <= area.bottom
+    );
 
   return (
     <Modal
@@ -110,9 +119,13 @@ export function OfficeSheetPrintPreview({
                     const address = `${sheetColumnName(column)}${row}`;
                     const cell = cells.get(address);
                     const format = cellFormat(address);
+                    const merge = mergeAt(column, row);
+                    if (merge && (merge.left !== column || merge.top !== row)) return null;
                     return (
                       <td
                         key={address}
+                        rowSpan={merge ? merge.bottom - merge.top + 1 : undefined}
+                        colSpan={merge ? merge.right - merge.left + 1 : undefined}
                         style={{
                           fontWeight: format.bold ? 700 : undefined,
                           fontStyle: format.italic ? 'italic' : undefined,
