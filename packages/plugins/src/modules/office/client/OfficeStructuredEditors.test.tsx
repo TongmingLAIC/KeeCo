@@ -5320,6 +5320,18 @@ it('drops the row and column headers when the sheet hides them', async () => {
   expect(document.querySelector('th[scope="row"]')).toBeNull();
 });
 
+it('lays the whole sheet out right-to-left when the sheet is right-to-left', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.rowCount = 1;
+  sheet.columnCount = 1;
+  sheet.rightToLeft = true;
+  sheet.cells = [{ cell: 'A1', value: 'RTL' }];
+  render(<OfficeDocumentEditor documentId="word" name="从右到左.xlsx" onClose={() => {}} />);
+  const grid = await screen.findByRole('grid', { name: '数据 工作表' });
+  expect((grid as HTMLElement).style.direction).toBe('rtl');
+});
+
 it('shows the engine read-only reason for a sheet that carries a pivot table', async () => {
   gridFixture();
   const sheet = view.result!.inspect!.sheets![0]!;

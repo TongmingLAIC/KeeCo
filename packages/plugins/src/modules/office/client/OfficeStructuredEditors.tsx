@@ -7331,7 +7331,10 @@ export function OfficeSheetEditor({
                         5
                     ),
                   0
-                )
+                ),
+              // sheetView@rightToLeft lays the sheet out right-to-left, so
+              // column A sits at the right and the header column at the edge.
+              direction: sheet.rightToLeft ? 'rtl' : undefined
             }}
             className={`office-grid-table${gridlines ? '' : ' is-gridlines-hidden'}`}
             role="grid"
