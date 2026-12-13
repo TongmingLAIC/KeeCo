@@ -77,10 +77,14 @@ export type StageVerdict =
    */
   | { outcome: 'withheld'; error: InteractionError };
 
+const DEFAULT_MAX_CACHE_ENTRIES = 4_096;
+
 export interface InteractionAuthorityDeps {
   readonly source: AuthoritySource;
   /** Cached-fact lifetime; the epoch check runs at every stage regardless. */
   readonly cacheTtlMs?: number;
+  /** Upper bound on cached runs to prevent unbounded growth in long-lived hosts. */
+  readonly maxCacheEntries?: number;
   readonly now?: () => Date;
 }
 
@@ -92,13 +96,23 @@ interface CacheEntry {
 export class InteractionAuthority {
   private readonly source: AuthoritySource;
   private readonly cacheTtlMs: number;
+  private readonly maxCacheEntries: number;
   private readonly now: () => Date;
   private readonly cache = new Map<string, CacheEntry>();
 
   constructor(deps: InteractionAuthorityDeps) {
     this.source = deps.source;
     this.cacheTtlMs = deps.cacheTtlMs ?? 30_000;
+    this.maxCacheEntries = Math.max(
+      0,
+      Math.floor(deps.maxCacheEntries ?? DEFAULT_MAX_CACHE_ENTRIES)
+    );
     this.now = deps.now ?? (() => new Date());
+  }
+
+  /** Number of run snapshots currently retained in the in-process cache. */
+  get cacheSize(): number {
+    return this.cache.size;
   }
 
   /**
@@ -157,23 +171,23 @@ export class InteractionAuthority {
     provider?: ProviderCapabilities;
   }): Promise<StageVerdict> {
     const current = await this.source.currentEpoch(input.runId);
+    const nowMs = this.now().getTime();
+    const cached = this.cache.get(input.runId);
     let snapshot: AuthoritySnapshot;
-    if (current !== input.epoch) {
+    // Reuse a cached snapshot only when BOTH the caller epoch and the cached
+    // snapshot epoch match the live authority epoch and the entry is still
+    // within its non-negative TTL window.
+    if (
+      current === input.epoch &&
+      cached !== undefined &&
+      cached.snapshot.epoch === current &&
+      this.isFresh(cached, nowMs)
+    ) {
+      snapshot = cached.snapshot;
+    } else {
       const resolved = await this.snapshotFor(input.runId, true);
       if ('refused' in resolved) return this.stageRefusal(input.stage, resolved.refused);
       snapshot = resolved;
-    } else {
-      const cached = this.cache.get(input.runId);
-      // No entry, or one past its TTL: resolve now rather than trust the
-      // caller — the epoch alone cannot vouch for facts this process never
-      // resolved (or resolved too long ago).
-      if (!cached || this.now().getTime() - cached.resolvedAt >= this.cacheTtlMs) {
-        const resolved = await this.snapshotFor(input.runId);
-        if ('refused' in resolved) return this.stageRefusal(input.stage, resolved.refused);
-        snapshot = resolved;
-      } else {
-        snapshot = cached.snapshot;
-      }
     }
     if (input.actionKind !== undefined && input.provider !== undefined) {
       const effective = effectiveCapabilities(input.provider, snapshot.facts.selection);
@@ -202,12 +216,34 @@ export class InteractionAuthority {
     return { outcome: 'refused', error: refusal.error };
   }
 
+  private isFresh(entry: CacheEntry, nowMs: number): boolean {
+    if (this.cacheTtlMs <= 0) return false;
+    const age = nowMs - entry.resolvedAt;
+    return age >= 0 && age < this.cacheTtlMs;
+  }
+
+  private remember(runId: string, snapshot: AuthoritySnapshot, nowMs: number): void {
+    this.cache.delete(runId);
+    if (this.cacheTtlMs <= 0 || this.maxCacheEntries <= 0) return;
+    if (this.cache.size >= this.maxCacheEntries) {
+      for (const [key, entry] of this.cache) {
+        if (!this.isFresh(entry, nowMs)) this.cache.delete(key);
+      }
+    }
+    while (this.cache.size >= this.maxCacheEntries) {
+      const oldest = this.cache.keys().next().value;
+      if (oldest === undefined) break;
+      this.cache.delete(oldest);
+    }
+    this.cache.set(runId, { snapshot, resolvedAt: nowMs });
+  }
+
   private async snapshotFor(
     runId: string,
     force = false
   ): Promise<AuthoritySnapshot | { refused: AuthorityRefusal }> {
     const cached = this.cache.get(runId);
-    if (!force && cached && this.now().getTime() - cached.resolvedAt < this.cacheTtlMs) {
+    if (!force && cached && this.isFresh(cached, this.now().getTime())) {
       const epoch = await this.source.currentEpoch(runId);
       if (epoch === cached.snapshot.epoch) return cached.snapshot;
     }
@@ -216,7 +252,7 @@ export class InteractionAuthority {
       this.cache.delete(runId);
       return resolved;
     }
-    this.cache.set(runId, { snapshot: resolved, resolvedAt: this.now().getTime() });
+    this.remember(runId, resolved, this.now().getTime());
     return resolved;
   }
 }
