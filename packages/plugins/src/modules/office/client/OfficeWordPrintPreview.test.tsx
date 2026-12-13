@@ -73,3 +73,41 @@ it('closes on Escape and prints on Ctrl+P without editing the file', () => {
   fireEvent.keyDown(document, { key: 'Escape' });
   expect(onClose).toHaveBeenCalledTimes(1);
 });
+
+it('centres the body on the page when the section aligns it vertically', () => {
+  const onClose = vi.fn();
+  const { rerender } = render(
+    <OfficeWordPrintPreview
+      blocks={[blocks[0]!]}
+      layout={
+        {
+          pageSize: 'A4',
+          orientation: 'portrait',
+          widthPt: 595,
+          heightPt: 842,
+          pageVerticalAlign: 'center'
+        } as never
+      }
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const paper = document.querySelector('.office-word-present-paper') as HTMLElement;
+  const body = paper.querySelector(':scope > div') as HTMLElement;
+  expect(body.style.display).toBe('flex');
+  expect(body.style.justifyContent).toBe('center');
+  // The default top alignment leaves the block flow untouched.
+  rerender(
+    <OfficeWordPrintPreview
+      blocks={[blocks[0]!]}
+      layout={{ pageSize: 'A4', orientation: 'portrait', widthPt: 595, heightPt: 842 } as never}
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const plain = document.querySelector('.office-word-present-paper') as HTMLElement;
+  const plainBody = plain.querySelector(':scope > div') as HTMLElement;
+  expect(plainBody.style.display).toBe('');
+});
