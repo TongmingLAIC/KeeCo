@@ -19,6 +19,7 @@ import {
   PgCollaborationStore
 } from './helpers/retired-collaboration/index.js';
 import { reportResourceCleanup } from '@keeco/execution-plane';
+import { runApproval } from './helpers/permission-policy.js';
 
 /**
  * F1–F4 joint failure evidence on the real ledger.
@@ -156,6 +157,7 @@ async function makeCrashStack(
   const makeService = (workerId: string) => {
     let idSeq = 0;
     return new AgentRunService({
+      approvalPolicy: runApproval(store),
       store,
       targets: [new LocalTrustedTarget(new ToolThenFinalModel(capabilityId), [capability])],
       authority: 'f-joint',
@@ -301,6 +303,7 @@ describe.skipIf(!hasDatabase)(
       let idSeq = 0;
       const makeId = (prefix: string) => `${prefix}_f3${(idSeq++).toString(36).padStart(6, '0')}`;
       const runs = new AgentRunService({
+        approvalPolicy: runApproval(runStore),
         store: runStore,
         targets: [new LocalTrustedTarget(model, [])],
         authority: 'f-joint',

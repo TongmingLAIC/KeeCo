@@ -21,6 +21,7 @@ import {
   type RunStore
 } from '@keeco/agent-runtime';
 import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
+import { runApproval } from './helpers/permission-policy.js';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -105,6 +106,8 @@ for (const backend of ['memory', 'pg'] as const) {
         input: { text: id },
         idempotencyKey: id,
         sideEffect: 'idempotent',
+        // The policy asks for this write; the commit must persist the ask with the call.
+        approvalVerdict: { kind: 'ask', reason: 'operation-confirmation' },
         deadlineAt: null
       };
     }
@@ -142,6 +145,7 @@ for (const backend of ['memory', 'pg'] as const) {
       model: ModelClient = new EchoModelAdapter()
     ) {
       return new AgentRunService({
+        approvalPolicy: runApproval(store),
         store,
         authority: 'test',
         scope: principal,
@@ -569,6 +573,8 @@ for (const backend of ['memory', 'pg'] as const) {
         now,
         capabilityId: 'test.echo',
         sideEffect: 'none',
+        // A read nobody asked about: it was dispatchable from the start.
+        approvalVerdict: null,
         idempotencyKey: `legacy:tool:g1:${state.iteration}:tc1`,
         input: prepareToolInput(state.pendingTools[0]!, state.iteration).input
       });

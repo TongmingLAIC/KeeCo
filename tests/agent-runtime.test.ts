@@ -680,7 +680,7 @@ function runStoreContract(
         idempotencyKey: `${unknown.id}:u`,
         sideEffect: 'external-unknown',
         // Recovery exercises an already authorized external operation.
-        approvalWaiver: 'resource-authorized',
+        approvalVerdict: { kind: 'allow' },
         deadlineAt: null,
         now: T0
       });

@@ -101,6 +101,8 @@ export interface DisplayItem {
   crop?: DisplayCrop | undefined;
   /** Picture brightness/contrast adjustment (a:lum) as percent offsets. */
   lum?: { brightness: number; contrast: number } | undefined;
+  /** Picture transparency in percent (a:blip/a:alphaModFix), when faded. */
+  transparency?: number | undefined;
   shadow?: { dx: number; dy: number; blur: number; color: string } | undefined;
   glow?: { blur: number; color: string } | undefined;
   softEdge?: number | undefined;
@@ -473,6 +475,17 @@ function lumOf(host: XmlElement): { brightness: number; contrast: number } | und
   return brightness || contrast ? { brightness, contrast } : undefined;
 }
 
+/** a:blip/a:alphaModFix transparency as a percent, when the picture is faded.
+ *  amt is the remaining opacity, so 75000 reads as 25% transparent. */
+function transparencyOf(host: XmlElement): number | undefined {
+  const blip = elementsByNs(host, NS.drawing, 'blip')[0];
+  const alpha = blip && directChildren(blip, NS.drawing, 'alphaModFix')[0];
+  if (!alpha) return undefined;
+  const amt = Number(attr(alpha, 'amt') ?? '100000');
+  const transparency = Math.round((100000 - amt) / 1000);
+  return transparency > 0 ? transparency : undefined;
+}
+
 // a:prstDash values are multipliers of the line width in the schema; the
 // renderer only needs a stable, visible pattern, so each preset maps to a
 // fixed gap sequence expressed in user units.
@@ -745,7 +758,8 @@ function paragraphOf(
   chain: StyleChain,
   theme: ThemeContext,
   defaults: TextDefaults,
-  phType: string | undefined
+  phType: string | undefined,
+  slideNumber?: number
 ): DisplayParagraph {
   const pPr = directChildren(paragraph, NS.drawing, 'pPr')[0];
   const levelValue = pPr && attr(pPr, 'lvl') !== undefined ? Number(attr(pPr, 'lvl')) : 0;
@@ -799,6 +813,20 @@ function paragraphOf(
         base
       );
       resolved.text = '\n';
+      runs.push(resolved);
+      continue;
+    }
+    if (child.localName === 'fld') {
+      // A slide-number field (a:fld type="slidenum") shows the slide's position
+      // in the deck; other fields keep their cached text.
+      const resolved = runProperties(
+        directChildren(child, NS.drawing, 'rPr')[0] ?? defRPr,
+        theme,
+        base
+      );
+      const isSlideNumber = attr(child, 'type') === 'slidenum';
+      resolved.text =
+        isSlideNumber && slideNumber !== undefined ? String(slideNumber) : runText(child);
       runs.push(resolved);
       continue;
     }
@@ -1493,6 +1521,8 @@ interface SlideContext {
   masterPart?: string | undefined;
   theme: ThemeContext;
   tableStyles?: XmlElement | undefined;
+  /** One-based position of this slide in the deck; resolves slidenum fields. */
+  slideNumber?: number | undefined;
 }
 
 function themeForSlide(
@@ -1555,6 +1585,7 @@ function contextForSlide(model: DocumentModel, slideId: string, parts: PartMap):
     layoutPart,
     master,
     masterPart,
+    slideNumber: model.slides.findIndex((item) => item.slideId === slideId) + 1,
     theme: { scheme: {}, clrMap: {}, majorLatin: '', majorEa: '', minorLatin: '', minorEa: '' }
   };
   const styleRel = relsFor(parts, 'ppt/presentation.xml').find(
@@ -1780,7 +1811,8 @@ function parseTable(
                     ea: theme.minorEa,
                     color: rowColor
                   },
-                  undefined
+                  undefined,
+                  context.slideNumber
                 )
               )
             : []
@@ -1991,7 +2023,7 @@ function convertShape(
       ea: TITLE_PH.has(ph?.type ?? '') ? theme.majorEa : theme.minorEa
     };
     item.paragraphs = directChildren(txBody, NS.drawing, 'p').map((node) => {
-      const paragraph = paragraphOf(node, chain, theme, defaults, ph?.type);
+      const paragraph = paragraphOf(node, chain, theme, defaults, ph?.type, context.slideNumber);
       let scalarOffset = 0;
       const softBreakOffsets: number[] = [];
       for (const child of node.children) {
@@ -2145,6 +2177,7 @@ function collectShapes(
         vectorSvg: media.vectorSvg,
         crop: srcRectOf(node),
         lum: lumOf(node),
+        transparency: transparencyOf(node),
         missingMedia: media.imageUrl || media.vectorSvg ? undefined : true
       });
       return;

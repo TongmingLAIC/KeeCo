@@ -182,6 +182,39 @@ it('moves compact Word selectors into More at narrow widths without losing selec
   }
 });
 
+it('steps a nested Word list in by its level', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          {
+            blockId: 'p1',
+            type: 'paragraph',
+            text: '一级项',
+            editable: true,
+            list: { label: '1.', level: 0, format: 'decimal' }
+          },
+          {
+            blockId: 'p2',
+            type: 'paragraph',
+            text: '二级项',
+            editable: true,
+            list: { label: 'a.', level: 1, format: 'lowerLetter' }
+          }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="列表.docx" onClose={() => {}} />);
+  const nested = (await screen.findByText('二级项')).closest('.office-word-block') as HTMLElement;
+  expect(nested.style.getPropertyValue('--list-level')).toBe('1');
+  const top = screen.getByText('一级项').closest('.office-word-block') as HTMLElement;
+  // Level 0 needs no extra step, so no variable is set.
+  expect(top.style.getPropertyValue('--list-level')).toBe('');
+});
+
 it('applies a Word palette color to the preserved text range and retains it across toolbar modes', async () => {
   render(<OfficeDocumentEditor documentId="word" name="颜色.docx" onClose={() => {}} />);
   const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
@@ -1711,6 +1744,103 @@ it('fills and vertically aligns the selected Word table cell', async () => {
   );
 });
 
+it('sets the whole Word table width from the selected cell', async () => {
+  view.result!.inspect!.blocks = [
+    {
+      blockId: 'p1',
+      type: 'cell',
+      table: 't1',
+      row: 0,
+      column: 0,
+      text: '表头',
+      editable: true
+    },
+    {
+      blockId: 't1',
+      type: 'table',
+      rows: 1,
+      columns: 1,
+      cells: [
+        {
+          row: 0,
+          column: 0,
+          rowSpan: 1,
+          columnSpan: 1,
+          children: [{ type: 'paragraph', blockId: 'p1' }]
+        }
+      ]
+    }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="表格宽度.docx" onClose={() => {}} />);
+  selectWordText(await screen.findByRole('textbox', { name: '编辑表格 1 第 1 行第 1 列' }));
+  await chooseWordToolbar('专业工具栏');
+  await screen.findByRole('region', { name: '单元格格式' });
+  await selectOption(await wordFormatControl('combobox', '表格宽度'), '适应窗口 · 100%');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setTableWidth', blockId: 'p1', mode: 'full' }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('sets the default cell margin for the whole Word table', async () => {
+  view.result!.inspect!.blocks = [
+    {
+      blockId: 'p1',
+      type: 'cell',
+      table: 't1',
+      row: 0,
+      column: 0,
+      text: '表头',
+      editable: true
+    },
+    {
+      blockId: 't1',
+      type: 'table',
+      rows: 1,
+      columns: 1,
+      cells: [
+        {
+          row: 0,
+          column: 0,
+          rowSpan: 1,
+          columnSpan: 1,
+          children: [{ type: 'paragraph', blockId: 'p1' }]
+        }
+      ]
+    }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="表格边距.docx" onClose={() => {}} />);
+  selectWordText(await screen.findByRole('textbox', { name: '编辑表格 1 第 1 行第 1 列' }));
+  await chooseWordToolbar('专业工具栏');
+  await screen.findByRole('region', { name: '单元格格式' });
+  await selectOption(await wordFormatControl('combobox', '表格单元格边距'), '5 磅');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          {
+            type: 'setTableDefaultCellMargin',
+            blockId: 'p1',
+            topPt: 5,
+            leftPt: 5,
+            bottomPt: 5,
+            rightPt: 5
+          }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('boxes the selected Word table cell', async () => {
   view.result!.inspect!.blocks = [
     {
@@ -1749,6 +1879,414 @@ it('boxes the selected Word table cell', async () => {
       'transact',
       expect.objectContaining({
         commands: [{ type: 'setTableCellStyle', blockId: 'p1', border: 'box' }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('frames the whole Word table from the selected cell', async () => {
+  view.result!.inspect!.blocks = [
+    {
+      blockId: 'p1',
+      type: 'cell',
+      table: 't1',
+      row: 0,
+      column: 0,
+      text: '表头',
+      editable: true
+    },
+    {
+      blockId: 't1',
+      type: 'table',
+      rows: 1,
+      columns: 1,
+      cells: [
+        {
+          row: 0,
+          column: 0,
+          rowSpan: 1,
+          columnSpan: 1,
+          children: [{ type: 'paragraph', blockId: 'p1' }]
+        }
+      ]
+    }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="表格边框.docx" onClose={() => {}} />);
+  selectWordText(await screen.findByRole('textbox', { name: '编辑表格 1 第 1 行第 1 列' }));
+  await chooseWordToolbar('专业工具栏');
+  await screen.findByRole('region', { name: '单元格格式' });
+  await selectOption(await wordFormatControl('combobox', '表格边框'), '所有框线');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setTableBorders', blockId: 'p1', border: 'box' }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('inserts and deletes Word table rows and columns from the selected cell', async () => {
+  const cell = (blockId: string, row: number, column: number) => ({
+    blockId,
+    type: 'cell' as const,
+    table: 't1',
+    row,
+    column,
+    text: blockId === 'p1' ? '表头' : '内容',
+    editable: true
+  });
+  view.result!.inspect!.blocks = [
+    cell('p1', 0, 0),
+    cell('p2', 0, 1),
+    cell('p3', 1, 0),
+    cell('p4', 1, 1),
+    {
+      blockId: 't1',
+      type: 'table',
+      rows: 2,
+      columns: 2,
+      cells: [
+        {
+          row: 0,
+          column: 0,
+          rowSpan: 1,
+          columnSpan: 1,
+          children: [{ type: 'paragraph', blockId: 'p1' }]
+        },
+        {
+          row: 0,
+          column: 1,
+          rowSpan: 1,
+          columnSpan: 1,
+          children: [{ type: 'paragraph', blockId: 'p2' }]
+        },
+        {
+          row: 1,
+          column: 0,
+          rowSpan: 1,
+          columnSpan: 1,
+          children: [{ type: 'paragraph', blockId: 'p3' }]
+        },
+        {
+          row: 1,
+          column: 1,
+          rowSpan: 1,
+          columnSpan: 1,
+          children: [{ type: 'paragraph', blockId: 'p4' }]
+        }
+      ]
+    }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="表格.docx" onClose={() => {}} />);
+  selectWordText(await screen.findByRole('textbox', { name: '编辑表格 1 第 1 行第 1 列' }));
+  await chooseWordToolbar('专业工具栏');
+  expect(await screen.findByText('插入或删除表格行、列')).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: '下方插入行' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'insertTableRow', blockId: 'p1', atRow: 1 }]
+      }),
+      expect.any(String)
+    )
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: '右侧插入列' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'insertTableColumn', blockId: 'p1', atColumn: 1 }]
+      }),
+      expect.any(String)
+    )
+  );
+
+  // Deleting a row that holds text asks once before discarding the cells.
+  const cellSection = screen.getByRole('region', { name: '单元格格式' });
+  fireEvent.click(within(cellSection).getByRole('button', { name: '删除本行' }));
+  const confirm = await within(cellSection).findByRole('status');
+  // Both cells in row 0 hold text, so the confirmation names two.
+  expect(confirm.textContent).toContain('将丢弃 2 个非空单元格');
+  fireEvent.click(within(confirm).getByRole('button', { name: '确认删除' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'deleteTableRow', blockId: 'p1', row: 0 }]
+      }),
+      expect.any(String)
+    )
+  );
+
+  fireEvent.click(within(cellSection).getByRole('button', { name: '删除本列' }));
+  const confirmColumn = await within(cellSection).findByRole('status');
+  fireEvent.click(within(confirmColumn).getByRole('button', { name: '确认删除' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'deleteTableColumn', blockId: 'p1', column: 0 }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('sets a Word table row height and its rule from the row properties', async () => {
+  view.result!.inspect!.blocks = [
+    {
+      blockId: 'p1',
+      type: 'cell',
+      table: 't1',
+      row: 0,
+      column: 0,
+      text: '表头',
+      editable: true
+    },
+    {
+      blockId: 't1',
+      type: 'table',
+      rows: 1,
+      columns: 1,
+      cells: [
+        {
+          row: 0,
+          column: 0,
+          rowSpan: 1,
+          columnSpan: 1,
+          children: [{ type: 'paragraph', blockId: 'p1' }]
+        }
+      ]
+    }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="行高.docx" onClose={() => {}} />);
+  selectWordText(await screen.findByRole('textbox', { name: '编辑表格 1 第 1 行第 1 列' }));
+  await chooseWordToolbar('专业工具栏');
+  expect(await screen.findByText('应用于所在行')).toBeTruthy();
+  await selectOption(await wordFormatControl('combobox', '行高'), '36 磅');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          { type: 'setTableRowStyle', blockId: 'p1', rowHeightPt: 36, heightRule: 'atLeast' }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('resizes a Word table grid column from the selected cell', async () => {
+  view.result!.inspect!.blocks = [
+    {
+      blockId: 'p1',
+      type: 'cell',
+      table: 't1',
+      row: 0,
+      column: 0,
+      text: '表头',
+      editable: true
+    },
+    {
+      blockId: 't1',
+      type: 'table',
+      rows: 1,
+      columns: 2,
+      gridWidthsPt: [72, 72],
+      cells: [
+        {
+          row: 0,
+          column: 0,
+          rowSpan: 1,
+          columnSpan: 1,
+          children: [{ type: 'paragraph', blockId: 'p1' }]
+        }
+      ]
+    }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="列宽.docx" onClose={() => {}} />);
+  selectWordText(await screen.findByRole('textbox', { name: '编辑表格 1 第 1 行第 1 列' }));
+  await chooseWordToolbar('专业工具栏');
+  await selectOption(await wordFormatControl('combobox', '列宽'), '120 磅');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setTableColumnWidth', blockId: 'p1', column: 0, widthPt: 120 }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('deletes a whole Word table after a one-time confirmation', async () => {
+  view.result!.inspect!.blocks = [
+    {
+      blockId: 'p1',
+      type: 'cell',
+      table: 't1',
+      row: 0,
+      column: 0,
+      text: '表头',
+      editable: true
+    },
+    {
+      blockId: 't1',
+      type: 'table',
+      rows: 1,
+      columns: 1,
+      cells: [
+        {
+          row: 0,
+          column: 0,
+          rowSpan: 1,
+          columnSpan: 1,
+          children: [{ type: 'paragraph', blockId: 'p1' }]
+        }
+      ]
+    }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="删除表格.docx" onClose={() => {}} />);
+  selectWordText(await screen.findByRole('textbox', { name: '编辑表格 1 第 1 行第 1 列' }));
+  await chooseWordToolbar('专业工具栏');
+  const cellSection = await screen.findByRole('region', { name: '单元格格式' });
+  fireEvent.click(within(cellSection).getByRole('button', { name: '删除表格' }));
+  const confirm = await within(cellSection).findByRole('status');
+  fireEvent.click(within(confirm).getByRole('button', { name: '确认删除表格' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'deleteTable', blockId: 'p1' }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('splits a Word table before the selected row and disables it on the first row', async () => {
+  view.result!.inspect!.blocks = [
+    {
+      blockId: 'p1',
+      type: 'cell',
+      table: 't1',
+      row: 0,
+      column: 0,
+      text: '表头',
+      editable: true
+    },
+    {
+      blockId: 'p2',
+      type: 'cell',
+      table: 't1',
+      row: 1,
+      column: 0,
+      text: '正文',
+      editable: true
+    },
+    {
+      blockId: 't1',
+      type: 'table',
+      rows: 2,
+      columns: 1,
+      cells: [
+        {
+          row: 0,
+          column: 0,
+          rowSpan: 1,
+          columnSpan: 1,
+          children: [{ type: 'paragraph', blockId: 'p1' }]
+        },
+        {
+          row: 1,
+          column: 0,
+          rowSpan: 1,
+          columnSpan: 1,
+          children: [{ type: 'paragraph', blockId: 'p2' }]
+        }
+      ]
+    }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="拆分.docx" onClose={() => {}} />);
+  // The first row has nothing above it, so the split button stays disabled.
+  selectWordText(await screen.findByRole('textbox', { name: '编辑表格 1 第 1 行第 1 列' }));
+  await chooseWordToolbar('专业工具栏');
+  const firstRowSection = await screen.findByRole('region', { name: '单元格格式' });
+  expect(
+    (within(firstRowSection).getByRole('button', { name: '拆分表格' }) as HTMLButtonElement)
+      .disabled
+  ).toBe(true);
+  // The second row is a valid split point.
+  selectWordText(await screen.findByRole('textbox', { name: '编辑表格 1 第 2 行第 1 列' }));
+  const cellSection = screen.getByRole('region', { name: '单元格格式' });
+  fireEvent.click(within(cellSection).getByRole('button', { name: '拆分表格' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'splitTable', blockId: 'p2' }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('applies a declared Word table style to the selected table', async () => {
+  view.result!.inspect!.blocks = [
+    {
+      blockId: 'p1',
+      type: 'cell',
+      table: 't1',
+      row: 0,
+      column: 0,
+      text: '表头',
+      editable: true
+    },
+    {
+      blockId: 't1',
+      type: 'table',
+      rows: 1,
+      columns: 1,
+      cells: [
+        {
+          row: 0,
+          column: 0,
+          rowSpan: 1,
+          columnSpan: 1,
+          children: [{ type: 'paragraph', blockId: 'p1' }]
+        }
+      ]
+    }
+  ];
+  view.result!.inspect!.tableStyles = [
+    { styleId: 'ThemeTable', name: 'Theme Table' },
+    { styleId: 'GridTable', name: 'Grid Table' }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="样式.docx" onClose={() => {}} />);
+  selectWordText(await screen.findByRole('textbox', { name: '编辑表格 1 第 1 行第 1 列' }));
+  await chooseWordToolbar('专业工具栏');
+  const cellSection = await screen.findByRole('region', { name: '单元格格式' });
+  await selectOption(
+    within(cellSection).getByRole('combobox', { name: '表格样式' }),
+    'Theme Table'
+  );
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setTableStyle', blockId: 'p1', styleId: 'ThemeTable' }]
       }),
       expect.any(String)
     )
@@ -2487,8 +3025,47 @@ it('preserves paragraph format order and keeps the same paragraph selected after
   await waitFor(() =>
     expect(screen.getByRole('combobox', { name: '段落样式' }).hasAttribute('disabled')).toBe(false)
   );
-  expect(screen.queryByRole('button', { name: '删除段落' })).toBeNull();
+  // deleteParagraph is wired now: the paragraph-scoped button stays available
+  // after a save instead of being a dead placeholder.
+  expect(screen.getByRole('button', { name: '删除段落' })).toBeTruthy();
 });
+
+it('deletes the selected paragraph through the deleteParagraph command', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  await chooseWordToolbar('专业工具栏');
+  const remove = await wordFormatControl('button', '删除段落');
+  expect((remove as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(remove);
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({ commands: [{ type: 'deleteParagraph', blockId: 'p1' }] }),
+      expect.any(String)
+    )
+  );
+});
+
+it.each([{ editable: false }, { truncated: true }])(
+  'disables paragraph deletion for unavailable blocks (%o)',
+  async (availability) => {
+    view = {
+      ...view,
+      result: {
+        inspect: {
+          kind: 'docx',
+          blocks: [{ blockId: 'p1', type: 'paragraph', text: '正文', ...availability }]
+        }
+      }
+    };
+    render(<OfficeDocumentEditor documentId="word" name="只读.docx" onClose={() => {}} />);
+    fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+    await chooseWordToolbar('专业工具栏');
+    expect(((await wordFormatControl('button', '删除段落')) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+  }
+);
 
 it('toggles a paragraph bottom border through the 段落边框 button', async () => {
   render(<OfficeDocumentEditor documentId="word" name="边框.docx" onClose={() => {}} />);
@@ -4792,6 +5369,147 @@ it('renders fill across merged spreadsheet cells with vertical alignment', async
   expect(cell.querySelector('[data-cell]')?.getAttribute('style')).not.toContain('background');
   expect(cell.getAttribute('rowspan')).toBe('2');
   expect(cell.getAttribute('colspan')).toBe('1');
+});
+
+it('strikes through a cell whose font carries the strike style', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.rowCount = 1;
+  sheet.columnCount = 1;
+  sheet.cells = [{ cell: 'A1', value: '已作废', format: { strike: true } }];
+  render(<OfficeDocumentEditor documentId="word" name="删除线.xlsx" onClose={() => {}} />);
+  const cell = await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  expect(cell.querySelector('[data-cell]')?.getAttribute('style')).toContain('line-through');
+});
+
+it('indents a cell whose alignment carries an indent level', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.rowCount = 1;
+  sheet.columnCount = 1;
+  sheet.cells = [{ cell: 'A1', value: '缩进', format: { indent: 2 } }];
+  render(<OfficeDocumentEditor documentId="word" name="缩进.xlsx" onClose={() => {}} />);
+  const cell = await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  expect(cell.querySelector('[data-cell]')?.getAttribute('style')).toContain(
+    'padding-inline-start'
+  );
+});
+
+it('double-underlines a cell whose font carries the double underline', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.rowCount = 1;
+  sheet.columnCount = 1;
+  sheet.cells = [{ cell: 'A1', value: '合计', format: { doubleUnderline: true } }];
+  render(<OfficeDocumentEditor documentId="word" name="双下划线.xlsx" onClose={() => {}} />);
+  const cell = await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  expect(cell.querySelector('[data-cell]')?.getAttribute('style')).toContain('underline double');
+});
+
+it('lays a cell out right-to-left when its reading order is RTL', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.rowCount = 1;
+  sheet.columnCount = 1;
+  sheet.cells = [{ cell: 'A1', value: 'שלום', format: { readingOrder: 2 } }];
+  render(<OfficeDocumentEditor documentId="word" name="阅读顺序.xlsx" onClose={() => {}} />);
+  const cell = await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  expect(cell.querySelector('[data-cell]')?.getAttribute('style')).toContain('direction: rtl');
+});
+
+it('draws a cell diagonal rule on the cell surface', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.rowCount = 1;
+  sheet.columnCount = 1;
+  sheet.cells = [{ cell: 'A1', value: '斜线', format: { diagonalBorder: 'up' } }];
+  render(<OfficeDocumentEditor documentId="word" name="对角边框.xlsx" onClose={() => {}} />);
+  const cell = await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  expect((cell as HTMLElement).style.backgroundImage).toContain('linear-gradient');
+});
+
+it('paints a cell fill pattern over its background colour', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.rowCount = 1;
+  sheet.columnCount = 1;
+  sheet.cells = [
+    { cell: 'A1', value: '条纹', format: { fillColor: '#ffeeaa', fillPattern: 'lightDown' } }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="图案填充.xlsx" onClose={() => {}} />);
+  const cell = await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  expect((cell as HTMLElement).style.backgroundColor).toMatch(/#ffeeaa|255,\s*238,\s*170/i);
+  expect((cell as HTMLElement).style.backgroundImage).toContain('repeating-linear-gradient');
+});
+
+it('blanks zero-valued cells when the sheet hides zeros', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.rowCount = 1;
+  sheet.columnCount = 2;
+  sheet.showZeros = false;
+  sheet.cells = [
+    { cell: 'A1', value: '0', rawValue: '0', displayValue: '0' },
+    { cell: 'B1', value: '5', rawValue: '5', displayValue: '5' }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="隐藏零值.xlsx" onClose={() => {}} />);
+  const zero = await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  const five = screen.getByRole('gridcell', { name: '数据 B1 单元格' });
+  expect((zero.querySelector('[data-cell]') as HTMLInputElement).value).toBe('');
+  expect((five.querySelector('[data-cell]') as HTMLInputElement).value).toBe('5');
+});
+
+it('shows a cell formula instead of its result when the sheet shows formulas', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.rowCount = 1;
+  sheet.columnCount = 1;
+  sheet.showFormulas = true;
+  sheet.cells = [
+    { cell: 'A1', value: '6', displayValue: '6', formula: '3*2', calculation: 'calculated' }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="显示公式.xlsx" onClose={() => {}} />);
+  const cell = await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  expect((cell.querySelector('[data-cell]') as HTMLInputElement).value).toBe('=3*2');
+});
+
+it('drops the row and column headers when the sheet hides them', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.rowCount = 1;
+  sheet.columnCount = 1;
+  sheet.showRowColHeaders = false;
+  sheet.cells = [{ cell: 'A1', value: '无表头' }];
+  render(<OfficeDocumentEditor documentId="word" name="隐藏表头.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  expect(document.querySelector('.office-grid-column-head')).toBeNull();
+  expect(document.querySelector('th[scope="row"]')).toBeNull();
+});
+
+it('lays the whole sheet out right-to-left when the sheet is right-to-left', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.rowCount = 1;
+  sheet.columnCount = 1;
+  sheet.rightToLeft = true;
+  sheet.cells = [{ cell: 'A1', value: 'RTL' }];
+  render(<OfficeDocumentEditor documentId="word" name="从右到左.xlsx" onClose={() => {}} />);
+  const grid = await screen.findByRole('grid', { name: '数据 工作表' });
+  expect((grid as HTMLElement).style.direction).toBe('rtl');
+});
+
+it('starts the grid at the zoom the sheet saved', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.rowCount = 1;
+  sheet.columnCount = 1;
+  sheet.zoomScale = 150;
+  sheet.cells = [{ cell: 'A1', value: '放大' }];
+  render(<OfficeDocumentEditor documentId="word" name="缩放.xlsx" onClose={() => {}} />);
+  const canvas = (await screen.findByRole('grid', { name: '数据 工作表' })).closest(
+    '.office-sheet-canvas'
+  ) as HTMLElement;
+  expect(canvas.style.zoom).toBe('1.5');
 });
 
 it('shows the engine read-only reason for a sheet that carries a pivot table', async () => {

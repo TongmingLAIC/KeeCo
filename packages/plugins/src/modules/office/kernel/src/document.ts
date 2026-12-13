@@ -60,6 +60,8 @@ import {
   applySetNotes,
   applySetSlideHidden,
   applySetSlideBackground,
+  applySetSlideFooter,
+  applySetSlideNumber,
   applySetSlideTransition,
   applySetChartData,
   applySetTableCell,
@@ -74,6 +76,8 @@ import {
   applySetTextDirection,
   applySetTransform,
   applySetPictureLum,
+  applySetShapePreset,
+  applySetPictureTransparency,
   tableCell,
   nativeText,
   notesPart,
@@ -137,6 +141,10 @@ export interface InspectView {
     partName: string;
     orderKey: number;
     notes?: string | undefined;
+    /** This slide's own footer text (a type="ftr" placeholder), when set. */
+    footer?: string | undefined;
+    /** True when the slide owns a page-number placeholder (type "sldNum"). */
+    slideNumber?: boolean | undefined;
     layout?: string | undefined;
     /** This slide's effective background (#rrggbb) from its own override, layout or master. */
     backgroundColor?: string | undefined;
@@ -168,6 +176,10 @@ export interface InspectView {
       flipV?: boolean | undefined;
       /** Picture brightness/contrast adjustment (a:lum), when set. */
       lum?: { brightness: number; contrast: number } | undefined;
+      /** A shape's OOXML preset geometry (a:prstGeom@prst), when it has one. */
+      shapePreset?: string | undefined;
+      /** Picture transparency in percent (a:blip/a:alphaModFix), when faded. */
+      transparency?: number | undefined;
       fillColor?: string | undefined;
       fillTransparency?: number | undefined;
       textColor?: string | undefined;
@@ -372,6 +384,15 @@ function textDirectionOf(
   const bodyPr = body && directChildren(body, NS.drawing, 'bodyPr')[0];
   const vert = bodyPr && attr(bodyPr, 'vert');
   return vert === 'vert' || vert === 'vert270' || vert === 'eaVert' ? vert : undefined;
+}
+
+/** A shape's a:prstGeom@prst, when it has a preset geometry (not custGeom). */
+function shapePresetOf(parts: Map<string, Uint8Array>, element: ElementModel): string | undefined {
+  if (element.kind !== 'shape') return undefined;
+  const spPr = directChildren(nativeElement(parts, element), NS.presentation, 'spPr')[0];
+  const geom = spPr && directChildren(spPr, NS.drawing, 'prstGeom')[0];
+  const preset = geom && attr(geom, 'prst');
+  return preset || undefined;
 }
 
 function loadParts(opened: { zip: ParsedZip; host: KernelHost }): Map<string, Uint8Array> {
@@ -598,6 +619,8 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
         const textColumns = textColumnsOf(opened.parts, element);
         const textDirection = textDirectionOf(opened.parts, element);
         const lum = pictureLumOf(opened.parts, element);
+        const shapePreset = shapePresetOf(opened.parts, element);
+        const transparency = pictureTransparencyOf(opened.parts, element);
         return {
           elementId: element.elementId,
           kind: chart ? ('chart' as const) : cells ? ('table' as const) : element.kind,
@@ -617,6 +640,8 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           flipH: element.flipH,
           flipV: element.flipV,
           ...(lum ? { lum } : {}),
+          ...(shapePreset ? { shapePreset } : {}),
+          ...(transparency !== undefined ? { transparency } : {}),
           fillColor: element.fillColor,
           fillTransparency: element.fillTransparency,
           lineColor: element.lineColor,
@@ -715,6 +740,8 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
         ...(slide.backgroundColor ? { backgroundColor: slide.backgroundColor } : {}),
         ...(slide.transition ? { transition: slide.transition } : {}),
         notes: inspectNotes(opened.parts, slide.partName),
+        footer: inspectFooter(opened.parts, slide.partName),
+        ...(inspectSlideNumber(opened.parts, slide.partName) ? { slideNumber: true } : {}),
         layout: layoutNameForSlide(opened.parts, slide.partName),
         empty: !elements.some(
           (element) => /^(title|body)\b|标题|正文/i.test(element.name) && element.text.trim() !== ''
@@ -746,6 +773,21 @@ function pictureLumOf(
   return brightness || contrast ? { brightness, contrast } : undefined;
 }
 
+/** A picture's a:blip/a:alphaModFix transparency as a percent, when the image is
+ *  faded. amt is the remaining opacity, so 75000 reads as 25% transparent. */
+function pictureTransparencyOf(
+  parts: Map<string, Uint8Array>,
+  element: ElementModel
+): number | undefined {
+  if (element.kind !== 'picture') return undefined;
+  const blip = elementsByNs(nativeElement(parts, element), NS.drawing, 'blip')[0];
+  const alpha = blip && directChildren(blip, NS.drawing, 'alphaModFix')[0];
+  if (!alpha) return undefined;
+  const amt = Number(attr(alpha, 'amt') ?? 100000);
+  const transparency = Math.round((100000 - amt) / 1000);
+  return transparency > 0 ? transparency : undefined;
+}
+
 function inspectNotes(parts: Map<string, Uint8Array>, slidePart: string): string | undefined {
   const name = notesPart(parts, slidePart),
     bytes = name && parts.get(name);
@@ -755,6 +797,26 @@ function inspectNotes(parts: Map<string, Uint8Array>, slidePart: string): string
   );
   const body = shape && directChildren(shape, NS.presentation, 'txBody')[0];
   return body ? directChildren(body, NS.drawing, 'p').map(nativeText).join('\n') : undefined;
+}
+
+/** The slide's own footer text (a type="ftr" placeholder shape), if present. */
+function inspectFooter(parts: Map<string, Uint8Array>, slidePart: string): string | undefined {
+  const bytes = parts.get(slidePart);
+  if (!bytes) return undefined;
+  const shape = elementsByNs(parseXml(bytes), NS.presentation, 'sp').find((item) =>
+    elementsByNs(item, NS.presentation, 'ph').some((ph) => attr(ph, 'type') === 'ftr')
+  );
+  const body = shape && directChildren(shape, NS.presentation, 'txBody')[0];
+  return body ? directChildren(body, NS.drawing, 'p').map(nativeText).join('\n') : undefined;
+}
+
+/** True when the slide owns a slide-number placeholder (type "sldNum"). */
+function inspectSlideNumber(parts: Map<string, Uint8Array>, slidePart: string): boolean {
+  const bytes = parts.get(slidePart);
+  if (!bytes) return false;
+  return elementsByNs(parseXml(bytes), NS.presentation, 'sp').some((item) =>
+    elementsByNs(item, NS.presentation, 'ph').some((ph) => attr(ph, 'type') === 'sldNum')
+  );
 }
 
 function inspectTable(parts: Map<string, Uint8Array>, element: ElementModel) {
@@ -1607,6 +1669,10 @@ export function applyCommands(
       applySetTransform(parts, model, command);
     } else if (command.type === 'setPictureLum') {
       applySetPictureLum(parts, model, command);
+    } else if (command.type === 'setShapePreset') {
+      applySetShapePreset(parts, model, command);
+    } else if (command.type === 'setPictureTransparency') {
+      applySetPictureTransparency(parts, model, command);
     } else if (command.type === 'duplicateElement') {
       applyDuplicateElement(parts, model, command);
     } else if (command.type === 'insertTableRow' || command.type === 'deleteTableRow') {
@@ -1673,6 +1739,10 @@ export function applyCommands(
       applySetSlideHidden(parts, model, command);
     } else if (command.type === 'setSlideBackground') {
       applySetSlideBackground(parts, model, command);
+    } else if (command.type === 'setSlideFooter') {
+      applySetSlideFooter(parts, model, command);
+    } else if (command.type === 'setSlideNumber') {
+      applySetSlideNumber(parts, model, command);
     } else if (command.type === 'setSlideTransition') {
       applySetSlideTransition(parts, model, command);
     } else if (command.type === 'setBrandMark') {
@@ -2208,6 +2278,22 @@ function assertF2(
           expected &&
           (Math.abs(lum.brightness - command.brightness) > 0.001 ||
             Math.abs(lum.contrast - command.contrast) > 0.001))
+      )
+        return 'fail';
+    }
+    if (command.type === 'setShapePreset') {
+      const { element } = findElement(model, command.elementId);
+      if (shapePresetOf(parts, element) !== command.preset) return 'fail';
+    }
+    if (command.type === 'setPictureTransparency') {
+      const { element } = findElement(model, command.elementId);
+      const transparency = pictureTransparencyOf(parts, element);
+      const expected = command.transparency === 0 ? undefined : command.transparency;
+      if ((expected === undefined) !== (transparency === undefined)) return 'fail';
+      if (
+        expected !== undefined &&
+        transparency !== undefined &&
+        Math.abs(transparency - expected) > 0.001
       )
         return 'fail';
     }

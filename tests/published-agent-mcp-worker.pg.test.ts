@@ -36,6 +36,7 @@ import { buildApp } from '../apps/api/src/app.js';
 import { publishedAgentResolverOf } from './helpers/collaboration-agents.js';
 import { loopbackPeer } from './fixtures/mcp-installed/helpers.js';
 import { cordisOfficeMount } from './helpers/cordis-office-mount.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 const configPath = resolve(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -364,6 +365,7 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
       await api.app.close();
       api = undefined;
       worker = await composeExecutionWorker({
+        permissionControl,
         modelProviderFetch: createModelProviderFetch({ allowPrivate: true }),
         context: new Context(),
         config,
@@ -494,6 +496,7 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
       // published Agent pin; the first worker's in-memory MCP session is gone.
       await worker.close();
       worker = await composeExecutionWorker({
+        permissionControl,
         modelProviderFetch: createModelProviderFetch({ allowPrivate: true }),
         context: new Context(),
         config,
@@ -646,6 +649,7 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
       // takes over the MCP installation; recovery must not resend tools/call.
       await worker.close();
       worker = await composeExecutionWorker({
+        permissionControl,
         modelProviderFetch: createModelProviderFetch({ allowPrivate: true }),
         context: new Context(),
         config,

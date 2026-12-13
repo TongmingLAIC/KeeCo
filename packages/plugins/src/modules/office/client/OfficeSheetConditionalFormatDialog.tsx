@@ -20,6 +20,7 @@ const twoBounds = (operator: Operator) => operator === 'between' || operator ===
 /** The rule family: a value comparison (cellIs) or a duplicate/unique mark. */
 const RULE_KINDS = [
   ['cellIs', '值比较'],
+  ['expression', '公式'],
   ['duplicate', '重复值'],
   ['unique', '唯一值']
 ] as const;
@@ -45,6 +46,7 @@ export function OfficeSheetConditionalFormatDialog({
   const [operator, setOperator] = useState<Operator>('greaterThan');
   const [value1, setValue1] = useState('');
   const [value2, setValue2] = useState('');
+  const [expression, setExpression] = useState('');
   const [fill, setFill] = useState('#FFEB3B'); // token-exempt: user-facing default fill, not a style.
   const locked = Boolean(
     disabled || session.busy || session.conflict || session.uncertain || session.awaitingRefresh
@@ -52,12 +54,14 @@ export function OfficeSheetConditionalFormatDialog({
   const invalid =
     (kind === 'cellIs' &&
       (value1.trim() === '' || (twoBounds(operator) && value2.trim() === ''))) ||
+    (kind === 'expression' && expression.trim() === '') ||
     !/^#[0-9A-Fa-f]{6}$/.test(fill);
   const apply = (
     rule:
       | 'none'
       | { operator: Operator; value1: string; value2?: string; fill: string }
       | { preset: 'duplicate' | 'unique'; fill: string }
+      | { expression: string; fill: string }
   ) => {
     if (locked) return;
     void session.run('transact', {
@@ -73,6 +77,7 @@ export function OfficeSheetConditionalFormatDialog({
         ...(twoBounds(operator) ? { value2: value2.trim() } : {}),
         fill
       });
+    else if (kind === 'expression') apply({ expression: expression.trim(), fill });
     else apply({ preset: kind, fill });
   };
   return (
@@ -155,6 +160,17 @@ export function OfficeSheetConditionalFormatDialog({
               </label>
             ) : null}
           </>
+        ) : null}
+        {kind === 'expression' ? (
+          <label className="office-sheet-size-field">
+            <span>{interfaceCopy('公式')}</span>
+            <Input
+              aria-label={interfaceCopy('公式')}
+              value={expression}
+              placeholder={interfaceCopy('例如：$B2>100')}
+              onChange={(event) => setExpression(event.target.value)}
+            />
+          </label>
         ) : null}
         <label className="office-sheet-size-field">
           <span>{interfaceCopy('填充色')}</span>

@@ -198,3 +198,29 @@ test('rejects a numeric rule missing a bound or with an unknown operator', () =>
     ])
   ).toThrow();
 });
+
+test('writes a listSource validation that keeps the range reference unquoted', () => {
+  const saved = engine.apply(fixture(), [
+    {
+      type: 'setDataValidation',
+      sheetId: 's1',
+      range: 'B2:B5',
+      kind: 'listSource',
+      source: 'Data!$A$1:$A$10'
+    }
+  ]);
+  const xml = sheetXml(saved.document);
+  expect(xml).toContain('type="list"');
+  // A range source stays unquoted so Excel resolves it, unlike an inline list.
+  expect(xml).toContain('<formula1>Data!$A$1:$A$10</formula1>');
+});
+
+test('rejects a listSource that is a single cell or a formula', () => {
+  for (const source of ['$A$1', '=A1:A5', 'A1:B']) {
+    expect(() =>
+      engine.apply(fixture(), [
+        { type: 'setDataValidation', sheetId: 's1', range: 'B2', kind: 'listSource', source }
+      ])
+    ).toThrow();
+  }
+});

@@ -37,6 +37,8 @@ import {
   type SetNotesCommand,
   type SetSlideHiddenCommand,
   type SetSlideBackgroundCommand,
+  type SetSlideFooterCommand,
+  type SetSlideNumberCommand,
   type SetSlideTransitionCommand,
   type SetElementHyperlinkCommand,
   type SetPictureCropCommand,
@@ -49,6 +51,8 @@ import {
   type SetTableCellFillCommand,
   type SetTableStyleCommand,
   type SetPictureLumCommand,
+  type SetShapePresetCommand,
+  type SetPictureTransparencyCommand,
   type SetTransformCommand
 } from './protocol.js';
 import {
@@ -645,6 +649,164 @@ export function applySetSlideBackground(
     ])
   );
   return parts;
+}
+
+/** The slide's own footer shape, if it carries one: an sp whose nvPr placeholder
+ *  is type "ftr". A layout/master footer is inherited rather than owned. */
+function footerShape(tree: XmlElement): XmlElement | undefined {
+  return directChildren(tree, NS.presentation, 'sp').find((sp) => {
+    const nvPr = directChildren(sp, NS.presentation, 'nvSpPr')[0];
+    return (
+      nvPr !== undefined &&
+      elementsByNs(nvPr, NS.presentation, 'ph').some((ph) => attr(ph, 'type') === 'ftr')
+    );
+  });
+}
+
+/** Set or clear one slide's footer text. The footer is a bottom-centred text
+ *  box on the slide itself, tagged with a type="ftr" placeholder so readers
+ *  recognise it; an empty string removes it. Speaker notes live elsewhere. */
+export function applySetSlideFooter(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetSlideFooterCommand
+): PartMap {
+  const target = slide(model, command.slideId);
+  const data = requirePart(parts, target.partName);
+  const root = parseXml(data);
+  const tree = elementsByNs(root, NS.presentation, 'spTree')[0];
+  if (!tree) throw new OfficeError('packageInvalid', 'Shape tree is missing.');
+  const existing = footerShape(tree);
+  if (!command.text.trim()) {
+    if (!existing) return parts;
+    parts.set(
+      target.partName,
+      applyBytePatches(data, [
+        { start: existing.start, end: existing.end, bytes: new Uint8Array() }
+      ])
+    );
+    return parts;
+  }
+  const presentation = parts.get(presentationName);
+  const sldSz = presentation
+    ? elementsByNs(parseXml(presentation), NS.presentation, 'sldSz')[0]
+    : undefined;
+  const pageCx = Number(sldSz ? attr(sldSz, 'cx') : 0) || 12192000;
+  const pageCy = Number(sldSz ? attr(sldSz, 'cy') : 0) || 6858000;
+  const id =
+    Math.max(
+      1,
+      ...elementsByNs(root, NS.presentation, 'cNvPr').map((node) => Number(attr(node, 'id')))
+    ) + 1;
+  const width = Math.round(pageCx * 0.9);
+  const height = Math.round(pageCy * 0.06);
+  const x = Math.round((pageCx - width) / 2);
+  const y = Math.round(pageCy - height - pageCy * 0.02);
+  const paragraphs = command.text
+    .split('\n')
+    .map(
+      (line) =>
+        `<a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="zh-CN" sz="1000"><a:solidFill><a:srgbClr val="595959"/></a:solidFill></a:rPr><a:t xml:space="preserve">${esc(line)}</a:t></a:r></a:p>`
+    )
+    .join('');
+  const shapeId = existing
+    ? attr(elementsByNs(existing, NS.presentation, 'cNvPr')[0]!, 'id')
+    : String(id);
+  const fragment =
+    `<p:sp xmlns:p="${NS.presentation}" xmlns:a="${NS.drawing}">` +
+    `<p:nvSpPr><p:cNvPr id="${shapeId}" name="Footer ${shapeId}"/><p:cNvSpPr/><p:nvPr><p:ph type="ftr"/></p:nvPr></p:nvSpPr>` +
+    `<p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${width}" cy="${height}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></p:spPr>` +
+    `<p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr"/><a:lstStyle/>${paragraphs}</p:txBody>` +
+    `</p:sp>`;
+  parts.set(
+    target.partName,
+    applyBytePatches(data, [
+      existing
+        ? { start: existing.start, end: existing.end, bytes: utf8Encode(fragment) }
+        : { start: tree.closeStart, end: tree.closeStart, bytes: utf8Encode(fragment) }
+    ])
+  );
+  return parts;
+}
+
+/** The slide's own slide-number shape, if it carries one: an sp whose nvPr
+ *  placeholder is type "sldNum". A layout/master number is inherited instead. */
+function slideNumberShape(tree: XmlElement): XmlElement | undefined {
+  return directChildren(tree, NS.presentation, 'sp').find((sp) => {
+    const nvPr = directChildren(sp, NS.presentation, 'nvSpPr')[0];
+    return (
+      nvPr !== undefined &&
+      elementsByNs(nvPr, NS.presentation, 'ph').some((ph) => attr(ph, 'type') === 'sldNum')
+    );
+  });
+}
+
+/** Show or hide one slide's own page number. The number is a bottom-right text
+ *  box holding a slide-number field (a:fld type="slidenum"); PowerPoint renders
+ *  its position at show time, so reordering slides keeps it correct. */
+export function applySetSlideNumber(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetSlideNumberCommand
+): PartMap {
+  const target = slide(model, command.slideId);
+  const data = requirePart(parts, target.partName);
+  const root = parseXml(data);
+  const tree = elementsByNs(root, NS.presentation, 'spTree')[0];
+  if (!tree) throw new OfficeError('packageInvalid', 'Shape tree is missing.');
+  const existing = slideNumberShape(tree);
+  if (!command.show) {
+    if (!existing) return parts;
+    parts.set(
+      target.partName,
+      applyBytePatches(data, [
+        { start: existing.start, end: existing.end, bytes: new Uint8Array() }
+      ])
+    );
+    return parts;
+  }
+  if (existing) return parts;
+  const presentation = parts.get(presentationName);
+  const sldSz = presentation
+    ? elementsByNs(parseXml(presentation), NS.presentation, 'sldSz')[0]
+    : undefined;
+  const pageCx = Number(sldSz ? attr(sldSz, 'cx') : 0) || 12192000;
+  const pageCy = Number(sldSz ? attr(sldSz, 'cy') : 0) || 6858000;
+  const id =
+    Math.max(
+      1,
+      ...elementsByNs(root, NS.presentation, 'cNvPr').map((node) => Number(attr(node, 'id')))
+    ) + 1;
+  const width = Math.round(pageCx * 0.12);
+  const height = Math.round(pageCy * 0.06);
+  const x = Math.round(pageCx - width - pageCx * 0.03);
+  const y = Math.round(pageCy - height - pageCy * 0.02);
+  // The field caches a placeholder value; the renderer substitutes the live
+  // slide index, so the cached text is only what a non-rendering reader sees.
+  const field =
+    `<a:fld id="{${fieldId(id)}}" type="slidenum">` +
+    `<a:rPr lang="zh-CN" sz="1200"><a:solidFill><a:srgbClr val="595959"/></a:solidFill></a:rPr>` +
+    `<a:t>#</a:t></a:fld>`;
+  const fragment =
+    `<p:sp xmlns:p="${NS.presentation}" xmlns:a="${NS.drawing}">` +
+    `<p:nvSpPr><p:cNvPr id="${id}" name="Slide Number ${id}"/><p:cNvSpPr/><p:nvPr><p:ph type="sldNum"/></p:nvPr></p:nvSpPr>` +
+    `<p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${width}" cy="${height}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></p:spPr>` +
+    `<p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr"/><a:lstStyle/>` +
+    `<a:p><a:pPr algn="r"/>${field}</a:p></p:txBody>` +
+    `</p:sp>`;
+  parts.set(
+    target.partName,
+    applyBytePatches(data, [
+      { start: tree.closeStart, end: tree.closeStart, bytes: utf8Encode(fragment) }
+    ])
+  );
+  return parts;
+}
+
+/** A stable GUID-shaped field id derived from the shape id. */
+function fieldId(id: number): string {
+  const hex = id.toString(16).toUpperCase().padStart(8, '0');
+  return `${hex}-0000-0000-0000-000000000000`;
 }
 
 /** Effect child markup. push/wipe/cover carry a direction; the rest are empty. */
@@ -1395,6 +1557,90 @@ export function applySetPictureLum(
     return parts;
   }
   const at = ext ? ext.start : blip.closeStart;
+  parts.set(
+    element.partName,
+    applyBytePatches(bytes, [{ start: at, end: at, bytes: utf8Encode(markup) }])
+  );
+  return parts;
+}
+
+/** Swap a shape's a:prstGeom@prst. The frame, fill, line and text body stay; the
+ *  old adjustments (avLst) are dropped because they are shape-specific. A shape
+ *  drawn from a custom geometry (a:custGeom) is rejected: it has no preset. */
+export function applySetShapePreset(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetShapePresetCommand
+): PartMap {
+  const { element } = findElement(model, command.elementId);
+  if (element.kind !== 'shape')
+    throw new OfficeError('targetMissing', 'Only shapes accept a preset change.');
+  const node = nativeElement(parts, element);
+  const spPr = directChildren(node, NS.presentation, 'spPr')[0];
+  const prstGeom = spPr && directChildren(spPr, NS.drawing, 'prstGeom')[0];
+  if (!prstGeom) throw new OfficeError('unsupportedFeature', 'Shape has no preset geometry.');
+  const bytes = requirePart(parts, element.partName);
+  let patched = patchElementAttributes(bytes, prstGeom, { prst: command.preset });
+  // Re-parse so the avLst offsets are relative to the patched bytes.
+  const fresh = directChildren(parseXml(patched), NS.presentation, 'spPr')[0];
+  const freshGeom = fresh && directChildren(fresh, NS.drawing, 'prstGeom')[0];
+  const avLst = freshGeom && directChildren(freshGeom, NS.drawing, 'avLst')[0];
+  if (avLst) {
+    patched = applyBytePatches(patched, [
+      { start: avLst.start, end: avLst.end, bytes: utf8Encode('<a:avLst/>') }
+    ]);
+  }
+  parts.set(element.partName, patched);
+  return parts;
+}
+
+/** Fade a picture with a:blip/a:alphaModFix@amt. The attribute is the remaining
+ *  opacity in 1/1000 percent, so a 25% transparency writes amt="75000". A 0
+ *  transparency removes the node. alphaModFix follows a:lum and precedes
+ *  a:extLst inside the blip. */
+export function applySetPictureTransparency(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetPictureTransparencyCommand
+): PartMap {
+  const { element } = findElement(model, command.elementId);
+  if (element.kind !== 'picture')
+    throw new OfficeError('targetMissing', 'Only pictures accept a transparency change.');
+  const node = nativeElement(parts, element);
+  const blip = elementsByNs(node, NS.drawing, 'blip')[0];
+  if (!blip) throw new OfficeError('unsupportedFeature', 'Picture has no a:blip.');
+  const bytes = requirePart(parts, element.partName);
+  const existing = directChildren(blip, NS.drawing, 'alphaModFix')[0];
+  if (command.transparency === 0) {
+    if (existing) removeNodes(parts, element.partName, [existing]);
+    return parts;
+  }
+  // amt is the remaining opacity: 100% transparency leaves 0.
+  const amt = Math.round((100 - command.transparency) * 1000);
+  const markup = `<a:alphaModFix amt="${amt}"/>`;
+  if (existing) {
+    parts.set(
+      element.partName,
+      applyBytePatches(bytes, [
+        { start: existing.start, end: existing.end, bytes: utf8Encode(markup) }
+      ])
+    );
+    return parts;
+  }
+  // Insert after a:lum (schema order) and before a:extLst; otherwise inside the
+  // blip. A self-closing <a:blip .../> has no interior, so expand it first.
+  const lum = directChildren(blip, NS.drawing, 'lum')[0];
+  const ext = directChildren(blip, NS.drawing, 'extLst')[0];
+  const opening = utf8Decode(bytes.slice(blip.start, blip.openEnd));
+  if (opening.endsWith('/>')) {
+    const expanded = `${opening.slice(0, -2)}>${markup}</${blip.rawName}>`;
+    parts.set(
+      element.partName,
+      applyBytePatches(bytes, [{ start: blip.start, end: blip.end, bytes: utf8Encode(expanded) }])
+    );
+    return parts;
+  }
+  const at = ext ? ext.start : lum ? lum.end : blip.closeStart;
   parts.set(
     element.partName,
     applyBytePatches(bytes, [{ start: at, end: at, bytes: utf8Encode(markup) }])

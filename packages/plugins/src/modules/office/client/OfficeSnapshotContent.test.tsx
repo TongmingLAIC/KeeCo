@@ -75,6 +75,89 @@ it('renders 1-based sheet snapshot column headers and cell addresses across wind
   expect(shiftedRowCells[19]).toBe('AN51-值');
 });
 
+it('applies a snapshot cell strike, vertical alignment and wrap', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 5, columnCount: 5, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 5,
+            columnCount: 5,
+            cells: [
+              {
+                cell: 'A1',
+                value: '删除文本',
+                format: { strike: true, vertical: 'center', wrapText: true }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  const cell = (await screen.findByText('删除文本')).closest('td') as HTMLTableCellElement;
+  expect(cell.style.textDecorationLine).toBe('line-through');
+  expect(cell.style.verticalAlign).toBe('middle');
+  expect(cell.style.whiteSpace).toBe('pre-wrap');
+});
+
+it('collapses a merged area into one spanning snapshot cell', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 5, columnCount: 5, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 5,
+            columnCount: 5,
+            mergedCells: ['A1:B1'],
+            cells: [{ cell: 'A1', value: '合并标题' }]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  const title = (await screen.findByText('合并标题')).closest('td') as HTMLTableCellElement;
+  expect(title.colSpan).toBe(2);
+  const firstBodyRow = document.querySelector('tbody tr') as HTMLElement;
+  // A1 spans the first two columns; the rest of the 20-column window is empty.
+  expect(firstBodyRow.querySelectorAll('td')).toHaveLength(19);
+  expect((firstBodyRow.querySelector('td') as HTMLTableCellElement).colSpan).toBe(2);
+});
+
 it('keeps the selected snapshot slide when its position changes', async () => {
   const snapshot = (version: number, ids: string[]): OfficeDocument => ({
     documentId: 'slides',
@@ -97,4 +180,36 @@ it('keeps the selected snapshot slide when its position changes', async () => {
   );
   expect(await screen.findByRole('img', { name: '快照第 3 页' })).toBeTruthy();
   expect(read).toHaveBeenLastCalledWith('render', { slideId: 'selected' }, expect.any(AbortSignal));
+});
+
+it('draws a horizontal paragraph rule under a snapshot paragraph that sets one', async () => {
+  const view: OfficeDocument = {
+    documentId: 'doc',
+    version: 1,
+    digest: 'digest',
+    format: 'docx',
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '普通段落' },
+          {
+            blockId: 'p2',
+            type: 'paragraph',
+            text: '下边框段落',
+            format: { border: 'horizontal' }
+          }
+        ]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => view);
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('下边框段落');
+  expect(
+    (screen.getByText('下边框段落').closest('p') as HTMLParagraphElement).style.borderBottom
+  ).toBe('1px solid');
+  expect(
+    (screen.getByText('普通段落').closest('p') as HTMLParagraphElement).style.borderBottom
+  ).toBe('');
 });

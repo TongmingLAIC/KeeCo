@@ -27,6 +27,7 @@ import {
   type OuterRunRecord
 } from './helpers/retired-collaboration/index.js';
 import { toLegacyRunView } from './helpers/retired-api/collaboration-ws.js';
+import { runApproval } from './helpers/permission-policy.js';
 
 const scope = { tenantId: 'approval-tenant', workspaceId: 'default' };
 const principal = { subjectKind: 'user' as const, subjectId: 'owner', source: 'ws-session' };
@@ -45,6 +46,7 @@ for (const backend of ['memory', 'pg'] as const) {
     let live: boolean;
     function compose() {
       runs = new AgentRunService({
+        approvalPolicy: runApproval(ledger),
         store: ledger,
         scope,
         authority: 'test',

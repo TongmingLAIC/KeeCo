@@ -10,6 +10,7 @@ import {
   Video,
   Link,
   PanelBottom,
+  Hash,
   Palette,
   Paintbrush,
   Monitor,
@@ -23,7 +24,8 @@ import {
   MessageSquareText,
   ZoomIn,
   Maximize,
-  ArrowRightLeft
+  ArrowRightLeft,
+  ImagePlus
 } from 'lucide-react';
 import { OfficePptTableMenu, OfficePptChartMenu } from './OfficePptInsertMenus';
 import { OfficeShapeGallery } from './OfficeShapeGallery';
@@ -144,7 +146,11 @@ export function OfficePptRibbonPanels({
   shapeAction,
   backgroundAction,
   themeAction,
+  rearrangeThemeAction,
+  brandMarkAction,
   linkAction,
+  footerAction,
+  slideNumberAction,
   slideSize,
   onSlideSize,
   slideSizeDisabled = false,
@@ -177,8 +183,16 @@ export function OfficePptRibbonPanels({
   shapeAction?: (inline?: boolean) => ReactNode;
   backgroundAction?: ReactNode;
   themeAction?: ReactNode;
+  /** The 更换主题 command: swaps master, layouts and theme (rearrangeTheme). */
+  rearrangeThemeAction?: ReactNode;
+  /** Uploads a logo onto every slide master (setBrandMark). */
+  brandMarkAction?: ReactNode;
   /** Attaches or clears an external hyperlink on the selected element. */
   linkAction?: ReactNode;
+  /** The 页脚 command: set or clear the current slide's footer text. */
+  footerAction?: ReactNode;
+  /** The 幻灯片编号 command: show or hide the current slide's page number. */
+  slideNumberAction?: ReactNode;
   slideSize?: 'standard' | 'widescreen';
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
   slideSizeDisabled?: boolean;
@@ -237,7 +251,12 @@ export function OfficePptRibbonPanels({
           {tableAction?.() ?? <OfficePptTableMenu />}
           {linkAction ?? <OfficePendingCommand label={interfaceCopy('链接')} icon={Link} />}
           {chartAction?.() ?? <OfficePptChartMenu />}
-          <OfficePendingCommand label={interfaceCopy('页脚')} icon={PanelBottom} />
+          {footerAction ?? (
+            <OfficePendingCommand label={interfaceCopy('页脚')} icon={PanelBottom} />
+          )}
+          {slideNumberAction ?? (
+            <OfficePendingCommand label={interfaceCopy('幻灯片编号')} icon={Hash} />
+          )}
         </>
       ) : null}
       {active === '美化' ? (
@@ -298,6 +317,9 @@ export function OfficePptRibbonPanels({
             </div>
           )}
           <OfficePendingCommand label={interfaceCopy('更多配色')} icon={Palette} />
+          {rearrangeThemeAction ?? (
+            <OfficePendingCommand label={interfaceCopy('更换主题')} icon={Palette} />
+          )}
           <i className="office-toolbar-divider" aria-hidden />
           <OfficePptSlideSizeMenu
             slideSize={slideSize}
@@ -312,7 +334,9 @@ export function OfficePptRibbonPanels({
               reason={interfaceCopy('请先打开可编辑演示文稿')}
             />
           )}
-          <OfficePendingCommand label={interfaceCopy('母版编辑')} icon={LayoutTemplate} />
+          {brandMarkAction ?? (
+            <OfficePendingCommand label={interfaceCopy('母版Logo')} icon={ImagePlus} />
+          )}
         </>
       ) : null}
       {active === '切换' ? (

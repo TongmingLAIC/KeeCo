@@ -352,3 +352,167 @@ it('pads a table cell by its native inner margin', () => {
     '5pt'
   );
 });
+
+it('shrinks fit-text cell type and frames a boxed cell in the ink colour', () => {
+  const table: DocxBlock = {
+    blockId: 't1',
+    type: 'table',
+    rows: 1,
+    columns: 2,
+    cells: [
+      {
+        row: 0,
+        column: 0,
+        rowSpan: 1,
+        columnSpan: 1,
+        fitText: true,
+        children: [{ type: 'paragraph', blockId: 'p1' }]
+      },
+      {
+        row: 0,
+        column: 1,
+        rowSpan: 1,
+        columnSpan: 1,
+        border: 'box',
+        children: [{ type: 'paragraph', blockId: 'p2' }]
+      }
+    ]
+  };
+  render(
+    <OfficeWordTable
+      table={table}
+      blocks={[
+        { blockId: 'p1', type: 'cell', table: 't1', text: '收缩文字' },
+        { blockId: 'p2', type: 'cell', table: 't1', text: '框线单元格' },
+        table
+      ]}
+      renderParagraph={(block) => <p key={block.blockId}>{block.text}</p>}
+    />
+  );
+  const fit = screen.getByText('收缩文字').closest('td') as HTMLTableCellElement;
+  expect(fit.style.fontSize).toBe('0.85em');
+  const boxed = screen.getByText('框线单元格').closest('td') as HTMLTableCellElement;
+  expect(boxed.style.border).toContain('solid');
+});
+
+it('places a Word table by its alignment and indent', () => {
+  const build = (align: 'left' | 'center' | 'right', indentPt?: number): DocxBlock => ({
+    blockId: 't1',
+    type: 'table',
+    rows: 1,
+    columns: 1,
+    align,
+    ...(indentPt !== undefined ? { indentPt } : {}),
+    cells: [
+      {
+        row: 0,
+        column: 0,
+        rowSpan: 1,
+        columnSpan: 1,
+        children: [{ type: 'paragraph', blockId: 'p1' }]
+      }
+    ]
+  });
+  const blocks = (table: DocxBlock) => [
+    { blockId: 'p1', type: 'cell', table: 't1', text: '表' } as DocxBlock,
+    table
+  ];
+  const renderTable = (table: DocxBlock) =>
+    render(
+      <OfficeWordTable
+        table={table}
+        blocks={blocks(table)}
+        renderParagraph={(block) => <p key={block.blockId}>{block.text}</p>}
+      />
+    );
+
+  renderTable(build('left', 36));
+  const left = screen.getByRole('table') as HTMLTableElement;
+  expect(left.style.marginLeft).toBe('36pt');
+  cleanup();
+
+  renderTable(build('center'));
+  const center = screen.getByRole('table') as HTMLTableElement;
+  expect(center.style.marginLeft).toBe('auto');
+  expect(center.style.marginRight).toBe('auto');
+  cleanup();
+
+  renderTable(build('right', 18));
+  const right = screen.getByRole('table') as HTMLTableElement;
+  expect(right.style.marginLeft).toBe('auto');
+  expect(right.style.marginRight).toBe('18pt');
+});
+
+it('lets a Word table size its columns to content when it is autofit', () => {
+  const table: DocxBlock = {
+    blockId: 't1',
+    type: 'table',
+    rows: 1,
+    columns: 1,
+    autofit: true,
+    cells: [
+      {
+        row: 0,
+        column: 0,
+        rowSpan: 1,
+        columnSpan: 1,
+        children: [{ type: 'paragraph', blockId: 'p1' }]
+      }
+    ]
+  };
+  render(
+    <OfficeWordTable
+      table={table}
+      blocks={[{ blockId: 'p1', type: 'cell', table: 't1', text: '自适应' }, table]}
+      renderParagraph={(block) => <p key={block.blockId}>{block.text}</p>}
+    />
+  );
+  expect((screen.getByRole('table') as HTMLTableElement).style.tableLayout).toBe('auto');
+});
+
+it('paints the native table fill behind cells that have no shading of their own', () => {
+  const table: DocxBlock = {
+    blockId: 't1',
+    type: 'table',
+    rows: 1,
+    columns: 2,
+    background: 'ffeeaa',
+    cells: [
+      {
+        row: 0,
+        column: 0,
+        rowSpan: 1,
+        columnSpan: 1,
+        children: [{ type: 'paragraph', blockId: 'p1' }]
+      },
+      {
+        row: 0,
+        column: 1,
+        rowSpan: 1,
+        columnSpan: 1,
+        background: '3366cc',
+        children: [{ type: 'paragraph', blockId: 'p2' }]
+      }
+    ]
+  };
+  render(
+    <OfficeWordTable
+      table={table}
+      blocks={[
+        { blockId: 'p1', type: 'cell', table: 't1', text: '透出' },
+        { blockId: 'p2', type: 'cell', table: 't1', text: '自填' },
+        table
+      ]}
+      renderParagraph={(block) => <p key={block.blockId}>{block.text}</p>}
+    />
+  );
+  expect((screen.getByRole('table') as HTMLTableElement).style.background).toBe(
+    'rgb(255, 238, 170)'
+  );
+  expect((screen.getByText('透出').closest('td') as HTMLTableCellElement).style.background).toBe(
+    ''
+  );
+  expect((screen.getByText('自填').closest('td') as HTMLTableCellElement).style.background).toBe(
+    'rgb(51, 102, 204)'
+  );
+});

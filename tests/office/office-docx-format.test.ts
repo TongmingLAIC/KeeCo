@@ -564,6 +564,35 @@ describe('Word format computation', () => {
     ).toThrow(/table layout needs/);
   });
 
+  test('resizes one Word table grid column', () => {
+    const engine = new DocxFormatEngine();
+    const tableOf = (metadata: Record<string, unknown>) =>
+      (metadata['blocks'] as Array<Record<string, unknown>>).find(
+        (block) => block['blockId'] === 't1'
+      )!;
+    // The fixture table has a single grid column; resize it and read the width back.
+    const resized = engine.apply(documentFixture(), [
+      { type: 'setTableColumnWidth', blockId: 'p11', column: 0, widthPt: 120 }
+    ]);
+    expect(tableOf(resized.metadata)['gridWidthsPt']).toEqual([120]);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        { type: 'setTableColumnWidth', blockId: 'p11', column: 5, widthPt: 120 }
+      ])
+    ).toThrow(/column is invalid/);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        { type: 'setTableColumnWidth', blockId: 'p10', column: 0, widthPt: 120 }
+      ])
+    ).toThrow(/inside a Word table/);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // @ts-expect-error a zero width is rejected at runtime
+        { type: 'setTableColumnWidth', blockId: 'p11', column: 0, widthPt: 0 }
+      ])
+    ).toThrow(/column width needs/);
+  });
+
   test('repeats a Word table row as a header and keeps it from splitting', () => {
     const engine = new DocxFormatEngine();
     const rowOf = (metadata: Record<string, unknown>) =>
@@ -590,6 +619,60 @@ describe('Word format computation', () => {
         { type: 'setTableRowStyle', blockId: 'p11', repeatHeader: 'yes' }
       ])
     ).toThrow(/row style needs/);
+  });
+
+  test('sets and clears a Word table row height with its rule', () => {
+    const engine = new DocxFormatEngine();
+    const rowOf = (metadata: Record<string, unknown>) =>
+      (metadata['blocks'] as Array<Record<string, unknown>>).find(
+        (block) => block['blockId'] === 't1'
+      )!['rowStyles'] as Array<Record<string, unknown>> | undefined;
+    const sized = engine.apply(documentFixture(), [
+      { type: 'setTableRowStyle', blockId: 'p11', rowHeightPt: 36, heightRule: 'exact' }
+    ]);
+    expect(rowOf(sized.metadata)).toEqual([{ row: 0, heightPt: 36, heightRule: 'exact' }]);
+    // A later repeat-header edit keeps the existing height.
+    const both = engine.apply(sized.document, [
+      { type: 'setTableRowStyle', blockId: 'p11', repeatHeader: true }
+    ]);
+    expect(rowOf(both.metadata)).toEqual([
+      { row: 0, repeatHeader: true, heightPt: 36, heightRule: 'exact' }
+    ]);
+    const cleared = engine.apply(sized.document, [
+      { type: 'setTableRowStyle', blockId: 'p11', rowHeightPt: 0 }
+    ]);
+    expect(rowOf(cleared.metadata)).toBeUndefined();
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // @ts-expect-error a height without a numeric value is rejected at runtime
+        { type: 'setTableRowStyle', blockId: 'p11', rowHeightPt: -1 }
+      ])
+    ).toThrow(/row style needs/);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        { type: 'setTableRowStyle', blockId: 'p11', heightRule: 'exact' }
+      ])
+    ).toThrow(/row style needs/);
+  });
+
+
+  test('deletes a whole Word table and keeps the surrounding body', () => {
+    const engine = new DocxFormatEngine();
+    const blocks = (metadata: Record<string, unknown>) =>
+      metadata['blocks'] as Array<Record<string, unknown>>;
+    const deleted = engine.apply(documentFixture(), [{ type: 'deleteTable', blockId: 'p11' }]);
+    expect(blocks(deleted.metadata).some((block) => block['blockId'] === 't1')).toBe(false);
+    // The body paragraph before the table survives.
+    expect(blocks(deleted.metadata).some((block) => block['blockId'] === 'p10')).toBe(true);
+    expect(() =>
+      engine.apply(documentFixture(), [{ type: 'deleteTable', blockId: 'p10' }])
+    ).toThrow(/inside a Word table/);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // @ts-expect-error a malformed block id is rejected at runtime
+        { type: 'deleteTable', blockId: 'table' }
+      ])
+    ).toThrow(/table deletion needs/);
   });
 
   test('pads a Word table cell with an inner margin on every edge', () => {
@@ -4353,4 +4436,24 @@ test('preserves ruby base namespace bindings when removing an imported guide', (
   expect(removed.metadata).toMatchObject({
     blocks: [{ text: '字', editable: true, runs: [{ text: '字', format: { bold: true } }] }]
   });
+});
+
+test('resolves fixed line spacing to a percent against the inherited font so the editor keeps it', () => {
+  const engine = new DocxFormatEngine();
+  const source = zipFromParts({
+    'word/document.xml': bytes(
+      `<w:document xmlns:w="${WORD}"><w:body><w:p><w:pPr><w:spacing w:line="290" w:lineRule="exact"/></w:pPr><w:r><w:rPr><w:sz w:val="32"/></w:rPr><w:t>公文</w:t></w:r></w:p></w:body></w:document>`
+    )
+  });
+  // 29 pt fixed line over a 16 pt font is ~181.25% of the line box; the reader
+  // keeps the exact rule in points but must also expose the percent the
+  // renderer uses for line-height.
+  const block = (engine.inspect(source).metadata as { blocks: Record<string, unknown>[] })
+    .blocks[0]!;
+  expect(block['format']).toMatchObject({
+    lineSpacingPt: 14.5,
+    lineSpacingRule: 'exact',
+    lineSpacingPercent: (290 / 20 / 16) * 100
+  });
+  expect(JSON.stringify(block)).not.toContain('_lineSpacingTwips');
 });

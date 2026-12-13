@@ -58,6 +58,91 @@ it('splits options on newlines and commas into a list validation', () => {
   expect(close).toHaveBeenCalled();
 });
 
+it('sends a listSource rule with the typed cell range', async () => {
+  const run = vi.fn();
+  render(
+    <OfficeSheetDataValidationDialog
+      sheetId="s1"
+      range={range}
+      session={session(run)}
+      onClose={vi.fn()}
+    />
+  );
+  await selectOption(screen.getByRole('combobox', { name: '类型' }), '区域来源');
+  // The inline options textarea gives way to a single range input.
+  expect(screen.queryByRole('textbox', { name: '下拉选项' })).toBeNull();
+  fireEvent.change(screen.getByRole('textbox', { name: '来源区域' }), {
+    target: { value: '$A$1:$A$10' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '确定' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [
+      {
+        type: 'setDataValidation',
+        sheetId: 's1',
+        range: 'B2:B5',
+        kind: 'listSource',
+        source: '$A$1:$A$10'
+      }
+    ]
+  });
+});
+
+it('accepts a cross-sheet source and rejects a bare cell reference', async () => {
+  const run = vi.fn();
+  render(
+    <OfficeSheetDataValidationDialog
+      sheetId="s1"
+      range={range}
+      session={session(run)}
+      onClose={vi.fn()}
+    />
+  );
+  await selectOption(screen.getByRole('combobox', { name: '类型' }), '区域来源');
+  const confirm = () => screen.getByRole('button', { name: '确定' }) as HTMLButtonElement;
+  expect(confirm().disabled).toBe(true);
+  // A single cell is not a range; the engine requires start:end.
+  fireEvent.change(screen.getByRole('textbox', { name: '来源区域' }), {
+    target: { value: '$A$1' }
+  });
+  expect(confirm().disabled).toBe(true);
+  fireEvent.change(screen.getByRole('textbox', { name: '来源区域' }), {
+    target: { value: '数据!$A$1:$A$10' }
+  });
+  expect(confirm().disabled).toBe(false);
+  fireEvent.click(confirm());
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [
+      {
+        type: 'setDataValidation',
+        sheetId: 's1',
+        range: 'B2:B5',
+        kind: 'listSource',
+        source: '数据!$A$1:$A$10'
+      }
+    ]
+  });
+});
+
+it('accepts quoted sheet names and rejects malformed sheet qualifiers', async () => {
+  const run = vi.fn();
+  render(
+    <OfficeSheetDataValidationDialog
+      sheetId="s1"
+      range={range}
+      session={session(run)}
+      onClose={vi.fn()}
+    />
+  );
+  await selectOption(screen.getByRole('combobox', { name: '类型' }), '区域来源');
+  const source = screen.getByRole('textbox', { name: '来源区域' });
+  const confirm = () => screen.getByRole('button', { name: '确定' }) as HTMLButtonElement;
+  fireEvent.change(source, { target: { value: "'Q1 Data'!$A$1:$A$10" } });
+  expect(confirm().disabled).toBe(false);
+  fireEvent.change(source, { target: { value: 'invalid sheet!$A$1:$A$10' } });
+  expect(confirm().disabled).toBe(true);
+});
+
 it('clears the dropdown with kind none', () => {
   const run = vi.fn();
   render(

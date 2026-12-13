@@ -137,7 +137,9 @@ export function OfficePptCompactTools({
   lineTransparencyAction,
   textInsetAction,
   pictureAdjustAction,
+  pictureTransparencyAction,
   backgroundAction,
+  shapePresetAction,
   slideSize,
   onSlideSize,
   locked = false,
@@ -150,7 +152,8 @@ export function OfficePptCompactTools({
   onGroup,
   onUngroup,
   presentDisabled,
-  onPresent
+  onPresent,
+  onPrint
 }: {
   leadingActions?: ReactNode;
   insertContent: ReactNode;
@@ -176,7 +179,9 @@ export function OfficePptCompactTools({
   lineTransparencyAction?: ReactNode;
   textInsetAction?: ReactNode;
   pictureAdjustAction?: ReactNode;
+  pictureTransparencyAction?: ReactNode;
   backgroundAction?: ReactNode;
+  shapePresetAction?: ReactNode;
   slideSize?: 'standard' | 'widescreen';
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
   locked?: boolean;
@@ -190,6 +195,8 @@ export function OfficePptCompactTools({
   onUngroup?: () => void;
   presentDisabled: boolean;
   onPresent?: (fromStart: boolean) => void;
+  /** Opens the print preview; absent keeps 打印 as a roadmap placeholder. */
+  onPrint?: () => void;
 }) {
   useInterfaceLanguage();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -322,6 +329,8 @@ export function OfficePptCompactTools({
             lineTransparencyAction={lineTransparencyAction}
             textInsetAction={textInsetAction}
             pictureAdjustAction={pictureAdjustAction}
+            shapePresetAction={shapePresetAction}
+            pictureTransparencyAction={pictureTransparencyAction}
             onOrder={onOrder}
             orderDisabled={orderDisabled}
             layersAction={layersAction}
@@ -343,7 +352,19 @@ export function OfficePptCompactTools({
         </div>
       </OfficeToolbarPopover>
       <span className="office-ppt-compact-print">
-        <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} compact />
+        {onPrint ? (
+          <Button
+            type="text"
+            size="small"
+            aria-label={interfaceCopy('打印')}
+            title={interfaceCopy('打印')}
+            onClick={onPrint}
+          >
+            <Printer size={15} aria-hidden />
+          </Button>
+        ) : (
+          <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} compact />
+        )}
       </span>
     </div>
   );

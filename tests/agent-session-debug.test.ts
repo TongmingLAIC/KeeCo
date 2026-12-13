@@ -102,6 +102,7 @@ import {
   type ToolApprovalMode
 } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
+import { runApproval } from './helpers/permission-policy.js';
 
 async function snapshotFixture() {
   const store = new InMemoryAgentPlatformStore();
@@ -1244,6 +1245,7 @@ describe('debug plugin full chain (T3)', () => {
     const store = new InMemoryRunStore();
     const now = new Date('2026-10-10T00:00:00Z');
     const api = new AgentRunService({
+      approvalPolicy: runApproval(store),
       store,
       scope: { tenantId: graphPrincipal.tenantId, workspaceId: graphPrincipal.workspaceId },
       authority: 'debug-authority',

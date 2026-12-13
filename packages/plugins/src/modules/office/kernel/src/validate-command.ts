@@ -1,5 +1,5 @@
 import { isPicturePlacement } from './picture.js';
-import { isCanvasHeadline, validateDrawing } from './drawing.js';
+import { DRAWING_KINDS, isCanvasHeadline, validateDrawing } from './drawing.js';
 import {
   OFFICE_CHART_KINDS,
   validateTableCells,
@@ -93,6 +93,8 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   ],
   setTransform: ['elementId', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu', 'rotationDeg', 'flipH', 'flipV'],
   setPictureLum: ['elementId', 'brightness', 'contrast'],
+  setShapePreset: ['elementId', 'preset'],
+  setPictureTransparency: ['elementId', 'transparency'],
   duplicateElement: ['elementId', 'clientRef', 'name', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu'],
   insertTableRow: ['elementId', 'row', 'sourceRow'],
   deleteTableRow: ['elementId', 'row'],
@@ -184,6 +186,8 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   setSlideSize: ['size'],
   setSlideHidden: ['slideId', 'hidden'],
   setSlideBackground: ['slideId', 'color'],
+  setSlideFooter: ['slideId', 'text'],
+  setSlideNumber: ['slideId', 'show'],
   setSlideTransition: ['slideId', 'effect', 'durationMs'],
   setBrandMark: ['assetId'],
   setSlideLayout: ['slideId', 'layout'],
@@ -417,8 +421,8 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       if (paragraphFields.includes(field)) continue;
       // setTransform orientation fields are typed and range-checked below.
       if (field === 'rotationDeg' || field === 'flipH' || field === 'flipV') continue;
-      // setPictureLum brightness/contrast are finite decimals checked below.
-      if (field === 'brightness' || field === 'contrast') {
+      // setPictureLum/setPictureTransparency numbers are range-checked below.
+      if (field === 'brightness' || field === 'contrast' || field === 'transparency') {
         if (!finite(item)) invalid();
         continue;
       }
@@ -426,6 +430,10 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       if (field === 'allowOverflow') continue;
       if (field === 'hidden') {
         if (typeof item !== 'boolean') invalid('hidden must be a boolean');
+        continue;
+      }
+      if (field === 'show') {
+        if (typeof item !== 'boolean') invalid('show must be a boolean');
         continue;
       }
       if (command.type === 'setTableStyle' && TABLE_STYLE_FLAGS.has(field)) {
@@ -568,6 +576,10 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       !(command.color === 'transparent' || command.color === 'inherit' || hex(command.color))
     )
       invalid();
+    if (command.type === 'setSlideFooter') {
+      if (typeof command.text !== 'string' || command.text.length > 1024)
+        invalid('text must be a string of at most 1024 characters');
+    }
     if (command.type === 'setSlideTransition') {
       if (
         !['none', 'fade', 'push', 'wipe', 'cover', 'zoom', 'flip', 'cut'].includes(command.effect)
@@ -891,6 +903,18 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         if (!finite(command[key]) || command[key] < -100 || command[key] > 100) invalid();
       }
     }
+    if (
+      command.type === 'setShapePreset' &&
+      (!DRAWING_KINDS.includes(command.preset as (typeof DRAWING_KINDS)[number]) ||
+        command.preset === 'path' ||
+        command.preset === 'text')
+    )
+      invalid('preset must be a drawable OOXML geometry name');
+    if (
+      command.type === 'setPictureTransparency' &&
+      (!finite(command.transparency) || command.transparency < 0 || command.transparency > 100)
+    )
+      invalid();
     if (command.type === 'setTableColumnWidth' && command.widthEmu <= 0) invalid();
     if (command.type === 'setTableRowHeight' && command.heightEmu <= 0) invalid();
     if (command.type === 'insertImage') {

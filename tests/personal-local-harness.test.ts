@@ -1297,7 +1297,7 @@ describe('personal-local harness ledger (SQLite owner)', () => {
     expect(await approvals.listApprovals(run.id)).toHaveLength(1);
   });
 
-  it('tool approvals: record idempotency, policy auto-approve, decisions, expiry, terminal cancel (L14)', async () => {
+  it('tool approvals: record idempotency, live recheck, decisions, expiry, terminal cancel (L14)', async () => {
     const run = await seed({
       runId: 'run_ap',
       taskId: 'task_ap',
@@ -1376,7 +1376,7 @@ describe('personal-local harness ledger (SQLite owner)', () => {
         })
       ).outcome
     ).toBe('refused');
-    // full_access policy + policyRevision => automatic approval.
+    // A stored level never approves a card; the permission policy's live recheck does.
     await database.query('UPDATE agent_runs SET approval_policy = ? WHERE id = ?', [
       JSON.stringify({ mode: 'full_access', updatedBy: 'owner-1' }),
       run.id
@@ -1387,10 +1387,19 @@ describe('personal-local harness ledger (SQLite owner)', () => {
       policyRevision: 7
     });
     expect(automatic.outcome).toBe('recorded');
-    if (automatic.outcome === 'recorded') {
-      expect(automatic.record.status).toBe('approved');
-      expect(automatic.record.decidedBy).toBe('policy:mode-change:owner-1');
-    }
+    if (automatic.outcome === 'recorded') expect(automatic.record.status).toBe('pending');
+    expect(
+      (
+        await approvals.decideApproval({
+          runId: run.id,
+          callId: 'call_ap3',
+          decision: 'approved',
+          requestDigest: 'digest-ap-1',
+          decidedBy: 'policy:recheck:0',
+          now: new Date()
+        })
+      ).outcome
+    ).toBe('decided');
     // Terminal runs cancel every actionable ask.
     await approvals.recordPendingApproval({ ...ask, callId: 'call_ap4' });
     const cancelled = await approvals.cancelPendingApprovals(run.id);

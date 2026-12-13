@@ -44,7 +44,12 @@ it('checks the exact range text before formatting, including non-BMP characters 
     expect.arrayContaining([
       expect.objectContaining({
         text: 'A😀BC',
-        runs: expect.arrayContaining([{ text: '😀B', format: { underline: true, fontSizePt: 16 } }])
+        runs: expect.arrayContaining([
+          expect.objectContaining({
+            text: '😀B',
+            format: expect.objectContaining({ underline: true, fontSizePt: 16 })
+          })
+        ])
       })
     ])
   );
@@ -100,17 +105,21 @@ it('writes native character properties only in the selected scalar range and pre
           verticalAlign: 'superscript'
         }),
         runs: [
-          { text: 'A', format: { underline: true } },
+          // The fixture run carries <w:dstrike/>, so the untouched runs keep a
+          // double strikethrough; setting strike:false on the middle run clears
+          // it there (single and double strike are mutually exclusive).
+          { text: 'A', format: { underline: true, doubleStrike: true } },
           {
             text: '😀',
             format: {
               underline: true,
               strike: false,
+              doubleStrike: false,
               highlight: 'cyan',
               verticalAlign: 'subscript'
             }
           },
-          { text: 'BC', format: { underline: true } }
+          { text: 'BC', format: { underline: true, doubleStrike: true } }
         ]
       })
     ])

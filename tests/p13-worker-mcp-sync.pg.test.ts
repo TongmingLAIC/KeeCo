@@ -17,6 +17,7 @@ import { describe, expect, it } from 'vitest';
 import { buildApp } from '../apps/api/src/app.js';
 import { loopbackPeer } from './fixtures/mcp-installed/helpers.js';
 import { cordisOfficeMount } from './helpers/cordis-office-mount.js';
+import { permissionControl } from './helpers/permission-policy.js';
 
 // Isolated PostgreSQL integration: the independent
 // worker mirrors the installed-MCP owner's live catalog into its OWN harness
@@ -139,6 +140,7 @@ async function composeRecordingWorker(
   recorder: { definitions: ToolDefinition[]; registered: string[]; disposed: string[][] }
 ) {
   return composeExecutionWorker({
+    permissionControl,
     context: new Context(),
     config,
     mountOffice: cordisOfficeMount(),

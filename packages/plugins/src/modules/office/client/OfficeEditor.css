@@ -1529,6 +1529,39 @@
   box-shadow: inset 0 0 0 1.5px #368476;
   background: #f6fbf8;
 }
+/* A header cell holds the column letter plus, when the range is auto-filtered,
+   a small funnel that opens the column's value filter. */
+.office-grid-column-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  padding: 0 2px 0 6px;
+}
+.office-grid-column-head button {
+  min-width: 0;
+  padding: 0 2px;
+}
+.office-sheet-filter-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 180px;
+  max-width: 260px;
+}
+.office-sheet-filter-actions,
+.office-sheet-filter-apply {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.office-sheet-filter-values {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 220px;
+  overflow-y: auto;
+}
 .office-sheet-tabs,
 .office-grid-pages {
   display: flex;

@@ -30,6 +30,7 @@ import {
 const digest = (value: unknown) =>
   `sha256:${createHash('sha256').update(JSON.stringify(value)).digest('hex')}`;
 import { createHash } from 'node:crypto';
+import { runApproval } from './helpers/permission-policy.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -108,6 +109,7 @@ async function fixture(
   };
   const makeService = () =>
     new AgentRunService({
+      approvalPolicy: runApproval(store),
       store,
       graph: port,
       targets: [new LocalTrustedTarget(new EchoModelAdapter(), []), effectTarget],

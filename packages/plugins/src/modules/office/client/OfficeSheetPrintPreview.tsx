@@ -1,10 +1,10 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, type CSSProperties } from 'react';
 import type { XlsxCellFormat, XlsxSheet } from '@keeco/shared/api/types/office';
-import { sheetColumnName } from './officeSheetEditing';
+import { sheetColumnName, sheetReferenceRange } from './officeSheetEditing';
 import './OfficeSheetPrintPreview.css';
 
-type PrintCell = { value: string; format?: XlsxCellFormat };
+type PrintCell = { value: string; displayValue?: string; format?: XlsxCellFormat };
 
 /**
  * A print-ready reading of the sheet's loaded cells. The value grid keeps the
@@ -54,6 +54,18 @@ export function OfficeSheetPrintPreview({
   const columnCount = view?.columnCount ?? sheet.columnCount ?? 0;
   const rows = Array.from({ length: rowCount }, (_, index) => rowStart + index);
   const columns = Array.from({ length: columnCount }, (_, index) => columnStart + index);
+  // printOptions@headings defaults on; false omits the row/column headers from
+  // the printed sheet, matching Excel.
+  const showHeadings = sheet.printOptions?.headings !== false;
+  // Merged areas collapse into one spanning cell; the covered cells are skipped
+  // so the printed table keeps the same spans as the sheet.
+  const merges = (sheet.mergedCells ?? [])
+    .map((ref) => sheetReferenceRange(ref))
+    .filter((area): area is NonNullable<typeof area> => Boolean(area));
+  const mergeAt = (column: number, row: number) =>
+    merges.find(
+      (area) => column >= area.left && column <= area.right && row >= area.top && row <= area.bottom
+    );
 
   return (
     <div
@@ -66,38 +78,68 @@ export function OfficeSheetPrintPreview({
     >
       <div className="office-sheet-print-pages">
         <table
-          className="office-sheet-print-table"
+          className={`office-sheet-print-table${sheet.printOptions?.gridLines === false ? ' is-gridlines-hidden' : ''}`}
           aria-label={interfaceCopy('{{v0}} 打印区域', { v0: sheet.name })}
         >
-          <thead>
-            <tr>
-              <th />
-              {columns.map((column) => (
-                <th key={column} scope="col">
-                  {sheetColumnName(column)}
-                </th>
-              ))}
-            </tr>
-          </thead>
+          <colgroup>
+            <col />
+            {columns.map((column) => {
+              // A custom column width prints at its native size; the default
+              // width falls back to the CSS min-width.
+              const width = sheet.columnWidths?.[sheetColumnName(column)];
+              return (
+                <col key={column} style={width ? { width: `${width * 7 + 5}px` } : undefined} />
+              );
+            })}
+          </colgroup>
+          {showHeadings ? (
+            <thead>
+              <tr>
+                <th />
+                {columns.map((column) => (
+                  <th key={column} scope="col">
+                    {sheetColumnName(column)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+          ) : null}
           <tbody>
             {rows.map((row) => (
-              <tr key={row}>
-                <th scope="row">{row}</th>
+              <tr
+                key={row}
+                style={
+                  sheet.rowHeights?.[row] ? { height: `${sheet.rowHeights[row]}pt` } : undefined
+                }
+              >
+                {showHeadings ? <th scope="row">{row}</th> : null}
                 {columns.map((column) => {
                   const address = `${sheetColumnName(column)}${row}`;
                   const cell = cells.get(address);
                   const format = cellFormat(address);
+                  const merge = mergeAt(column, row);
+                  if (merge && (merge.left !== column || merge.top !== row)) return null;
                   return (
                     <td
                       key={address}
+                      rowSpan={merge ? merge.bottom - merge.top + 1 : undefined}
+                      colSpan={merge ? merge.right - merge.left + 1 : undefined}
                       style={{
                         fontWeight: format.bold ? 700 : undefined,
                         fontStyle: format.italic ? 'italic' : undefined,
-                        textDecoration: format.underline ? 'underline' : undefined,
+                        textDecorationLine:
+                          [
+                            format.underline || format.doubleUnderline ? 'underline' : '',
+                            format.strike ? 'line-through' : ''
+                          ]
+                            .filter(Boolean)
+                            .join(' ') || undefined,
+                        textDecorationStyle: format.doubleUnderline ? 'double' : undefined,
                         fontFamily: format.fontName,
                         fontSize: format.fontSizePt ? `${format.fontSizePt}pt` : undefined,
                         color: format.textColor,
                         backgroundColor: format.fillColor,
+                        whiteSpace: format.wrapText ? 'pre-wrap' : undefined,
                         textAlign: format.align as CSSProperties['textAlign'],
                         verticalAlign:
                           format.vertical === 'center'
@@ -121,7 +163,7 @@ export function OfficeSheetPrintPreview({
                                       : undefined
                       }}
                     >
-                      {cell?.value ?? ''}
+                      {cell?.displayValue ?? cell?.value ?? ''}
                     </td>
                   );
                 })}

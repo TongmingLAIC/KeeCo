@@ -303,10 +303,27 @@
   flex-wrap: wrap;
   gap: 1px;
 }
+.office-word-table-confirm {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--keeco-color-text-secondary);
+}
 .office-word-alignment-buttons {
   display: flex;
   align-items: center;
   gap: 1px;
+}
+.office-word-table-confirm {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--keeco-color-text-secondary);
 }
 .office-word-flow-glyph {
   font-size: 12px;

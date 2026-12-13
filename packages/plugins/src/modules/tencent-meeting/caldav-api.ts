@@ -1,4 +1,4 @@
-import { DOMParser } from '@xmldom/xmldom';
+import { DOMParser, type Element } from '@xmldom/xmldom';
 import { ConnectorInvokeError } from '@keeco/connections';
 import { z } from 'zod';
 
@@ -56,7 +56,7 @@ function multistatus(xml: string) {
     if (depth < 0 || depth > 32) throw new Error('Invalid DAV depth');
   }
   const root = new DOMParser({
-    errorHandler: () => {
+    onError: () => {
       throw new Error('Invalid DAV XML');
     }
   }).parseFromString(xml, 'application/xml').documentElement;

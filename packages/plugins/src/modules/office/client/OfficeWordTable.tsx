@@ -83,7 +83,30 @@ export function OfficeWordTable({
       <table
         className="office-word-table"
         aria-label={interfaceCopy('Word 表格')}
-        style={{ width: table.widthPt ? `${table.widthPt}pt` : undefined, maxWidth: '100%' }}
+        style={{
+          width: table.widthPt ? `${table.widthPt}pt` : undefined,
+          maxWidth: '100%',
+          // tblLayout=autofit lets the browser size columns to their content;
+          // the stylesheet's fixed layout stands in for a fixed grid.
+          tableLayout: table.autofit ? 'auto' : undefined,
+          // A table narrower than the text column sits where tblPr/jc and
+          // tblInd place it; a full-width table leaves these undefined.
+          marginLeft:
+            table.align === 'center' || table.align === 'right'
+              ? 'auto'
+              : table.indentPt !== undefined
+                ? `${table.indentPt}pt`
+                : undefined,
+          marginRight:
+            table.align === 'right'
+              ? `${table.indentPt ?? 0}pt`
+              : table.align === 'center'
+                ? 'auto'
+                : undefined,
+          // A table-level fill shows through cells that have no shading of
+          // their own, matching how Word paints tblPr/w:shd.
+          background: table.background ? `#${table.background}` : undefined
+        }}
       >
         {total && table.gridWidthsPt?.length === columns ? (
           <colgroup>
@@ -123,6 +146,12 @@ export function OfficeWordTable({
                     width: cell.widthPt ? `${cell.widthPt}pt` : undefined,
                     whiteSpace: cell.noWrap ? 'nowrap' : undefined,
                     padding: cell.cellMarginPt !== undefined ? `${cell.cellMarginPt}pt` : undefined,
+                    // tcFitText shrinks the cell's text to fit its column; CSS has
+                    // no shrink-to-fit, so scale the font down a step instead.
+                    fontSize: cell.fitText ? '0.85em' : undefined,
+                    // A cell with its own four borders frames itself in the ink
+                    // colour, distinct from the table's grid lines.
+                    border: cell.border === 'box' ? '1px solid currentColor' : undefined,
                     writingMode:
                       cell.textDirection === 'tbRl'
                         ? 'vertical-rl'

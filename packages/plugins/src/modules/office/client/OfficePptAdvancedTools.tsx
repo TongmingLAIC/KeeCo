@@ -12,7 +12,6 @@ import { MultilineInput, TextInput } from '@keeco/components/basic/TextFields';
 import {
   Plus,
   Grid2X2,
-  PanelBottom,
   ChevronDown,
   PaintRoller,
   Eraser,
@@ -39,6 +38,8 @@ import type { PptAlignKind } from './OfficePptAlign';
 import { OfficePptRibbonPanels } from './OfficePptRibbonPanels';
 import { OfficePptFindReplace } from './OfficePptFindReplace';
 import { OfficePptLinkMenu } from './OfficePptLinkMenu';
+import { OfficePptFooterMenu } from './OfficePptFooterMenu';
+import { OfficePptSlideNumberMenu } from './OfficePptSlideNumberMenu';
 import {
   OfficePptTableMenu,
   OfficePptChartMenu,
@@ -183,6 +184,8 @@ export function OfficePptAdvancedTools({
   tableAction,
   chartAction,
   themeAction,
+  rearrangeThemeAction,
+  brandMarkAction,
   shapeAction,
   clearFormatAction,
   formatPainterAction,
@@ -206,6 +209,8 @@ export function OfficePptAdvancedTools({
   textInsetAction,
   cropAction,
   pictureAdjustAction,
+  shapePresetAction,
+  pictureTransparencyAction,
   onOrder,
   orderDisabled,
   layersAction,
@@ -243,6 +248,9 @@ export function OfficePptAdvancedTools({
   tableAction?: (inline?: boolean) => ReactNode;
   chartAction?: (inline?: boolean) => ReactNode;
   themeAction?: ReactNode;
+  /** The 更换主题 command: swaps master, layouts and theme (rearrangeTheme). */
+  rearrangeThemeAction?: ReactNode;
+  brandMarkAction?: ReactNode;
   shapeAction?: (inline?: boolean) => ReactNode;
   clearFormatAction?: ReactNode;
   formatPainterAction?: ReactNode;
@@ -266,6 +274,9 @@ export function OfficePptAdvancedTools({
   textInsetAction?: ReactNode;
   cropAction?: ReactNode;
   pictureAdjustAction?: ReactNode;
+  shapePresetAction?: ReactNode;
+  /** Picture transparency picker; absent keeps 图片透明度 as a roadmap item. */
+  pictureTransparencyAction?: ReactNode;
   onOrder?: (order: 'forward' | 'backward' | 'front' | 'back') => void;
   orderDisabled?: boolean;
   layersAction?: ReactNode;
@@ -396,7 +407,8 @@ export function OfficePptAdvancedTools({
       <OfficePendingCommand label={interfaceCopy('视频')} icon={Video} />
       {tableAction?.(true) ?? <OfficePptTableMenu inline />}
       <OfficePptLinkMenu session={session} element={element} locked={locked} inline />
-      <OfficePendingCommand label={interfaceCopy('页脚')} icon={PanelBottom} />
+      <OfficePptFooterMenu session={session} slide={slide} locked={locked} inline />
+      <OfficePptSlideNumberMenu session={session} slide={slide} locked={locked} inline />
       {chartAction?.(true) ?? <OfficePptChartMenu inline />}
     </div>
   );
@@ -435,7 +447,9 @@ export function OfficePptAdvancedTools({
             lineTransparencyAction={lineTransparencyAction}
             textInsetAction={textInsetAction}
             pictureAdjustAction={pictureAdjustAction}
+            pictureTransparencyAction={pictureTransparencyAction}
             backgroundAction={backgroundAction}
+            shapePresetAction={shapePresetAction}
             slideSize={slideSize}
             onSlideSize={onSlideSize}
             locked={locked}
@@ -449,6 +463,7 @@ export function OfficePptAdvancedTools({
             onUngroup={onUngroup}
             presentDisabled={locked || Boolean(session.dirty) || !onPresent}
             onPresent={onPresent}
+            onPrint={onPrint}
           />
         ) : (
           <OfficeToolbarTabs
@@ -513,6 +528,8 @@ export function OfficePptAdvancedTools({
                     textInsetAction={textInsetAction}
                     cropAction={cropAction}
                     pictureAdjustAction={pictureAdjustAction}
+                    shapePresetAction={shapePresetAction}
+                    pictureTransparencyAction={pictureTransparencyAction}
                     onOrder={onOrder}
                     orderDisabled={orderDisabled}
                     layersAction={layersAction}
@@ -550,10 +567,18 @@ export function OfficePptAdvancedTools({
                 tableAction={tableAction}
                 chartAction={chartAction}
                 themeAction={themeAction}
+                rearrangeThemeAction={rearrangeThemeAction}
+                brandMarkAction={brandMarkAction}
                 shapeAction={shapeAction}
                 backgroundAction={backgroundAction}
                 linkAction={
                   <OfficePptLinkMenu session={session} element={element} locked={locked} />
+                }
+                footerAction={
+                  <OfficePptFooterMenu session={session} slide={slide} locked={locked} />
+                }
+                slideNumberAction={
+                  <OfficePptSlideNumberMenu session={session} slide={slide} locked={locked} />
                 }
                 slideSize={slideSize}
                 onSlideSize={onSlideSize}
