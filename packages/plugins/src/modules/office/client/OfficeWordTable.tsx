@@ -73,6 +73,7 @@ export function OfficeWordTable({
     ]);
   }
   const total = table.gridWidthsPt?.reduce((sum, width) => sum + width, 0);
+  const rowStyleAt = (row: number) => table.rowStyles?.find((style) => style.row === row);
   return (
     <>
       {table.layoutWarnings?.length ? (
@@ -178,7 +179,21 @@ export function OfficeWordTable({
                 </td>
               );
             }
-            return <tr key={row}>{content}</tr>;
+            // A row's trHeight sets its height in points; a table row's CSS
+            // height is a minimum, so atLeast and exact both map to `height`.
+            const rowStyle = rowStyleAt(row);
+            return (
+              <tr
+                key={row}
+                style={
+                  rowStyle?.heightPt && rowStyle.heightRule !== 'auto'
+                    ? { height: `${rowStyle.heightPt}pt` }
+                    : undefined
+                }
+              >
+                {content}
+              </tr>
+            );
           })}
         </tbody>
       </table>
