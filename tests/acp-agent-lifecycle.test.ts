@@ -4,6 +4,7 @@ import {
   AcpAdmissionAuthority,
   AcpAgentRole,
   InMemoryAcpProtocolStore,
+  executionPrincipalFromTransport,
   type AcpAuthorizationPort,
   type AcpProtocolStore,
   type AcpTransportPrincipal
@@ -32,7 +33,8 @@ function makeRole(overrides?: {
   const protocolStore = overrides?.protocolStore ?? new InMemoryAcpProtocolStore();
   const authorization: AcpAuthorizationPort = overrides?.authorization ?? {
     authenticate: async () => ALICE,
-    authorize: async () => ({ allowed: true })
+    authorize: async () => ({ allowed: true }),
+    executionPrincipalOf: executionPrincipalFromTransport
   };
   const role = new AcpAgentRole({
     protocolStore,
@@ -43,16 +45,22 @@ function makeRole(overrides?: {
       submit: async () => {
         throw new Error('unexpected submit');
       },
-      cancel: async () => ({ outcome: 'not-found' })
-    },
+      cancel: async () => ({ outcome: 'rejected', reason: 'run-missing' })
+    } as unknown as ConstructorParameters<typeof AcpAgentRole>[0]['runService'],
     runStore: {
       getRun: async () => null,
-      listEvents: async () => ({ events: [], nextCursor: null }),
+      listEvents: async () => ({
+        events: [],
+        cursor: 0,
+        head: 0,
+        gap: false,
+        snapshotRequired: false
+      }),
       listCalls: async () => []
-    },
+    } as unknown as ConstructorParameters<typeof AcpAgentRole>[0]['runStore'],
     config: {
       agentInfo: { name: 'agent-lifecycle-test', version: '1.0.0' },
-      profile: { agent: null, tools: [] },
+      profile: { agentKey: 'agent-lifecycle-test', agent: null, tools: [] },
       pollIntervalMs: 10
     }
   });
@@ -86,7 +94,8 @@ describe('AcpAgentRole lifecycle close fences and markClosed serialization', () 
           await authGate;
           return ALICE;
         },
-        authorize: async () => ({ allowed: true })
+        authorize: async () => ({ allowed: true }),
+        executionPrincipalOf: executionPrincipalFromTransport
       }
     });
 

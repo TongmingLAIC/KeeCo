@@ -99,8 +99,13 @@ describe('storage engine contract (sqlite)', () => {
       }
     });
     const engine = sqliteEngine({
-      query: (sql, params) => db.query(sql, params),
-      transaction: (statements) => db.transaction(statements),
+      query: (sql, params) => db.query(sql, params ? [...params] : undefined),
+      transaction: (statements) =>
+        db.transaction(
+          statements.map(({ params, ...rest }) =>
+            params ? { ...rest, params: [...params] } : rest
+          )
+        ),
       transact: (work) => db.transact(work),
       coordinate: (key, work) => db.coordinate(key, work)
     });

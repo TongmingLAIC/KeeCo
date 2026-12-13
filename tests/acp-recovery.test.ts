@@ -173,7 +173,7 @@ const openLoopback = async (role: AcpAgentRole): Promise<Loopback> => {
  * claim and the run submit when the process dies.
  */
 async function seedCrashWindowTurn(input: {
-  protocolStore: InMemoryAcpProtocolStore;
+  protocolStore: AcpProtocolStore;
   connectionId: string;
   sessionKey: string;
   promptText: string;

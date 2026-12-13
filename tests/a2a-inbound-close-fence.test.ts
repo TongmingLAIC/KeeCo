@@ -6,6 +6,7 @@ import {
   A2A_SERVER_ERROR,
   InMemoryA2AProtocolStore,
   createA2AHttpHandler,
+  sessionExecutionPrincipalOf,
   type A2AAuthorizationPort,
   type A2APublishedAgent,
   type A2ATransportPrincipal
@@ -38,7 +39,8 @@ function makeInbound(authorization?: A2AAuthorizationPort): {
 } {
   const auth: A2AAuthorizationPort = authorization ?? {
     authenticate: async () => ALICE,
-    authorize: async () => ({ allowed: true })
+    authorize: async () => ({ allowed: true }),
+    executionPrincipalOf: sessionExecutionPrincipalOf
   };
   const inbound = new A2AInboundService({
     agents: {
@@ -51,15 +53,22 @@ function makeInbound(authorization?: A2AAuthorizationPort): {
       submit: async () => {
         throw new Error('unexpected submit');
       },
-      cancel: async () => ({ outcome: 'not-found' })
-    },
+      cancel: async () => ({ outcome: 'rejected', reason: 'run-missing' })
+    } as unknown as ConstructorParameters<typeof A2AInboundService>[0]['runService'],
     runStore: {
       getRun: async () => null,
-      listEvents: async () => ({ events: [], nextCursor: null })
-    },
+      listEvents: async () => ({
+        events: [],
+        cursor: 0,
+        head: 0,
+        gap: false,
+        snapshotRequired: false
+      })
+    } as unknown as ConstructorParameters<typeof A2AInboundService>[0]['runStore'],
     config: {
       baseUrl: 'http://127.0.0.1',
-      pollIntervalMs: 10
+      pollIntervalMs: 10,
+      blockingWaitMs: 500
     }
   });
   return { inbound, authorization: auth };
@@ -123,7 +132,8 @@ describe('A2AInboundService close drain and HTTP dispatch fence', () => {
         await authGate;
         return ALICE;
       },
-      authorize: async () => ({ allowed: true })
+      authorize: async () => ({ allowed: true }),
+      executionPrincipalOf: sessionExecutionPrincipalOf
     };
     const { inbound } = makeInbound(auth);
     await inbound.start();
@@ -191,7 +201,8 @@ describe('A2AInboundService close drain and HTTP dispatch fence', () => {
         await authGate;
         return ALICE;
       },
-      authorize: async () => ({ allowed: true })
+      authorize: async () => ({ allowed: true }),
+      executionPrincipalOf: sessionExecutionPrincipalOf
     };
     const { inbound } = makeInbound(auth);
     await inbound.start();
