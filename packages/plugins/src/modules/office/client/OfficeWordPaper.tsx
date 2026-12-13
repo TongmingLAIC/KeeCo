@@ -11,6 +11,53 @@ type PageStory = NonNullable<OfficeInspectResult['pageStories']>[number];
 
 const NO_BLOCKS: DocxBlock[] = [];
 
+const ROMAN: Array<[number, string]> = [
+  [1000, 'M'],
+  [900, 'CM'],
+  [500, 'D'],
+  [400, 'CD'],
+  [100, 'C'],
+  [90, 'XC'],
+  [50, 'L'],
+  [40, 'XL'],
+  [10, 'X'],
+  [9, 'IX'],
+  [5, 'V'],
+  [4, 'IV'],
+  [1, 'I']
+];
+
+/** The section's PAGE field shows the page number in its chosen format,
+ *  numbered from `pageNumberStart` (1 by default). */
+function formatPageNumber(
+  value: number,
+  format: PageLayout['pageNumberFormat'],
+  start: number | undefined
+): string {
+  const number = value + ((start ?? 1) - 1);
+  if (number < 1) return String(number);
+  switch (format) {
+    case 'upperRoman': {
+      let remaining = number;
+      return ROMAN.reduce((text, [size, glyph]) => {
+        while (remaining >= size) {
+          text += glyph;
+          remaining -= size;
+        }
+        return text;
+      }, '');
+    }
+    case 'lowerRoman':
+      return formatPageNumber(value, 'upperRoman', start).toLowerCase();
+    case 'upperLetter':
+      return String.fromCharCode(65 + ((number - 1) % 26)).repeat(Math.ceil(number / 26));
+    case 'lowerLetter':
+      return formatPageNumber(value, 'upperLetter', start).toLowerCase();
+    default:
+      return String(number);
+  }
+}
+
 /** One read-only rendered page: header/footer stories, paragraphs, tables,
  *  footnotes and the page field. Shared by the presentation view and print
  *  preview so both paint the document the same way. */
@@ -96,7 +143,9 @@ export function OfficeWordPaper({
           <p key={entryIndex} style={{ textAlign: entry.align }}>
             {entry.runs.map((run, runIndex) =>
               'field' in run ? (
-                <span key={runIndex}>{pageNumber}</span>
+                <span key={runIndex}>
+                  {formatPageNumber(pageNumber, layout?.pageNumberFormat, layout?.pageNumberStart)}
+                </span>
               ) : (
                 <span key={runIndex}>{run.text}</span>
               )
