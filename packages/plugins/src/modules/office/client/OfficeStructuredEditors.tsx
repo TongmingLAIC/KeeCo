@@ -5136,7 +5136,8 @@ export function OfficeTextEditor({
                 paddingTop: `${session.document?.result?.inspect?.pageLayout?.marginTopPt ?? 72}pt`,
                 paddingBottom: `${session.document?.result?.inspect?.pageLayout?.marginBottomPt ?? 72}pt`,
                 paddingLeft: `${session.document?.result?.inspect?.pageLayout?.marginLeftPt ?? 90}pt`,
-                paddingRight: `${session.document?.result?.inspect?.pageLayout?.marginRightPt ?? 90}pt`
+                paddingRight: `${session.document?.result?.inspect?.pageLayout?.marginRightPt ?? 90}pt`,
+                background: session.document?.result?.inspect?.documentBackground
               }}
             >
               <OfficeWordPageStory
@@ -5207,6 +5208,7 @@ export function OfficeTextEditor({
           blocks={blocks}
           layout={session.document?.result?.inspect?.pageLayout}
           pageStories={session.document?.result?.inspect?.pageStories}
+          background={session.document?.result?.inspect?.documentBackground}
           noteNumber={noteIndex.number}
           noteText={noteIndex.text}
           renderImage={(blockId, image) =>
@@ -5222,6 +5224,7 @@ export function OfficeTextEditor({
           blocks={blocks}
           layout={session.document?.result?.inspect?.pageLayout}
           pageStories={session.document?.result?.inspect?.pageStories}
+          background={session.document?.result?.inspect?.documentBackground}
           noteNumber={noteIndex.number}
           noteText={noteIndex.text}
           renderImage={(blockId, image) =>
