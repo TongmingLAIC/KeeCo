@@ -2038,6 +2038,16 @@ interface SetTableLayoutCommand {
   indentPt?: number;
 }
 
+interface SetTableColumnWidthCommand {
+  type: 'setTableColumnWidth';
+  /** Any paragraph inside the table; the command edits the owning table. */
+  blockId: string;
+  /** Zero-based grid column whose width changes. */
+  column: number;
+  /** New column width in points (w:tblGrid/w:gridCol@w:w); positive. */
+  widthPt: number;
+}
+
 interface SetTableRowStyleCommand {
   type: 'setTableRowStyle';
   blockId: string;
@@ -2101,6 +2111,7 @@ type WordCommand =
   | SetTableShadingCommand
   | SetTableAutofitCommand
   | SetTableLayoutCommand
+  | SetTableColumnWidthCommand
   | SetTableRowStyleCommand
   | InsertTableRowCommand
   | DeleteTableRowCommand
@@ -2569,6 +2580,30 @@ function textCommands(raw: unknown): WordCommand[] {
           'Word table layout needs blockId plus align (left/center/right) and/or indentPt (0-3168).'
         );
       parsed.push(command as unknown as SetTableLayoutCommand);
+      continue;
+    }
+    if (command['type'] === 'setTableColumnWidth') {
+      const column = command['column'];
+      const width = command['widthPt'];
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'blockId', 'column', 'widthPt'].includes(key)
+        ) ||
+        !validParagraphId(command['blockId']) ||
+        typeof column !== 'number' ||
+        !Number.isInteger(column) ||
+        column < 0 ||
+        column > 1000 ||
+        typeof width !== 'number' ||
+        !Number.isFinite(width) ||
+        width < 1 ||
+        width > 3168
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word table column width needs blockId, column (0-1000) and widthPt (1-3168).'
+        );
+      parsed.push(command as unknown as SetTableColumnWidthCommand);
       continue;
     }
     if (command['type'] === 'setTableRowStyle') {
@@ -6934,6 +6969,64 @@ function applyTableLayout(documentPart: Uint8Array, command: SetTableLayoutComma
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }
 
+/** Set one grid column's width on the Word table that owns `blockId`. Writes
+ *  w:tblGrid/w:gridCol@w:w; the cell tcW stays as-is so autofit and fixed
+ *  layouts both honour the new column width. */
+function applyTableColumnWidth(
+  documentPart: Uint8Array,
+  command: SetTableColumnWidthCommand
+): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  let table: XmlElement | undefined;
+  for (let node: XmlElement | undefined = paragraph; node; node = parentOf(root, node)) {
+    if (node.ns === WORD && node.localName === 'tbl') {
+      table = node;
+      break;
+    }
+  }
+  if (!table)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table column width requires a paragraph inside a Word table.'
+    );
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const twips = String(Math.round(command.widthPt * 20));
+  const grid = child(table, 'tblGrid');
+  if (!grid) {
+    // A gridless table is malformed, but writing the grid is the safe repair:
+    // derive the column count from the widest row so the new width lands.
+    const rows = directChildren(table, WORD, 'tr');
+    const columnCount = rows.reduce(
+      (widest, row) => Math.max(widest, directChildren(row, WORD, 'tc').length),
+      0
+    );
+    if (command.column >= columnCount)
+      throw new OfficeError('operationInvalid', 'Word table column is invalid.');
+    const prefix = table.prefix || 'w';
+    const name = (local: string): string => xmlName(prefix, local);
+    const cols = Array.from({ length: columnCount }, (_, index) =>
+      index === command.column ? `<${name('gridCol')} w:w="${twips}"/>` : `<${name('gridCol')}/>`
+    ).join('');
+    const markup = `<${name('tblGrid')}>${cols}</${name('tblGrid')}>`;
+    const props = child(table, 'tblPr');
+    const offset = props ? props.end : table.openEnd;
+    return applyBytePatches(documentPart, [{ start: offset, end: offset, bytes: encode(markup) }]);
+  }
+  const columns = directChildren(grid, WORD, 'gridCol');
+  const column = columns[command.column];
+  if (!column) throw new OfficeError('operationInvalid', 'Word table column is invalid.');
+  const width = column.attrs.find((item) => item.ns === WORD && item.localName === 'w');
+  if (width)
+    return applyBytePatches(documentPart, [
+      { start: width.valueStart, end: width.valueEnd, bytes: encode(twips) }
+    ]);
+  const offset = insertionOffset(documentPart, column);
+  const prefix = column.prefix || table.prefix || 'w';
+  return applyBytePatches(documentPart, [
+    { start: offset, end: offset, bytes: encode(` ${prefix}:w="${twips}"`) }
+  ]);
+}
+
 /** CT_TrPr child order; `cantSplit` and `tblHeader` precede `trHeight`. */
 const TRPR_PROPERTY_ORDER = [
   'cnfStyle',
@@ -7910,6 +8003,7 @@ export class DocxFormatEngine {
         'setTableShading',
         'setTableAutofit',
         'setTableLayout',
+        'setTableColumnWidth',
         'setTableRowStyle',
         'insertTableRow',
         'deleteTableRow',
@@ -8361,6 +8455,19 @@ export class DocxFormatEngine {
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             align: { type: 'string', enum: ['left', 'center', 'right'] },
             indentPt: { type: 'number', minimum: 0, maximum: 3168 }
+          }
+        },
+        setTableColumnWidth: {
+          type: 'object',
+          required: ['type', 'blockId', 'column', 'widthPt'],
+          additionalProperties: false,
+          description:
+            'Set one grid column width of the Word table that contains blockId (a paragraph inside a table). column is the zero-based grid column (0 to 1000); widthPt is the new width in points (1 to 3168). Writes w:tblGrid/w:gridCol@w:w. The block must be a paragraph inside a table.',
+          properties: {
+            type: { const: 'setTableColumnWidth' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            column: { type: 'integer', minimum: 0, maximum: 1000 },
+            widthPt: { type: 'number', minimum: 1, maximum: 3168 }
           }
         },
         setTableRowStyle: {
@@ -9053,6 +9160,10 @@ export class DocxFormatEngine {
       }
       if (command.type === 'setTableLayout') {
         documentPart = applyTableLayout(documentPart, command);
+        continue;
+      }
+      if (command.type === 'setTableColumnWidth') {
+        documentPart = applyTableColumnWidth(documentPart, command);
         continue;
       }
       if (command.type === 'setTableRowStyle') {
