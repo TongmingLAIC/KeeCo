@@ -164,8 +164,15 @@ export function wordParagraphStyle(format: TextFormat): CSSProperties {
     textAlign: format.align === 'distribute' ? 'justify' : format.align,
     textAlignLast: format.align === 'distribute' ? 'justify' : undefined,
     textJustify: format.align === 'distribute' ? 'inter-character' : undefined,
+    // Fixed spacing (w:spacing w:line with a lineRule) is an absolute point
+    // height that overrides the multiple; `exact` clips a taller line while
+    // `atLeast` is only a floor, so both map to a pt line height.
     lineHeight:
-      format.lineSpacingPercent === undefined ? undefined : format.lineSpacingPercent / 100,
+      format.lineSpacingPt !== undefined
+        ? `${format.lineSpacingPt}pt`
+        : format.lineSpacingPercent === undefined
+          ? undefined
+          : format.lineSpacingPercent / 100,
     textIndent:
       format.hangingChars !== undefined
         ? `-${format.hangingChars}em`
