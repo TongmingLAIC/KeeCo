@@ -3,6 +3,7 @@ import {
   sheetFormatPatch,
   sheetNumberFormat,
   sheetSplitValues,
+  sheetDedupeRows,
   sheetFindCell,
   sheetFindMatches,
   sheetAutoColumnWidths,
@@ -32,6 +33,31 @@ function cells(values: Record<string, string>) {
     Object.entries(values).map(([cell, value]) => [cell, { cell, value, rawValue: value }])
   );
 }
+
+it('deletes duplicate rows bottom-up and keeps the first occurrence', () => {
+  const data = cells({ A1: 'a', A2: 'b', A3: 'a', A4: 'c', A5: 'b', A6: 'a' });
+  const result = sheetDedupeRows(data, 's1', 'A1:A6', false);
+  expect(result?.removed).toBe(3);
+  // Duplicates at rows 3, 5, 6 → the consecutive 5–6 merge into one band; highest first.
+  expect(result?.commands).toEqual([
+    { type: 'deleteRows', sheetId: 's1', atRow: 5, count: 2 },
+    { type: 'deleteRows', sheetId: 's1', atRow: 3, count: 1 }
+  ]);
+  // A header row is skipped, and consecutive duplicates merge into one band.
+  const banded = sheetDedupeRows(
+    cells({ A1: 'h', A2: 'x', A3: 'y', A4: 'y', A5: 'y' }),
+    's1',
+    'A1:A5',
+    true
+  );
+  expect(banded?.commands).toEqual([{ type: 'deleteRows', sheetId: 's1', atRow: 4, count: 2 }]);
+  // No duplicates → no commands; an unloaded cell refuses the whole edit.
+  expect(sheetDedupeRows(cells({ A1: 'a', A2: 'b' }), 's1', 'A1:A2', false)).toEqual({
+    commands: [],
+    removed: 0
+  });
+  expect(sheetDedupeRows(new Map(), 's1', 'A1:A3', false)).toBeUndefined();
+});
 
 it('sorts a selection by its first column and keeps the header row in place', () => {
   const sorted = sheetSortValues(
