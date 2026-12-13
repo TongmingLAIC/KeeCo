@@ -21,6 +21,7 @@ export function OfficeWordPrintPreview({
   blocks,
   layout,
   pageStories,
+  background,
   noteNumber,
   noteText,
   renderImage,
@@ -29,6 +30,7 @@ export function OfficeWordPrintPreview({
   blocks?: DocxBlock[];
   layout?: PageLayout;
   pageStories?: PageStory[];
+  background?: string;
   noteNumber: Record<string, number>;
   noteText: Record<string, string>;
   renderImage?: (blockId: string, image: WordImage) => ReactNode;
@@ -77,6 +79,7 @@ export function OfficeWordPrintPreview({
             pageNumber={index + 1}
             layout={layout}
             pageStories={pageStories}
+            background={background}
             noteNumber={noteNumber}
             noteText={noteText}
             renderImage={renderImage}
