@@ -99,7 +99,35 @@ export interface InstalledContent {
 const MANIFEST_NAME = 'keeco-package.json';
 
 function encodeName(name: string): string {
+  if (!name || name === '.' || name === '..' || name.includes('\0')) {
+    throw new HarnessOperationError({
+      code: HarnessErrorCode.packageDigestMismatch,
+      phase: 'validate',
+      reason: `invalid package store segment: ${name}`,
+      retryable: false
+    });
+  }
   return name.replace(/[^a-zA-Z0-9._-]/g, (ch) => '%' + ch.charCodeAt(0).toString(16));
+}
+
+function validatePathSegment(value: string, label: string): string {
+  if (
+    !value ||
+    value === '.' ||
+    value === '..' ||
+    value.includes('/') ||
+    value.includes('\\') ||
+    value.includes('\0') ||
+    /^[A-Za-z]:/.test(value)
+  ) {
+    throw new HarnessOperationError({
+      code: HarnessErrorCode.packageDigestMismatch,
+      phase: 'validate',
+      reason: `invalid package store ${label}: ${value}`,
+      retryable: false
+    });
+  }
+  return value;
 }
 
 function validateArchiveEntryPath(rawPath: string): string {
@@ -204,8 +232,8 @@ export class PackageStore {
       this.root,
       'packages',
       encodeName(descriptor.name),
-      descriptor.version,
-      descriptor.contentDigest.slice(0, 16)
+      validatePathSegment(descriptor.version, 'version'),
+      validatePathSegment(descriptor.contentDigest.slice(0, 16), 'contentDigest')
     );
   }
 
@@ -245,7 +273,12 @@ export class PackageStore {
    * corrupt state and fails loud (never a silent pick).
    */
   async findContentDir(name: string, version: string): Promise<string | undefined> {
-    const versionDir = join(this.root, 'packages', encodeName(name), version);
+    const versionDir = join(
+      this.root,
+      'packages',
+      encodeName(name),
+      validatePathSegment(version, 'version')
+    );
     let digests: string[];
     try {
       digests = await readdir(versionDir);
@@ -466,7 +499,19 @@ export class PackageStore {
     descriptor: Pick<PackageDescriptor, 'name' | 'version' | 'contentDigest'>,
     dependencyName: string
   ): Promise<boolean> {
-    const nested = join(this.contentDir(descriptor), 'node_modules', ...dependencyName.split('/'));
+    if (!dependencyName || dependencyName.includes('\\') || dependencyName.includes('\0')) {
+      return false;
+    }
+    const segments = dependencyName.split('/');
+    if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) {
+      return false;
+    }
+    const nodeModulesRoot = resolve(this.contentDir(descriptor), 'node_modules');
+    const nested = resolve(nodeModulesRoot, ...segments);
+    const inside = relative(nodeModulesRoot, nested);
+    if (inside === '' || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
+      return false;
+    }
     return stat(join(nested, 'package.json'))
       .then(() => true)
       .catch(() => false);
