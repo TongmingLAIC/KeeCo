@@ -442,3 +442,30 @@ it('places a Word table by its alignment and indent', () => {
   expect(right.style.marginLeft).toBe('auto');
   expect(right.style.marginRight).toBe('18pt');
 });
+
+it('lets a Word table size its columns to content when it is autofit', () => {
+  const table: DocxBlock = {
+    blockId: 't1',
+    type: 'table',
+    rows: 1,
+    columns: 1,
+    autofit: true,
+    cells: [
+      {
+        row: 0,
+        column: 0,
+        rowSpan: 1,
+        columnSpan: 1,
+        children: [{ type: 'paragraph', blockId: 'p1' }]
+      }
+    ]
+  };
+  render(
+    <OfficeWordTable
+      table={table}
+      blocks={[{ blockId: 'p1', type: 'cell', table: 't1', text: '自适应' }, table]}
+      renderParagraph={(block) => <p key={block.blockId}>{block.text}</p>}
+    />
+  );
+  expect((screen.getByRole('table') as HTMLTableElement).style.tableLayout).toBe('auto');
+});
