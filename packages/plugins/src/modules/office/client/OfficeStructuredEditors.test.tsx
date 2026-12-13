@@ -5243,6 +5243,17 @@ it('lays a cell out right-to-left when its reading order is RTL', async () => {
   expect(cell.querySelector('[data-cell]')?.getAttribute('style')).toContain('direction: rtl');
 });
 
+it('draws a cell diagonal rule on the cell surface', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.rowCount = 1;
+  sheet.columnCount = 1;
+  sheet.cells = [{ cell: 'A1', value: '斜线', format: { diagonalBorder: 'up' } }];
+  render(<OfficeDocumentEditor documentId="word" name="对角边框.xlsx" onClose={() => {}} />);
+  const cell = await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  expect((cell as HTMLElement).style.backgroundImage).toContain('linear-gradient');
+});
+
 it('shows the engine read-only reason for a sheet that carries a pivot table', async () => {
   gridFixture();
   const sheet = view.result!.inspect!.sheets![0]!;
