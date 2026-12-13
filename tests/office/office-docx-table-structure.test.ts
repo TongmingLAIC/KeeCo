@@ -143,6 +143,37 @@ describe('Word table row/column structure edits', () => {
     );
   });
 
+  test('refuses every structure edit on a regular-width grid with vertically merged cells', () => {
+    const engine = new DocxFormatEngine();
+    const merged = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/_rels/document.xml.rels': bytes(`<Relationships xmlns="${PACKAGE_REL}"/>`),
+      'word/document.xml': bytes(
+        `<?xml version="1.0" encoding="UTF-8"?>
+<w:document xmlns:w="${WORD}" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"><w:body>
+  <w:tbl><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid>
+    <w:tr>
+      <w:tc><w:tcPr><w:vMerge w:val="restart"/></w:tcPr><w:p w14:paraId="0000000B"/></w:tc>
+      <w:tc><w:p w14:paraId="0000000C"/></w:tc>
+    </w:tr>
+    <w:tr>
+      <w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p w14:paraId="0000000D"/></w:tc>
+      <w:tc><w:p w14:paraId="0000000E"/></w:tc>
+    </w:tr>
+  </w:tbl>
+  <w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>
+</w:body></w:document>`
+      )
+    });
+    for (const command of [
+      { type: 'insertTableRow', blockId: 'p11' },
+      { type: 'deleteTableRow', blockId: 'p11', row: 0 },
+      { type: 'insertTableColumn', blockId: 'p11' },
+      { type: 'deleteTableColumn', blockId: 'p11', column: 0 }
+    ])
+      expect(() => engine.apply(merged, [command])).toThrow(/merged or irregular/);
+  });
+
   test('rejects invalid positions and non-table blocks', () => {
     const engine = new DocxFormatEngine();
     expect(() =>
