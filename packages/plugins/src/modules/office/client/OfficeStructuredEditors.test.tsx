@@ -1763,6 +1763,116 @@ it('boxes the selected Word table cell', async () => {
   );
 });
 
+it('inserts and deletes Word table rows and columns from the selected cell', async () => {
+  const cell = (blockId: string, row: number, column: number) => ({
+    blockId,
+    type: 'cell' as const,
+    table: 't1',
+    row,
+    column,
+    text: blockId === 'p1' ? '表头' : '内容',
+    editable: true
+  });
+  view.result!.inspect!.blocks = [
+    cell('p1', 0, 0),
+    cell('p2', 0, 1),
+    cell('p3', 1, 0),
+    cell('p4', 1, 1),
+    {
+      blockId: 't1',
+      type: 'table',
+      rows: 2,
+      columns: 2,
+      cells: [
+        {
+          row: 0,
+          column: 0,
+          rowSpan: 1,
+          columnSpan: 1,
+          children: [{ type: 'paragraph', blockId: 'p1' }]
+        },
+        {
+          row: 0,
+          column: 1,
+          rowSpan: 1,
+          columnSpan: 1,
+          children: [{ type: 'paragraph', blockId: 'p2' }]
+        },
+        {
+          row: 1,
+          column: 0,
+          rowSpan: 1,
+          columnSpan: 1,
+          children: [{ type: 'paragraph', blockId: 'p3' }]
+        },
+        {
+          row: 1,
+          column: 1,
+          rowSpan: 1,
+          columnSpan: 1,
+          children: [{ type: 'paragraph', blockId: 'p4' }]
+        }
+      ]
+    }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="表格.docx" onClose={() => {}} />);
+  selectWordText(await screen.findByRole('textbox', { name: '编辑表格 1 第 1 行第 1 列' }));
+  await chooseWordToolbar('专业工具栏');
+  expect(await screen.findByText('插入或删除表格行、列')).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: '下方插入行' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'insertTableRow', blockId: 'p1', atRow: 1 }]
+      }),
+      expect.any(String)
+    )
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: '右侧插入列' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'insertTableColumn', blockId: 'p1', atColumn: 1 }]
+      }),
+      expect.any(String)
+    )
+  );
+
+  // Deleting a row that holds text asks once before discarding the cells.
+  const cellSection = screen.getByRole('region', { name: '单元格格式' });
+  fireEvent.click(within(cellSection).getByRole('button', { name: '删除本行' }));
+  const confirm = await within(cellSection).findByRole('status');
+  // Both cells in row 0 hold text, so the confirmation names two.
+  expect(confirm.textContent).toContain('将丢弃 2 个非空单元格');
+  fireEvent.click(within(confirm).getByRole('button', { name: '确认删除' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'deleteTableRow', blockId: 'p1', row: 0 }]
+      }),
+      expect.any(String)
+    )
+  );
+
+  fireEvent.click(within(cellSection).getByRole('button', { name: '删除本列' }));
+  const confirmColumn = await within(cellSection).findByRole('status');
+  fireEvent.click(within(confirmColumn).getByRole('button', { name: '确认删除' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'deleteTableColumn', blockId: 'p1', column: 0 }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('fits Word to its available width and keeps manual zoom and drafts stable across resize', async () => {
   let width = 430;
   let resize = () => {};

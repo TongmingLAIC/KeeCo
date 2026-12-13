@@ -1979,6 +1979,37 @@ interface SetTableRowStyleCommand {
   cantSplit?: boolean;
 }
 
+/** Row/column structure edits on a regular (unmerged) Word table. `blockId` is
+ *  any paragraph directly inside the table; merged or irregular grids are
+ *  refused rather than corrupted. */
+interface InsertTableRowCommand {
+  type: 'insertTableRow';
+  blockId: string;
+  /** Insert the new row before this zero-based row; omit to append at the end. */
+  atRow?: number;
+}
+
+interface DeleteTableRowCommand {
+  type: 'deleteTableRow';
+  blockId: string;
+  /** Zero-based row to remove; a table always keeps at least one row. */
+  row: number;
+}
+
+interface InsertTableColumnCommand {
+  type: 'insertTableColumn';
+  blockId: string;
+  /** Insert the new column before this zero-based column; omit to append. */
+  atColumn?: number;
+}
+
+interface DeleteTableColumnCommand {
+  type: 'deleteTableColumn';
+  blockId: string;
+  /** Zero-based column to remove; a table always keeps at least one column. */
+  column: number;
+}
+
 /** Set the whole document's page background fill (`w:background`). */
 interface SetDocumentBackgroundCommand {
   type: 'setDocumentBackground';
@@ -1999,6 +2030,10 @@ type WordCommand =
   | SetTableAutofitCommand
   | SetTableLayoutCommand
   | SetTableRowStyleCommand
+  | InsertTableRowCommand
+  | DeleteTableRowCommand
+  | InsertTableColumnCommand
+  | DeleteTableColumnCommand
   | SetTodoCommand
   | SetDocumentBackgroundCommand
   | InsertShapeCommand
@@ -2475,6 +2510,39 @@ function textCommands(raw: unknown): WordCommand[] {
           'Word table row style needs blockId plus repeatHeader and/or cantSplit (booleans).'
         );
       parsed.push(command as unknown as SetTableRowStyleCommand);
+      continue;
+    }
+    if (
+      command['type'] === 'insertTableRow' ||
+      command['type'] === 'deleteTableRow' ||
+      command['type'] === 'insertTableColumn' ||
+      command['type'] === 'deleteTableColumn'
+    ) {
+      const insert =
+        command['type'] === 'insertTableRow' || command['type'] === 'insertTableColumn';
+      const axis =
+        command['type'] === 'insertTableRow' || command['type'] === 'deleteTableRow'
+          ? 'row'
+          : 'column';
+      const allowedKeys = insert
+        ? ['type', 'blockId', `at${axis === 'row' ? 'Row' : 'Column'}`]
+        : ['type', 'blockId', axis];
+      const indexKey = insert ? (axis === 'row' ? 'atRow' : 'atColumn') : axis;
+      const index = command[indexKey];
+      const validIndex =
+        typeof index === 'number' && Number.isInteger(index) && index >= 0 && index <= 1000;
+      if (
+        Object.keys(command).some((key) => !allowedKeys.includes(key)) ||
+        !validParagraphId(command['blockId']) ||
+        (insert ? index !== undefined && !validIndex : !validIndex)
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          `Word table ${axis} edit needs blockId plus ${
+            insert ? `${indexKey} (0–1000, optional)` : `${axis} (0–1000)`
+          }.`
+        );
+      parsed.push(command as unknown as WordCommand);
       continue;
     }
     if (command['type'] === 'insertShape') {
@@ -6688,6 +6756,112 @@ function applyTableRowStyle(
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }
 
+/** Insert or delete a row or column of the Word table that owns `blockId`.
+ *  Column edits need a regular grid (every row's cell count equals the grid
+ *  column count); merged or irregular tables are refused rather than corrupted.
+ *  A table always keeps at least one row and one column. */
+function applyTableStructure(
+  documentPart: Uint8Array,
+  command:
+    | InsertTableRowCommand
+    | DeleteTableRowCommand
+    | InsertTableColumnCommand
+    | DeleteTableColumnCommand
+): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  let table: XmlElement | undefined;
+  for (let node: XmlElement | undefined = paragraph; node; node = parentOf(root, node)) {
+    if (node.ns === WORD && node.localName === 'tbl') {
+      table = node;
+      break;
+    }
+  }
+  if (!table)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table structure edits require a paragraph inside a Word table.'
+    );
+  const grid = child(table, 'tblGrid');
+  if (!grid) throw new OfficeError('unsupportedFeature', 'Word table has no column grid.');
+  const gridCols = directChildren(grid, WORD, 'gridCol');
+  const rows = directChildren(table, WORD, 'tr');
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const prefix = table.prefix;
+  const name = (local: string): string => xmlName(prefix, local);
+  const widths = gridCols.map((col) => Number(attribute(col, 'w')));
+  const regularWidths = widths.filter((width) => Number.isFinite(width) && width > 0);
+  const fallbackWidth = regularWidths.length
+    ? Math.round(regularWidths.reduce((sum, width) => sum + width, 0) / regularWidths.length)
+    : Math.floor(8306 / Math.max(1, gridCols.length));
+  const widthAt = (index: number): number =>
+    widths[index] && Number.isFinite(widths[index]) ? widths[index]! : fallbackWidth;
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const allocate = paragraphIdAllocator(paragraphIDs(root, body, documentPart));
+  const emptyCell = (width: number): string =>
+    `<${name('tc')}><${name('tcPr')}><${name('tcW')} w:w="${width}" w:type="dxa"/></${name('tcPr')}>` +
+    `${insertedParagraph('', '', allocate(), prefix)}</${name('tc')}>`;
+
+  if (command.type === 'insertTableRow') {
+    const at = command.atRow ?? rows.length;
+    if (!Number.isInteger(at) || at < 0 || at > rows.length)
+      throw new OfficeError('operationInvalid', 'Word table row position is invalid.');
+    const markup =
+      `<${name('tr')}>` +
+      gridCols.map((_, column) => emptyCell(widthAt(column))).join('') +
+      `</${name('tr')}>`;
+    const offset = at < rows.length ? rows[at]!.start : (rows.at(-1) ?? grid).end;
+    return applyBytePatches(documentPart, [{ start: offset, end: offset, bytes: encode(markup) }]);
+  }
+  if (command.type === 'deleteTableRow') {
+    const row = rows[command.row];
+    if (!row) throw new OfficeError('operationInvalid', 'Word table row is invalid.');
+    if (rows.length <= 1)
+      throw new OfficeError('operationInvalid', 'Word table must retain a row.');
+    return applyBytePatches(documentPart, [
+      { start: row.start, end: row.end, bytes: new Uint8Array() }
+    ]);
+  }
+  // Column edits rewrite the grid and every row in lockstep, so a merged grid
+  // (a row whose cell count differs from the column count) must be refused.
+  const cellsOf = rows.map((row) => directChildren(row, WORD, 'tc'));
+  if (cellsOf.some((cells) => cells.length !== gridCols.length))
+    throw new OfficeError(
+      'unsupportedFeature',
+      'Word table has merged or irregular cells; row/column edits need a regular grid.'
+    );
+  if (command.type === 'insertTableColumn') {
+    const at = command.atColumn ?? gridCols.length;
+    if (!Number.isInteger(at) || at < 0 || at > gridCols.length)
+      throw new OfficeError('operationInvalid', 'Word table column position is invalid.');
+    const gridOffset = at < gridCols.length ? gridCols[at]!.start : grid.closeStart;
+    const patches = [
+      {
+        start: gridOffset,
+        end: gridOffset,
+        bytes: encode(`<${name('gridCol')} w:w="${fallbackWidth}"/>`)
+      },
+      ...rows.map((row, rowIndex) => {
+        const cells = cellsOf[rowIndex]!;
+        const offset = at < cells.length ? cells[at]!.start : row.closeStart;
+        return { start: offset, end: offset, bytes: encode(emptyCell(fallbackWidth)) };
+      })
+    ];
+    return applyBytePatches(documentPart, patches);
+  }
+  const column = gridCols[command.column];
+  if (!column) throw new OfficeError('operationInvalid', 'Word table column is invalid.');
+  if (gridCols.length <= 1)
+    throw new OfficeError('operationInvalid', 'Word table must retain a column.');
+  return applyBytePatches(documentPart, [
+    { start: column.start, end: column.end, bytes: new Uint8Array() },
+    ...rows.map((row, rowIndex) => {
+      const cell = cellsOf[rowIndex]![command.column]!;
+      return { start: cell.start, end: cell.end, bytes: new Uint8Array() };
+    })
+  ]);
+}
+
 interface WordComposeParagraph {
   type: 'paragraph';
   text: string;
@@ -7477,6 +7651,10 @@ export class DocxFormatEngine {
         'setTableAutofit',
         'setTableLayout',
         'setTableRowStyle',
+        'insertTableRow',
+        'deleteTableRow',
+        'insertTableColumn',
+        'deleteTableColumn',
         'insertCaption',
         'insertTableOfContents',
         'updateTableOfContents',
@@ -7935,6 +8113,54 @@ export class DocxFormatEngine {
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             repeatHeader: { type: 'boolean' },
             cantSplit: { type: 'boolean' }
+          }
+        },
+        insertTableRow: {
+          type: 'object',
+          required: ['type', 'blockId'],
+          additionalProperties: false,
+          description:
+            'Insert an empty row into the Word table that contains blockId (a paragraph inside a table cell). atRow is the zero-based position to insert before (0 to 1000); omit to append at the end. Each new cell gets the table’s column width. Merged or irregular tables are refused rather than corrupted.',
+          properties: {
+            type: { const: 'insertTableRow' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            atRow: { type: 'integer', minimum: 0, maximum: 1000 }
+          }
+        },
+        deleteTableRow: {
+          type: 'object',
+          required: ['type', 'blockId', 'row'],
+          additionalProperties: false,
+          description:
+            'Delete one row of the Word table that contains blockId (a paragraph inside a table cell). row is the zero-based row index (0 to 1000). A table always keeps at least one row, so deleting the only row is refused.',
+          properties: {
+            type: { const: 'deleteTableRow' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            row: { type: 'integer', minimum: 0, maximum: 1000 }
+          }
+        },
+        insertTableColumn: {
+          type: 'object',
+          required: ['type', 'blockId'],
+          additionalProperties: false,
+          description:
+            'Insert an empty column into the Word table that contains blockId (a paragraph inside a table cell). atColumn is the zero-based position to insert before (0 to 1000); omit to append at the end. Writes one gridCol and one cell per row at the same offset. Merged or irregular tables are refused rather than corrupted.',
+          properties: {
+            type: { const: 'insertTableColumn' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            atColumn: { type: 'integer', minimum: 0, maximum: 1000 }
+          }
+        },
+        deleteTableColumn: {
+          type: 'object',
+          required: ['type', 'blockId', 'column'],
+          additionalProperties: false,
+          description:
+            'Delete one column of the Word table that contains blockId (a paragraph inside a table cell). column is the zero-based column index (0 to 1000). A table always keeps at least one column. Merged or irregular tables are refused rather than corrupted.',
+          properties: {
+            type: { const: 'deleteTableColumn' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            column: { type: 'integer', minimum: 0, maximum: 1000 }
           }
         },
         setParagraphStyle: {
@@ -8548,6 +8774,15 @@ export class DocxFormatEngine {
       }
       if (command.type === 'setTableRowStyle') {
         documentPart = applyTableRowStyle(documentPart, command);
+        continue;
+      }
+      if (
+        command.type === 'insertTableRow' ||
+        command.type === 'deleteTableRow' ||
+        command.type === 'insertTableColumn' ||
+        command.type === 'deleteTableColumn'
+      ) {
+        documentPart = applyTableStructure(documentPart, command);
         continue;
       }
       if (command.type === 'setParagraphList') {
