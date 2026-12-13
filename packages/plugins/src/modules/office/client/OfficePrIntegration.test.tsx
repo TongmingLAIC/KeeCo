@@ -134,6 +134,16 @@ it('clears character spacing and scale together and renders distributed paragrap
   });
 });
 
+it('frames a boxed paragraph on all four edges with its own border colour', () => {
+  expect(wordParagraphStyle({ border: 'box' })).toMatchObject({
+    border: '1px solid currentColor'
+  });
+  expect(wordParagraphStyle({ border: 'box', borderColor: '#3366CC' })).toMatchObject({
+    border: '1px solid #3366CC'
+  });
+  expect(wordParagraphStyle({ border: 'horizontal' })).not.toHaveProperty('border');
+});
+
 it('moves keyboard focus to a visible cell when the active column becomes hidden', async () => {
   mountSheet({ hiddenColumns: ['A'] });
   const next = screen.getByRole('gridcell', { name: 'Sheet1 B1 单元格' });
