@@ -180,6 +180,10 @@ export function OfficeWordPaper({
   const mirrored = Boolean(layout?.mirrorMargins) && pageNumber % 2 === 0;
   const paddingLeft = mirrored ? marginRight : marginLeft + gutter;
   const paddingRight = mirrored ? marginLeft + gutter : marginRight;
+
+  // A multi-column section flows its body across the declared columns; the
+  // header and footer stay full-width.
+  const columnCount = layout?.columns && layout.columns > 1 ? layout.columns : undefined;
   return (
     <article
       className={`office-word-present-paper${className ? ` ${className}` : ''}`}
@@ -202,8 +206,15 @@ export function OfficeWordPaper({
       {story('header')}
       <div
         style={
-          verticalAlign
-            ? { flex: 1, display: 'flex', flexDirection: 'column', justifyContent: bodyJustify }
+          verticalAlign || columnCount
+            ? {
+                ...(verticalAlign
+                  ? { flex: 1, display: 'flex', flexDirection: 'column', justifyContent: bodyJustify }
+                  : {}),
+                ...(columnCount
+                  ? { columnCount, columnGap: `${layout?.columnSpacePt ?? 36}pt` }
+                  : {})
+              }
             : undefined
         }
       >
