@@ -7460,7 +7460,14 @@ export function OfficeSheetEditor({
                         fontWeight: style.bold ? 700 : 400,
                         fontStyle: style.italic ? 'italic' : 'normal',
                         textDecoration:
-                          [style.underline ? 'underline' : '', style.strike ? 'line-through' : '']
+                          [
+                            style.doubleUnderline
+                              ? 'underline double'
+                              : style.underline
+                                ? 'underline'
+                                : '',
+                            style.strike ? 'line-through' : ''
+                          ]
                             .filter(Boolean)
                             .join(' ') || undefined,
                         fontFamily: style.fontName,
