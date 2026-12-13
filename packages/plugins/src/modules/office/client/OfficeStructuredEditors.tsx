@@ -7458,6 +7458,14 @@ export function OfficeSheetEditor({
                         // wide, matching how Excel steps the cell text in.
                         paddingInlineStart:
                           style.indent && style.indent > 0 ? `${style.indent * 3}ch` : undefined,
+                        // readingOrder 2 lays the cell text out right-to-left;
+                        // 1 is the explicit left-to-right default.
+                        direction:
+                          style.readingOrder === 2
+                            ? 'rtl'
+                            : style.readingOrder === 1
+                              ? 'ltr'
+                              : undefined,
                         verticalAlign:
                           style.vertAlign === 'superscript'
                             ? 'super'
