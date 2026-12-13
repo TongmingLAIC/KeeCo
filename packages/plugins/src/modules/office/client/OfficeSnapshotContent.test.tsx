@@ -181,3 +181,35 @@ it('keeps the selected snapshot slide when its position changes', async () => {
   expect(await screen.findByRole('img', { name: '快照第 3 页' })).toBeTruthy();
   expect(read).toHaveBeenLastCalledWith('render', { slideId: 'selected' }, expect.any(AbortSignal));
 });
+
+it('draws a horizontal paragraph rule under a snapshot paragraph that sets one', async () => {
+  const view: OfficeDocument = {
+    documentId: 'doc',
+    version: 1,
+    digest: 'digest',
+    format: 'docx',
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          { blockId: 'p1', type: 'paragraph', text: '普通段落' },
+          {
+            blockId: 'p2',
+            type: 'paragraph',
+            text: '下边框段落',
+            format: { border: 'horizontal' }
+          }
+        ]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => view);
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  await screen.findByText('下边框段落');
+  expect(
+    (screen.getByText('下边框段落').closest('p') as HTMLParagraphElement).style.borderBottom
+  ).toBe('1px solid');
+  expect(
+    (screen.getByText('普通段落').closest('p') as HTMLParagraphElement).style.borderBottom
+  ).toBe('');
+});
