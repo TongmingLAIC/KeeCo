@@ -161,7 +161,15 @@ export function createA2AHttpHandler(
         );
         return;
       }
-      const card = await inbound.cardFor(agentKey, principal);
+      if (inbound.isClosed()) {
+        sendJson(
+          res,
+          503,
+          errorEnvelope(null, A2A_SERVER_ERROR.ADMISSION_CLOSED, 'admission closed')
+        );
+        return;
+      }
+      const card = await inbound.track(inbound.cardFor(agentKey, principal));
       if (!card.ok) {
         const status = card.reason === 'forbidden' ? 403 : 404;
         sendJson(
@@ -267,17 +275,28 @@ export function createA2AHttpHandler(
       ])
     });
 
-    const reply = inbound.track(transport.handle(bodyText, context));
-    const settled = await reply;
-    if (isAsyncGenerator(settled)) {
-      // The WHOLE owned stream lifecycle — the pump loop, every write, and
-      // the generator's cooperative return — is registered as in-flight work.
-      // handle() resolving only hands back the generator; tracking just that
-      // promise let close() finish before the stream actually cleaned up.
-      await inbound.track(streamSse(res, settled, inbound.abortSignal()));
+    if (inbound.isClosed()) {
+      sendJson(
+        res,
+        503,
+        errorEnvelope(rpcId, A2A_SERVER_ERROR.ADMISSION_CLOSED, 'admission closed')
+      );
       return;
     }
-    sendJson(res, 200, settled);
+
+    await inbound.track(
+      (async () => {
+        const settled = await transport.handle(bodyText, context);
+        if (isAsyncGenerator(settled)) {
+          // The WHOLE owned stream lifecycle — handle resolution, pump loop,
+          // every write, and the generator's cooperative return — stays under
+          // one tracked entry so close() cannot resolve in the handoff gap.
+          await streamSse(res, settled, inbound.abortSignal());
+          return;
+        }
+        sendJson(res, 200, settled);
+      })()
+    );
   }
 
   return handle;

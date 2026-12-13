@@ -810,7 +810,7 @@ export class A2AInboundService {
   private closed = false;
   private closing: Promise<void> | null = null;
   private readonly abort = new AbortController();
-  private readonly inflight = new Set<Promise<unknown>>();
+  private readonly inflight = new Set<Promise<void>>();
   private agents: readonly A2APublishedAgent[] = [];
 
   constructor(deps: A2AInboundDeps) {
@@ -893,11 +893,15 @@ export class A2AInboundService {
 
   /** Registers an in-flight request so close() waits for it to settle. */
   track<T>(promise: Promise<T>): Promise<T> {
-    this.inflight.add(promise);
-    void promise
-      .catch(() => undefined)
-      .finally(() => this.inflight.delete(promise))
-      .catch(() => undefined);
+    const settled: Promise<void> = promise
+      .then(
+        () => undefined,
+        () => undefined
+      )
+      .finally(() => {
+        this.inflight.delete(settled);
+      });
+    this.inflight.add(settled);
     return promise;
   }
 
@@ -906,7 +910,7 @@ export class A2AInboundService {
       this.closed = true;
       this.abort.abort(new Error('a2a inbound service closed'));
       while (this.inflight.size > 0) {
-        await Promise.race([...this.inflight]);
+        await Promise.allSettled([...this.inflight]);
       }
     })();
     return this.closing;
