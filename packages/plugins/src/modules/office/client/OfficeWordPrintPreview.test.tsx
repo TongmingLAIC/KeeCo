@@ -167,3 +167,30 @@ it('swaps the left and right margins on even pages when the section mirrors marg
   expect(papers[1]!.style.paddingLeft).toBe('40pt');
   expect(papers[1]!.style.paddingRight).toBe('80pt');
 });
+
+it('widens the binding margin by the gutter on the page', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeWordPrintPreview
+      blocks={[blocks[0]!]}
+      layout={
+        {
+          pageSize: 'A4',
+          orientation: 'portrait',
+          widthPt: 595,
+          heightPt: 842,
+          marginLeftPt: 80,
+          marginRightPt: 40,
+          gutterPt: 12
+        } as never
+      }
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const paper = document.querySelector('.office-word-present-paper') as HTMLElement;
+  // The binding gutter adds to the inside (left) margin only.
+  expect(paper.style.paddingLeft).toBe('92pt');
+  expect(paper.style.paddingRight).toBe('40pt');
+});
