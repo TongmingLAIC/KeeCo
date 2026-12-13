@@ -134,6 +134,16 @@ it('clears character spacing and scale together and renders distributed paragrap
   });
 });
 
+it('renders fixed line spacing in points and lets it override the percentage', () => {
+  expect(wordParagraphStyle({ lineSpacingPt: 24, lineSpacingRule: 'exact' })).toMatchObject({
+    lineHeight: '24pt'
+  });
+  expect(
+    wordParagraphStyle({ lineSpacingPt: 18, lineSpacingRule: 'atLeast', lineSpacingPercent: 150 })
+  ).toMatchObject({ lineHeight: '18pt' });
+  expect(wordParagraphStyle({ lineSpacingPercent: 150 })).toMatchObject({ lineHeight: 1.5 });
+});
+
 it('moves keyboard focus to a visible cell when the active column becomes hidden', async () => {
   mountSheet({ hiddenColumns: ['A'] });
   const next = screen.getByRole('gridcell', { name: 'Sheet1 B1 单元格' });

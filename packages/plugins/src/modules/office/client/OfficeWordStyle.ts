@@ -164,8 +164,15 @@ export function wordParagraphStyle(format: TextFormat): CSSProperties {
     textAlign: format.align === 'distribute' ? 'justify' : format.align,
     textAlignLast: format.align === 'distribute' ? 'justify' : undefined,
     textJustify: format.align === 'distribute' ? 'inter-character' : undefined,
+    // Fixed line spacing (lineSpacingPt) overrides the percentage; CSS line
+    // height in points is the closest native equivalent for both exact and
+    // atLeast rules, letting taller inline content still grow the line box.
     lineHeight:
-      format.lineSpacingPercent === undefined ? undefined : format.lineSpacingPercent / 100,
+      format.lineSpacingPt !== undefined
+        ? `${format.lineSpacingPt}pt`
+        : format.lineSpacingPercent === undefined
+          ? undefined
+          : format.lineSpacingPercent / 100,
     textIndent:
       format.hangingChars !== undefined
         ? `-${format.hangingChars}em`
