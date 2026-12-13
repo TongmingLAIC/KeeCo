@@ -5669,7 +5669,9 @@ export function OfficeSheetEditor({
     }));
   };
   const setSelectedRange = (selectedRange: string) => setViewport({ selectedRange });
-  const sheetZoom = reading.zoom ?? 100;
+  // Start from the sheet's saved zoom (sheetView@zoomScale) until the user
+  // changes it in this session.
+  const sheetZoom = reading.zoom ?? sheet.zoomScale ?? 100;
   const setSheetZoom = (zoom: number) => setReading((current) => ({ ...current, zoom }));
   const gridlines = reading.gridlines !== false;
   // sheetView@showRowColHeaders=false drops the row/column headers from the grid.
