@@ -86,6 +86,9 @@ export function OfficeWordTable({
         style={{
           width: table.widthPt ? `${table.widthPt}pt` : undefined,
           maxWidth: '100%',
+          // tblLayout=autofit lets the browser size columns to their content;
+          // the stylesheet's fixed layout stands in for a fixed grid.
+          tableLayout: table.autofit ? 'auto' : undefined,
           // A table narrower than the text column sits where tblPr/jc and
           // tblInd place it; a full-width table leaves these undefined.
           marginLeft:
