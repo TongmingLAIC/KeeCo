@@ -345,4 +345,109 @@ describe('WP04 interaction authority', () => {
       error: { code: 'authorization_revoked', message: expect.stringContaining('pointer') }
     });
   });
+
+  it('re-resolves on recheck when cached snapshot epoch lags behind current epoch even if caller passes current epoch', async () => {
+    const source = new FakeAuthoritySource();
+    const authority = new InteractionAuthority({ source, cacheTtlMs: 30_000 });
+    // Warm cache with epoch-1 wide grants.
+    const admitted = await authority.admit({
+      runId: RUN_ID,
+      provider: makeProvider(),
+      actionKind: 'pointer'
+    });
+    if ('refused' in admitted) throw new Error('admit failed');
+
+    // Grant narrows at epoch-2; caller passes the new current epoch directly.
+    source.selection = { allowedActions: ['activate'] };
+    source.epoch = 'epoch-2';
+    const narrowed = await authority.recheck({
+      runId: RUN_ID,
+      stage: 'dequeue',
+      epoch: 'epoch-2',
+      actionKind: 'pointer',
+      provider: makeProvider()
+    });
+    expect(narrowed).toMatchObject({
+      outcome: 'refused',
+      error: { code: 'authorization_revoked', message: expect.stringContaining('pointer') }
+    });
+
+    // Run is revoked at epoch-3 while cache still holds epoch-2 within TTL;
+    // publish-stage recheck with epoch-3 must re-resolve and withhold.
+    source.revoked = true;
+    source.epoch = 'epoch-3';
+    const revokedPublish = await authority.recheck({
+      runId: RUN_ID,
+      stage: 'publish',
+      epoch: 'epoch-3',
+      actionKind: 'activate',
+      provider: makeProvider()
+    });
+    expect(revokedPublish).toMatchObject({
+      outcome: 'withheld',
+      error: { code: 'authorization_revoked' }
+    });
+  });
+
+  it('re-resolves when clock steps backward past cached resolvedAt', async () => {
+    let clock = 10_000;
+    const source = new FakeAuthoritySource();
+    const authority = new InteractionAuthority({
+      source,
+      cacheTtlMs: 30_000,
+      now: () => new Date(clock)
+    });
+    const admitted = await authority.admit({
+      runId: RUN_ID,
+      provider: makeProvider(),
+      actionKind: 'activate'
+    });
+    if ('refused' in admitted) throw new Error('admit failed');
+    clock = 5_000;
+    const verdict = await authority.recheck({
+      runId: RUN_ID,
+      stage: 'dequeue',
+      epoch: admitted.snapshot.epoch
+    });
+    expect(verdict.outcome).toBe('valid');
+    expect(source.resolveCount).toBe(2);
+  });
+
+  it('does not retain cache entries when cacheTtlMs is 0 and enforces maxCacheEntries bound', async () => {
+    const source = new FakeAuthoritySource();
+    const uncached = new InteractionAuthority({ source, cacheTtlMs: 0 });
+    for (let i = 0; i < 5; i++) {
+      await uncached.admit({
+        runId: `0192f6a1-2b3c-7d4e-8a2c-4d5e6f7a810${i}`,
+        provider: makeProvider(),
+        actionKind: 'activate'
+      });
+    }
+    expect(uncached.cacheSize).toBe(0);
+
+    const bounded = new InteractionAuthority({
+      source,
+      cacheTtlMs: 30_000,
+      maxCacheEntries: 3
+    });
+    const runIds = [
+      '0192f6a1-2b3c-7d4e-8a2c-4d5e6f7a8201',
+      '0192f6a1-2b3c-7d4e-8a2c-4d5e6f7a8202',
+      '0192f6a1-2b3c-7d4e-8a2c-4d5e6f7a8203',
+      '0192f6a1-2b3c-7d4e-8a2c-4d5e6f7a8204'
+    ];
+    for (const runId of runIds) {
+      await bounded.admit({ runId, provider: makeProvider(), actionKind: 'activate' });
+    }
+    expect(bounded.cacheSize).toBe(3);
+    // Oldest entry was evicted, so rechecking it triggers a fresh resolve.
+    const beforeEvictedRecheck = source.resolveCount;
+    const verdict = await bounded.recheck({
+      runId: runIds[0]!,
+      stage: 'dequeue',
+      epoch: source.epoch
+    });
+    expect(verdict.outcome).toBe('valid');
+    expect(source.resolveCount).toBe(beforeEvictedRecheck + 1);
+  });
 });
