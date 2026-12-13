@@ -101,6 +101,10 @@ export interface DisplayItem {
   crop?: DisplayCrop | undefined;
   /** Picture brightness/contrast adjustment (a:lum) as percent offsets. */
   lum?: { brightness: number; contrast: number } | undefined;
+  /** Picture transparency in percent (a:blip/a:alphaModFix), when faded. */
+  transparency?: number | undefined;
+  /** True when the picture is rendered in grayscale (a:blip/a:grayscl). */
+  grayscale?: boolean | undefined;
   shadow?: { dx: number; dy: number; blur: number; color: string } | undefined;
   glow?: { blur: number; color: string } | undefined;
   softEdge?: number | undefined;
@@ -471,6 +475,23 @@ function lumOf(host: XmlElement): { brightness: number; contrast: number } | und
   const brightness = read('bright'),
     contrast = read('contrast');
   return brightness || contrast ? { brightness, contrast } : undefined;
+}
+
+/** a:blip/a:alphaModFix transparency as a percent, when the picture is faded.
+ *  amt is the remaining opacity, so 75000 reads as 25% transparent. */
+function transparencyOf(host: XmlElement): number | undefined {
+  const blip = elementsByNs(host, NS.drawing, 'blip')[0];
+  const alpha = blip && directChildren(blip, NS.drawing, 'alphaModFix')[0];
+  if (!alpha) return undefined;
+  const amt = Number(attr(alpha, 'amt') ?? '100000');
+  const transparency = Math.round((100000 - amt) / 1000);
+  return transparency > 0 ? transparency : undefined;
+}
+
+/** True when the picture carries a:blip/a:grayscl. */
+function grayscaleOf(host: XmlElement): boolean | undefined {
+  const blip = elementsByNs(host, NS.drawing, 'blip')[0];
+  return blip && directChildren(blip, NS.drawing, 'grayscl')[0] ? true : undefined;
 }
 
 // a:prstDash values are multipliers of the line width in the schema; the
@@ -2164,6 +2185,8 @@ function collectShapes(
         vectorSvg: media.vectorSvg,
         crop: srcRectOf(node),
         lum: lumOf(node),
+        transparency: transparencyOf(node),
+        grayscale: grayscaleOf(node),
         missingMedia: media.imageUrl || media.vectorSvg ? undefined : true
       });
       return;
