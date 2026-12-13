@@ -2032,6 +2032,15 @@ interface DeleteTableColumnCommand {
   column: number;
 }
 
+/** Split a table before the row that contains blockId, producing two sibling
+ *  tables that keep the same grid and table properties. The blockId paragraph
+ *  starts the second table; it must not already be the first row. */
+interface SplitTableCommand {
+  type: 'splitTable';
+  /** Any paragraph inside the row where the second table starts. */
+  blockId: string;
+}
+
 /** Set the whole document's page background fill (`w:background`). */
 interface SetDocumentBackgroundCommand {
   type: 'setDocumentBackground';
@@ -2057,6 +2066,8 @@ type WordCommand =
   | DeleteTableRowCommand
   | InsertTableColumnCommand
   | DeleteTableColumnCommand
+
+  | SplitTableCommand
   | SetTodoCommand
   | SetDocumentBackgroundCommand
   | InsertShapeCommand
@@ -2606,6 +2617,19 @@ function textCommands(raw: unknown): WordCommand[] {
           }.`
         );
       parsed.push(command as unknown as WordCommand);
+      continue;
+    }
+
+    if (command['type'] === 'splitTable') {
+      if (
+        Object.keys(command).some((key) => !['type', 'blockId'].includes(key)) ||
+        !validParagraphId(command['blockId'])
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word table split needs blockId (a paragraph in the row that starts the second table).'
+        );
+      parsed.push(command as unknown as SplitTableCommand);
       continue;
     }
     if (command['type'] === 'insertShape') {
@@ -7061,6 +7085,62 @@ function applyTableStructure(
   ]);
 }
 
+
+/** Split a table into two tables at the row containing blockId. The second
+ *  table starts with that row and reuses the source tblPr and tblGrid, so both
+ *  halves keep the same widths, style, borders and alignment. The split row
+ *  must not be the first row (that would leave the first table empty). */
+function applySplitTable(documentPart: Uint8Array, command: SplitTableCommand): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  let row: XmlElement | undefined;
+  for (let node = parentOf(root, paragraph); node; node = parentOf(root, node)) {
+    if (node.ns === WORD && node.localName === 'tr') {
+      row = node;
+      break;
+    }
+  }
+  if (!row)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table split requires a paragraph inside a Word table row.'
+    );
+  let table: XmlElement | undefined;
+  for (let node = parentOf(root, row); node; node = parentOf(root, node)) {
+    if (node.ns === WORD && node.localName === 'tbl') {
+      table = node;
+      break;
+    }
+  }
+  if (!table) throw new OfficeError('operationUnsupported', 'Table split requires a Word table.');
+  const rows = directChildren(table, WORD, 'tr');
+  const index = rows.indexOf(row);
+  if (index < 0)
+    throw new OfficeError('operationInvalid', 'The split row does not belong to its table.');
+  if (index === 0)
+    throw new OfficeError(
+      'operationInvalid',
+      'The table cannot split before its first row; choose a later row.'
+    );
+  const source = new TextDecoder('utf-8', { fatal: true }).decode(documentPart);
+  const markup = (element: XmlElement): string => source.slice(element.start, element.end);
+  const openTag = (element: XmlElement): string => source.slice(element.start, element.openEnd);
+  // Keep tblPr and tblGrid verbatim; only the rows are divided. Replace the
+  // original content from the split row onward with a close of the first table
+  // and a fresh table opening that reuses tblPr/tblGrid. The tail slice keeps
+  // every original row (and any interleaved bookmark) verbatim, and the
+  // original closing tag then closes the second table.
+  const prefix = table.prefix;
+  const name = (local: string): string => xmlName(prefix, local);
+  const properties = child(table, 'tblPr');
+  const grid = child(table, 'tblGrid');
+  const head = `${openTag(table)}${properties ? markup(properties) : ''}${grid ? markup(grid) : ''}`;
+  const tail = source.slice(row.start, table.closeStart);
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  return applyBytePatches(documentPart, [
+    { start: row.start, end: table.closeStart, bytes: encode(`</${name('tbl')}>${head}${tail}`) }
+  ]);
+}
+
 interface WordComposeParagraph {
   type: 'paragraph';
   text: string;
@@ -7856,6 +7936,8 @@ export class DocxFormatEngine {
         'deleteTableRow',
         'insertTableColumn',
         'deleteTableColumn',
+
+        'splitTable',
         'insertCaption',
         'insertTableOfContents',
         'updateTableOfContents',
@@ -8377,6 +8459,17 @@ export class DocxFormatEngine {
             type: { const: 'deleteTableColumn' },
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             column: { type: 'integer', minimum: 0, maximum: 1000 }
+          }
+        },
+        splitTable: {
+          type: 'object',
+          required: ['type', 'blockId'],
+          additionalProperties: false,
+          description:
+            'Split the Word table that contains blockId into two tables before the row holding blockId (a paragraph inside a table cell). The second table starts with that row and reuses the source table properties and column grid, so both halves keep the same widths, style, borders and alignment. The split row must not be the first row. A paragraph between the tables is not inserted; the second table follows the first directly.',
+          properties: {
+            type: { const: 'splitTable' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' }
           }
         },
         setParagraphStyle: {
@@ -9014,6 +9107,11 @@ export class DocxFormatEngine {
         command.type === 'deleteTableColumn'
       ) {
         documentPart = applyTableStructure(documentPart, command);
+        continue;
+      }
+
+      if (command.type === 'splitTable') {
+        documentPart = applySplitTable(documentPart, command);
         continue;
       }
       if (command.type === 'setParagraphList') {

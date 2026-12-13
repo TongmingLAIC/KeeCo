@@ -2011,6 +2011,75 @@ it('deletes a whole Word table after a one-time confirmation', async () => {
   );
 });
 
+
+it('splits a Word table before the selected row and disables it on the first row', async () => {
+  view.result!.inspect!.blocks = [
+    {
+      blockId: 'p1',
+      type: 'cell',
+      table: 't1',
+      row: 0,
+      column: 0,
+      text: '表头',
+      editable: true
+    },
+    {
+      blockId: 'p2',
+      type: 'cell',
+      table: 't1',
+      row: 1,
+      column: 0,
+      text: '正文',
+      editable: true
+    },
+    {
+      blockId: 't1',
+      type: 'table',
+      rows: 2,
+      columns: 1,
+      cells: [
+        {
+          row: 0,
+          column: 0,
+          rowSpan: 1,
+          columnSpan: 1,
+          children: [{ type: 'paragraph', blockId: 'p1' }]
+        },
+        {
+          row: 1,
+          column: 0,
+          rowSpan: 1,
+          columnSpan: 1,
+          children: [{ type: 'paragraph', blockId: 'p2' }]
+        }
+      ]
+    }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="拆分.docx" onClose={() => {}} />);
+  // The first row has nothing above it, so the split button stays disabled.
+  selectWordText(await screen.findByRole('textbox', { name: '编辑表格 1 第 1 行第 1 列' }));
+  await chooseWordToolbar('专业工具栏');
+  const firstRowSection = await screen.findByRole('region', { name: '单元格格式' });
+  expect(
+    (within(firstRowSection).getByRole('button', { name: '拆分表格' }) as HTMLButtonElement)
+      .disabled
+  ).toBe(true);
+  // The second row is a valid split point.
+  selectWordText(await screen.findByRole('textbox', { name: '编辑表格 1 第 2 行第 1 列' }));
+  const cellSection = screen.getByRole('region', { name: '单元格格式' });
+  fireEvent.click(within(cellSection).getByRole('button', { name: '拆分表格' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'splitTable', blockId: 'p2' }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('fits Word to its available width and keeps manual zoom and drafts stable across resize', async () => {
   let width = 430;
   let resize = () => {};

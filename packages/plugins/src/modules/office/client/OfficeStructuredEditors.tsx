@@ -2060,6 +2060,16 @@ export function OfficeTextEditor({
       commands: [{ type: 'deleteTable', blockId: selectedBlock.blockId }]
     });
   };
+
+  // Split the table before the selected row: that row and everything below it
+  // move into a second table that keeps the same grid and table properties.
+  // The first row has nothing above it, so it is not a valid split point.
+  const splitTable = () => {
+    if (formatLocked || selectedBlock?.type !== 'cell' || !selectedBlock.row) return;
+    session.stage(`split-table:${selectedBlock.blockId}`, [
+      { type: 'splitTable', blockId: selectedBlock.blockId }
+    ]);
+  };
   // A list applies to whole paragraphs; stage one command per selected block.
   const setList = (format: WordListFormat | 'none') => {
     if (formatLocked) return;
@@ -3908,6 +3918,20 @@ export function OfficeTextEditor({
                 {interfaceCopy('删除表格')}
               </TextButton>
             )}
+
+            <TextButton
+              type="text"
+              aria-label={interfaceCopy('拆分表格')}
+              title={
+                selectedBlock.row
+                  ? interfaceCopy('从此行起拆分为第二个表格')
+                  : interfaceCopy('第一行之上没有内容，无法从此处拆分')
+              }
+              disabled={formatLocked || !selectedBlock.row}
+              onClick={splitTable}
+            >
+              {interfaceCopy('拆分表格')}
+            </TextButton>
           </div>
           <div className="office-format-section-heading">
             <strong>{interfaceCopy('行和列')}</strong>
