@@ -100,11 +100,19 @@ export function OfficeSheetPrintPreview({
                         style={{
                           fontWeight: format.bold ? 700 : undefined,
                           fontStyle: format.italic ? 'italic' : undefined,
-                          textDecoration: format.underline ? 'underline' : undefined,
+                          textDecorationLine:
+                            [
+                              format.underline || format.doubleUnderline ? 'underline' : '',
+                              format.strike ? 'line-through' : ''
+                            ]
+                              .filter(Boolean)
+                              .join(' ') || undefined,
+                          textDecorationStyle: format.doubleUnderline ? 'double' : undefined,
                           fontFamily: format.fontName,
                           fontSize: format.fontSizePt ? `${format.fontSizePt}pt` : undefined,
                           color: format.textColor,
                           backgroundColor: format.fillColor,
+                          whiteSpace: format.wrapText ? 'pre-wrap' : undefined,
                           textAlign: format.align as CSSProperties['textAlign'],
                           verticalAlign:
                             format.vertical === 'center'
