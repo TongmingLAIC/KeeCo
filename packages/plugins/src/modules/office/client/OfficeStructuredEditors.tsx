@@ -1986,7 +1986,12 @@ export function OfficeTextEditor({
       { type: 'setTableLayout', blockId: selectedBlock.blockId, ...change }
     ]);
   };
-  const setRowStyle = (change: { repeatHeader?: boolean; cantSplit?: boolean }) => {
+  const setRowStyle = (change: {
+    repeatHeader?: boolean;
+    cantSplit?: boolean;
+    rowHeightPt?: number;
+    heightRule?: 'auto' | 'atLeast' | 'exact';
+  }) => {
     if (formatLocked || selectedBlock?.type !== 'cell') return;
     session.stage(`row-style:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
       { type: 'setTableRowStyle', blockId: selectedBlock.blockId, ...change }
@@ -3788,6 +3793,46 @@ export function OfficeTextEditor({
             >
               {interfaceCopy('禁止跨页断行')}
             </TextButton>
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('行高')}
+              title={interfaceCopy('设置所在行的固定行高')}
+              disabled={formatLocked}
+              value={selectedRowStyle?.heightPt ? String(selectedRowStyle.heightPt) : ''}
+              onChange={(selectedValue) =>
+                setRowStyle(
+                  selectedValue
+                    ? { rowHeightPt: Number(selectedValue), heightRule: 'atLeast' }
+                    : { rowHeightPt: 0 }
+                )
+              }
+              options={[
+                { value: '', label: <>{interfaceCopy('自动')}</> },
+                ...[18, 24, 36, 48, 72, 96].map((height) => ({
+                  value: String(height),
+                  label: <>{interfaceCopy('{{v0}} 磅', { v0: height })}</>
+                }))
+              ]}
+            />
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('行高规则')}
+              title={interfaceCopy('固定行高时，内容超出是否压缩')}
+              disabled={formatLocked || !selectedRowStyle?.heightPt}
+              value={selectedRowStyle?.heightRule ?? 'atLeast'}
+              onChange={(selectedValue) =>
+                setRowStyle({
+                  rowHeightPt: selectedRowStyle?.heightPt ?? 0,
+                  heightRule: selectedValue
+                })
+              }
+              options={[
+                { value: 'atLeast', label: <>{interfaceCopy('最小值')}</> },
+                { value: 'exact', label: <>{interfaceCopy('固定值')}</> }
+              ]}
+            />
           </div>
           <div className="office-format-section-heading">
             <strong>{interfaceCopy('行和列')}</strong>

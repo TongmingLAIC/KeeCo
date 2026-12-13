@@ -551,6 +551,40 @@ describe('Word format computation', () => {
     ).toThrow(/row style needs/);
   });
 
+  test('sets and clears a Word table row height with its rule', () => {
+    const engine = new DocxFormatEngine();
+    const rowOf = (metadata: Record<string, unknown>) =>
+      (metadata['blocks'] as Array<Record<string, unknown>>).find(
+        (block) => block['blockId'] === 't1'
+      )!['rowStyles'] as Array<Record<string, unknown>> | undefined;
+    const sized = engine.apply(documentFixture(), [
+      { type: 'setTableRowStyle', blockId: 'p11', rowHeightPt: 36, heightRule: 'exact' }
+    ]);
+    expect(rowOf(sized.metadata)).toEqual([{ row: 0, heightPt: 36, heightRule: 'exact' }]);
+    // A later repeat-header edit keeps the existing height.
+    const both = engine.apply(sized.document, [
+      { type: 'setTableRowStyle', blockId: 'p11', repeatHeader: true }
+    ]);
+    expect(rowOf(both.metadata)).toEqual([
+      { row: 0, repeatHeader: true, heightPt: 36, heightRule: 'exact' }
+    ]);
+    const cleared = engine.apply(sized.document, [
+      { type: 'setTableRowStyle', blockId: 'p11', rowHeightPt: 0 }
+    ]);
+    expect(rowOf(cleared.metadata)).toBeUndefined();
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // @ts-expect-error a height without a numeric value is rejected at runtime
+        { type: 'setTableRowStyle', blockId: 'p11', rowHeightPt: -1 }
+      ])
+    ).toThrow(/row style needs/);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        { type: 'setTableRowStyle', blockId: 'p11', heightRule: 'exact' }
+      ])
+    ).toThrow(/row style needs/);
+  });
+
   test('rotates a Word table cell text direction', () => {
     const engine = new DocxFormatEngine();
     const cellOf = (metadata: Record<string, unknown>) =>

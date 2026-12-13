@@ -180,7 +180,13 @@ export interface DocxBlock {
   autofit?: boolean;
   align?: 'left' | 'center' | 'right';
   indentPt?: number;
-  rowStyles?: Array<{ row: number; repeatHeader?: boolean; cantSplit?: boolean }>;
+  rowStyles?: Array<{
+    row: number;
+    repeatHeader?: boolean;
+    cantSplit?: boolean;
+    heightPt?: number;
+    heightRule?: 'auto' | 'atLeast' | 'exact';
+  }>;
   cells?: {
     row: number;
     column: number;
