@@ -102,6 +102,33 @@ function encodeName(name: string): string {
   return name.replace(/[^a-zA-Z0-9._-]/g, (ch) => '%' + ch.charCodeAt(0).toString(16));
 }
 
+function validateArchiveEntryPath(rawPath: string): string {
+  if (
+    !rawPath ||
+    rawPath.includes('\0') ||
+    rawPath.includes('\\') ||
+    isAbsolute(rawPath) ||
+    /^[A-Za-z]:/.test(rawPath)
+  ) {
+    throw new HarnessOperationError({
+      code: HarnessErrorCode.packageDigestMismatch,
+      phase: 'acquire',
+      reason: `archive path escapes its root: ${rawPath}`,
+      retryable: false
+    });
+  }
+  const segments = rawPath.split('/');
+  if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) {
+    throw new HarnessOperationError({
+      code: HarnessErrorCode.packageDigestMismatch,
+      phase: 'acquire',
+      reason: `archive path must be normalized and relative: ${rawPath}`,
+      retryable: false
+    });
+  }
+  return rawPath;
+}
+
 /**
  * Immutable, digest-addressed content store.
  *
@@ -320,28 +347,21 @@ export class PackageStore {
           reason: `archive exceeds ${this.limits.maxEntries} entries`,
           retryable: false
         });
-      if (!entry.path || isAbsolute(entry.path) || entry.path.split('/').includes('..'))
-        throw new HarnessOperationError({
-          code: HarnessErrorCode.packageDigestMismatch,
-          phase: 'acquire',
-          reason: `archive path escapes its root: ${entry.path}`,
-          retryable: false
-        });
-      if (entry.path === MANIFEST_NAME)
+      const entryPath = validateArchiveEntryPath(entry.path);
+      const entryKey = entryPath.toLowerCase();
+      if (entryKey === MANIFEST_NAME)
         throw new Error('Archive cannot replace the content manifest');
-      if (seen.has(entry.path))
+      if (seen.has(entryKey))
         throw new HarnessOperationError({
           code: HarnessErrorCode.packageDigestMismatch,
           phase: 'acquire',
           reason: `duplicate archive path ${entry.path}`,
           retryable: false
         });
-      seen.add(entry.path);
-      const destination = resolve(target, entry.path);
-      if (
-        relative(target, destination).startsWith('..') ||
-        isAbsolute(relative(target, destination))
-      )
+      seen.add(entryKey);
+      const destination = resolve(target, entryPath);
+      const inside = relative(target, destination);
+      if (inside === '' || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside))
         throw new HarnessOperationError({
           code: HarnessErrorCode.packageDigestMismatch,
           phase: 'acquire',
