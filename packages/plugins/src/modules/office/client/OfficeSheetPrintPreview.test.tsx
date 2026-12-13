@@ -65,6 +65,24 @@ it('drops the headings and gridlines when the sheet turns them off for printing'
   expect(within(dialog).getByText('铅笔')).toBeTruthy();
 });
 
+it('prints a cell with its double underline, strike and wrap', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={new Map([['A1', { value: '合计' }]])}
+      cellFormat={() => ({ doubleUnderline: true, strike: true, wrapText: true })}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const cell = within(dialog).getByText('合计');
+  expect(cell.style.textDecorationLine).toContain('underline');
+  expect(cell.style.textDecorationLine).toContain('line-through');
+  expect(cell.style.textDecorationStyle).toBe('double');
+  expect(cell.style.whiteSpace).toBe('pre-wrap');
+});
+
 it('closes on Escape and prints on Ctrl+P without editing the file', () => {
   const onClose = vi.fn();
   render(
