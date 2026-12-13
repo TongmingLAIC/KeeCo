@@ -118,6 +118,46 @@ it('applies a snapshot cell strike, vertical alignment and wrap', async () => {
   expect(cell.style.whiteSpace).toBe('pre-wrap');
 });
 
+it('collapses a merged area into one spanning snapshot cell', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 5, columnCount: 5, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 5,
+            columnCount: 5,
+            mergedCells: ['A1:B1'],
+            cells: [{ cell: 'A1', value: '合并标题' }]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  const title = (await screen.findByText('合并标题')).closest('td') as HTMLTableCellElement;
+  expect(title.colSpan).toBe(2);
+  const firstBodyRow = document.querySelector('tbody tr') as HTMLElement;
+  // A1 spans the first two columns; the rest of the 20-column window is empty.
+  expect(firstBodyRow.querySelectorAll('td')).toHaveLength(19);
+  expect((firstBodyRow.querySelector('td') as HTMLTableCellElement).colSpan).toBe(2);
+});
+
 it('keeps the selected snapshot slide when its position changes', async () => {
   const snapshot = (version: number, ids: string[]): OfficeDocument => ({
     documentId: 'slides',
