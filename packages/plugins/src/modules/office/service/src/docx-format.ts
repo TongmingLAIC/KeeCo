@@ -2052,6 +2052,19 @@ interface SetTableStyleCommand {
   styleId: string;
 }
 
+/** Frame the Word table that owns `blockId`. `box` draws all six edges
+ *  (outer + insideH/insideV), `outer` frames only the perimeter, `none`
+ *  clears the direct borders so the table falls back to its style. A `color`
+ *  recolours the edges it writes. */
+interface SetTableBordersCommand {
+  type: 'setTableBorders';
+  /** Any paragraph inside the table; the command edits the owning table. */
+  blockId: string;
+  border: 'box' | 'outer' | 'none';
+  /** Edge colour as #RRGGBB; defaults to automatic (theme) colour. */
+  color?: string;
+}
+
 /** Set the whole document's page background fill (`w:background`). */
 interface SetDocumentBackgroundCommand {
   type: 'setDocumentBackground';
@@ -2077,10 +2090,9 @@ type WordCommand =
   | DeleteTableRowCommand
   | InsertTableColumnCommand
   | DeleteTableColumnCommand
-
   | SplitTableCommand
-
   | SetTableStyleCommand
+  | SetTableBordersCommand
   | SetTodoCommand
   | SetDocumentBackgroundCommand
   | InsertShapeCommand
@@ -2660,6 +2672,22 @@ function textCommands(raw: unknown): WordCommand[] {
           'Word table style needs blockId and styleId (a declared table style id, or an empty string to clear it).'
         );
       parsed.push(command as unknown as SetTableStyleCommand);
+      continue;
+    }
+    if (command['type'] === 'setTableBorders') {
+      const color = command['color'];
+      if (
+        Object.keys(command).some((key) => !['type', 'blockId', 'border', 'color'].includes(key)) ||
+        !validParagraphId(command['blockId']) ||
+        !['box', 'outer', 'none'].includes(command['border'] as string) ||
+        (color !== undefined && (typeof color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(color))) ||
+        (command['border'] === 'none' && color !== undefined)
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word table borders need blockId and border (box/outer/none), with an optional #RRGGBB color when border is box or outer.'
+        );
+      parsed.push(command as unknown as SetTableBordersCommand);
       continue;
     }
     if (command['type'] === 'insertShape') {
@@ -6731,6 +6759,9 @@ const TBLPR_PROPERTY_ORDER = [
   'tblLook'
 ];
 
+/** Edge order for a fully framed table (CT_TblBorders sequence). */
+const TABLE_BORDER_EDGES = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'] as const;
+
 function applyTableShading(documentPart: Uint8Array, command: SetTableShadingCommand): Uint8Array {
   const { root, paragraph } = paragraphById(documentPart, command.blockId);
   let table: XmlElement | undefined;
@@ -6829,6 +6860,65 @@ function applyTableLayout(documentPart: Uint8Array, command: SetTableLayoutComma
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }
 
+/** Frame the Word table that owns `blockId`. Writes tblPr/tblBorders: `box`
+ *  draws every edge including the inside rules, `outer` frames the perimeter
+ *  only, and `none` removes the direct borders so the table style shows through. */
+function applyTableBorders(documentPart: Uint8Array, command: SetTableBordersCommand): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  let table: XmlElement | undefined;
+  for (let node: XmlElement | undefined = paragraph; node; node = parentOf(root, node)) {
+    if (node.ns === WORD && node.localName === 'tbl') {
+      table = node;
+      break;
+    }
+  }
+  if (!table)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table borders require a paragraph inside a Word table.'
+    );
+  if (command.border === 'none') {
+    const patches = propertyContainerPatches(
+      documentPart,
+      table,
+      'tblPr',
+      [{ localName: 'tblBorders', remove: true }],
+      TBLPR_PROPERTY_ORDER,
+      root
+    );
+    return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+  }
+  const color = command.color ? command.color.slice(1).toUpperCase() : 'auto';
+  const edge = { val: 'single', sz: '4', space: '0', color };
+  const edges =
+    command.border === 'box' ? [...TABLE_BORDER_EDGES] : ['top', 'left', 'bottom', 'right'];
+  const property: WordProperty = {
+    localName: 'tblBorders',
+    values: {},
+    children: edges.map((name) => ({ localName: name, values: edge }))
+  };
+  // Replace the whole element when one exists so a narrower border (box → outer)
+  // drops the inside rules; wordPropertyPatches only updates the requested
+  // children and would leave the old ones behind.
+  const existing = child(child(table, 'tblPr') ?? table, 'tblBorders');
+  if (existing) {
+    const markup = wordPropertyMarkup(existing.prefix || table.prefix, property);
+    const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+    return applyBytePatches(documentPart, [
+      { start: existing.start, end: existing.end, bytes: encode(markup) }
+    ]);
+  }
+  const patches = propertyContainerPatches(
+    documentPart,
+    table,
+    'tblPr',
+    [property],
+    TBLPR_PROPERTY_ORDER,
+    root
+  );
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
 /** Set one grid column's width on the Word table that owns `blockId`. Writes
  *  w:tblGrid/w:gridCol@w:w; the cell tcW stays as-is so autofit and fixed
  *  layouts both honour the new column width. */
@@ -6886,7 +6976,6 @@ function applyTableColumnWidth(
     { start: offset, end: offset, bytes: encode(` ${prefix}:w="${twips}"`) }
   ]);
 }
-
 
 /** Delete the whole Word table that contains `blockId`, removing every row,
  *  cell and the paragraphs inside them. Refuses when the table sits directly in
@@ -7115,7 +7204,6 @@ function applyTableStructure(
   ]);
 }
 
-
 /** Split a table into two tables at the row containing blockId. The second
  *  table starts with that row and reuses the source tblPr and tblGrid, so both
  *  halves keep the same widths, style, borders and alignment. The split row
@@ -7170,7 +7258,6 @@ function applySplitTable(documentPart: Uint8Array, command: SplitTableCommand): 
     { start: row.start, end: table.closeStart, bytes: encode(`</${name('tbl')}>${head}${tail}`) }
   ]);
 }
-
 
 /** Apply or clear a declared table style on the table that contains blockId.
  *  Only tblPr/tblStyle changes; direct formatting (borders, fills, widths) and
@@ -8021,6 +8108,7 @@ export class DocxFormatEngine {
         'splitTable',
 
         'setTableStyle',
+        'setTableBorders',
         'insertCaption',
         'insertTableOfContents',
         'updateTableOfContents',
@@ -8565,6 +8653,19 @@ export class DocxFormatEngine {
             type: { const: 'setTableStyle' },
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             styleId: { type: 'string', maxLength: 255 }
+          }
+        },
+        setTableBorders: {
+          type: 'object',
+          required: ['type', 'blockId', 'border'],
+          additionalProperties: false,
+          description:
+            'Frame the Word table that contains blockId (a paragraph inside a table). border is box (all six edges: outer plus insideH/insideV), outer (perimeter only) or none (removes the direct borders so the table style shows through). color is #RRGGBB and recolours the written edges; omit it for the automatic theme colour. Only tblPr/tblBorders changes; cell content, fills and widths stay.',
+          properties: {
+            type: { const: 'setTableBorders' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            border: { type: 'string', enum: ['box', 'outer', 'none'] },
+            color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' }
           }
         },
         setParagraphStyle: {
@@ -9207,6 +9308,11 @@ export class DocxFormatEngine {
 
       if (command.type === 'splitTable') {
         documentPart = applySplitTable(documentPart, command);
+        continue;
+      }
+
+      if (command.type === 'setTableBorders') {
+        documentPart = applyTableBorders(documentPart, command);
         continue;
       }
 

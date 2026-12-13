@@ -190,6 +190,9 @@ export interface DocxBlock {
 
   /** Applied table style id from w:tblPr/w:tblStyle; absent when none. */
   tableStyle?: string;
+  /** Direct table borders from w:tblPr/w:tblBorders: box (all six edges) or
+   *  outer (perimeter only); absent when no direct borders are set. */
+  border?: 'box' | 'outer';
   cells?: {
     row: number;
     column: number;

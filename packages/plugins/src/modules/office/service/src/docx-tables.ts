@@ -53,6 +53,9 @@ export interface WordTableView {
 
   /** Applied table style id from w:tblPr/w:tblStyle; absent when none. */
   tableStyle?: string;
+  /** Direct table borders from w:tblPr/w:tblBorders: box (all six edges),
+   *  outer (perimeter only), or absent when no direct borders are set. */
+  border?: 'box' | 'outer';
 }
 
 function integer(element: XmlElement | undefined, fallback: number, minimum = 0) {
@@ -105,6 +108,19 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
   const tableStyle = props && child(props, 'tblStyle');
   const tableStyleId = tableStyle ? attr(tableStyle, 'val', WORD) : undefined;
   if (tableStyleId) view.tableStyle = tableStyleId;
+  // Direct table borders: every perimeter edge plus both inside rules is a box;
+  // perimeter only is an outer frame; anything partial is not reported.
+  const tableBorders = props && child(props, 'tblBorders');
+  if (tableBorders) {
+    const on = (name: string) => {
+      const node = child(tableBorders, name);
+      return node !== undefined && !['nil', 'none'].includes(value(node));
+    };
+    const perimeter = ['top', 'left', 'bottom', 'right'].every(on);
+    const inside = on('insideH') || on('insideV');
+    if (perimeter && inside) view.border = 'box';
+    else if (perimeter) view.border = 'outer';
+  }
   const sources: Array<{ source: XmlElement; cell: WordCellView }> = [];
   let active = new Map<string, WordCellView>();
   const warnings = new Set<string>();
