@@ -2114,6 +2114,15 @@ interface ConvertTableToTextCommand {
   separator?: 'tab' | 'comma' | 'paragraph';
 }
 
+/** Distribute a Word table's columns to equal widths. The command rewrites
+ *  tblGrid/gridCol@w and each cell's tcW so every column gets the same share of
+ *  the table's current total width. */
+interface DistributeTableColumnsCommand {
+  type: 'distributeTableColumns';
+  /** Any paragraph inside the table; the command edits the owning table. */
+  blockId: string;
+}
+
 type WordCommand =
   | WordLinkCommand
   | WordImageCommand
@@ -2140,6 +2149,7 @@ type WordCommand =
   | SetTodoCommand
   | SetDocumentBackgroundCommand
   | ConvertTableToTextCommand
+  | DistributeTableColumnsCommand
   | InsertShapeCommand
   | InsertTextBoxCommand
   | InsertTableOfContentsCommand
@@ -2800,6 +2810,18 @@ function textCommands(raw: unknown): WordCommand[] {
           'Word table-to-text needs blockId and an optional separator (tab/comma/paragraph).'
         );
       parsed.push(command as unknown as ConvertTableToTextCommand);
+      continue;
+    }
+    if (command['type'] === 'distributeTableColumns') {
+      if (
+        Object.keys(command).some((key) => !['type', 'blockId'].includes(key)) ||
+        !validParagraphId(command['blockId'])
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word table column distribution needs blockId (a paragraph inside the table).'
+        );
+      parsed.push(command as unknown as DistributeTableColumnsCommand);
       continue;
     }
     if (command['type'] === 'insertShape') {
@@ -6936,6 +6958,94 @@ function applyTableAutofit(documentPart: Uint8Array, command: SetTableAutofitCom
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }
 
+/** Give every column the same width. The total width comes from tblGrid (or
+ *  tblW when the grid widths are missing); each gridCol and each cell's tcW is
+ *  rewritten to an equal share, with the remainder folded into the last column
+ *  so the sum is exact. A merged cell takes the combined width of its span. */
+function applyDistributeTableColumns(
+  documentPart: Uint8Array,
+  command: DistributeTableColumnsCommand
+): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  let table: XmlElement | undefined;
+  for (let node: XmlElement | undefined = paragraph; node; node = parentOf(root, node)) {
+    if (node.ns === WORD && node.localName === 'tbl') {
+      table = node;
+      break;
+    }
+  }
+  if (!table)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Column distribution requires a paragraph inside a Word table.'
+    );
+  const grid = child(table, 'tblGrid');
+  const gridCols = grid ? directChildren(grid, WORD, 'gridCol') : [];
+  if (gridCols.length === 0)
+    throw new OfficeError(
+      'operationUnsupported',
+      'The table has no column grid to distribute; set a table width first.'
+    );
+  const widths = gridCols.map((col) => Number(attribute(col, 'w')));
+  const valid = widths.every((width) => Number.isFinite(width) && width > 0);
+  const props = child(table, 'tblPr');
+  const tblWidth = props ? Number(attribute(child(props, 'tblW') ?? props, 'w')) : NaN;
+  const total = valid
+    ? widths.reduce((sum, width) => sum + width, 0)
+    : Number.isFinite(tblWidth) && tblWidth > 0
+      ? tblWidth
+      : NaN;
+  if (!Number.isFinite(total) || total <= 0)
+    throw new OfficeError(
+      'operationUnsupported',
+      'The table has no usable width to distribute across its columns.'
+    );
+  const count = gridCols.length;
+  const even = Math.floor(total / count);
+  const share = Array.from({ length: count }, () => even);
+  share[count - 1]! += total - even * count;
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  const setWidth = (element: XmlElement, value: string, createOn: XmlElement) => {
+    const w = element.attrs.find((item) => item.ns === WORD && item.localName === 'w');
+    if (w) {
+      if (w.value !== value)
+        patches.push({ start: w.valueStart, end: w.valueEnd, bytes: encode(value) });
+      return;
+    }
+    const offset = insertionOffset(documentPart, createOn);
+    patches.push({ start: offset, end: offset, bytes: encode(` w:w="${value}"`) });
+  };
+  for (const [index, col] of gridCols.entries()) setWidth(col, String(share[index]), col);
+  for (const row of directChildren(table, WORD, 'tr')) {
+    let column = 0;
+    for (const cell of directChildren(row, WORD, 'tc')) {
+      const cellProps = child(cell, 'tcPr');
+      const span = cellProps
+        ? Number(attribute(child(cellProps, 'gridSpan') ?? cellProps, 'val'))
+        : 1;
+      const spanCount = Number.isSafeInteger(span) && span > 0 ? span : 1;
+      let width = 0;
+      for (let index = 0; index < spanCount; index += 1) width += share[column + index] ?? 0;
+      column += spanCount;
+      if (width <= 0) continue;
+      const tcW = cellProps ? child(cellProps, 'tcW') : undefined;
+      if (tcW) setWidth(tcW, String(width), tcW);
+      else if (cellProps) {
+        // tcW is the first child of tcPr; insert right after its start tag.
+        const markup = `<${xmlName(cell.prefix, 'tcW')} w:w="${width}" w:type="dxa"/>`;
+        patches.push({ start: cellProps.openEnd, end: cellProps.openEnd, bytes: encode(markup) });
+      } else {
+        // No tcPr yet: add one holding the width as the cell's first child.
+        const prefix = cell.prefix;
+        const markup = `<${xmlName(prefix, 'tcPr')}><${xmlName(prefix, 'tcW')} w:w="${width}" w:type="dxa"/></${xmlName(prefix, 'tcPr')}>`;
+        patches.push({ start: cell.openEnd, end: cell.openEnd, bytes: encode(markup) });
+      }
+    }
+  }
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
 function applyTableLayout(documentPart: Uint8Array, command: SetTableLayoutCommand): Uint8Array {
   const { root, paragraph } = paragraphById(documentPart, command.blockId);
   let table: XmlElement | undefined;
@@ -8380,6 +8490,7 @@ export class DocxFormatEngine {
         'setTableCellStyle',
         'setTableShading',
         'setTableAutofit',
+        'distributeTableColumns',
         'setTableLayout',
         'setTableColumnWidth',
         'setTableRowStyle',
@@ -8827,6 +8938,17 @@ export class DocxFormatEngine {
             type: { const: 'setTableAutofit' },
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             autofit: { type: 'boolean' }
+          }
+        },
+        distributeTableColumns: {
+          type: 'object',
+          required: ['type', 'blockId'],
+          additionalProperties: false,
+          description:
+            'Give every column of the Word table that contains blockId (a paragraph inside a table) the same width. The total width comes from the table grid (or tblW when grid widths are missing); each column and each cell is rewritten to an equal share. A merged cell takes the combined width of the columns it spans. The block must be a paragraph inside a table.',
+          properties: {
+            type: { const: 'distributeTableColumns' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' }
           }
         },
         setTableLayout: {
@@ -9609,6 +9731,10 @@ export class DocxFormatEngine {
       }
       if (command.type === 'setTableAutofit') {
         documentPart = applyTableAutofit(documentPart, command);
+        continue;
+      }
+      if (command.type === 'distributeTableColumns') {
+        documentPart = applyDistributeTableColumns(documentPart, command);
         continue;
       }
       if (command.type === 'setTableLayout') {
