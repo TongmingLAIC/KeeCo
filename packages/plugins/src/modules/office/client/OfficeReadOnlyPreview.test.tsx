@@ -241,3 +241,51 @@ it('marks deferred spreadsheet formulas for recalculation instead of their stale
   expect(sheet.textContent).not.toContain('99');
   expect(screen.getByText('7')).toBeTruthy();
 });
+
+it('applies a spreadsheet cell format in the read-only preview', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '样式',
+            rowCount: 1,
+            columnCount: 2,
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [
+              {
+                cell: 'A1',
+                value: '标题',
+                calculation: '',
+                format: {
+                  bold: true,
+                  italic: true,
+                  underline: true,
+                  textColor: '#FF0000',
+                  fillColor: '#FFF3CC',
+                  align: 'center'
+                }
+              },
+              { cell: 'B1', value: '普通', calculation: '' }
+            ]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="样式.xlsx" documentId={base.documentId} />);
+  await screen.findByRole('table', { name: '样式' });
+  const styled = (screen.getByText('标题').closest('td') as HTMLTableCellElement).style;
+  expect(styled.fontWeight).toBe('700');
+  expect(styled.fontStyle).toBe('italic');
+  expect(styled.textDecoration).toBe('underline');
+  expect(styled.color).toBe('rgb(255, 0, 0)');
+  expect(styled.backgroundColor).toBe('rgb(255, 243, 204)');
+  expect(styled.textAlign).toBe('center');
+  const plain = (screen.getByText('普通').closest('td') as HTMLTableCellElement).style;
+  expect(plain.fontWeight).toBe('');
+});
