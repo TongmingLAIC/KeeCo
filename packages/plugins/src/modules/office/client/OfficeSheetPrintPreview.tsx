@@ -72,6 +72,17 @@ export function OfficeSheetPrintPreview({
           className={`office-sheet-print-table${sheet.printOptions?.gridLines === false ? ' is-gridlines-hidden' : ''}`}
           aria-label={interfaceCopy('{{v0}} 打印区域', { v0: sheet.name })}
         >
+          <colgroup>
+            <col />
+            {columns.map((column) => {
+              // A custom column width prints at its native size; the default
+              // width falls back to the CSS min-width.
+              const width = sheet.columnWidths?.[sheetColumnName(column)];
+              return (
+                <col key={column} style={width ? { width: `${width * 7 + 5}px` } : undefined} />
+              );
+            })}
+          </colgroup>
           {showHeadings ? (
             <thead>
               <tr>
@@ -86,7 +97,12 @@ export function OfficeSheetPrintPreview({
           ) : null}
           <tbody>
             {rows.map((row) => (
-              <tr key={row}>
+              <tr
+                key={row}
+                style={
+                  sheet.rowHeights?.[row] ? { height: `${sheet.rowHeights[row]}pt` } : undefined
+                }
+              >
                 {showHeadings ? <th scope="row">{row}</th> : null}
                 {columns.map((column) => {
                   const address = `${sheetColumnName(column)}${row}`;

@@ -65,6 +65,24 @@ it('drops the headings and gridlines when the sheet turns them off for printing'
   expect(within(dialog).getByText('铅笔')).toBeTruthy();
 });
 
+it('sizes printed columns and rows by their stored widths and heights', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeSheetPrintPreview
+      sheet={{ ...sheet, columnWidths: { A: 20 }, rowHeights: { 1: 30 } } as XlsxSheet}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const cols = dialog.querySelectorAll('colgroup col');
+  // First col is the row-number gutter; A is the first data column.
+  expect((cols[1] as HTMLElement).style.width).toBe('145px');
+  const firstBodyRow = dialog.querySelector('tbody tr') as HTMLElement;
+  expect(firstBodyRow.style.height).toBe('30pt');
+});
+
 it('prints a cell with its double underline, strike and wrap', () => {
   const onClose = vi.fn();
   render(
