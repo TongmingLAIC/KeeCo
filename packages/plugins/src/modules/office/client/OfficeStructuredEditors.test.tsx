@@ -5232,6 +5232,17 @@ it('double-underlines a cell whose font carries the double underline', async () 
   expect(cell.querySelector('[data-cell]')?.getAttribute('style')).toContain('underline double');
 });
 
+it('lays a cell out right-to-left when its reading order is RTL', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.rowCount = 1;
+  sheet.columnCount = 1;
+  sheet.cells = [{ cell: 'A1', value: 'שלום', format: { readingOrder: 2 } }];
+  render(<OfficeDocumentEditor documentId="word" name="阅读顺序.xlsx" onClose={() => {}} />);
+  const cell = await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  expect(cell.querySelector('[data-cell]')?.getAttribute('style')).toContain('direction: rtl');
+});
+
 it('shows the engine read-only reason for a sheet that carries a pivot table', async () => {
   gridFixture();
   const sheet = view.result!.inspect!.sheets![0]!;
