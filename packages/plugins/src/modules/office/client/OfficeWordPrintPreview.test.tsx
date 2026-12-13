@@ -194,3 +194,41 @@ it('widens the binding margin by the gutter on the page', () => {
   expect(paper.style.paddingLeft).toBe('92pt');
   expect(paper.style.paddingRight).toBe('40pt');
 });
+
+it('flows the body across the section column count with its column gap', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeWordPrintPreview
+      blocks={[blocks[0]!]}
+      layout={
+        {
+          pageSize: 'A4',
+          orientation: 'portrait',
+          widthPt: 595,
+          heightPt: 842,
+          columns: 2,
+          columnSpacePt: 24
+        } as never
+      }
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const body = document.querySelector('.office-word-present-paper > div') as HTMLElement;
+  expect(body.style.columnCount).toBe('2');
+  expect(body.style.columnGap).toBe('24pt');
+  // A single-column section keeps the normal block flow.
+  cleanup();
+  render(
+    <OfficeWordPrintPreview
+      blocks={[blocks[0]!]}
+      layout={{ pageSize: 'A4', orientation: 'portrait', widthPt: 595, heightPt: 842 } as never}
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const single = document.querySelector('.office-word-present-paper > div') as HTMLElement;
+  expect(single.style.columnCount).toBe('');
+});
