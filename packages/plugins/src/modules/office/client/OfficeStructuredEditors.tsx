@@ -5148,6 +5148,8 @@ export function OfficeTextEditor({
                     ?.header
                 }
                 pageNumber={pageIndex + 1}
+                pageNumberFormat={session.document?.result?.inspect?.pageLayout?.pageNumberFormat}
+                pageNumberStart={session.document?.result?.inspect?.pageLayout?.pageNumberStart}
               />
               {pageBlocks.map((block) => {
                 if (block.type === 'paragraph') return renderParagraph(block);
@@ -5198,6 +5200,8 @@ export function OfficeTextEditor({
                   ]?.footer
                 }
                 pageNumber={pageIndex + 1}
+                pageNumberFormat={session.document?.result?.inspect?.pageLayout?.pageNumberFormat}
+                pageNumberStart={session.document?.result?.inspect?.pageLayout?.pageNumberStart}
               />
             </article>
           ))}
