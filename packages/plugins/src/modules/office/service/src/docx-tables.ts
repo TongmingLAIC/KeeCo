@@ -52,6 +52,9 @@ export interface WordTableView {
     heightPt?: number;
     heightRule?: 'auto' | 'atLeast' | 'exact';
   }>;
+
+  /** Applied table style id from w:tblPr/w:tblStyle; absent when none. */
+  tableStyle?: string;
 }
 
 function integer(element: XmlElement | undefined, fallback: number, minimum = 0) {
@@ -101,6 +104,9 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
   const indent = props && child(props, 'tblInd');
   const indentTwips = indent ? Number(attr(indent, 'w', WORD)) : NaN;
   if (Number.isFinite(indentTwips) && indentTwips > 0) view.indentPt = indentTwips / 20;
+  const tableStyle = props && child(props, 'tblStyle');
+  const tableStyleId = tableStyle ? attr(tableStyle, 'val', WORD) : undefined;
+  if (tableStyleId) view.tableStyle = tableStyleId;
   const sources: Array<{ source: XmlElement; cell: WordCellView }> = [];
   let active = new Map<string, WordCellView>();
   const warnings = new Set<string>();
