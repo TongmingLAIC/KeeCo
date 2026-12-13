@@ -1639,6 +1639,14 @@ interface InsertTableCommand {
   columns: number;
 }
 
+/** Delete the whole Word table that contains `blockId` (a paragraph inside a
+ *  table cell), including every row and cell. The body always keeps a
+ *  paragraph, so the table's removal never leaves an empty body. */
+interface DeleteTableCommand {
+  type: 'deleteTable';
+  blockId: string;
+}
+
 /** Insert a caption line under (or above) an anchor block. The number is a
  * static, document-order count of the same label so the reader sees "图 1"
  * immediately; Word itself would use a SEQ field, but this engine reads only
@@ -2060,6 +2068,7 @@ type WordCommand =
   | DeleteParagraphCommand
   | ParagraphRangeCommand
   | InsertTableCommand
+  | DeleteTableCommand
   | SetParagraphListCommand
   | InsertCaptionCommand
   | SetBookmarkCommand
@@ -2743,6 +2752,18 @@ function textCommands(raw: unknown): WordCommand[] {
         'Word 表格创建'
       );
       parsed.push(command as unknown as InsertTableCommand);
+      continue;
+    }
+    if (command['type'] === 'deleteTable') {
+      if (
+        Object.keys(command).some((key) => !['type', 'blockId'].includes(key)) ||
+        !validParagraphId(command['blockId'])
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word table deletion needs blockId (a paragraph inside the table).'
+        );
+      parsed.push(command as unknown as DeleteTableCommand);
       continue;
     }
     if (command['type'] === 'insertCaption') {
@@ -6812,6 +6833,46 @@ function applyTableColumnWidth(
   ]);
 }
 
+
+/** Delete the whole Word table that contains `blockId`, removing every row,
+ *  cell and the paragraphs inside them. Refuses when the table sits directly in
+ *  another table's cell only if that would leave the cell without a paragraph;
+ *  Word always keeps at least one paragraph, so a lone nested table is refused. */
+function applyDeleteTable(documentPart: Uint8Array, command: DeleteTableCommand): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  let table: XmlElement | undefined;
+  for (let node: XmlElement | undefined = paragraph; node; node = parentOf(root, node)) {
+    if (node.ns === WORD && node.localName === 'tbl') {
+      table = node;
+      break;
+    }
+  }
+  if (!table)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table deletion requires a paragraph inside a Word table.'
+    );
+  // A table directly inside another cell must leave a paragraph behind, so only
+  // delete it when the cell holds more than this one table.
+  const parent = parentOf(root, table);
+  if (parent && parent.ns === WORD && parent.localName === 'tc') {
+    const siblings = parent.children.filter(
+      (node): node is XmlElement =>
+        node.kind === 'element' &&
+        node.ns === WORD &&
+        (node.localName === 'tbl' || node.localName === 'p')
+    );
+    if (siblings.length <= 1)
+      throw new OfficeError(
+        'operationInvalid',
+        'Word cell must keep a paragraph; the nested table cannot be the only content.'
+      );
+  }
+  return applyBytePatches(documentPart, [
+    { start: table.start, end: table.end, bytes: new Uint8Array() }
+  ]);
+}
+
 /** CT_TrPr child order; `cantSplit` and `tblHeader` precede `trHeight`. */
 const TRPR_PROPERTY_ORDER = [
   'cnfStyle',
@@ -7784,6 +7845,7 @@ export class DocxFormatEngine {
         'deleteParagraphRange',
         'replaceParagraphRange',
         'insertTable',
+        'deleteTable',
         'setTableCellStyle',
         'setTableShading',
         'setTableAutofit',
@@ -8565,6 +8627,17 @@ export class DocxFormatEngine {
             columns: { type: 'integer', minimum: 1 }
           }
         },
+        deleteTable: {
+          type: 'object',
+          required: ['type', 'blockId'],
+          additionalProperties: false,
+          description:
+            'Delete the whole Word table that contains blockId (a paragraph inside a table cell), including every row, cell and their paragraphs. The body always keeps a paragraph. A table that is the only content of another table’s cell is refused because that cell must keep a paragraph.',
+          properties: {
+            type: { const: 'deleteTable' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' }
+          }
+        },
         insertCaption: {
           type: 'object',
           required: ['type', 'label', 'text'],
@@ -9009,6 +9082,10 @@ export class DocxFormatEngine {
           design,
           (id) => anchor && lastAfter.set(anchor, id)
         );
+        continue;
+      }
+      if (command.type === 'deleteTable') {
+        documentPart = applyDeleteTable(documentPart, command);
         continue;
       }
       if (command.type === 'insertCaption') {

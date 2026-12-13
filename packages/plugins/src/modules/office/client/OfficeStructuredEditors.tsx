@@ -542,6 +542,7 @@ export function OfficeTextEditor({
   const [pendingTableDelete, setPendingTableDelete] = useState<
     { tableId: string; kind: 'row' | 'column'; index: number; nonEmpty: number } | undefined
   >(undefined);
+  const [pendingWholeTableDelete, setPendingWholeTableDelete] = useState(false);
   const pendingMergeFocus = useRef<
     | {
         documentId: string;
@@ -2048,6 +2049,16 @@ export function OfficeTextEditor({
         widthPt
       }
     ]);
+  };
+
+  // Deleting a table removes every cell with its text, so it runs as a direct
+  // transaction behind a one-time confirmation rather than a stageable draft.
+  const deleteTable = () => {
+    if (formatLocked || selectedBlock?.type !== 'cell') return;
+    setPendingWholeTableDelete(false);
+    void session.run('transact', {
+      commands: [{ type: 'deleteTable', blockId: selectedBlock.blockId }]
+    });
   };
   // A list applies to whole paragraphs; stage one command per selected block.
   const setList = (format: WordListFormat | 'none') => {
@@ -3863,6 +3874,40 @@ export function OfficeTextEditor({
                 { value: 'exact', label: <>{interfaceCopy('固定值')}</> }
               ]}
             />
+
+            {pendingWholeTableDelete ? (
+              <span role="status" className="office-word-table-confirm">
+                {interfaceCopy('删除整张表格将丢弃全部单元格内容')}
+                <TextButton
+                  type="text"
+                  size="small"
+                  aria-label={interfaceCopy('确认删除表格')}
+                  disabled={formatLocked}
+                  onClick={deleteTable}
+                >
+                  {interfaceCopy('确认删除')}
+                </TextButton>
+                <TextButton
+                  type="text"
+                  size="small"
+                  aria-label={interfaceCopy('取消删除表格')}
+                  onClick={() => setPendingWholeTableDelete(false)}
+                >
+                  {interfaceCopy('取消')}
+                </TextButton>
+              </span>
+            ) : (
+              <TextButton
+                type="text"
+                aria-label={interfaceCopy('删除表格')}
+                title={interfaceCopy('删除整张表格及其全部内容')}
+                disabled={formatLocked}
+                onClick={() => setPendingWholeTableDelete(true)}
+              >
+                <Trash2 size={14} aria-hidden />
+                {interfaceCopy('删除表格')}
+              </TextButton>
+            )}
           </div>
           <div className="office-format-section-heading">
             <strong>{interfaceCopy('行和列')}</strong>
