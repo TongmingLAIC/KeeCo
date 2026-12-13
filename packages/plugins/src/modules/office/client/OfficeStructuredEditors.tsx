@@ -7478,6 +7478,17 @@ export function OfficeSheetEditor({
                           key={cell}
                           style={{
                             backgroundColor: invertCellColor(style.fillColor, smartInvert),
+                            // A diagonal cell rule draws corner-to-corner; the
+                            // gradient stops sit just either side of the line
+                            // so it reads as a single stroke, matching Excel.
+                            backgroundImage:
+                              style.diagonalBorder === 'up'
+                                ? 'linear-gradient(to top right, transparent 49%, currentColor 49%, currentColor 51%, transparent 51%)'
+                                : style.diagonalBorder === 'down'
+                                  ? 'linear-gradient(to bottom right, transparent 49%, currentColor 49%, currentColor 51%, transparent 51%)'
+                                  : style.diagonalBorder === 'both'
+                                    ? 'linear-gradient(to top right, transparent 49%, currentColor 49%, currentColor 51%, transparent 51%), linear-gradient(to bottom right, transparent 49%, currentColor 49%, currentColor 51%, transparent 51%)'
+                                    : undefined,
                             verticalAlign:
                               style.vertical === 'center'
                                 ? 'middle'
