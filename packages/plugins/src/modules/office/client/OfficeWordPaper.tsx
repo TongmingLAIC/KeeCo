@@ -117,7 +117,12 @@ export function OfficeWordPaper({
         paddingBottom: `${layout?.marginBottomPt ?? 72}pt`,
         paddingLeft: `${layout?.marginLeftPt ?? 90}pt`,
         paddingRight: `${layout?.marginRightPt ?? 90}pt`,
-        fontFamily: wordFontFamily({})
+        fontFamily: wordFontFamily({}),
+        // A page border frames every edge of the paper just inside the page
+        // edge; an inset outline keeps it out of the text margin and layout.
+        ...(layout?.pageBorder === 'box'
+          ? { outline: '1px solid currentColor', outlineOffset: '-8px' }
+          : {})
       }}
     >
       {story('header')}
