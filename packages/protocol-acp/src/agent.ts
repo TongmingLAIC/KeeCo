@@ -347,6 +347,15 @@ export class AcpAgentRole {
         );
       }
     }
+    const revokeClaimedAdmission = (): void => {
+      if (admissionGrant !== null && admissionDeps) {
+        admissionDeps.authority.revoke(admissionGrant.handle);
+      }
+    };
+    if (this.closed) {
+      revokeClaimedAdmission();
+      throw new RequestError(ACP_ERROR.ADMISSION_CLOSED, 'ACP agent role admission is closed');
+    }
     // Per-connection scope consistency: this role is bound to ONE
     // scoped run service; a principal from another tenant/workspace would
     // submit runs into the wrong ledger scope, so it is refused outright.
@@ -355,66 +364,86 @@ export class AcpAgentRole {
       principal &&
       bound &&
       (principal.tenantId !== bound.tenantId || principal.workspaceId !== bound.workspaceId)
-    )
+    ) {
+      revokeClaimedAdmission();
       throw new RequestError(
         ACP_ERROR.FORBIDDEN,
         'connection principal belongs to another execution scope; this adapter serves one scoped run service',
         { tenantId: bound.tenantId, workspaceId: bound.workspaceId }
       );
-    const record = await this.deps.protocolStore.openConnection({
-      role: 'agent',
-      scope: principal
-        ? {
-            tenantId: principal.tenantId,
-            workspaceId: principal.workspaceId,
-            ownerSubjectKind: principal.kind,
-            ownerSubjectId: principal.id
-          }
-        : {
-            tenantId: '__unauthenticated__',
-            workspaceId: '__unauthenticated__',
-            ownerSubjectKind: 'user',
-            ownerSubjectId: '__unauthenticated__'
-          },
-      peerId: null,
-      transport: input.transport,
-      now: this.now()
-    });
-    if (admissionGrant !== null && admissionDeps) {
-      const boundAdmission = admissionDeps.authority.bind(
-        admissionGrant.handle,
-        record.connectionId
-      );
-      if (!boundAdmission.ok) {
-        await this.deps.protocolStore.closeConnection({
-          connectionId: record.connectionId,
-          now: this.now()
-        });
-        this.deps.observe?.observe({
-          kind: 'admission-refused',
-          reason: boundAdmission.reason
-        });
-        throw RequestError.authRequired(
-          { reason: boundAdmission.reason },
-          `admission handle refused (${boundAdmission.reason})`
-        );
-      }
     }
-    const connection = new AcpAgentConnection(
-      this,
-      this.deps,
-      record,
-      principal,
-      admissionGrant !== null ? admissionGrant.handle : null
+    return this.track(
+      (async () => {
+        let record: AcpConnectionRecord;
+        try {
+          record = await this.deps.protocolStore.openConnection({
+            role: 'agent',
+            scope: principal
+              ? {
+                  tenantId: principal.tenantId,
+                  workspaceId: principal.workspaceId,
+                  ownerSubjectKind: principal.kind,
+                  ownerSubjectId: principal.id
+                }
+              : {
+                  tenantId: '__unauthenticated__',
+                  workspaceId: '__unauthenticated__',
+                  ownerSubjectKind: 'user',
+                  ownerSubjectId: '__unauthenticated__'
+                },
+            peerId: null,
+            transport: input.transport,
+            now: this.now()
+          });
+        } catch (error) {
+          revokeClaimedAdmission();
+          throw error;
+        }
+        if (this.closed) {
+          revokeClaimedAdmission();
+          await this.deps.protocolStore.closeConnection({
+            connectionId: record.connectionId,
+            now: this.now()
+          });
+          throw new RequestError(ACP_ERROR.ADMISSION_CLOSED, 'ACP agent role admission is closed');
+        }
+        if (admissionGrant !== null && admissionDeps) {
+          const boundAdmission = admissionDeps.authority.bind(
+            admissionGrant.handle,
+            record.connectionId
+          );
+          if (!boundAdmission.ok) {
+            await this.deps.protocolStore.closeConnection({
+              connectionId: record.connectionId,
+              now: this.now()
+            });
+            this.deps.observe?.observe({
+              kind: 'admission-refused',
+              reason: boundAdmission.reason
+            });
+            throw RequestError.authRequired(
+              { reason: boundAdmission.reason },
+              `admission handle refused (${boundAdmission.reason})`
+            );
+          }
+        }
+        const connection = new AcpAgentConnection(
+          this,
+          this.deps,
+          record,
+          principal,
+          admissionGrant !== null ? admissionGrant.handle : null
+        );
+        this.connections.add(connection);
+        this.deps.observe?.observe({
+          kind: 'connection-open',
+          connectionId: record.connectionId,
+          role: 'agent',
+          peerId: null
+        });
+        return connection;
+      })()
     );
-    this.connections.add(connection);
-    this.deps.observe?.observe({
-      kind: 'connection-open',
-      connectionId: record.connectionId,
-      role: 'agent',
-      peerId: null
-    });
-    return connection;
   }
 
   /**
@@ -682,6 +711,7 @@ export class AcpAgentConnection {
   private sdk: AgentConnection | null = null;
   private emitting = true;
   private markedClosed = false;
+  private closing: Promise<void> | null = null;
   /** Byte streams this connection owns (set by serveStdio, closed on markClosed). */
   private ownedStreams: {
     output: WritableStream<Uint8Array>;
@@ -764,7 +794,9 @@ export class AcpAgentConnection {
    */
   private buildApp(): AgentApp {
     const app = agent({ name: 'keeco-acp-agent' });
-    app.onRequest(methods.agent.initialize, (ctx) => this.handleInitialize(ctx.params));
+    app.onRequest(methods.agent.initialize, (ctx) =>
+      this.role.track(this.handleInitialize(ctx.params))
+    );
     app.onRequest(methods.agent.session.new, (ctx) =>
       this.role.track(this.handleSessionNew(ctx.params))
     );
@@ -1451,45 +1483,48 @@ export class AcpAgentConnection {
 
   /** Marks the connection closed: connection fact persisted, sessions stay. */
   async markClosed(reason: string): Promise<void> {
-    if (this.markedClosed) return;
-    this.markedClosed = true;
-    this.emitting = false;
-    // An admission handle dies with its connection: it can never be reused
-    // by (or re-bind to) another one.
-    if (this.admissionHandle !== null) this.deps.admission?.authority.revoke(this.admissionHandle);
-    try {
-      this.sdk?.close();
-    } catch {
-      /* already closed */
-    }
-    this.sdk = null;
-    if (this.ownedStreams) {
-      // Close the byte streams WE own so the peer observes the dead
-      // connection (EOF on its read side) instead of hanging forever.
-      const owned = this.ownedStreams;
-      this.ownedStreams = null;
+    this.closing ??= (async () => {
+      this.markedClosed = true;
+      this.emitting = false;
+      // An admission handle dies with its connection: it can never be reused
+      // by (or re-bind to) another one.
+      if (this.admissionHandle !== null)
+        this.deps.admission?.authority.revoke(this.admissionHandle);
       try {
-        await owned.output.close();
+        this.sdk?.close();
       } catch {
-        /* peer already went away */
+        /* already closed */
       }
-      try {
-        await owned.input.cancel(new Error(`acp connection closed: ${reason}`));
-      } catch {
-        /* already cancelled */
+      this.sdk = null;
+      if (this.ownedStreams) {
+        // Close the byte streams WE own so the peer observes the dead
+        // connection (EOF on its read side) instead of hanging forever.
+        const owned = this.ownedStreams;
+        this.ownedStreams = null;
+        try {
+          await owned.output.close();
+        } catch {
+          /* peer already went away */
+        }
+        try {
+          await owned.input.cancel(new Error(`acp connection closed: ${reason}`));
+        } catch {
+          /* already cancelled */
+        }
       }
-    }
-    await this.deps.protocolStore.closeConnection({
-      connectionId: this.record.connectionId,
-      now: this.now()
-    });
-    this.role.forget(this);
-    this.deps.observe?.observe({
-      kind: 'connection-close',
-      connectionId: this.record.connectionId,
-      role: 'agent',
-      reason
-    });
+      await this.deps.protocolStore.closeConnection({
+        connectionId: this.record.connectionId,
+        now: this.now()
+      });
+      this.role.forget(this);
+      this.deps.observe?.observe({
+        kind: 'connection-close',
+        connectionId: this.record.connectionId,
+        role: 'agent',
+        reason
+      });
+    })();
+    return this.closing;
   }
 }
 
