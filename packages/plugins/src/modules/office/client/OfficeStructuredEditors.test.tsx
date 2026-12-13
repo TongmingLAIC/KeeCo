@@ -5299,6 +5299,19 @@ it('shows a cell formula instead of its result when the sheet shows formulas', a
   expect((cell.querySelector('[data-cell]') as HTMLInputElement).value).toBe('=3*2');
 });
 
+it('drops the row and column headers when the sheet hides them', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.rowCount = 1;
+  sheet.columnCount = 1;
+  sheet.showRowColHeaders = false;
+  sheet.cells = [{ cell: 'A1', value: '无表头' }];
+  render(<OfficeDocumentEditor documentId="word" name="隐藏表头.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  expect(document.querySelector('.office-grid-column-head')).toBeNull();
+  expect(document.querySelector('th[scope="row"]')).toBeNull();
+});
+
 it('shows the engine read-only reason for a sheet that carries a pivot table', async () => {
   gridFixture();
   const sheet = view.result!.inspect!.sheets![0]!;
