@@ -47,6 +47,24 @@ it('renders the loaded cells with column letters and row numbers, and prints', (
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
+it('drops the headings and gridlines when the sheet turns them off for printing', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeSheetPrintPreview
+      sheet={{ ...sheet, printOptions: { headings: false, gridLines: false } } as XlsxSheet}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const table = within(dialog).getByRole('table');
+  expect(table.classList.contains('is-gridlines-hidden')).toBe(true);
+  expect(within(dialog).queryByRole('columnheader')).toBeNull();
+  expect(dialog.querySelector('th[scope="row"]')).toBeNull();
+  expect(within(dialog).getByText('铅笔')).toBeTruthy();
+});
+
 it('closes on Escape and prints on Ctrl+P without editing the file', () => {
   const onClose = vi.fn();
   render(
