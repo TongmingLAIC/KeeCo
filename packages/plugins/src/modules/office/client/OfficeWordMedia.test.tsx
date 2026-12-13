@@ -352,3 +352,86 @@ it('pads a table cell by its native inner margin', () => {
     '5pt'
   );
 });
+
+it('positions a table by its native alignment and indent and honours autofit', () => {
+  const centred: DocxBlock = {
+    blockId: 't1',
+    type: 'table',
+    rows: 1,
+    columns: 1,
+    align: 'center',
+    autofit: true,
+    cells: [
+      {
+        row: 0,
+        column: 0,
+        rowSpan: 1,
+        columnSpan: 1,
+        children: [{ type: 'paragraph', blockId: 'p1' }]
+      }
+    ]
+  };
+  const indented: DocxBlock = {
+    blockId: 't2',
+    type: 'table',
+    rows: 1,
+    columns: 1,
+    indentPt: 12,
+    autofit: false,
+    cells: [
+      {
+        row: 0,
+        column: 0,
+        rowSpan: 1,
+        columnSpan: 1,
+        children: [{ type: 'paragraph', blockId: 'p2' }]
+      }
+    ]
+  };
+  render(
+    <>
+      <OfficeWordTable
+        table={centred}
+        blocks={[{ blockId: 'p1', type: 'cell', table: 't1', text: '居中' }, centred]}
+        renderParagraph={(block) => <p key={block.blockId}>{block.text}</p>}
+      />
+      <OfficeWordTable
+        table={indented}
+        blocks={[{ blockId: 'p2', type: 'cell', table: 't2', text: '缩进' }, indented]}
+        renderParagraph={(block) => <p key={block.blockId}>{block.text}</p>}
+      />
+    </>
+  );
+  const [centredTable, indentedTable] = screen.getAllByRole('table') as HTMLTableElement[];
+  expect(centredTable!.style.marginLeft).toBe('auto');
+  expect(centredTable!.style.marginRight).toBe('auto');
+  expect(centredTable!.style.tableLayout).toBe('auto');
+  expect(indentedTable!.style.marginLeft).toBe('12pt');
+  expect(indentedTable!.style.tableLayout).toBe('fixed');
+});
+
+it('leaves the browser default table layout when autofit is not declared', () => {
+  const table: DocxBlock = {
+    blockId: 't1',
+    type: 'table',
+    rows: 1,
+    columns: 1,
+    cells: [
+      {
+        row: 0,
+        column: 0,
+        rowSpan: 1,
+        columnSpan: 1,
+        children: [{ type: 'paragraph', blockId: 'p1' }]
+      }
+    ]
+  };
+  render(
+    <OfficeWordTable
+      table={table}
+      blocks={[{ blockId: 'p1', type: 'cell', table: 't1', text: '默认' }, table]}
+      renderParagraph={(block) => <p key={block.blockId}>{block.text}</p>}
+    />
+  );
+  expect((screen.getByRole('table') as HTMLTableElement).style.tableLayout).toBe('');
+});

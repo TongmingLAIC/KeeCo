@@ -83,7 +83,21 @@ export function OfficeWordTable({
       <table
         className="office-word-table"
         aria-label={interfaceCopy('Word 表格')}
-        style={{ width: table.widthPt ? `${table.widthPt}pt` : undefined, maxWidth: '100%' }}
+        style={{
+          width: table.widthPt ? `${table.widthPt}pt` : undefined,
+          maxWidth: '100%',
+          // Table alignment and indent position the table inside the text
+          // column; autofit lets columns size to their content again.
+          ...(table.align === 'center'
+            ? { marginLeft: 'auto', marginRight: 'auto' }
+            : table.align === 'right'
+              ? { marginLeft: 'auto', marginRight: 0 }
+              : {}),
+          ...(table.indentPt ? { marginLeft: `${table.indentPt}pt` } : {}),
+          ...(table.autofit === undefined
+            ? {}
+            : { tableLayout: table.autofit ? ('auto' as const) : ('fixed' as const) })
+        }}
       >
         {total && table.gridWidthsPt?.length === columns ? (
           <colgroup>
