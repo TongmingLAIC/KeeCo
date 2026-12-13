@@ -415,6 +415,55 @@ it('sorts the selection by its first column through reorderRangeRows', async () 
   vi.unstubAllGlobals();
 });
 
+it('deletes duplicate rows through the 数据 menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['deleteRows'] }] },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{
+        sheetId: 's1',
+        name: '数据',
+        rowCount: 4,
+        cells: [
+          { cell: 'A1', value: '名称' },
+          { cell: 'A2', value: '香蕉' },
+          { cell: 'A3', value: '苹果' },
+          { cell: 'A4', value: '香蕉' }
+        ]
+      }}
+      activeCell="A1"
+      range="A1:A4"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '数据' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '删除重复项' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'deleteRows', sheetId: 's1', atRow: 4, count: 1 }]
+  });
+  vi.unstubAllGlobals();
+});
+
 it.each([
   {
     keepHeader: true,

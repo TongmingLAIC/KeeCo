@@ -862,6 +862,74 @@ export function sheetSortValues(
   };
 }
 
+/**
+ * Excel's 删除重复项: keep the first row of each distinct full-row key inside the
+ * selection and delete every later duplicate. Works bottom-up so each `deleteRows`
+ * command sees the original row numbers. Returns the commands and the count of
+ * rows removed, or undefined when nothing is loaded, the range is a single row,
+ * or a row holds a truncated/unread cell (deleting it blind could lose data).
+ */
+export function sheetDedupeRows(
+  cells: Map<string, SortableCell>,
+  sheetId: string,
+  range: string,
+  header: boolean,
+  loadedRange?: string
+): { commands: OfficeCommand[]; removed: number } | undefined {
+  const area = sheetRange(range);
+  if (!area) return;
+  const first = header ? area.top + 1 : area.top;
+  if (first > area.bottom) return;
+  const loaded = loadedRange ? sheetReferenceRange(loadedRange) : undefined;
+  const known = (row: number, column: number) =>
+    cells.has(`${sheetColumnName(column)}${row}`) ||
+    Boolean(
+      loaded &&
+      row >= loaded.top &&
+      row <= loaded.bottom &&
+      column >= loaded.left &&
+      column <= loaded.right
+    );
+  const rowKey = (row: number): string | undefined => {
+    const parts: string[] = [];
+    for (let column = area.left; column <= area.right; column += 1) {
+      const cell = cells.get(`${sheetColumnName(column)}${row}`);
+      if (!known(row, column) || cell?.truncated) return undefined;
+      parts.push(cell?.formula ? `=${cell.formula}` : (cell?.value ?? cell?.rawValue ?? ''));
+    }
+    return parts.join('\u0000');
+  };
+  const seen = new Set<string>();
+  const duplicates: number[] = [];
+  for (let row = first; row <= area.bottom; row += 1) {
+    const key = rowKey(row);
+    if (key === undefined) return;
+    if (seen.has(key)) duplicates.push(row);
+    else seen.add(key);
+  }
+  if (!duplicates.length) return { commands: [], removed: 0 };
+  // Merge consecutive duplicate rows into one deleteRows band per run.
+  const commands: OfficeCommand[] = [];
+  let start = duplicates[0]!;
+  let previous = start;
+  const flush = () =>
+    commands.push({ type: 'deleteRows', sheetId, atRow: start, count: previous - start + 1 });
+  for (const row of duplicates.slice(1)) {
+    if (row === previous + 1) {
+      previous = row;
+      continue;
+    }
+    flush();
+    start = row;
+    previous = row;
+  }
+  flush();
+  // Each deleteRows shifts later rows up, so delete the highest band first and
+  // every remaining band keeps its original row number.
+  commands.reverse();
+  return { commands, removed: duplicates.length };
+}
+
 export type SheetDelimiter = 'comma' | 'tab' | 'semicolon' | 'space';
 
 /** Labels stay next to the kinds so the menu and the split agree on the set. */
