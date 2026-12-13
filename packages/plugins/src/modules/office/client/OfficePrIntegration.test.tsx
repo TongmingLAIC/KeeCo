@@ -4,7 +4,7 @@ import { OfficeSheetEditor } from './OfficeStructuredEditors';
 import { OfficeViewActive } from './officeViewState';
 import type { OfficeSession } from './useOfficeSession';
 import type { XlsxSheet } from '@keeco/shared/api/types/office';
-import { applyWordFormatChange, wordParagraphStyle } from './OfficeWordStyle';
+import { applyWordFormatChange, wordParagraphStyle, wordTextStyle } from './OfficeWordStyle';
 
 afterEach(cleanup);
 function mountSheet(extra: Partial<XlsxSheet> = {}, run = vi.fn()) {
@@ -142,6 +142,11 @@ it('frames a boxed paragraph on all four edges with its own border colour', () =
     border: '1px solid #3366CC'
   });
   expect(wordParagraphStyle({ border: 'horizontal' })).not.toHaveProperty('border');
+});
+
+it('lays out a right-to-left run without reordering the paragraph', () => {
+  expect(wordTextStyle({ rtl: true })).toMatchObject({ direction: 'rtl', unicodeBidi: 'embed' });
+  expect(wordTextStyle({})).not.toHaveProperty('direction');
 });
 
 it('moves keyboard focus to a visible cell when the active column becomes hidden', async () => {
