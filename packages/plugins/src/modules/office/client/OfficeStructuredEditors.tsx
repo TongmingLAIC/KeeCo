@@ -1979,6 +1979,12 @@ export function OfficeTextEditor({
       { type: 'setTableAutofit', blockId: selectedBlock.blockId, autofit }
     ]);
   };
+  const distributeColumns = () => {
+    if (formatLocked || selectedBlock?.type !== 'cell') return;
+    session.stage(`distribute-columns:${selectedBlock.blockId}`, [
+      { type: 'distributeTableColumns', blockId: selectedBlock.blockId }
+    ]);
+  };
   const setTableLayout = (change: { align?: 'left' | 'center' | 'right'; indentPt?: number }) => {
     if (formatLocked || selectedBlock?.type !== 'cell') return;
     session.stage(`table-layout:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
@@ -3775,6 +3781,15 @@ export function OfficeTextEditor({
                 { value: 'box', label: <>{interfaceCopy('所有框线')}</> }
               ]}
             />
+            <TextButton
+              type="text"
+              aria-label={interfaceCopy('平均分布列宽')}
+              title={interfaceCopy('把整张表格的列宽设为相等')}
+              disabled={formatLocked}
+              onClick={distributeColumns}
+            >
+              {interfaceCopy('平均分布列宽')}
+            </TextButton>
             <TextButton
               type="text"
               size="small"
