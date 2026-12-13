@@ -171,11 +171,15 @@ export function OfficeWordPaper({
           ? 'space-between'
           : undefined;
 
-  // Mirror margins keep the inside margin on the binding edge: odd pages put
-  // the inside margin on the left, even pages swap it to the right.
+  // The binding gutter widens the inside margin. Mirror margins keep the
+  // inside edge on the binding side: odd pages put it on the left, even pages
+  // swap it to the right.
+  const marginLeft = layout?.marginLeftPt ?? 90;
+  const marginRight = layout?.marginRightPt ?? 90;
+  const gutter = layout?.gutterPt ?? 0;
   const mirrored = Boolean(layout?.mirrorMargins) && pageNumber % 2 === 0;
-  const paddingLeft = layout?.marginLeftPt ?? 90;
-  const paddingRight = layout?.marginRightPt ?? 90;
+  const paddingLeft = mirrored ? marginRight : marginLeft + gutter;
+  const paddingRight = mirrored ? marginLeft + gutter : marginRight;
   return (
     <article
       className={`office-word-present-paper${className ? ` ${className}` : ''}`}
@@ -184,8 +188,8 @@ export function OfficeWordPaper({
         minHeight: layout ? `${layout.heightPt}pt` : '841.9pt',
         paddingTop: `${layout?.marginTopPt ?? 72}pt`,
         paddingBottom: `${layout?.marginBottomPt ?? 72}pt`,
-        paddingLeft: `${mirrored ? paddingRight : paddingLeft}pt`,
-        paddingRight: `${mirrored ? paddingLeft : paddingRight}pt`,
+        paddingLeft: `${paddingLeft}pt`,
+        paddingRight: `${paddingRight}pt`,
         fontFamily: wordFontFamily({}),
         // A page border frames every edge of the paper just inside the page
         // edge; an inset outline keeps it out of the text margin and layout.
