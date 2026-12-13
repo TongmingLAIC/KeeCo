@@ -67,6 +67,7 @@ export function OfficeWordPaper({
   pageNumber,
   layout,
   pageStories,
+  background,
   noteNumber,
   noteText,
   renderImage,
@@ -78,6 +79,9 @@ export function OfficeWordPaper({
   pageNumber: number;
   layout?: PageLayout;
   pageStories?: PageStory[];
+  /** Document page background fill (#RRGGBB) from w:background; absent keeps
+   *  the paper white. */
+  background?: string;
   /** Note number by `kind:id`, matching the superscript reference order. */
   noteNumber: Record<string, number>;
   noteText: Record<string, string>;
@@ -194,6 +198,7 @@ export function OfficeWordPaper({
         paddingBottom: `${layout?.marginBottomPt ?? 72}pt`,
         paddingLeft: `${paddingLeft}pt`,
         paddingRight: `${paddingRight}pt`,
+        background,
         fontFamily: wordFontFamily({}),
         // A page border frames every edge of the paper just inside the page
         // edge; an inset outline keeps it out of the text margin and layout.
@@ -209,7 +214,12 @@ export function OfficeWordPaper({
           verticalAlign || columnCount
             ? {
                 ...(verticalAlign
-                  ? { flex: 1, display: 'flex', flexDirection: 'column', justifyContent: bodyJustify }
+                  ? {
+                      flex: 1,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: bodyJustify
+                    }
                   : {}),
                 ...(columnCount
                   ? { columnCount, columnGap: `${layout?.columnSpacePt ?? 36}pt` }

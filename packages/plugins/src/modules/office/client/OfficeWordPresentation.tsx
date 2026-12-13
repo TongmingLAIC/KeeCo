@@ -20,6 +20,7 @@ export function OfficeWordPresentation({
   blocks,
   layout,
   pageStories,
+  background,
   noteNumber,
   noteText,
   renderImage,
@@ -28,6 +29,7 @@ export function OfficeWordPresentation({
   blocks?: DocxBlock[];
   layout?: PageLayout;
   pageStories?: PageStory[];
+  background?: string;
   /** Note number by `kind:id`, matching the superscript reference order. */
   noteNumber: Record<string, number>;
   noteText: Record<string, string>;
@@ -95,6 +97,7 @@ export function OfficeWordPresentation({
         pageNumber={pageNumber}
         layout={layout}
         pageStories={pageStories}
+        background={background}
         noteNumber={noteNumber}
         noteText={noteText}
         renderImage={renderImage}

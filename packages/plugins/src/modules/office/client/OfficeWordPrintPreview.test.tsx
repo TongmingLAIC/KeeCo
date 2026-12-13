@@ -232,3 +232,19 @@ it('flows the body across the section column count with its column gap', () => {
   const single = document.querySelector('.office-word-present-paper > div') as HTMLElement;
   expect(single.style.columnCount).toBe('');
 });
+
+it('paints the document page background behind each printed page', () => {
+  render(
+    <OfficeWordPrintPreview
+      blocks={blocks}
+      background="#FFF3CC"
+      noteNumber={{}}
+      noteText={{}}
+      onClose={() => {}}
+    />
+  );
+  const papers = screen.getByRole('dialog', { name: '打印预览' }).querySelectorAll('article');
+  expect(papers).toHaveLength(2);
+  for (const paper of papers)
+    expect((paper as HTMLElement).style.background).toBe('rgb(255, 243, 204)');
+});
