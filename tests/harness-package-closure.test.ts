@@ -474,3 +474,101 @@ describe('PackageStore.extract path validation', () => {
     expect(await readFile(join(installed.directory, '..meta.json'), 'utf8')).toBe('{"ok":true}\n');
   });
 });
+
+describe('PackageStore path boundary validation', () => {
+  it('refuses dot-segment, empty, and NUL publication IDs without deleting the store root', async () => {
+    const root = await workdir();
+    const store = new PackageStore(join(root, 'store'));
+    const alpha = await installPackage(store, '@keeco/alpha', '1.0.0', {});
+    await store.pinClosure('pub-valid', [alpha.descriptor]);
+
+    for (const badId of ['', '.', '..', 'pub\0evil']) {
+      expect(() => store.publicationDir(badId)).toThrow(/invalid package store/i);
+      await expect(store.releasePublication(badId)).rejects.toThrow(/invalid package store/i);
+      await expect(store.pinClosure(badId, [alpha.descriptor])).rejects.toThrow(
+        /invalid package store/i
+      );
+      await expect(store.readClosure(badId)).rejects.toThrow(/invalid package store/i);
+    }
+
+    expect(await store.hasContent(alpha.descriptor)).toBe(true);
+    expect(await store.readClosure('pub-valid')).toHaveLength(1);
+  });
+
+  it('refuses traversal or dot-segment name, version, and contentDigest in contentDir, findContentDir, and install', async () => {
+    const root = await workdir();
+    const store = new PackageStore(join(root, 'store'));
+
+    for (const badVersion of [
+      '',
+      '.',
+      '..',
+      '../escape',
+      '1.0.0/../../escape',
+      'a\\b',
+      'C:1.0.0',
+      '1.0\0'
+    ]) {
+      expect(() =>
+        store.contentDir({
+          name: '@keeco/alpha',
+          version: badVersion,
+          contentDigest: 'a'.repeat(64)
+        })
+      ).toThrow(/invalid package store/i);
+      await expect(store.findContentDir('@keeco/alpha', badVersion)).rejects.toThrow(
+        /invalid package store/i
+      );
+    }
+
+    for (const badDigest of [
+      '',
+      '.',
+      '..',
+      '../../../../out',
+      'a/b',
+      'a\\b',
+      'C:deadbeef',
+      'ab\0cd'
+    ]) {
+      expect(() =>
+        store.contentDir({
+          name: '@keeco/alpha',
+          version: '1.0.0',
+          contentDigest: badDigest
+        })
+      ).toThrow(/invalid package store/i);
+    }
+
+    for (const badName of ['', '.', '..', 'pkg\0bad']) {
+      expect(() =>
+        store.contentDir({
+          name: badName,
+          version: '1.0.0',
+          contentDigest: 'a'.repeat(64)
+        })
+      ).toThrow(/invalid package store/i);
+    }
+
+    await expect(installPackage(store, '@keeco/evil', '../../../escaped', {})).rejects.toThrow(
+      /invalid package store/i
+    );
+    await expect(readFile(join(root, 'escaped', 'index.js'), 'utf8')).rejects.toThrow();
+  });
+
+  it('refuses traversal dependency names in hasNestedDependency while allowing valid nested packages', async () => {
+    const root = await workdir();
+    const store = new PackageStore(join(root, 'store'));
+    const alpha = await installPackage(store, '@keeco/alpha', '1.0.0', {}, [
+      {
+        path: 'node_modules/@keeco/nested/package.json',
+        bytes: JSON.stringify({ name: '@keeco/nested', version: '1.0.0' })
+      }
+    ]);
+
+    expect(await store.hasNestedDependency(alpha.descriptor, '@keeco/nested')).toBe(true);
+    for (const badDep of ['', '.', '..', '../package', '@keeco/nested/../../..', 'a\\b', 'a\0b']) {
+      expect(await store.hasNestedDependency(alpha.descriptor, badDep)).toBe(false);
+    }
+  });
+});
