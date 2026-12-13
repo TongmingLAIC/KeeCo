@@ -175,6 +175,10 @@ export interface DocxBlock {
   parentTable?: string;
   gridWidthsPt?: number[];
   widthPt?: number;
+  /** Table width as a percent of the text column when tblW@type=pct (1–100). */
+  widthPercent?: number;
+  /** Width sizing mode: auto (content) or full (100% of the text column). */
+  widthMode?: 'auto' | 'full';
   layoutWarnings?: string[];
   background?: string;
   autofit?: boolean;

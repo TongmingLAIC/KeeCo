@@ -2065,6 +2065,21 @@ interface SetTableBordersCommand {
   color?: string;
 }
 
+/** Set the preferred width of the Word table that owns `blockId`. Exactly one
+ *  of widthPt (fixed twips), percent (percent of the text column) or mode
+ *  ('auto' sizes to content, 'full' spans the text column) is supplied. */
+interface SetTableWidthCommand {
+  type: 'setTableWidth';
+  /** Any paragraph inside the table; the command edits the owning table. */
+  blockId: string;
+  /** Fixed table width in points (w:tblW@type=dxa). */
+  widthPt?: number;
+  /** Percent of the text column, 1–100 (w:tblW@type=pct). */
+  percent?: number;
+  /** auto sizes to content; full spans the text column (w:tblW@type=pct w=5000). */
+  mode?: 'auto' | 'full';
+}
+
 /** Set the whole document's page background fill (`w:background`). */
 interface SetDocumentBackgroundCommand {
   type: 'setDocumentBackground';
@@ -2093,6 +2108,7 @@ type WordCommand =
   | SplitTableCommand
   | SetTableStyleCommand
   | SetTableBordersCommand
+  | SetTableWidthCommand
   | SetTodoCommand
   | SetDocumentBackgroundCommand
   | InsertShapeCommand
@@ -2688,6 +2704,39 @@ function textCommands(raw: unknown): WordCommand[] {
           'Word table borders need blockId and border (box/outer/none), with an optional #RRGGBB color when border is box or outer.'
         );
       parsed.push(command as unknown as SetTableBordersCommand);
+      continue;
+    }
+    if (command['type'] === 'setTableWidth') {
+      const widthPt = command['widthPt'];
+      const percent = command['percent'];
+      const mode = command['mode'];
+      const supplied =
+        (widthPt !== undefined ? 1 : 0) +
+        (percent !== undefined ? 1 : 0) +
+        (mode !== undefined ? 1 : 0);
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'blockId', 'widthPt', 'percent', 'mode'].includes(key)
+        ) ||
+        !validParagraphId(command['blockId']) ||
+        supplied !== 1 ||
+        (widthPt !== undefined &&
+          (typeof widthPt !== 'number' ||
+            !Number.isFinite(widthPt) ||
+            widthPt < 1 ||
+            widthPt > 3168)) ||
+        (percent !== undefined &&
+          (typeof percent !== 'number' ||
+            !Number.isInteger(percent) ||
+            percent < 1 ||
+            percent > 100)) ||
+        (mode !== undefined && !['auto', 'full'].includes(mode as string))
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word table width needs blockId and exactly one of widthPt (1-3168), percent (1-100) or mode (auto/full).'
+        );
+      parsed.push(command as unknown as SetTableWidthCommand);
       continue;
     }
     if (command['type'] === 'insertShape') {
@@ -6919,6 +6968,43 @@ function applyTableBorders(documentPart: Uint8Array, command: SetTableBordersCom
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }
 
+/** Set the preferred width of the Word table that owns `blockId`. Writes
+ *  tblPr/tblW: a fixed twip width (dxa), a percentage of the text column (pct),
+ *  or auto/full sizing. The grid and cell widths stay untouched. */
+function applyTableWidth(documentPart: Uint8Array, command: SetTableWidthCommand): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  let table: XmlElement | undefined;
+  for (let node: XmlElement | undefined = paragraph; node; node = parentOf(root, node)) {
+    if (node.ns === WORD && node.localName === 'tbl') {
+      table = node;
+      break;
+    }
+  }
+  if (!table)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table width requires a paragraph inside a Word table.'
+    );
+  // OOXML stores a percentage as fiftieths of a percent (5000 = 100%).
+  const values =
+    command.widthPt !== undefined
+      ? { w: String(Math.round(command.widthPt * 20)), type: 'dxa' }
+      : command.percent !== undefined
+        ? { w: String(Math.round(command.percent * 50)), type: 'pct' }
+        : command.mode === 'full'
+          ? { w: '5000', type: 'pct' }
+          : { w: '0', type: 'auto' };
+  const patches = propertyContainerPatches(
+    documentPart,
+    table,
+    'tblPr',
+    [{ localName: 'tblW', values }],
+    TBLPR_PROPERTY_ORDER,
+    root
+  );
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
 /** Set one grid column's width on the Word table that owns `blockId`. Writes
  *  w:tblGrid/w:gridCol@w:w; the cell tcW stays as-is so autofit and fixed
  *  layouts both honour the new column width. */
@@ -8109,6 +8195,7 @@ export class DocxFormatEngine {
 
         'setTableStyle',
         'setTableBorders',
+        'setTableWidth',
         'insertCaption',
         'insertTableOfContents',
         'updateTableOfContents',
@@ -8666,6 +8753,20 @@ export class DocxFormatEngine {
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             border: { type: 'string', enum: ['box', 'outer', 'none'] },
             color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' }
+          }
+        },
+        setTableWidth: {
+          type: 'object',
+          required: ['type', 'blockId'],
+          additionalProperties: false,
+          description:
+            'Set the preferred width of the Word table that contains blockId (a paragraph inside a table). Supply exactly one of: widthPt (fixed width in points, 1–3168, written as tblPr/tblW type=dxa), percent (percent of the text column, 1–100, type=pct) or mode (auto sizes the table to its content; full spans the text column at 100%). Only tblW changes; the column grid and cell widths stay.',
+          properties: {
+            type: { const: 'setTableWidth' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            widthPt: { type: 'number', minimum: 1, maximum: 3168 },
+            percent: { type: 'integer', minimum: 1, maximum: 100 },
+            mode: { type: 'string', enum: ['auto', 'full'] }
           }
         },
         setParagraphStyle: {
@@ -9313,6 +9414,10 @@ export class DocxFormatEngine {
 
       if (command.type === 'setTableBorders') {
         documentPart = applyTableBorders(documentPart, command);
+        continue;
+      }
+      if (command.type === 'setTableWidth') {
+        documentPart = applyTableWidth(documentPart, command);
         continue;
       }
 

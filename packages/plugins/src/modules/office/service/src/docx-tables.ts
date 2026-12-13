@@ -32,6 +32,10 @@ export interface WordTableView {
   cells: WordCellView[];
   gridWidthsPt?: number[];
   widthPt?: number;
+  /** Table width as a percent of the text column when tblW@type=pct (1–100). */
+  widthPercent?: number;
+  /** Width sizing mode: auto (content) or full (100% of the text column). */
+  widthMode?: 'auto' | 'full';
   parentTable?: string;
   layoutWarnings?: string[];
   /** Table-level fill from w:tblPr/w:shd, #RRGGBB without the hash. */
@@ -91,9 +95,19 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
   };
   const props = child(table, 'tblPr');
   const width = props && child(props, 'tblW');
+  const widthType = width ? attr(width, 'type', WORD) : '';
   const widthPt = width ? Number(attr(width, 'w', WORD)) / 20 : 0;
-  if (width && attr(width, 'type', WORD) === 'dxa' && widthPt > 0 && widthPt < 10000)
-    view.widthPt = widthPt;
+  if (width && widthType === 'dxa' && widthPt > 0 && widthPt < 10000) view.widthPt = widthPt;
+  if (width && widthType === 'pct') {
+    // OOXML stores a percentage in fiftieths of a percent (5000 = 100%).
+    const fiftieths = Number(attr(width, 'w', WORD));
+    const percent = fiftieths / 50;
+    if (Number.isFinite(percent) && percent > 0 && percent <= 100)
+      view.widthPercent = Math.round(percent);
+  }
+  if (width && widthType === 'auto') view.widthMode = 'auto';
+  else if (width && widthType === 'pct' && Number(attr(width, 'w', WORD)) >= 5000)
+    view.widthMode = 'full';
   const tableFill = props && child(props, 'shd');
   const tableFillColor = tableFill && attr(tableFill, 'fill', WORD);
   if (tableFillColor && /^[a-f0-9]{6}$/i.test(tableFillColor)) view.background = tableFillColor;
