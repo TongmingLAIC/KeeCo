@@ -123,6 +123,12 @@ export function OfficeWordTable({
                     width: cell.widthPt ? `${cell.widthPt}pt` : undefined,
                     whiteSpace: cell.noWrap ? 'nowrap' : undefined,
                     padding: cell.cellMarginPt !== undefined ? `${cell.cellMarginPt}pt` : undefined,
+                    // tcFitText shrinks the cell's text to fit its column; CSS has
+                    // no shrink-to-fit, so scale the font down a step instead.
+                    fontSize: cell.fitText ? '0.85em' : undefined,
+                    // A cell with its own four borders frames itself in the ink
+                    // colour, distinct from the table's grid lines.
+                    border: cell.border === 'box' ? '1px solid currentColor' : undefined,
                     writingMode:
                       cell.textDirection === 'tbRl'
                         ? 'vertical-rl'

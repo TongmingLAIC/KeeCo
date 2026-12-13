@@ -352,3 +352,45 @@ it('pads a table cell by its native inner margin', () => {
     '5pt'
   );
 });
+
+it('shrinks fit-text cell type and frames a boxed cell in the ink colour', () => {
+  const table: DocxBlock = {
+    blockId: 't1',
+    type: 'table',
+    rows: 1,
+    columns: 2,
+    cells: [
+      {
+        row: 0,
+        column: 0,
+        rowSpan: 1,
+        columnSpan: 1,
+        fitText: true,
+        children: [{ type: 'paragraph', blockId: 'p1' }]
+      },
+      {
+        row: 0,
+        column: 1,
+        rowSpan: 1,
+        columnSpan: 1,
+        border: 'box',
+        children: [{ type: 'paragraph', blockId: 'p2' }]
+      }
+    ]
+  };
+  render(
+    <OfficeWordTable
+      table={table}
+      blocks={[
+        { blockId: 'p1', type: 'cell', table: 't1', text: '收缩文字' },
+        { blockId: 'p2', type: 'cell', table: 't1', text: '框线单元格' },
+        table
+      ]}
+      renderParagraph={(block) => <p key={block.blockId}>{block.text}</p>}
+    />
+  );
+  const fit = screen.getByText('收缩文字').closest('td') as HTMLTableCellElement;
+  expect(fit.style.fontSize).toBe('0.85em');
+  const boxed = screen.getByText('框线单元格').closest('td') as HTMLTableCellElement;
+  expect(boxed.style.border).toContain('solid');
+});
