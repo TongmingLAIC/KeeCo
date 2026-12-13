@@ -5285,6 +5285,20 @@ it('blanks zero-valued cells when the sheet hides zeros', async () => {
   expect((five.querySelector('[data-cell]') as HTMLInputElement).value).toBe('5');
 });
 
+it('shows a cell formula instead of its result when the sheet shows formulas', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.rowCount = 1;
+  sheet.columnCount = 1;
+  sheet.showFormulas = true;
+  sheet.cells = [
+    { cell: 'A1', value: '6', displayValue: '6', formula: '3*2', calculation: 'calculated' }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="显示公式.xlsx" onClose={() => {}} />);
+  const cell = await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  expect((cell.querySelector('[data-cell]') as HTMLInputElement).value).toBe('=3*2');
+});
+
 it('shows the engine read-only reason for a sheet that carries a pivot table', async () => {
   gridFixture();
   const sheet = view.result!.inspect!.sheets![0]!;
