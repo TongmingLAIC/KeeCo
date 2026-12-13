@@ -2148,6 +2148,20 @@ interface SetTableWidthCommand {
   mode?: 'auto' | 'full';
 }
 
+/** Set the default inner margin of every cell in the Word table that owns
+ *  `blockId` (tblPr/tblCellMar). Supplied edges override the table default;
+ *  omitted edges stay as they are. A cell-level tcMar still wins per cell. */
+interface SetTableDefaultCellMarginCommand {
+  type: 'setTableDefaultCellMargin';
+  /** Any paragraph inside the table; the command edits the owning table. */
+  blockId: string;
+  /** Edge insets in points, 0–288; 0 clears that edge's direct margin. */
+  topPt?: number;
+  leftPt?: number;
+  bottomPt?: number;
+  rightPt?: number;
+}
+
 /** Set the whole document's page background fill (`w:background`). */
 interface SetDocumentBackgroundCommand {
   type: 'setDocumentBackground';
@@ -2177,6 +2191,7 @@ type WordCommand =
   | SetTableStyleCommand
   | SetTableBordersCommand
   | SetTableWidthCommand
+  | SetTableDefaultCellMarginCommand
   | SetTodoCommand
   | SetDocumentBackgroundCommand
   | InsertShapeCommand
@@ -2809,6 +2824,26 @@ function textCommands(raw: unknown): WordCommand[] {
           'Word table width needs blockId and exactly one of widthPt (1-3168), percent (1-100) or mode (auto/full).'
         );
       parsed.push(command as unknown as SetTableWidthCommand);
+      continue;
+    }
+    if (command['type'] === 'setTableDefaultCellMargin') {
+      const edges = ['topPt', 'leftPt', 'bottomPt', 'rightPt'] as const;
+      const supplied = edges.filter((edge) => command[edge] !== undefined);
+      const validEdge = (edge: (typeof edges)[number]) => {
+        const value = command[edge];
+        return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 288;
+      };
+      if (
+        Object.keys(command).some((key) => !['type', 'blockId', ...edges].includes(key)) ||
+        !validParagraphId(command['blockId']) ||
+        supplied.length === 0 ||
+        !supplied.every(validEdge)
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word table default cell margin needs blockId plus at least one of topPt/leftPt/bottomPt/rightPt (0-288 points).'
+        );
+      parsed.push(command as unknown as SetTableDefaultCellMarginCommand);
       continue;
     }
     if (command['type'] === 'insertShape') {
@@ -7220,6 +7255,55 @@ function applyTableWidth(documentPart: Uint8Array, command: SetTableWidthCommand
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }
 
+/** Set the default inner margin of the Word table's cells (tblPr/tblCellMar).
+ *  Only the supplied edges change; a 0 removes that edge's direct margin so the
+ *  table style's default applies again. Cell-level tcMar still wins per cell. */
+function applyTableDefaultCellMargin(
+  documentPart: Uint8Array,
+  command: SetTableDefaultCellMarginCommand
+): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  let table: XmlElement | undefined;
+  for (let node: XmlElement | undefined = paragraph; node; node = parentOf(root, node)) {
+    if (node.ns === WORD && node.localName === 'tbl') {
+      table = node;
+      break;
+    }
+  }
+  if (!table)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table cell margin requires a paragraph inside a Word table.'
+    );
+  const children: WordProperty[] = [];
+  for (const [key, edge] of [
+    ['topPt', 'top'],
+    ['leftPt', 'left'],
+    ['bottomPt', 'bottom'],
+    ['rightPt', 'right']
+  ] as const) {
+    const value = command[key];
+    if (value === undefined) continue;
+    children.push(
+      value === 0
+        ? { localName: edge, remove: true }
+        : { localName: edge, values: { w: String(Math.round(value * 20)), type: 'dxa' } }
+    );
+  }
+  // propertyContainerPatches edits an existing tblCellMar's requested children
+  // in place (keeping the other edges) and creates the element in order when it
+  // is absent.
+  const patches = propertyContainerPatches(
+    documentPart,
+    table,
+    'tblPr',
+    [{ localName: 'tblCellMar', values: {}, children }],
+    TBLPR_PROPERTY_ORDER,
+    root
+  );
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
 /** Set one grid column's width on the Word table that owns `blockId`. Writes
  *  w:tblGrid/w:gridCol@w:w; the cell tcW stays as-is so autofit and fixed
  *  layouts both honour the new column width. */
@@ -8411,6 +8495,7 @@ export class DocxFormatEngine {
         'setTableStyle',
         'setTableBorders',
         'setTableWidth',
+        'setTableDefaultCellMargin',
         'insertCaption',
         'insertTableOfContents',
         'updateTableOfContents',
@@ -8983,6 +9068,21 @@ export class DocxFormatEngine {
             widthPt: { type: 'number', minimum: 1, maximum: 3168 },
             percent: { type: 'integer', minimum: 1, maximum: 100 },
             mode: { type: 'string', enum: ['auto', 'full'] }
+          }
+        },
+        setTableDefaultCellMargin: {
+          type: 'object',
+          required: ['type', 'blockId'],
+          additionalProperties: false,
+          description:
+            'Set the default inner margin shared by every cell of the Word table that contains blockId (a paragraph inside a table). Supply at least one of topPt/leftPt/bottomPt/rightPt in points (0–288); only the supplied edges change and 0 clears that edge so the table style default applies. Writes tblPr/tblCellMar; a cell-level margin set with setTableCellStyle still overrides it for that cell.',
+          properties: {
+            type: { const: 'setTableDefaultCellMargin' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            topPt: { type: 'number', minimum: 0, maximum: 288 },
+            leftPt: { type: 'number', minimum: 0, maximum: 288 },
+            bottomPt: { type: 'number', minimum: 0, maximum: 288 },
+            rightPt: { type: 'number', minimum: 0, maximum: 288 }
           }
         },
         setParagraphStyle: {
@@ -9654,6 +9754,10 @@ export class DocxFormatEngine {
       }
       if (command.type === 'setTableWidth') {
         documentPart = applyTableWidth(documentPart, command);
+        continue;
+      }
+      if (command.type === 'setTableDefaultCellMargin') {
+        documentPart = applyTableDefaultCellMargin(documentPart, command);
         continue;
       }
 
