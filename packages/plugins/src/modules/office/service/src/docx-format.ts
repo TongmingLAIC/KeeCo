@@ -2041,6 +2041,17 @@ interface SplitTableCommand {
   blockId: string;
 }
 
+/** Apply a table style declared in styles.xml to the table that contains
+ *  blockId, or clear it. The style id must name a table style in this file. */
+interface SetTableStyleCommand {
+  type: 'setTableStyle';
+  /** Any paragraph inside the table; the command edits the owning table. */
+  blockId: string;
+  /** A declared table style id, or '' to remove the table style (direct
+   *  formatting such as borders and fills stays). */
+  styleId: string;
+}
+
 /** Set the whole document's page background fill (`w:background`). */
 interface SetDocumentBackgroundCommand {
   type: 'setDocumentBackground';
@@ -2068,6 +2079,8 @@ type WordCommand =
   | DeleteTableColumnCommand
 
   | SplitTableCommand
+
+  | SetTableStyleCommand
   | SetTodoCommand
   | SetDocumentBackgroundCommand
   | InsertShapeCommand
@@ -2630,6 +2643,23 @@ function textCommands(raw: unknown): WordCommand[] {
           'Word table split needs blockId (a paragraph in the row that starts the second table).'
         );
       parsed.push(command as unknown as SplitTableCommand);
+      continue;
+    }
+
+    if (command['type'] === 'setTableStyle') {
+      if (
+        Object.keys(command).some((key) => !['type', 'blockId', 'styleId'].includes(key)) ||
+        !validParagraphId(command['blockId']) ||
+        typeof command['styleId'] !== 'string' ||
+        (command['styleId'] !== '' &&
+          (!/^[^"'<>\r\n\t]{1,255}$/u.test(command['styleId']) ||
+            !validWordText(command['styleId'])))
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word table style needs blockId and styleId (a declared table style id, or an empty string to clear it).'
+        );
+      parsed.push(command as unknown as SetTableStyleCommand);
       continue;
     }
     if (command['type'] === 'insertShape') {
@@ -7141,6 +7171,57 @@ function applySplitTable(documentPart: Uint8Array, command: SplitTableCommand): 
   ]);
 }
 
+
+/** Apply or clear a declared table style on the table that contains blockId.
+ *  Only tblPr/tblStyle changes; direct formatting (borders, fills, widths) and
+ *  cell content stay. The style id must exist as a table style in this file, so
+ *  a mistyped name fails instead of writing a dangling reference. */
+function applyTableStyle(
+  documentPart: Uint8Array,
+  archive: OoxmlPackage,
+  command: SetTableStyleCommand
+): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  let table: XmlElement | undefined;
+  for (let node: XmlElement | undefined = paragraph; node; node = parentOf(root, node)) {
+    if (node.ns === WORD && node.localName === 'tbl') {
+      table = node;
+      break;
+    }
+  }
+  if (!table)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table style requires a paragraph inside a Word table.'
+    );
+  if (command.styleId !== '') {
+    const part = stylePart(archive);
+    const styles = part ? directChildren(parseXml(archive.part(part)), WORD, 'style') : [];
+    const declared = styles.some(
+      (style) =>
+        attribute(style, 'type') === 'table' && attribute(style, 'styleId') === command.styleId
+    );
+    if (!declared)
+      throw new OfficeError(
+        'operationInvalid',
+        `Word table style ${command.styleId} is not declared in this document.`
+      );
+  }
+  const properties: WordProperty[] =
+    command.styleId === ''
+      ? [{ localName: 'tblStyle', remove: true }]
+      : [{ localName: 'tblStyle', values: { val: command.styleId } }];
+  const patches = propertyContainerPatches(
+    documentPart,
+    table,
+    'tblPr',
+    properties,
+    TBLPR_PROPERTY_ORDER,
+    root
+  );
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
 interface WordComposeParagraph {
   type: 'paragraph';
   text: string;
@@ -7938,6 +8019,8 @@ export class DocxFormatEngine {
         'deleteTableColumn',
 
         'splitTable',
+
+        'setTableStyle',
         'insertCaption',
         'insertTableOfContents',
         'updateTableOfContents',
@@ -8470,6 +8553,18 @@ export class DocxFormatEngine {
           properties: {
             type: { const: 'splitTable' },
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' }
+          }
+        },
+        setTableStyle: {
+          type: 'object',
+          required: ['type', 'blockId', 'styleId'],
+          additionalProperties: false,
+          description:
+            'Apply a declared table style to the Word table that contains blockId (a paragraph inside a table). styleId must be a table style id in this document (see the inspected tableStyles list); an empty string clears the table style. Only tblPr/tblStyle changes; direct formatting (borders, fills, column widths) and cell content stay.',
+          properties: {
+            type: { const: 'setTableStyle' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            styleId: { type: 'string', maxLength: 255 }
           }
         },
         setParagraphStyle: {
@@ -9114,6 +9209,11 @@ export class DocxFormatEngine {
         documentPart = applySplitTable(documentPart, command);
         continue;
       }
+
+      if (command.type === 'setTableStyle') {
+        documentPart = applyTableStyle(documentPart, archive, command);
+        continue;
+      }
       if (command.type === 'setParagraphList') {
         const listed = applyParagraphList(archive, documentPart, command);
         documentPart = listed.document;
@@ -9487,6 +9587,11 @@ export class DocxFormatEngine {
           // inside the template profile.
           ...(Array.isArray(templateProfile.numbering) && templateProfile.numbering.length
             ? { numbering: templateProfile.numbering }
+            : {}),
+          // Table styles are declared in styles.xml, not on any block, so the
+          // editor reads the catalog here to offer a style picker.
+          ...(Array.isArray(templateProfile.tableStyles) && templateProfile.tableStyles.length
+            ? { tableStyles: templateProfile.tableStyles }
             : {}),
           templateProfile
         }

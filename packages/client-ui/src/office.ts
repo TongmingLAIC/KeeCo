@@ -187,6 +187,9 @@ export interface DocxBlock {
     heightPt?: number;
     heightRule?: 'auto' | 'atLeast' | 'exact';
   }>;
+
+  /** Applied table style id from w:tblPr/w:tblStyle; absent when none. */
+  tableStyle?: string;
   cells?: {
     row: number;
     column: number;
@@ -648,6 +651,9 @@ export interface PdfOutlineNode {
 }
 
 export interface OfficeInspectResult {
+  /** Table styles declared in a Word document's styles.xml, so the editor can
+   *  offer a style picker; absent when the document declares none. */
+  tableStyles?: { styleId: string; name: string; note?: string }[];
   /** Default header/footer content for each Word section, in document order. */
   pageStories?: Array<{
     header?: WordPageStoryParagraph[];

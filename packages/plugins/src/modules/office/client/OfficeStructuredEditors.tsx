@@ -654,6 +654,7 @@ export function OfficeTextEditor({
     };
   }, [fitWidth, pageWidthPt, session.document?.documentId]);
   const styles = session.document?.result?.inspect?.styles ?? [];
+  const tableStyles = session.document?.result?.inspect?.tableStyles ?? [];
   const styleChoices = wordStyleChoices(styles);
   const structuralDraft = wordStructuralDraft(
     session.document?.result?.inspect?.blocks ?? [],
@@ -1996,6 +1997,12 @@ export function OfficeTextEditor({
     if (formatLocked || selectedBlock?.type !== 'cell') return;
     session.stage(`row-style:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
       { type: 'setTableRowStyle', blockId: selectedBlock.blockId, ...change }
+    ]);
+  };
+  const setTableStyle = (styleId: string) => {
+    if (formatLocked || selectedBlock?.type !== 'cell') return;
+    session.stage(`table-style:${selectedBlock.blockId}:${styleId}`, [
+      { type: 'setTableStyle', blockId: selectedBlock.blockId, styleId }
     ]);
   };
   // Table row/column structure edits run as an immediate transaction off the
@@ -3688,6 +3695,23 @@ export function OfficeTextEditor({
             >
               {interfaceCopy('自动调整')}
             </TextButton>
+            {tableStyles.length ? (
+              <AntSelect
+                size={toolbarView.expanded ? 'small' : undefined}
+                variant={toolbarView.expanded ? 'borderless' : undefined}
+                aria-label={interfaceCopy('表格样式')}
+                disabled={formatLocked}
+                value={selectedTable?.tableStyle ?? ''}
+                onChange={(selectedValue) => setTableStyle(selectedValue)}
+                options={[
+                  { value: '', label: <>{interfaceCopy('无表格样式')}</> },
+                  ...tableStyles.map((style) => ({
+                    value: style.styleId,
+                    label: <>{style.note ? `${style.name} · ${style.note}` : style.name}</>
+                  }))
+                ]}
+              />
+            ) : null}
             <TextButton
               type="text"
               size="small"

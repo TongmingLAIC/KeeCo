@@ -2080,6 +2080,58 @@ it('splits a Word table before the selected row and disables it on the first row
   );
 });
 
+
+it('applies a declared Word table style to the selected table', async () => {
+  view.result!.inspect!.blocks = [
+    {
+      blockId: 'p1',
+      type: 'cell',
+      table: 't1',
+      row: 0,
+      column: 0,
+      text: '表头',
+      editable: true
+    },
+    {
+      blockId: 't1',
+      type: 'table',
+      rows: 1,
+      columns: 1,
+      cells: [
+        {
+          row: 0,
+          column: 0,
+          rowSpan: 1,
+          columnSpan: 1,
+          children: [{ type: 'paragraph', blockId: 'p1' }]
+        }
+      ]
+    }
+  ];
+  view.result!.inspect!.tableStyles = [
+    { styleId: 'ThemeTable', name: 'Theme Table' },
+    { styleId: 'GridTable', name: 'Grid Table' }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="样式.docx" onClose={() => {}} />);
+  selectWordText(await screen.findByRole('textbox', { name: '编辑表格 1 第 1 行第 1 列' }));
+  await chooseWordToolbar('专业工具栏');
+  const cellSection = await screen.findByRole('region', { name: '单元格格式' });
+  await selectOption(
+    within(cellSection).getByRole('combobox', { name: '表格样式' }),
+    'Theme Table'
+  );
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setTableStyle', blockId: 'p1', styleId: 'ThemeTable' }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('fits Word to its available width and keeps manual zoom and drafts stable across resize', async () => {
   let width = 430;
   let resize = () => {};
