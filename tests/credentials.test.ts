@@ -1,10 +1,18 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Context } from '@keeco/cordis';
 import { describe, expect, it } from 'vitest';
 import {
   InMemoryCredentialStore,
+  SqlCredentialStore,
   createCredentialsPlugin,
-  credentialKey
+  credentialKey,
+  credentialKeyId
 } from '@keeco/credentials';
+import { SecretsBox, generateMasterKey } from '@keeco/secrets';
+import { SqliteDatabase, sqliteEngine } from '@keeco/storage';
+import { openSqliteCredentialStore } from './helpers/local-stores.js';
 import {
   ChannelCredentialSource,
   GrantChannelCredentialsReader,
@@ -220,5 +228,97 @@ describe('ctx.credentials records', () => {
     await expect(
       store.modifyRecord('tenant-a', key, () => ({ toJSON: () => undefined }))
     ).rejects.toMatchObject({ code: 'credential_invalid_payload' });
+  });
+});
+
+describe('SqlCredentialStore concurrency guards', () => {
+  async function withSqlStore(
+    run: (ctx: { db: SqliteDatabase; box: SecretsBox; store: SqlCredentialStore }) => Promise<void>
+  ): Promise<void> {
+    const directory = await mkdtemp(join(tmpdir(), 'keeco-credentials-cas-'));
+    const db = await SqliteDatabase.open(join(directory, 'credentials.sqlite3'));
+    const box = new SecretsBox({ masterKey: generateMasterKey() });
+    try {
+      const store = await openSqliteCredentialStore(db, box);
+      await db.query('CREATE TABLE migration_receipts (id TEXT PRIMARY KEY)');
+      await run({ db, box, store });
+    } finally {
+      await db.close();
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+
+  it('readdressRecords rejects with credential_conflict and rolls back receipt when a record is concurrently modified', async () => {
+    await withSqlStore(async ({ db, box, store }) => {
+      const keyA = credentialKey('connection', 'a');
+      const keyB = credentialKey('connection', 'b');
+      await store.modifyRecord('tenant-a', keyA, () => ({ token: 'v1-a' }));
+      await store.modifyRecord('tenant-a', keyB, () => ({ token: 'v1-b' }));
+
+      let injected = false;
+      const racingStore = new SqlCredentialStore(sqliteEngine(db), async () => {
+        if (!injected) {
+          injected = true;
+          // Simulate a concurrent OAuth token rotation between SELECT and commit.
+          await store.modifyRecord('tenant-a', keyA, () => ({ token: 'v2-rotated' }));
+        }
+        return box;
+      });
+
+      await expect(
+        racingStore.readdressRecords(
+          ({ key, payload }) => ({
+            key: credentialKey('migrated', credentialKeyId(key)),
+            payload
+          }),
+          { sql: 'INSERT INTO migration_receipts (id) VALUES (?)', params: ['m1'] }
+        )
+      ).rejects.toMatchObject({ code: 'credential_conflict' });
+
+      expect(await store.readRecord('tenant-a', keyA)).toEqual({ token: 'v2-rotated' });
+      expect(await store.readRecord('tenant-a', keyB)).toEqual({ token: 'v1-b' });
+      expect(await store.readRecord('tenant-a', credentialKey('migrated', 'a'))).toBeUndefined();
+      expect(await store.readRecord('tenant-a', credentialKey('migrated', 'b'))).toBeUndefined();
+      expect((await db.query('SELECT id FROM migration_receipts')).rows).toEqual([]);
+    });
+  });
+
+  it('readdressRecords rejects with credential_conflict and rolls back receipt when a record is concurrently deleted', async () => {
+    await withSqlStore(async ({ db, box, store }) => {
+      const keyA = credentialKey('connection', 'a');
+      await store.modifyRecord('tenant-a', keyA, () => ({ token: 'v1-a' }));
+
+      let injected = false;
+      const racingStore = new SqlCredentialStore(sqliteEngine(db), async () => {
+        if (!injected) {
+          injected = true;
+          await store.deleteRecord('tenant-a', keyA);
+        }
+        return box;
+      });
+
+      await expect(
+        racingStore.readdressRecords(
+          ({ payload }) => ({ key: credentialKey('migrated', 'a'), payload }),
+          { sql: 'INSERT INTO migration_receipts (id) VALUES (?)', params: ['m2'] }
+        )
+      ).rejects.toMatchObject({ code: 'credential_conflict' });
+
+      expect(await store.readRecord('tenant-a', keyA)).toBeUndefined();
+      expect(await store.readRecord('tenant-a', credentialKey('migrated', 'a'))).toBeUndefined();
+      expect((await db.query('SELECT id FROM migration_receipts')).rows).toEqual([]);
+    });
+  });
+
+  it('deleteRecordIf returns false when a record is concurrently created while guard runs', async () => {
+    await withSqlStore(async ({ store }) => {
+      const key = credentialKey('connection', 'created-during-guard');
+      const deleted = await store.deleteRecordIf('tenant-a', key, async () => {
+        await store.modifyRecord('tenant-a', key, () => ({ token: 'fresh' }));
+        return true;
+      });
+      expect(deleted).toBe(false);
+      expect(await store.readRecord('tenant-a', key)).toEqual({ token: 'fresh' });
+    });
   });
 });
