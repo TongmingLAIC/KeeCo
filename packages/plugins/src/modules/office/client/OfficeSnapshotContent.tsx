@@ -55,7 +55,8 @@ function WordParagraph({
     <p
       style={{
         ...wordTextStyle(format),
-        ...wordParagraphStyle(format)
+        ...wordParagraphStyle(format),
+        borderBottom: format.border === 'horizontal' ? '1px solid currentColor' : undefined
       }}
     >
       {block.list?.label ? (
