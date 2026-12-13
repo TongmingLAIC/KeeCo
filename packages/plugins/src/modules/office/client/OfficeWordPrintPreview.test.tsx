@@ -37,6 +37,32 @@ it('renders one paper per page split and prints from the toolbar', () => {
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
+it('frames every page when the section declares a page border', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeWordPrintPreview
+      blocks={blocks}
+      layout={{
+        pageSize: 'A4',
+        orientation: 'portrait',
+        widthPt: 595.3,
+        heightPt: 841.9,
+        marginTopPt: 72,
+        marginBottomPt: 72,
+        marginLeftPt: 90,
+        marginRightPt: 90,
+        pageBorder: 'box'
+      }}
+      noteNumber={{}}
+      noteText={{}}
+      onClose={onClose}
+    />
+  );
+  const pages = document.querySelectorAll<HTMLElement>('.office-word-present-paper');
+  expect(pages).toHaveLength(2);
+  for (const page of pages) expect(page.style.outline).toBe('1px solid currentColor');
+});
+
 it('closes on Escape and prints on Ctrl+P without editing the file', () => {
   const onClose = vi.fn();
   render(
