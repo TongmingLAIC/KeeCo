@@ -655,6 +655,26 @@ describe('Word format computation', () => {
     ).toThrow(/row style needs/);
   });
 
+
+  test('deletes a whole Word table and keeps the surrounding body', () => {
+    const engine = new DocxFormatEngine();
+    const blocks = (metadata: Record<string, unknown>) =>
+      metadata['blocks'] as Array<Record<string, unknown>>;
+    const deleted = engine.apply(documentFixture(), [{ type: 'deleteTable', blockId: 'p11' }]);
+    expect(blocks(deleted.metadata).some((block) => block['blockId'] === 't1')).toBe(false);
+    // The body paragraph before the table survives.
+    expect(blocks(deleted.metadata).some((block) => block['blockId'] === 'p10')).toBe(true);
+    expect(() =>
+      engine.apply(documentFixture(), [{ type: 'deleteTable', blockId: 'p10' }])
+    ).toThrow(/inside a Word table/);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // @ts-expect-error a malformed block id is rejected at runtime
+        { type: 'deleteTable', blockId: 'table' }
+      ])
+    ).toThrow(/table deletion needs/);
+  });
+
   test('pads a Word table cell with an inner margin on every edge', () => {
     const engine = new DocxFormatEngine();
     const cellOf = (metadata: Record<string, unknown>) =>

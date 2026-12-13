@@ -1957,6 +1957,52 @@ it('resizes a Word table grid column from the selected cell', async () => {
   );
 });
 
+
+it('deletes a whole Word table after a one-time confirmation', async () => {
+  view.result!.inspect!.blocks = [
+    {
+      blockId: 'p1',
+      type: 'cell',
+      table: 't1',
+      row: 0,
+      column: 0,
+      text: '表头',
+      editable: true
+    },
+    {
+      blockId: 't1',
+      type: 'table',
+      rows: 1,
+      columns: 1,
+      cells: [
+        {
+          row: 0,
+          column: 0,
+          rowSpan: 1,
+          columnSpan: 1,
+          children: [{ type: 'paragraph', blockId: 'p1' }]
+        }
+      ]
+    }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="删除表格.docx" onClose={() => {}} />);
+  selectWordText(await screen.findByRole('textbox', { name: '编辑表格 1 第 1 行第 1 列' }));
+  await chooseWordToolbar('专业工具栏');
+  const cellSection = await screen.findByRole('region', { name: '单元格格式' });
+  fireEvent.click(within(cellSection).getByRole('button', { name: '删除表格' }));
+  const confirm = await within(cellSection).findByRole('status');
+  fireEvent.click(within(confirm).getByRole('button', { name: '确认删除表格' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'deleteTable', blockId: 'p1' }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('fits Word to its available width and keeps manual zoom and drafts stable across resize', async () => {
   let width = 430;
   let resize = () => {};
