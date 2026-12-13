@@ -1788,6 +1788,50 @@ it('boxes the selected Word table cell', async () => {
   );
 });
 
+it('frames the whole Word table from the selected cell', async () => {
+  view.result!.inspect!.blocks = [
+    {
+      blockId: 'p1',
+      type: 'cell',
+      table: 't1',
+      row: 0,
+      column: 0,
+      text: '表头',
+      editable: true
+    },
+    {
+      blockId: 't1',
+      type: 'table',
+      rows: 1,
+      columns: 1,
+      cells: [
+        {
+          row: 0,
+          column: 0,
+          rowSpan: 1,
+          columnSpan: 1,
+          children: [{ type: 'paragraph', blockId: 'p1' }]
+        }
+      ]
+    }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="表格边框.docx" onClose={() => {}} />);
+  selectWordText(await screen.findByRole('textbox', { name: '编辑表格 1 第 1 行第 1 列' }));
+  await chooseWordToolbar('专业工具栏');
+  await screen.findByRole('region', { name: '单元格格式' });
+  await selectOption(await wordFormatControl('combobox', '表格边框'), '所有框线');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setTableBorders', blockId: 'p1', border: 'box' }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('inserts and deletes Word table rows and columns from the selected cell', async () => {
   const cell = (blockId: string, row: number, column: number) => ({
     blockId,

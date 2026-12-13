@@ -2002,6 +2002,12 @@ export function OfficeTextEditor({
       { type: 'setTableStyle', blockId: selectedBlock.blockId, styleId }
     ]);
   };
+  const setTableBorders = (border: 'box' | 'outer' | 'none') => {
+    if (formatLocked || selectedBlock?.type !== 'cell') return;
+    session.stage(`table-borders:${selectedBlock.blockId}:${border}`, [
+      { type: 'setTableBorders', blockId: selectedBlock.blockId, border }
+    ]);
+  };
   // Table row/column structure edits run as an immediate transaction off the
   // selected cell; they are not style drafts, so they cannot be staged.
   const runTableStructure = (
@@ -3720,6 +3726,22 @@ export function OfficeTextEditor({
                 ]}
               />
             ) : null}
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('表格边框')}
+              title={interfaceCopy('为整张表格添加或移除边框')}
+              disabled={formatLocked}
+              value={selectedTable?.border ?? 'none'}
+              onChange={(selectedValue) =>
+                setTableBorders(selectedValue as 'box' | 'outer' | 'none')
+              }
+              options={[
+                { value: 'none', label: <>{interfaceCopy('无边框')}</> },
+                { value: 'outer', label: <>{interfaceCopy('外框线')}</> },
+                { value: 'box', label: <>{interfaceCopy('所有框线')}</> }
+              ]}
+            />
             <TextButton
               type="text"
               size="small"
