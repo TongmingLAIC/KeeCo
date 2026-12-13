@@ -44,8 +44,14 @@ export interface WordTableView {
   align?: 'left' | 'center' | 'right';
   /** Table indent from the left margin in points (w:tblPr/w:tblInd). */
   indentPt?: number;
-  /** Per-row page behaviour, only for rows that set one. */
-  rowStyles?: Array<{ row: number; repeatHeader?: boolean; cantSplit?: boolean }>;
+  /** Per-row page behaviour and height, only for rows that set one. */
+  rowStyles?: Array<{
+    row: number;
+    repeatHeader?: boolean;
+    cantSplit?: boolean;
+    heightPt?: number;
+    heightRule?: 'auto' | 'atLeast' | 'exact';
+  }>;
 }
 
 function integer(element: XmlElement | undefined, fallback: number, minimum = 0) {
@@ -109,11 +115,25 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
       const cantSplit = split
         ? !['0', 'false', 'off'].includes(attr(split, 'val', WORD) ?? '')
         : undefined;
-      if (repeatHeader !== undefined || cantSplit !== undefined)
+      // w:trHeight@w:val is in twips; @hRule defaults to atLeast when omitted.
+      const height = child(rowProps, 'trHeight');
+      const heightTwips = height ? Number(attr(height, 'val', WORD)) : NaN;
+      const heightPt =
+        Number.isFinite(heightTwips) && heightTwips > 0 ? heightTwips / 20 : undefined;
+      const ruleValue = height ? attr(height, 'hRule', WORD) : undefined;
+      const heightRule =
+        ruleValue === 'auto' || ruleValue === 'atLeast' || ruleValue === 'exact'
+          ? ruleValue
+          : heightPt !== undefined
+            ? 'atLeast'
+            : undefined;
+      if (repeatHeader !== undefined || cantSplit !== undefined || heightPt !== undefined)
         (view.rowStyles ??= []).push({
           row: rowIndex,
           ...(repeatHeader !== undefined ? { repeatHeader } : {}),
-          ...(cantSplit !== undefined ? { cantSplit } : {})
+          ...(cantSplit !== undefined ? { cantSplit } : {}),
+          ...(heightPt !== undefined ? { heightPt } : {}),
+          ...(heightRule !== undefined ? { heightRule } : {})
         });
     }
     let column = integer(rowProps && child(rowProps, 'gridBefore'), 0);
