@@ -65,6 +65,24 @@ it('drops the headings and gridlines when the sheet turns them off for printing'
   expect(within(dialog).getByText('铅笔')).toBeTruthy();
 });
 
+it('collapses a merged area into one spanning printed cell', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeSheetPrintPreview
+      sheet={{ ...sheet, mergedCells: ['A1:B1'] } as XlsxSheet}
+      cells={new Map([['A1', { value: '合并标题' }]])}
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  const title = within(dialog).getByText('合并标题').closest('td') as HTMLTableCellElement;
+  expect(title.colSpan).toBe(2);
+  const firstBodyRow = dialog.querySelector('tbody tr') as HTMLElement;
+  // A1 spans both columns, so the row shows only the spanning cell.
+  expect(firstBodyRow.querySelectorAll('td')).toHaveLength(1);
+});
+
 it('sizes printed columns and rows by their stored widths and heights', () => {
   const onClose = vi.fn();
   render(
