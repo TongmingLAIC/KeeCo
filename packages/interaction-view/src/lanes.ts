@@ -62,6 +62,7 @@ export interface ViewLaneDeps {
 /** Per-resource watch state inside one session. */
 interface WatchState {
   readonly resourceId: string;
+  readonly subscriberId: string;
   readonly credit: SubscriberCredit;
   readonly frames: boolean;
   /** Last use-boundary re-check start; 0 = verify on the first frame. */
@@ -253,8 +254,10 @@ export class ViewLaneSession {
     // an unchanged viewer stays registered on FrameHub without a 1->0->1 flicker.
     const previous = this.watches.get(message.resourceId);
     const alreadyWatching = !!previous;
+    if (previous) this.deps.gateway.releaseSubscriber(previous.subscriberId);
     const state: WatchState = {
       resourceId: message.resourceId,
+      subscriberId: admitted.subscriber.subscriberId,
       credit: new SubscriberCredit(),
       frames: message.frames !== false,
       lastVerifiedAt: 0,
@@ -376,8 +379,10 @@ export class ViewLaneSession {
   }
 
   private dropWatch(resourceId: string): void {
-    if (!this.watches.has(resourceId)) return;
+    const existing = this.watches.get(resourceId);
+    if (!existing) return;
     this.watches.delete(resourceId);
+    this.deps.gateway.releaseSubscriber(existing.subscriberId);
     this.deps.hub.unregister(this, resourceId);
   }
 }

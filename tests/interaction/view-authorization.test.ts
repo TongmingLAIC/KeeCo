@@ -254,6 +254,102 @@ describe('WP06 watch admission: frames only, scoped and mortal (A19/§13.4)', ()
       })
     ).toEqual({ refused: 'ticket_unknown' });
   });
+
+  it('evicts stale subscribers on fenceMoved, revokeTicket, and releaseSubscriber, and prunes expired tickets', () => {
+    const gateway = new ViewGateway();
+    const t1 = gateway.issueTicket({
+      subjectId: ACCOUNT,
+      resourceId: 'res-1',
+      audience: 'account',
+      fence: 3,
+      ttlMs: 60_000,
+      now: 1_000
+    });
+    const t2 = gateway.issueTicket({
+      subjectId: ACCOUNT,
+      resourceId: 'res-2',
+      audience: 'session_share',
+      fence: 3,
+      ttlMs: 60_000,
+      now: 1_000
+    });
+    const sub1 = gateway.admit({
+      ticketRef: t1.ticketRef,
+      subjectId: ACCOUNT,
+      resourceId: 'res-1',
+      now: 2_000,
+      currentFence: 3
+    });
+    const sub2 = gateway.admit({
+      ticketRef: t2.ticketRef,
+      subjectId: ACCOUNT,
+      resourceId: 'res-2',
+      now: 2_000,
+      currentFence: 3
+    });
+    if (!('admitted' in sub1) || !('admitted' in sub2)) throw new Error('expected admission');
+    expect(gateway.subscriberCount()).toBe(2);
+
+    // fenceMoved drops res-1 subscribers at the old fence while keeping res-2 intact.
+    gateway.fenceMoved('res-1', 4);
+    expect(gateway.subscriberCount()).toBe(1);
+    expect(gateway.ticketCount()).toBe(1);
+
+    // revokeTicket drops subscribers admitted under that ticket.
+    gateway.revokeTicket(t2.ticketRef);
+    expect(gateway.subscriberCount()).toBe(0);
+    expect(gateway.ticketCount()).toBe(0);
+
+    // Expired tickets are pruned on admit and when new tickets are issued.
+    const expiringA = gateway.issueTicket({
+      subjectId: ACCOUNT,
+      resourceId: 'res-1',
+      audience: 'account',
+      fence: 4,
+      ttlMs: 1_000,
+      now: 10_000
+    });
+    gateway.issueTicket({
+      subjectId: ACCOUNT,
+      resourceId: 'res-1',
+      audience: 'account',
+      fence: 4,
+      ttlMs: 1_000,
+      now: 10_000
+    });
+    expect(
+      gateway.admit({
+        ticketRef: expiringA.ticketRef,
+        subjectId: ACCOUNT,
+        resourceId: 'res-1',
+        now: 12_000,
+        currentFence: 4
+      })
+    ).toEqual({ refused: 'ticket_expired' });
+    expect(gateway.ticketCount()).toBe(1);
+
+    const fresh = gateway.issueTicket({
+      subjectId: ACCOUNT,
+      resourceId: 'res-1',
+      audience: 'account',
+      fence: 4,
+      ttlMs: 60_000,
+      now: 12_000
+    });
+    expect(gateway.ticketCount()).toBe(1);
+
+    const freshSub = gateway.admit({
+      ticketRef: fresh.ticketRef,
+      subjectId: ACCOUNT,
+      resourceId: 'res-1',
+      now: 12_500,
+      currentFence: 4
+    });
+    if (!('admitted' in freshSub)) throw new Error('expected admission');
+    expect(gateway.subscriberCount()).toBe(1);
+    gateway.releaseSubscriber(freshSub.subscriber.subscriberId);
+    expect(gateway.subscriberCount()).toBe(0);
+  });
 });
 
 describe('WP06 wire contract: versioned lanes, bytes never inline (§12.1)', () => {
