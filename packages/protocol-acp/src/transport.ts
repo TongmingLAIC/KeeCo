@@ -66,12 +66,33 @@ export function webReadableFromNode(
   );
 }
 
+type NodeByteWritableEvent = 'drain' | 'close' | 'error';
+
 /** Minimal byte-writable surface this bridge needs from a node stream. */
 export interface NodeByteWritable {
   write(chunk: Uint8Array, callback?: (error: Error | null | undefined) => void): boolean;
   end(callback?: () => void): void;
-  once(event: 'drain', listener: () => void): unknown;
+  once(event: NodeByteWritableEvent, listener: (...args: unknown[]) => void): unknown;
+  off?(event: NodeByteWritableEvent, listener: (...args: unknown[]) => void): unknown;
+  removeListener?(event: NodeByteWritableEvent, listener: (...args: unknown[]) => void): unknown;
+  readonly destroyed?: boolean;
   destroy?(error?: Error): void;
+}
+
+function detachListener(
+  target: NodeByteWritable,
+  event: NodeByteWritableEvent,
+  listener: (...args: unknown[]) => void
+): void {
+  if (target.off) {
+    target.off(event, listener);
+  } else {
+    target.removeListener?.(event, listener);
+  }
+}
+
+function toStreamError(value: unknown, fallback: string): Error {
+  return value instanceof Error ? value : new Error(typeof value === 'string' ? value : fallback);
 }
 
 /**
@@ -86,9 +107,21 @@ export function webWritableFromNode(target: NodeByteWritable): WritableStream<Ui
         let writeReturned = false;
         let ok = false;
         let callbackDone = false;
+        let attached = false;
+        const onDrain = () => finish();
+        const onError = (error: unknown) => finish(toStreamError(error, 'stream write error'));
+        const onClose = () => finish(new Error('stream closed before drain'));
+        const detach = () => {
+          if (!attached) return;
+          attached = false;
+          detachListener(target, 'drain', onDrain);
+          detachListener(target, 'error', onError);
+          detachListener(target, 'close', onClose);
+        };
         const finish = (error?: Error | null) => {
           if (settled) return;
           settled = true;
+          detach();
           if (error) reject(error);
           else resolve();
         };
@@ -105,17 +138,44 @@ export function webWritableFromNode(target: NodeByteWritable): WritableStream<Ui
         if (ok) {
           if (callbackDone) finish();
         } else {
-          target.once('drain', () => finish());
+          if (target.destroyed) {
+            finish(new Error('stream closed before drain'));
+            return;
+          }
+          attached = true;
+          target.once('drain', onDrain);
+          target.once('error', onError);
+          target.once('close', onClose);
         }
       });
     },
     close() {
-      return new Promise<void>((resolve) => {
-        target.end(() => resolve());
+      if (target.destroyed) return Promise.resolve();
+      return new Promise<void>((resolve, reject) => {
+        let settled = false;
+        const onError = (error: unknown) => finish(toStreamError(error, 'stream close error'));
+        const onClose = () => finish();
+        const finish = (error?: Error | null) => {
+          if (settled) return;
+          settled = true;
+          detachListener(target, 'error', onError);
+          detachListener(target, 'close', onClose);
+          if (error) reject(error);
+          else resolve();
+        };
+        target.once('error', onError);
+        target.once('close', onClose);
+        target.end(() => finish());
       });
     },
     abort(reason) {
-      target.destroy?.(typeof reason === 'string' ? new Error(reason) : undefined);
+      target.destroy?.(
+        reason instanceof Error
+          ? reason
+          : typeof reason === 'string'
+            ? new Error(reason)
+            : undefined
+      );
     }
   });
 }
