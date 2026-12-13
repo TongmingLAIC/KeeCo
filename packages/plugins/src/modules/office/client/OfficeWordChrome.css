@@ -303,6 +303,15 @@
   flex-wrap: wrap;
   gap: 1px;
 }
+.office-word-table-confirm {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--keeco-color-text-secondary);
+}
 .office-word-alignment-buttons {
   display: flex;
   align-items: center;

@@ -94,7 +94,9 @@ import {
   Square,
   MoveVertical,
   Slash,
-  Trash2
+  Trash2,
+  Rows3,
+  Columns3
 } from 'lucide-react';
 import {
   useContext,
@@ -535,6 +537,11 @@ export function OfficeTextEditor({
   const [replacingSelection, setReplacingSelection] = useState(false);
   const replacingSelectionRef = useRef(false);
   const [selectionEditError, setSelectionEditError] = useState('');
+  // A pending destructive row/column delete asks once for confirmation when the
+  // target holds text; an empty target deletes immediately.
+  const [pendingTableDelete, setPendingTableDelete] = useState<
+    { tableId: string; kind: 'row' | 'column'; index: number; nonEmpty: number } | undefined
+  >(undefined);
   const pendingMergeFocus = useRef<
     | {
         documentId: string;
@@ -1981,6 +1988,43 @@ export function OfficeTextEditor({
     session.stage(`row-style:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
       { type: 'setTableRowStyle', blockId: selectedBlock.blockId, ...change }
     ]);
+  };
+  // Table row/column structure edits run as an immediate transaction off the
+  // selected cell; they are not style drafts, so they cannot be staged.
+  const runTableStructure = (
+    command:
+      | { type: 'insertTableRow'; atRow?: number }
+      | { type: 'insertTableColumn'; atColumn?: number }
+      | { type: 'deleteTableRow'; row: number }
+      | { type: 'deleteTableColumn'; column: number }
+  ) => {
+    if (formatLocked || selectedBlock?.type !== 'cell' || !session.document) return;
+    setPendingTableDelete(undefined);
+    void session.run('transact', {
+      commands: [{ ...command, blockId: selectedBlock.blockId }]
+    });
+  };
+  /** First click of a destructive row/column delete: count the non-empty cells
+   * that would be lost and ask once. Empty targets delete immediately. */
+  const requestTableDelete = (kind: 'row' | 'column', index: number) => {
+    if (formatLocked || selectedBlock?.type !== 'cell' || !selectedBlock.table) return;
+    const tableId = selectedBlock.table;
+    const nonEmpty = blocks.filter(
+      (block) =>
+        block.type === 'cell' &&
+        block.table === tableId &&
+        (kind === 'row' ? block.row === index : block.column === index) &&
+        (session.values[`block:${block.blockId}`] ?? block.text ?? '').trim().length > 0
+    ).length;
+    if (!nonEmpty) {
+      runTableStructure(
+        kind === 'row'
+          ? { type: 'deleteTableRow', row: index }
+          : { type: 'deleteTableColumn', column: index }
+      );
+      return;
+    }
+    setPendingTableDelete({ tableId, kind, index, nonEmpty });
   };
   // A list applies to whole paragraphs; stage one command per selected block.
   const setList = (format: WordListFormat | 'none') => {
@@ -3750,6 +3794,128 @@ export function OfficeTextEditor({
               {interfaceCopy('禁止跨页断行')}
             </TextButton>
           </div>
+          <div className="office-format-section-heading">
+            <strong>{interfaceCopy('行和列')}</strong>
+            <span>{interfaceCopy('插入或删除表格行、列')}</span>
+          </div>
+          <div className="office-edit-toolbar-group office-word-text-options">
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('上方插入行')}
+              title={interfaceCopy('在所在行上方插入一个空行')}
+              disabled={formatLocked}
+              onClick={() =>
+                runTableStructure({ type: 'insertTableRow', atRow: selectedBlock?.row })
+              }
+            >
+              <Rows3 size={14} aria-hidden />
+              {interfaceCopy('上方插入行')}
+            </TextButton>
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('下方插入行')}
+              title={interfaceCopy('在所在行下方插入一个空行')}
+              disabled={formatLocked}
+              onClick={() =>
+                runTableStructure({
+                  type: 'insertTableRow',
+                  atRow: (selectedBlock?.row ?? 0) + 1
+                })
+              }
+            >
+              <Rows3 size={14} aria-hidden />
+              {interfaceCopy('下方插入行')}
+            </TextButton>
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('删除本行')}
+              title={interfaceCopy('删除所在行')}
+              disabled={formatLocked || (selectedTable?.rows ?? 0) <= 1}
+              onClick={() => requestTableDelete('row', selectedBlock?.row ?? 0)}
+            >
+              <Trash2 size={14} aria-hidden />
+              {interfaceCopy('删除本行')}
+            </TextButton>
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('左侧插入列')}
+              title={interfaceCopy('在所在列左侧插入一个空列')}
+              disabled={formatLocked}
+              onClick={() =>
+                runTableStructure({ type: 'insertTableColumn', atColumn: selectedBlock?.column })
+              }
+            >
+              <Columns3 size={14} aria-hidden />
+              {interfaceCopy('左侧插入列')}
+            </TextButton>
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('右侧插入列')}
+              title={interfaceCopy('在所在列右侧插入一个空列')}
+              disabled={formatLocked}
+              onClick={() =>
+                runTableStructure({
+                  type: 'insertTableColumn',
+                  atColumn: (selectedBlock?.column ?? 0) + 1
+                })
+              }
+            >
+              <Columns3 size={14} aria-hidden />
+              {interfaceCopy('右侧插入列')}
+            </TextButton>
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('删除本列')}
+              title={interfaceCopy('删除所在列')}
+              disabled={formatLocked || (selectedTable?.columns ?? 0) <= 1}
+              onClick={() => requestTableDelete('column', selectedBlock?.column ?? 0)}
+            >
+              <Trash2 size={14} aria-hidden />
+              {interfaceCopy('删除本列')}
+            </TextButton>
+          </div>
+          {pendingTableDelete ? (
+            <div className="office-word-table-confirm" role="status">
+              <span>
+                {interfaceCopy('{{v0}}将丢弃 {{v1}} 个非空单元格', {
+                  v0:
+                    pendingTableDelete.kind === 'row'
+                      ? interfaceCopy('删除本行')
+                      : interfaceCopy('删除本列'),
+                  v1: String(pendingTableDelete.nonEmpty)
+                })}
+              </span>
+              <TextButton
+                type="text"
+                size="small"
+                aria-label={interfaceCopy('确认删除')}
+                disabled={formatLocked}
+                onClick={() =>
+                  runTableStructure(
+                    pendingTableDelete.kind === 'row'
+                      ? { type: 'deleteTableRow', row: pendingTableDelete.index }
+                      : { type: 'deleteTableColumn', column: pendingTableDelete.index }
+                  )
+                }
+              >
+                {interfaceCopy('确认删除')}
+              </TextButton>
+              <TextButton
+                type="text"
+                size="small"
+                aria-label={interfaceCopy('取消删除')}
+                onClick={() => setPendingTableDelete(undefined)}
+              >
+                {interfaceCopy('取消')}
+              </TextButton>
+            </div>
+          ) : null}
         </section>
       ) : null}
       <section className="office-word-style-gallery" aria-label={interfaceCopy('样式库')}>
