@@ -130,7 +130,11 @@ const UNION_SOURCE = `
          l.archived_at, l.archived_at, true,
          NULL, NULL, l.created_hour
     FROM trace_archive_ledger l
-   WHERE l.tenant_id = ?`;
+   WHERE l.tenant_id = ?
+     AND NOT EXISTS (
+       SELECT 1 FROM request_traces t
+        WHERE t.tenant_id = l.tenant_id AND t.request_id = l.request_id
+     )`;
 
 interface ListConditions {
   readonly where: string;
@@ -364,7 +368,9 @@ const UPSERTED_COLUMNS = [
 const INSERT_TRACE_SQL = `INSERT INTO request_traces (${TRACE_COLUMNS.join(', ')})
   VALUES (${TRACE_COLUMNS.map(() => '?').join(', ')})
   ON CONFLICT (request_id) DO UPDATE SET
-  ${UPSERTED_COLUMNS.map((column) => `${column} = excluded.${column}`).join(', ')}`;
+  ${UPSERTED_COLUMNS.map((column) => `${column} = excluded.${column}`).join(', ')}
+  WHERE request_traces.tenant_id = excluded.tenant_id
+    AND (request_traces.completed_at IS NULL OR excluded.completed_at IS NOT NULL)`;
 
 function traceValue(row: TraceRow, column: (typeof TRACE_COLUMNS)[number]): EngineValue {
   switch (column) {
