@@ -5324,6 +5324,20 @@ it('lays the whole sheet out right-to-left when the sheet is right-to-left', asy
   expect((grid as HTMLElement).style.direction).toBe('rtl');
 });
 
+it('starts the grid at the zoom the sheet saved', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.rowCount = 1;
+  sheet.columnCount = 1;
+  sheet.zoomScale = 150;
+  sheet.cells = [{ cell: 'A1', value: '放大' }];
+  render(<OfficeDocumentEditor documentId="word" name="缩放.xlsx" onClose={() => {}} />);
+  const canvas = (await screen.findByRole('grid', { name: '数据 工作表' })).closest(
+    '.office-sheet-canvas'
+  ) as HTMLElement;
+  expect(canvas.style.zoom).toBe('1.5');
+});
+
 it('shows the engine read-only reason for a sheet that carries a pivot table', async () => {
   gridFixture();
   const sheet = view.result!.inspect!.sheets![0]!;
