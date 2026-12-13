@@ -552,19 +552,25 @@ export class A2AOutboundService {
       if (guard.outcome !== 'fresh') return guard.result;
       const { intent, contextId, configuration, peer, headers } = guard;
 
-      const client = await this.clientFor(peer, input.principal);
-      const options = await this.requestOptions(peer, input.principal, headers);
       try {
+        const client = await this.clientFor(peer, input.principal);
+        const options = await this.requestOptions(peer, input.principal, headers);
         for await (const event of client.sendMessageStream(
           this.buildSendParams(input, contextId, configuration),
           options
         )) {
-          yield event;
           const payload = event.payload;
+          // Persist the observation BEFORE yielding so early consumer breaks or
+          // generator cancellation never strand the claimed intent in 'sent'.
           if (payload !== undefined && payload.$case === 'task') {
             await this.observeSendEvent(intent, peer.peerId, snapshotOfTask(payload.value));
-          }
-          if (payload !== undefined && payload.$case === 'statusUpdate') {
+          } else if (payload !== undefined && payload.$case === 'message') {
+            await this.deps.protocolStore.updateOutboundIntent({
+              intentId: intent.intentId,
+              state: 'observed',
+              now: this.now()
+            });
+          } else if (payload !== undefined && payload.$case === 'statusUpdate') {
             // Status updates carry the same settlement facts as a task event
             // (id + state); observing them keeps the ledger current even when
             // the peer streams only status updates. Arrays this event type
@@ -585,6 +591,7 @@ export class A2AOutboundService {
               );
             }
           }
+          yield event;
         }
       } catch (error) {
         const classified = classifySendFailure(error);
