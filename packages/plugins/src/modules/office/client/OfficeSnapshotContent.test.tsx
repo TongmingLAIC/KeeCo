@@ -75,6 +75,49 @@ it('renders 1-based sheet snapshot column headers and cell addresses across wind
   expect(shiftedRowCells[19]).toBe('AN51-值');
 });
 
+it('applies a snapshot cell strike, vertical alignment and wrap', async () => {
+  const view: OfficeDocument = {
+    documentId: 'sheet-doc',
+    version: 1,
+    digest: 'digest-1',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '表', rowCount: 5, columnCount: 5, cells: [] }]
+      }
+    }
+  };
+  const read = vi.fn<ReadOfficeSnapshot>(async () => ({
+    ...view,
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '表',
+            rowCount: 5,
+            columnCount: 5,
+            cells: [
+              {
+                cell: 'A1',
+                value: '删除文本',
+                format: { strike: true, vertical: 'center', wrapText: true }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }));
+  render(<OfficeSnapshotContent view={view} read={read} />);
+  const cell = (await screen.findByText('删除文本')).closest('td') as HTMLTableCellElement;
+  expect(cell.style.textDecorationLine).toBe('line-through');
+  expect(cell.style.verticalAlign).toBe('middle');
+  expect(cell.style.whiteSpace).toBe('pre-wrap');
+});
+
 it('keeps the selected snapshot slide when its position changes', async () => {
   const snapshot = (version: number, ids: string[]): OfficeDocument => ({
     documentId: 'slides',
